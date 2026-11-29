@@ -37,6 +37,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +61,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
+import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
 
 private val Background = Color(0xFF101311)
 private val Panel = Color(0xFF191E1B)
@@ -71,9 +74,17 @@ private val SidePadding = 20.dp
 private val ChartPreviewSize = 2
 
 @Composable
-internal fun DiscoverScreen(viewModel: DiscoverViewModel) {
+internal fun DiscoverScreen(
+    viewModel: DiscoverViewModel,
+    onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
+    onAlbumClick: (String) -> Unit = {},
+    onArtistClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {}
+) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    val searchViewModel: SearchViewModel = viewModel()
     val overviewScroll = rememberLazyListState()
     val selectedGenre = viewModel.genres.items.firstOrNull { it.id == genreId }
     val showDetail = showChart || selectedGenre != null
@@ -82,7 +93,8 @@ internal fun DiscoverScreen(viewModel: DiscoverViewModel) {
         genreId = null
     }
 
-    BackHandler(enabled = showDetail, onBack = closeDetail)
+    BackHandler(enabled = showSearch) { showSearch = false }
+    BackHandler(enabled = !showSearch && showDetail, onBack = closeDetail)
     LaunchedEffect(selectedGenre?.id) {
         if (selectedGenre != null && viewModel.genreSongsId != selectedGenre.id) {
             viewModel.loadGenre(selectedGenre.id)
@@ -94,7 +106,35 @@ internal fun DiscoverScreen(viewModel: DiscoverViewModel) {
         contentAlignment = Alignment.TopCenter
     ) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
-            if (showDetail) {
+            if (showSearch) {
+                SearchScreen(
+                    viewModel = searchViewModel,
+                    onBack = { showSearch = false },
+                    onSongClick = { song ->
+                        onPlaySong(song, searchViewModel.uiState.songs)
+                    },
+                    onArtistClick = { artist ->
+                        onArtistClick(artist.id)
+                    },
+                    onAlbumClick = { album ->
+                        onAlbumClick(album.id)
+                    },
+                    onPlaylistClick = { playlist ->
+                        onPlaylistClick(playlist.id)
+                    },
+                    onLocalSongClick = { localSong ->
+                        val mappedSong = Song(
+                            id = localSong.localId.ifBlank { "local_${localSong.title.hashCode()}" },
+                            title = localSong.title,
+                            artistName = localSong.artistName,
+                            audioUrl = localSong.filePath,
+                            duration = localSong.durationMs
+                        )
+                        onPlaySong(mappedSong, listOf(mappedSong))
+                    }
+
+                )
+            } else if (showDetail) {
                 val state = when {
                     selectedGenre == null -> viewModel.chart
                     viewModel.genreSongsId == selectedGenre.id -> viewModel.genreSongs
@@ -119,7 +159,9 @@ internal fun DiscoverScreen(viewModel: DiscoverViewModel) {
                     contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(32.dp)
                 ) {
-                    item { DiscoverSearchEntry() }
+                    item { DiscoverSearchEntry(
+                        onSearchClick = { showSearch = true }
+                    ) }
                     item {
                         ChartPreview(
                             state = viewModel.chart,
@@ -145,12 +187,20 @@ internal fun DiscoverScreen(viewModel: DiscoverViewModel) {
 }
 
 @Composable
-private fun DiscoverSearchEntry() {
+private fun DiscoverSearchEntry(
+    onSearchClick: () -> Unit
+) {
     val shape = RoundedCornerShape(16.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).heightIn(min = 52.dp).background(Panel, shape)
-                .border(1.dp, Border, shape).padding(horizontal = 17.dp, vertical = 12.dp),
+            Modifier
+                .weight(1f)
+                .heightIn(min = 52.dp)
+                .clip(shape)
+                .background(Panel, shape)
+                .border(1.dp, Border, shape)
+                .clickable(role = Role.Button, onClick = onSearchClick)
+                .padding(horizontal = 17.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

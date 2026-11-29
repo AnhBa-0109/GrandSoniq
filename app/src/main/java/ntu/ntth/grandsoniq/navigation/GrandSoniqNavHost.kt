@@ -88,7 +88,21 @@ internal fun GrandSoniqNavHost(
                 }
 
                 composable(AppDestination.Discover.route) {
-                    DiscoverScreen(discover())
+                    DiscoverScreen(
+                        viewModel = discover(),
+                        onPlaySong = { song, queue ->
+                            playbackController.playSong(song, queue)
+                        },
+                        onAlbumClick = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onArtistClick = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPlaylistClick = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        }
+                    )
                 }
 
                 composable(AppDestination.Library.route) {
