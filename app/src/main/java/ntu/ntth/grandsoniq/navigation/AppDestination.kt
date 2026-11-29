@@ -19,4 +19,7 @@ sealed class AppDestination(val route: String) {
     data object ArtistDetail : AppDestination("artist/{artistId}") {
         fun createRoute(artistId: String): String = "artist/${Uri.encode(artistId)}"
     }
+
+    data object Player : AppDestination("player")
+    data object Lyrics : AppDestination("lyrics")
 }

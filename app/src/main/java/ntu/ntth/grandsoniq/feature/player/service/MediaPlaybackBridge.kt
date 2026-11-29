@@ -1,0 +1,214 @@
+package ntu.ntth.grandsoniq.feature.player.service
+
+import android.content.ComponentName
+import android.content.Context
+import androidx.core.net.toUri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.model.Song
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Trừu tượng hóa cầu nối tới trình phát Media3 để tách biệt Engine khỏi logic hàng đợi và dễ Unit Test.
+ */
+interface MediaPlaybackBridge {
+    interface Listener {
+        fun onPlaybackStateChanged(
+            isPlaying: Boolean,
+            isBuffering: Boolean,
+            currentPositionMs: Long,
+            durationMs: Long
+        )
+        fun onPositionTick(currentPositionMs: Long, durationMs: Long)
+        fun onTrackEnded()
+        fun onPlaybackError(message: String)
+    }
+
+    fun setListener(listener: Listener?)
+    fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long = 0L, playWhenReady: Boolean = true)
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+    fun stop()
+}
+
+@Singleton
+class Media3PlaybackBridge @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) : MediaPlaybackBridge {
+
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var listener: MediaPlaybackBridge.Listener? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var mediaController: MediaController? = null
+    private var positionPollingJob: Job? = null
+    private var pendingAction: ((MediaController) -> Unit)? = null
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            emitState()
+            if (isPlaying) startPositionPolling() else stopPositionPolling()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            emitState()
+            if (playbackState == Player.STATE_ENDED) {
+                stopPositionPolling()
+                listener?.onTrackEnded()
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            stopPositionPolling()
+            listener?.onPlaybackError(
+                "Không thể phát bài hát (${error.errorCodeName}). Kiểm tra kết nối mạng hoặc đường dẫn âm thanh."
+            )
+        }
+    }
+
+    override fun setListener(listener: MediaPlaybackBridge.Listener?) {
+        this.listener = listener
+    }
+
+    override fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long, playWhenReady: Boolean) {
+        withController { controller ->
+            val metadata = MediaMetadata.Builder()
+                .setTitle(song.title.ifBlank { song.id })
+                .setArtist(song.artistName)
+                .apply {
+                    if (song.coverUrl.isNotBlank()) {
+                        setArtworkUri(song.coverUrl.toUri())
+                    }
+                }
+                .build()
+
+            val mediaItem = MediaItem.Builder()
+                .setMediaId(song.id)
+                .setUri(audioUrl)
+                .setMediaMetadata(metadata)
+                .build()
+
+            controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+            controller.prepare()
+            controller.playWhenReady = playWhenReady
+            if (playWhenReady) {
+                controller.play()
+            }
+        }
+    }
+
+    override fun play() {
+        withController { it.play() }
+    }
+
+    override fun pause() {
+        withController { it.pause() }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        withController { controller ->
+            controller.seekTo(positionMs.coerceAtLeast(0L))
+            emitPosition()
+        }
+    }
+
+    override fun stop() {
+        stopPositionPolling()
+        mediaController?.let { controller ->
+            mainScope.launch {
+                controller.stop()
+                controller.clearMediaItems()
+            }
+        }
+    }
+
+    private fun withController(action: (MediaController) -> Unit) {
+        mainScope.launch {
+            val active = mediaController
+            if (active != null) {
+                action(active)
+                return@launch
+            }
+            pendingAction = action
+            ensureConnected()
+        }
+    }
+
+    private fun ensureConnected() {
+        if (controllerFuture != null) return
+        val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener(
+            {
+                runCatching { future.get() }
+                    .onSuccess { controller ->
+                        mediaController = controller
+                        controller.addListener(playerListener)
+                        val action = pendingAction
+                        pendingAction = null
+                        action?.invoke(controller)
+                    }
+                    .onFailure { err ->
+                        controllerFuture = null
+                        pendingAction = null
+                        listener?.onPlaybackError(
+                            err.localizedMessage ?: "Không thể khởi tạo trình phát Media3"
+                        )
+                    }
+            },
+            MoreExecutors.directExecutor()
+        )
+    }
+
+    private fun emitState() {
+        val controller = mediaController ?: return
+        val duration = controller.duration.takeIf { it > 0L } ?: 0L
+        listener?.onPlaybackStateChanged(
+            isPlaying = controller.isPlaying,
+            isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+            currentPositionMs = controller.currentPosition.coerceAtLeast(0L),
+            durationMs = duration
+        )
+    }
+
+    private fun emitPosition() {
+        val controller = mediaController ?: return
+        val duration = controller.duration.takeIf { it > 0L } ?: 0L
+        listener?.onPositionTick(
+            currentPositionMs = controller.currentPosition.coerceAtLeast(0L),
+            durationMs = duration
+        )
+    }
+
+    private fun startPositionPolling() {
+        if (positionPollingJob?.isActive == true) return
+        positionPollingJob = mainScope.launch {
+            while (isActive) {
+                emitPosition()
+                delay(350L)
+            }
+        }
+    }
+
+    private fun stopPositionPolling() {
+        positionPollingJob?.cancel()
+        positionPollingJob = null
+    }
+}

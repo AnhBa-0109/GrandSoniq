@@ -6,7 +6,7 @@ import java.util.Locale
 import kotlin.math.max
 
 /**
- * Định dạng thời lượng (ms) sang mm:ss hoặc tổng phút cho header Playlist/Album.
+ * Định dạng thời lượng (ms) sang mm:ss, tổng phút hoặc đếm ngược hẹn giờ.
  */
 object DateTimeUtils {
     fun formatTrackDuration(durationMs: Long): String {
@@ -14,6 +14,18 @@ object DateTimeUtils {
         val minutes = totalSeconds / 60L
         val seconds = totalSeconds % 60L
         return String.format(Locale.US, "%d:%02d", minutes, seconds)
+    }
+
+    fun formatCountdown(remainingMs: Long): String {
+        val totalSeconds = max(0L, (remainingMs + 999L) / 1000L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        }
     }
 
     fun formatTotalMinutes(totalDurationMs: Long): Long =
