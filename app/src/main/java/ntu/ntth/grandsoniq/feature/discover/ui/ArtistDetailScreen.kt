@@ -272,10 +272,12 @@ internal fun ArtistDetailContent(
     ) {
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
+
+                // COVER BACKGROUND
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp)
+                        .height(230.dp)
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
@@ -301,14 +303,15 @@ internal fun ArtistDetailContent(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x55111514),
+                                        Color(0x44111514),
                                         Color.Transparent,
-                                        Color(0x88111514)
+                                        GrandSoniqBackground
                                     )
                                 )
                             )
                     )
 
+                    // Nút quay lại và chia sẻ
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -322,6 +325,7 @@ internal fun ArtistDetailContent(
                             onClick = onBack,
                             containerColor = Color(0x88111514)
                         )
+
                         RoundActionIconButton(
                             icon = Icons.Outlined.Share,
                             contentDescription = "Chia sẻ nghệ sĩ",
@@ -331,17 +335,25 @@ internal fun ArtistDetailContent(
                     }
                 }
 
+                // AVATAR + THÔNG TIN NGHỆ SĨ
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, top = 116.dp, end = 16.dp, bottom = 6.dp)
+                        .padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 174.dp,
+                            bottom = 12.dp
+                        )
                 ) {
                     ArtistAvatar(
                         name = artist.name,
                         avatarUrl = avatarUrl,
-                        modifier = Modifier.size(104.dp)
+                        modifier = Modifier.size(112.dp)
                     )
-                    Spacer(Modifier.height(10.dp))
+
+                    Spacer(Modifier.height(12.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -355,6 +367,7 @@ internal fun ArtistDetailContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+
                         if (artist.isVerified) {
                             Icon(
                                 imageVector = Icons.Filled.Verified,
@@ -364,7 +377,9 @@ internal fun ArtistDetailContent(
                             )
                         }
                     }
+
                     Spacer(Modifier.height(2.dp))
+
                     Text(
                         text = "${DateTimeUtils.formatFollowerCount(artist.followerCount)} người theo dõi",
                         color = GrandSoniqTextMuted,

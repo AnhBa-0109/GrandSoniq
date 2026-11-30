@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -432,18 +432,36 @@ fun PlayerScreen(
 
         Slider(
             value = sliderFraction,
-            onValueChange = { /* ... */ },
+            onValueChange = { fraction ->
+                if (effectiveDurationMs > 0L) {
+                    isDragging = true
+                    dragFraction = fraction.coerceIn(0f, 1f)
+                }
+            },
+            onValueChangeFinished = {
+                if (effectiveDurationMs > 0L) {
+                    val targetMs = (dragFraction * effectiveDurationMs)
+                        .toLong()
+                        .coerceIn(0L, effectiveDurationMs)
+                    onSeekTo(targetMs)
+                }
+                isDragging = false
+            },
+            enabled = effectiveDurationMs > 0L,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFD4FF5A),
-                activeTrackColor = Color(0xFFD4FF5A),
-                inactiveTrackColor = Color.Gray.copy(alpha = 0.3f)
+                thumbColor = GrandSoniqAccent,
+                activeTrackColor = GrandSoniqAccent,
+                inactiveTrackColor = GrandSoniqDivider
             ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("player_seek_slider"),
             thumb = {
                 Box(
                     modifier = Modifier
-                        .size(16.dp) // chấm tròn
+                        .size(16.dp)
                         .background(
-                            Color(0xFFD4FF5A),
+                            if (effectiveDurationMs > 0L) GrandSoniqAccent else GrandSoniqTextMuted,
                             CircleShape
                         )
                 )
@@ -460,14 +478,16 @@ fun PlayerScreen(
                         color = GrandSoniqDivider,
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
-                        strokeWidth = size.height
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round
                     )
 
                     drawLine(
                         color = GrandSoniqAccent,
                         start = Offset(0f, y),
-                        end = Offset(size.width * sliderState.value, y),
-                        strokeWidth = size.height
+                        end = Offset(size.width * sliderState.value.coerceIn(0f, 1f), y),
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round
                     )
                 }
             }

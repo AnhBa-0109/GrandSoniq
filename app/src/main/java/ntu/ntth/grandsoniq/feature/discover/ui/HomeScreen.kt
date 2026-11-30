@@ -1,9 +1,14 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
@@ -38,7 +42,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,10 +61,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
-import com.airbnb.lottie.compose.rememberLottieComposition
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
@@ -276,39 +279,106 @@ private fun SongTile(
 @Composable
 private fun PlaybackIndicator(playing: Boolean) {
     val transition = updateTransition(playing, label = "Playback icon")
-    val equalizerHeight by transition.animateFloat(
-        transitionSpec = { tween(durationMillis = 250) },
-        label = "Equalizer height"
+    val equalizerAlpha by transition.animateFloat(
+        transitionSpec = { tween(durationMillis = 220) },
+        label = "Equalizer alpha"
     ) { if (it) 1f else 0f }
 
-    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
         Icon(
             Icons.Filled.MoreHoriz,
             contentDescription = null,
             tint = Muted,
-            modifier = Modifier.graphicsLayer { alpha = 1f - equalizerHeight }
+            modifier = Modifier.graphicsLayer { alpha = 1f - equalizerAlpha }
         )
         if (transition.currentState || transition.targetState) {
-            val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.playing_music))
             Box(
-                Modifier.matchParentSize().graphicsLayer {
-                    scaleY = equalizerHeight
-                    alpha = equalizerHeight
-                },
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        alpha = equalizerAlpha
+                        scaleY = 0.65f + 0.35f * equalizerAlpha
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                if (composition != null) {
-                    // Zoom past the transparent padding around the equalizer in the source artboard.
-                    LottieAnimation(
-                        composition,
-                        modifier = Modifier.size(24.dp).scale(7f),
-                        isPlaying = playing,
-                        iterations = LottieConstants.IterateForever
-                    )
-                } else {
-                    Icon(Icons.Filled.Equalizer, contentDescription = null, tint = Accent)
-                }
+                EqualizerWaveBars(
+                    isAnimating = playing,
+                    color = Accent,
+                    modifier = Modifier.size(18.dp)
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun EqualizerWaveBars(
+    isAnimating: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "home_equalizer")
+    val barFractions = listOf(
+        infiniteTransition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_1"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 0.28f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 540, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_2"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.40f,
+            targetValue = 1.00f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_3"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.78f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_4"
+        )
+    )
+
+    Canvas(modifier = modifier) {
+        val barCount = barFractions.size
+        val gap = size.width * 0.14f
+        val barWidth = (size.width - gap * (barCount - 1)) / barCount
+        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+
+        barFractions.forEachIndexed { index, state ->
+            val fraction = if (isAnimating) state.value else 0.35f
+            val barHeight = (size.height * fraction).coerceAtLeast(barWidth)
+            val left = index * (barWidth + gap)
+            val top = size.height - barHeight
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius
+            )
         }
     }
 }

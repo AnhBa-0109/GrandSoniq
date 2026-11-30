@@ -74,6 +74,23 @@ class Media3PlaybackBridge @Inject constructor(
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            ) {
+                val controller = mediaController ?: return
+                val duration = controller.duration.takeIf { it > 0L } ?: 0L
+                listener?.onPositionTick(
+                    currentPositionMs = newPosition.positionMs.coerceAtLeast(0L),
+                    durationMs = duration
+                )
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             stopPositionPolling()
             listener?.onPlaybackError(
@@ -124,7 +141,6 @@ class Media3PlaybackBridge @Inject constructor(
     override fun seekTo(positionMs: Long) {
         withController { controller ->
             controller.seekTo(positionMs.coerceAtLeast(0L))
-            emitPosition()
         }
     }
 
@@ -180,9 +196,11 @@ class Media3PlaybackBridge @Inject constructor(
     private fun emitState() {
         val controller = mediaController ?: return
         val duration = controller.duration.takeIf { it > 0L } ?: 0L
+        val isBuffering = controller.playbackState == Player.STATE_BUFFERING
+        val effectivePlaying = controller.isPlaying || (controller.playWhenReady && isBuffering)
         listener?.onPlaybackStateChanged(
-            isPlaying = controller.isPlaying,
-            isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+            isPlaying = effectivePlaying,
+            isBuffering = isBuffering,
             currentPositionMs = controller.currentPosition.coerceAtLeast(0L),
             durationMs = duration
         )

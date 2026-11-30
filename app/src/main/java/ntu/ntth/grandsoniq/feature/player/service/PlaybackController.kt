@@ -14,6 +14,7 @@ import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.model.Song
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 enum class RepeatMode {
     OFF,
@@ -59,6 +60,9 @@ class PlaybackController internal constructor(
 
     private val _snapshot = MutableStateFlow(PlaybackUiSnapshot())
     val snapshot: StateFlow<PlaybackUiSnapshot> = _snapshot.asStateFlow()
+
+    private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekDeadlineMs: Long = 0L
 
     init {
         mediaBridge.setListener(this)
@@ -135,6 +139,7 @@ class PlaybackController internal constructor(
         if (index !in current.queue.indices) return
         val updatedQueue = current.queue.toMutableList().apply { removeAt(index) }
         if (updatedQueue.isEmpty()) {
+            pendingSeekTargetMs = null
             mediaBridge.stop()
             _snapshot.value = PlaybackUiSnapshot(
                 isShuffle = current.isShuffle,
@@ -188,11 +193,18 @@ class PlaybackController internal constructor(
 
     fun seekTo(positionMs: Long) {
         val current = _snapshot.value
-        val duration = current.durationMs
+        val duration = if (current.durationMs > 0L) {
+            current.durationMs
+        } else {
+            (current.currentSong?.duration ?: 0L).coerceAtLeast(0L)
+        }
         val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        pendingSeekTargetMs = clamped
+        pendingSeekDeadlineMs = System.currentTimeMillis() + SEEK_SETTLE_WINDOW_MS
         _snapshot.update {
             it.copy(
                 currentPositionMs = clamped,
+                durationMs = duration,
                 progress = computeProgress(clamped, duration)
             )
         }
@@ -266,12 +278,13 @@ class PlaybackController internal constructor(
     ) {
         _snapshot.update { current ->
             val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
+            val effectivePosition = resolveEffectivePosition(currentPositionMs, current.currentPositionMs)
             current.copy(
                 isPlaying = isPlaying,
                 isBuffering = isBuffering,
-                currentPositionMs = currentPositionMs,
+                currentPositionMs = effectivePosition,
                 durationMs = effectiveDuration,
-                progress = computeProgress(currentPositionMs, effectiveDuration)
+                progress = computeProgress(effectivePosition, effectiveDuration)
             )
         }
     }
@@ -279,15 +292,17 @@ class PlaybackController internal constructor(
     override fun onPositionTick(currentPositionMs: Long, durationMs: Long) {
         _snapshot.update { current ->
             val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
+            val effectivePosition = resolveEffectivePosition(currentPositionMs, current.currentPositionMs)
             current.copy(
-                currentPositionMs = currentPositionMs,
+                currentPositionMs = effectivePosition,
                 durationMs = effectiveDuration,
-                progress = computeProgress(currentPositionMs, effectiveDuration)
+                progress = computeProgress(effectivePosition, effectiveDuration)
             )
         }
     }
 
     override fun onTrackEnded() {
+        pendingSeekTargetMs = null
         val wasStoppedBySleepTimer = sleepTimerManager.state.value.stopAfterCurrentSong
         sleepTimerManager.onSongEnded()
         if (wasStoppedBySleepTimer) {
@@ -340,6 +355,7 @@ class PlaybackController internal constructor(
 
     private fun startTrackAt(queue: List<Song>, index: Int, sourceTitle: String) {
         if (index !in queue.indices) return
+        pendingSeekTargetMs = null
         val song = queue[index]
         val duration = song.duration.coerceAtLeast(0L)
         val url = song.resolveAudioUrl(_snapshot.value.audioQuality)
@@ -380,8 +396,21 @@ class PlaybackController internal constructor(
         mediaBridge.loadAndPlay(song = song, audioUrl = url, startPositionMs = 0L, playWhenReady = true)
     }
 
+    private fun resolveEffectivePosition(reportedPositionMs: Long, fallbackPositionMs: Long): Long {
+        val target = pendingSeekTargetMs ?: return reportedPositionMs
+        if (abs(reportedPositionMs - target) <= SEEK_MATCH_TOLERANCE_MS ||
+            System.currentTimeMillis() >= pendingSeekDeadlineMs
+        ) {
+            pendingSeekTargetMs = null
+            return reportedPositionMs
+        }
+        return fallbackPositionMs
+    }
+
     companion object {
         private const val RESTART_THRESHOLD_MS = 3_000L
+        private const val SEEK_MATCH_TOLERANCE_MS = 1_500L
+        private const val SEEK_SETTLE_WINDOW_MS = 1_200L
         internal const val MISSING_AUDIO_URL_MESSAGE = "Bài hát chưa có đường dẫn âm thanh hợp lệ."
 
         internal fun computeProgress(positionMs: Long, durationMs: Long): Float {
