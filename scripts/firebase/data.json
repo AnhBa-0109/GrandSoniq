@@ -1,0 +1,30 @@
+{
+  "genres": [
+    { "id": "ballad", "name": "Ballad" },
+    { "id": "vpop", "name": "V-Pop" },
+    { "id": "indie", "name": "Indie" },
+    { "id": "chill", "name": "Chill" },
+    { "id": "rap", "name": "Rap / Hip-Hop" }
+  ],
+  "artists": [],
+  "albums": [],
+  "songs": [],
+  "playlists": [],
+  "demoUser": {
+    "uid": "user_demo_01",
+    "displayName": "Nguyễn Văn A",
+    "email": "demo@grandsoniq.app",
+    "avatarUrl": "",
+    "favoriteSongIds": [],
+    "recentSongIds": [],
+    "followingArtistIds": [],
+    "followingUserIds": [],
+    "savedAlbumIds": [],
+    "isPremium": false,
+    "settings": {
+      "audioQuality": "high",
+      "wifiOnlyDownload": true,
+      "dataSaver": false
+    }
+  }
+}

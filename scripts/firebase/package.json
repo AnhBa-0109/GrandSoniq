@@ -1,12 +1,19 @@
 {
   "name": "grandsoniq-firebase-seed",
   "private": true,
-  "version": "1.0.0",
-  "description": "Seed Firestore collections for GrandSoniq based on DB.pdf",
+  "version": "1.1.0",
+  "description": "Seed Firestore collections and auto-upload audio/images to Cloudinary for GrandSoniq",
   "scripts": {
-    "seed": "node seed.js"
+    "seed": "node seed.js",
+    "seed:dry": "node seed.js --dry-run",
+    "upload": "node auto-upload.js",
+    "upload:dry": "node auto-upload.js --dry-run",
+    "test": "node --test test/helpers.test.js"
   },
   "dependencies": {
-    "firebase-admin": "^13.0.0"
+    "cloudinary": "^2.5.1",
+    "dotenv": "^16.4.7",
+    "firebase-admin": "^13.0.0",
+    "music-metadata": "^10.6.3"
   }
 }
