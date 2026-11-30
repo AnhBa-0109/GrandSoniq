@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -90,7 +90,6 @@ import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
@@ -256,7 +255,10 @@ internal fun ArtistDetailContent(
     }
 
     val artist = state.artist
-    val bannerUrl = artist.coverUrl.ifBlank { artist.avatarUrl }
+    val fallbackArtworkUrl = state.albums.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+        ?: state.topSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+    val avatarUrl = artist.avatarUrl.ifBlank { artist.coverUrl.ifBlank { fallbackArtworkUrl } }
+    val coverUrl = artist.coverUrl.ifBlank { artist.avatarUrl.ifBlank { fallbackArtworkUrl } }
     var showAllSongs by remember { mutableStateOf(false) }
     val visibleSongs = if (showAllSongs || state.topSongs.size <= 5) {
         state.topSongs
@@ -269,108 +271,105 @@ internal fun ArtistDetailContent(
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(250.dp)
-                    .background(GrandSoniqBackgroundGlow)
-            ) {
-                if (bannerUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = bannerUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(GrandSoniqArtworkBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(92.dp)
-                        )
-                    }
-                }
-
+            Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .height(168.dp)
                         .background(
-                            Brush.verticalGradient(
+                            Brush.linearGradient(
                                 colors = listOf(
-                                    Color(0x66111514),
-                                    Color(0x44111514),
+                                    GrandSoniqPanel,
+                                    GrandSoniqArtworkBg,
                                     GrandSoniqBackground
                                 )
                             )
                         )
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RoundActionIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Quay lại",
-                        onClick = onBack,
-                        containerColor = Color(0x88111514)
-                    )
-                    RoundActionIconButton(
-                        icon = Icons.Outlined.Share,
-                        contentDescription = "Chia sẻ nghệ sĩ",
-                        onClick = onShare,
-                        containerColor = Color(0x88111514)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = artist.name,
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (artist.isVerified) {
-                                Icon(
-                                    imageVector = Icons.Filled.Verified,
-                                    contentDescription = "Nghệ sĩ xác minh",
-                                    tint = GrandSoniqAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${DateTimeUtils.formatFollowerCount(artist.followerCount)} người theo dõi",
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp
+                    if (coverUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = coverUrl,
+                            contentDescription = "Ảnh bìa ${artist.name}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0x55111514),
+                                        Color.Transparent,
+                                        Color(0x88111514)
+                                    )
+                                )
+                            )
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoundActionIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Quay lại",
+                            onClick = onBack,
+                            containerColor = Color(0x88111514)
+                        )
+                        RoundActionIconButton(
+                            icon = Icons.Outlined.Share,
+                            contentDescription = "Chia sẻ nghệ sĩ",
+                            onClick = onShare,
+                            containerColor = Color(0x88111514)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, top = 116.dp, end = 16.dp, bottom = 6.dp)
+                ) {
+                    ArtistAvatar(
+                        name = artist.name,
+                        avatarUrl = avatarUrl,
+                        modifier = Modifier.size(104.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = artist.name,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (artist.isVerified) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = "Nghệ sĩ xác minh",
+                                tint = GrandSoniqAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${DateTimeUtils.formatFollowerCount(artist.followerCount)} người theo dõi",
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
@@ -617,6 +616,65 @@ internal fun ArtistDetailContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ArtistAvatar(
+    name: String,
+    avatarUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val initials = remember(name) {
+        name.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "A" }
+    }
+    var showInitials by remember(avatarUrl) { mutableStateOf(avatarUrl.isBlank()) }
+
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(GrandSoniqBackground)
+            .padding(4.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        GrandSoniqElevated,
+                        GrandSoniqArtworkBg
+                    )
+                )
+            )
+            .border(1.5.dp, GrandSoniqAccent.copy(alpha = 0.75f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (showInitials) {
+            Text(
+                text = initials,
+                color = GrandSoniqAccent,
+                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp
+            )
+        }
+        if (avatarUrl.isNotBlank()) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = "Ảnh đại diện $name",
+                contentScale = ContentScale.Crop,
+                onLoading = { showInitials = true },
+                onSuccess = { showInitials = false },
+                onError = { showInitials = true },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+            )
         }
     }
 }
