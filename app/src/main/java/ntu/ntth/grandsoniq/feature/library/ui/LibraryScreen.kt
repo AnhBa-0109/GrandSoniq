@@ -1,16 +1,22 @@
 package ntu.ntth.grandsoniq.feature.library.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,34 +34,45 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
@@ -92,7 +110,37 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onSystemLocalPermissionResult(granted)
+    }
+
+    val requestOrOpenSettings: () -> Unit = {
+        val canAskSystem = !state.hasAskedSystemLocalPermission ||
+            LocalAudioPermissionHelper.shouldShowRationale(context)
+        if (canAskSystem) {
+            viewModel.markSystemLocalPermissionAsked()
+            audioPermissionLauncher.launch(LocalAudioPermissionHelper.requiredPermission())
+        } else {
+            viewModel.dismissLocalPermissionDialog(markDenied = false)
+            LocalAudioPermissionHelper.openAppPermissionSettings(context)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.syncLocalPermissionOnResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage
@@ -117,9 +165,11 @@ fun LibraryScreen(
             onRetry = viewModel::refresh,
             onPlayFavorites = viewModel::playFavorites,
             onPlaySong = viewModel::playSong,
-            onPlayLocalSong = viewModel::playLocalSong,
+            onPlayLocalSong = { song -> viewModel.playLocalSong(song) },
             onToggleFavoriteSong = viewModel::toggleFavoriteSong,
-            onScanLocal = viewModel::scanLocalMusic,
+            onScanLocal = viewModel::onScanLocalActionClicked,
+            onRequestLocalPermission = requestOrOpenSettings,
+            onOpenAppSettings = { LocalAudioPermissionHelper.openAppPermissionSettings(context) },
             onPlaylistClick = onPlaylistClick,
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick
@@ -130,6 +180,15 @@ fun LibraryScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
+        )
+    }
+
+    if (state.showLocalPermissionDialog) {
+        LocalMusicPermissionDialog(
+            permanentlyDenied = state.hasAskedSystemLocalPermission &&
+                !LocalAudioPermissionHelper.shouldShowRationale(context),
+            onDismiss = { viewModel.dismissLocalPermissionDialog(markDenied = true) },
+            onConfirm = requestOrOpenSettings
         )
     }
 
@@ -155,6 +214,8 @@ internal fun LibraryContent(
     onPlayLocalSong: (LocalDeviceSong) -> Unit,
     onToggleFavoriteSong: (Song) -> Unit,
     onScanLocal: () -> Unit,
+    onRequestLocalPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
@@ -426,18 +487,38 @@ internal fun LibraryContent(
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        Text("Quét máy", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (state.hasLocalAudioPermission) "Quét máy" else "Cấp quyền",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
-            if (state.isScanningLocal) {
+
+            if (!state.hasLocalAudioPermission) {
+                item {
+                    LocalMusicPermissionCard(
+                        isPreviouslyDenied = state.isLocalPermissionDenied,
+                        onRequestPermission = onRequestLocalPermission,
+                        onOpenSettings = onOpenAppSettings
+                    )
+                }
+            } else if (state.isScanningLocal) {
                 item { LoadingStateView(Modifier.fillMaxWidth().padding(24.dp)) }
             } else if (filteredLocal.isEmpty()) {
                 item {
-                    EmptyFilterMessage("Không tìm thấy tệp âm thanh trên bộ nhớ hoặc chưa cấp quyền đọc nhạc.")
+                    EmptyFilterMessage(
+                        if (state.hasScannedLocal) {
+                            "Không tìm thấy tệp nhạc nào trong bộ nhớ thiết bị."
+                        } else {
+                            "Nhấn \"Quét nhạc\" để tìm các bài hát có sẵn trên thiết bị."
+                        }
+                    )
                 }
             } else {
                 items(filteredLocal, key = { "loc_${it.localId}" }) { localSong ->
+                    val isPlaying = currentPlayingSongId == "local_${localSong.localId}"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -462,7 +543,7 @@ internal fun LibraryContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = localSong.title,
-                                color = GrandSoniqTextPrimary,
+                                color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -476,8 +557,179 @@ internal fun LibraryContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (isPlaying) {
+                            Icon(
+                                imageVector = Icons.Filled.Equalizer,
+                                contentDescription = "Đang phát",
+                                tint = GrandSoniqAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LocalMusicPermissionDialog(
+    permanentlyDenied: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GrandSoniqPanel,
+        titleContentColor = GrandSoniqTextPrimary,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(GrandSoniqElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FolderOpen,
+                    contentDescription = null,
+                    tint = GrandSoniqAccent,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Cho phép quét nhạc trên thiết bị?",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (permanentlyDenied) {
+                        "Bạn đã tắt quyền truy cập âm thanh trước đó. Hãy mở Cài đặt thiết bị để bật lại quyền đọc nhạc cho GrandSoniq."
+                    } else {
+                        "GrandSoniq cần quyền truy cập tệp âm thanh trên máy để quét và phát các bài hát ngoại tuyến có sẵn trong thiết bị của bạn."
+                    },
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                Text(
+                    text = "Nếu chưa muốn cấp quyền ngay, bạn có thể bỏ qua và mở lại tính năng này trong Cài đặt hồ sơ người dùng bất cứ lúc nào.",
+                    color = GrandSoniqTextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GrandSoniqAccent,
+                    contentColor = GrandSoniqOnAccent
+                )
+            ) {
+                Text(
+                    text = if (permanentlyDenied) "Mở Cài đặt" else "Cho phép",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Để sau", color = GrandSoniqTextMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun LocalMusicPermissionCard(
+    isPreviouslyDenied: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(GrandSoniqPanel)
+            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(GrandSoniqElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = GrandSoniqAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = if (isPreviouslyDenied) {
+                    "Quyền quét nhạc đang bị tắt"
+                } else {
+                    "Cần cấp quyền truy cập nhạc"
+                },
+                color = GrandSoniqTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Text(
+            text = "Cấp quyền đọc tệp âm thanh để hiển thị và phát danh sách bài hát lưu trên máy. Bạn cũng có thể bật lại quyền này sau trong Cài đặt hồ sơ người dùng.",
+            color = GrandSoniqTextMuted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onRequestPermission,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GrandSoniqAccent,
+                    contentColor = GrandSoniqOnAccent
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Cấp quyền ngay", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = GrandSoniqTextPrimary)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Cài đặt", fontSize = 13.sp)
             }
         }
     }
@@ -846,6 +1098,8 @@ private fun LibraryScreenPreview() {
                 onPlayLocalSong = {},
                 onToggleFavoriteSong = {},
                 onScanLocal = {},
+                onRequestLocalPermission = {},
+                onOpenAppSettings = {},
                 onPlaylistClick = {},
                 onAlbumClick = {},
                 onArtistClick = {},
@@ -864,5 +1118,55 @@ private fun LibraryScreenPreview() {
                 onTabSelected = {}
             )
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Composable
+private fun LibraryLocalPermissionDeniedPreview() {
+    val sampleState = LibraryUiState(
+        isLoading = false,
+        selectedFilter = LibraryFilter.LOCAL,
+        hasLocalAudioPermission = false,
+        isLocalPermissionDenied = true
+    )
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(GrandSoniqBackground)
+        ) {
+            LibraryContent(
+                state = sampleState,
+                currentPlayingSongId = null,
+                onToggleSearch = {},
+                onSearchQueryChange = {},
+                onFilterSelect = {},
+                onOpenCreatePlaylist = {},
+                onRetry = {},
+                onPlayFavorites = {},
+                onPlaySong = { _, _ -> },
+                onPlayLocalSong = {},
+                onToggleFavoriteSong = {},
+                onScanLocal = {},
+                onRequestLocalPermission = {},
+                onOpenAppSettings = {},
+                onPlaylistClick = {},
+                onAlbumClick = {},
+                onArtistClick = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF111514)
+@Composable
+private fun LocalMusicPermissionDialogPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        LocalMusicPermissionDialog(
+            permanentlyDenied = false,
+            onDismiss = {},
+            onConfirm = {}
+        )
     }
 }

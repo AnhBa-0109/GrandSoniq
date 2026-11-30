@@ -29,6 +29,11 @@ data class LibraryUiState(
     val followingArtists: List<Artist> = emptyList(),
     val localDeviceSongs: List<LocalDeviceSong> = emptyList(),
     val isScanningLocal: Boolean = false,
+    val hasScannedLocal: Boolean = false,
+    val hasLocalAudioPermission: Boolean = false,
+    val isLocalPermissionDenied: Boolean = false,
+    val hasAskedSystemLocalPermission: Boolean = false,
+    val showLocalPermissionDialog: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null

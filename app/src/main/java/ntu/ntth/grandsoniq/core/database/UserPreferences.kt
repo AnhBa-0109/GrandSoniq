@@ -1,3 +1,87 @@
 package ntu.ntth.grandsoniq.core.database
 
-// Lưu trữ tùy chọn người dùng (DataStore): chế độ tối, chất lượng nhạc, tiết kiệm dữ liệu, chỉ tải qua Wi-Fi.
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "grandsoniq_user_preferences"
+)
+
+@Singleton
+class UserPreferences @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) {
+    private val dataStore = context.userPrefsDataStore
+
+    val localMusicPermissionDenied: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_LOCAL_MUSIC_PERMISSION_DENIED] ?: false
+    }
+
+    val localMusicPromptAsked: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_LOCAL_MUSIC_PROMPT_ASKED] ?: false
+    }
+
+    val audioQualityKey: Flow<String> = dataStore.data.map { prefs ->
+        prefs[KEY_AUDIO_QUALITY] ?: "high"
+    }
+
+    val wifiOnlyDownload: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_WIFI_ONLY_DOWNLOAD] ?: true
+    }
+
+    val dataSaver: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_DATA_SAVER] ?: false
+    }
+
+    val darkModeEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_DARK_MODE] ?: true
+    }
+
+    suspend fun setLocalMusicPermissionDenied(denied: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_LOCAL_MUSIC_PERMISSION_DENIED] = denied
+            prefs[KEY_LOCAL_MUSIC_PROMPT_ASKED] = true
+        }
+    }
+
+    suspend fun markLocalMusicPromptAsked() {
+        dataStore.edit { prefs ->
+            prefs[KEY_LOCAL_MUSIC_PROMPT_ASKED] = true
+        }
+    }
+
+    suspend fun updatePlaybackSettings(
+        audioQuality: String? = null,
+        wifiOnlyDownload: Boolean? = null,
+        dataSaver: Boolean? = null,
+        darkMode: Boolean? = null
+    ) {
+        dataStore.edit { prefs ->
+            audioQuality?.let { prefs[KEY_AUDIO_QUALITY] = it }
+            wifiOnlyDownload?.let { prefs[KEY_WIFI_ONLY_DOWNLOAD] = it }
+            dataSaver?.let { prefs[KEY_DATA_SAVER] = it }
+            darkMode?.let { prefs[KEY_DARK_MODE] = it }
+        }
+    }
+
+    companion object {
+        private val KEY_LOCAL_MUSIC_PERMISSION_DENIED =
+            booleanPreferencesKey("local_music_permission_denied")
+        private val KEY_LOCAL_MUSIC_PROMPT_ASKED =
+            booleanPreferencesKey("local_music_prompt_asked")
+        private val KEY_AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        private val KEY_WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
+        private val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
+        private val KEY_DARK_MODE = booleanPreferencesKey("dark_mode")
+    }
+}
