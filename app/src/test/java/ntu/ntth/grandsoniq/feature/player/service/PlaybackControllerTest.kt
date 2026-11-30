@@ -1,0 +1,232 @@
+package ntu.ntth.grandsoniq.feature.player.service
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
+import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
+import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.Song
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaybackControllerTest {
+
+    private class FakeMediaPlaybackBridge : MediaPlaybackBridge {
+        data class LoadedTrack(
+            val songId: String,
+            val audioUrl: String,
+            val startPositionMs: Long,
+            val playWhenReady: Boolean
+        )
+
+        var listener: MediaPlaybackBridge.Listener? = null
+            private set
+        val loadedTracks = mutableListOf<LoadedTrack>()
+        var playCalls = 0
+        var pauseCalls = 0
+        var stopCalls = 0
+        val seekCalls = mutableListOf<Long>()
+
+        override fun setListener(listener: MediaPlaybackBridge.Listener?) {
+            this.listener = listener
+        }
+
+        override fun loadAndPlay(
+            song: Song,
+            audioUrl: String,
+            startPositionMs: Long,
+            playWhenReady: Boolean
+        ) {
+            loadedTracks += LoadedTrack(song.id, audioUrl, startPositionMs, playWhenReady)
+            listener?.onPlaybackStateChanged(
+                isPlaying = playWhenReady,
+                isBuffering = false,
+                currentPositionMs = startPositionMs,
+                durationMs = song.duration.coerceAtLeast(180_000L)
+            )
+        }
+
+        override fun play() {
+            playCalls++
+            listener?.onPlaybackStateChanged(true, false, 0L, 180_000L)
+        }
+
+        override fun pause() {
+            pauseCalls++
+            listener?.onPlaybackStateChanged(false, false, 0L, 180_000L)
+        }
+
+        override fun seekTo(positionMs: Long) {
+            seekCalls += positionMs
+        }
+
+        override fun stop() {
+            stopCalls++
+        }
+
+        fun completeCurrentTrack() {
+            listener?.onTrackEnded()
+        }
+    }
+
+    private fun song(
+        id: String,
+        url: String = "https://cdn/$id.mp3",
+        losslessUrl: String = ""
+    ) = Song(
+        id = id,
+        title = "Song $id",
+        artistName = "Artist $id",
+        audioUrl = url,
+        audioUrls = AudioUrls(normal = url, high = url, lossless = losslessUrl),
+        duration = 200_000L
+    )
+
+    private fun newController(
+        bridge: FakeMediaPlaybackBridge = FakeMediaPlaybackBridge(),
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    ): Triple<PlaybackController, FakeMediaPlaybackBridge, SleepTimerManager> {
+        val sleepTimer = SleepTimerManager(scope)
+        val controller = PlaybackController(bridge, sleepTimer, scope)
+        return Triple(controller, bridge, sleepTimer)
+    }
+
+    @Test
+    fun `playSong sets queue sourceTitle and resolves audio url`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+        val queue = listOf(song("s1"), song("s2"))
+
+        controller.playSong(queue[1], queue = queue, sourceTitle = "Trang chủ")
+
+        val snap = controller.snapshot.value
+        assertEquals("s2", snap.currentSong?.id)
+        assertEquals(1, snap.currentIndex)
+        assertEquals("Trang chủ", snap.sourceTitle)
+        assertTrue(snap.isPlaying)
+        assertNull(snap.errorMessage)
+        assertEquals("https://cdn/s2.mp3", bridge.loadedTracks.last().audioUrl)
+        scope.cancel()
+    }
+
+    @Test
+    fun `playSong with empty audioUrl sets errorMessage instead of crashing`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+
+        controller.playSong(song("s_empty", url = ""))
+
+        val snap = controller.snapshot.value
+        assertFalse(snap.isPlaying)
+        assertEquals(PlaybackController.MISSING_AUDIO_URL_MESSAGE, snap.errorMessage)
+        assertEquals(1, bridge.stopCalls)
+        scope.cancel()
+    }
+
+    @Test
+    fun `seekTo clamps position and skipPrevious obeys 3 second threshold`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+        val q = listOf(song("s1"), song("s2"))
+        controller.playSong(q[1], queue = q)
+
+        controller.seekTo(10_000L)
+        assertEquals(10_000L, controller.snapshot.value.currentPositionMs)
+        assertEquals(10_000L, bridge.seekCalls.last())
+
+        controller.skipPrevious()
+        assertEquals("s2", controller.snapshot.value.currentSong?.id)
+        assertEquals(0L, controller.snapshot.value.currentPositionMs)
+
+        controller.skipPrevious()
+        assertEquals("s1", controller.snapshot.value.currentSong?.id)
+        scope.cancel()
+    }
+
+    @Test
+    fun `onTrackEnded respects RepeatMode OFF ALL and ONE`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+        val q = listOf(song("s1"), song("s2"))
+        controller.playSong(q[0], queue = q)
+
+        // OFF advances to s2 then stops at end
+        bridge.completeCurrentTrack()
+        assertEquals("s2", controller.snapshot.value.currentSong?.id)
+        bridge.completeCurrentTrack()
+        assertFalse(controller.snapshot.value.isPlaying)
+
+        // ALL wraps from last back to first
+        controller.cycleRepeatMode()
+        assertEquals(RepeatMode.ALL, controller.snapshot.value.repeatMode)
+        controller.playSong(q[1], queue = q)
+        bridge.completeCurrentTrack()
+        assertEquals("s1", controller.snapshot.value.currentSong?.id)
+
+        // ONE replays the same song
+        controller.cycleRepeatMode()
+        assertEquals(RepeatMode.ONE, controller.snapshot.value.repeatMode)
+        bridge.completeCurrentTrack()
+        assertEquals("s1", controller.snapshot.value.currentSong?.id)
+        scope.cancel()
+    }
+
+    @Test
+    fun `queue mutations insert next append and remove cleanly`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, _, _) = newController(scope = scope)
+        val s1 = song("s1")
+        val s2 = song("s2")
+        val s3 = song("s3")
+        val s4 = song("s4")
+
+        controller.playSong(s1, queue = listOf(s1, s2))
+        controller.playNextInQueue(s3)
+        controller.addToQueue(s4)
+
+        assertEquals(listOf("s1", "s3", "s2", "s4"), controller.snapshot.value.queue.map { it.id })
+
+        controller.removeFromQueue(1)
+        assertEquals(listOf("s1", "s2", "s4"), controller.snapshot.value.queue.map { it.id })
+        assertEquals(0, controller.snapshot.value.currentIndex)
+        scope.cancel()
+    }
+
+    @Test
+    fun `setAudioQuality reloads active track with selected quality`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+        val richSong = song("s1", url = "https://cdn/s1-high.mp3", losslessUrl = "https://cdn/s1.flac")
+
+        controller.playSong(richSong)
+        controller.seekTo(45_000L)
+        controller.setAudioQuality(AudioQuality.LOSSLESS)
+
+        val reloaded = bridge.loadedTracks.last()
+        assertEquals("https://cdn/s1.flac", reloaded.audioUrl)
+        assertEquals(45_000L, reloaded.startPositionMs)
+        scope.cancel()
+    }
+
+    @Test
+    fun `end of song sleep timer stops track completion instead of advancing`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, sleepTimer) = newController(scope = scope)
+        val q = listOf(song("s1"), song("s2"))
+        controller.playSong(q[0], queue = q)
+        sleepTimer.selectPreset(SleepTimerPreset.END_OF_SONG)
+
+        bridge.completeCurrentTrack()
+
+        assertEquals("s1", controller.snapshot.value.currentSong?.id)
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertFalse(sleepTimer.state.value.isActive)
+        scope.cancel()
+    }
+}

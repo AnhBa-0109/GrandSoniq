@@ -85,6 +85,7 @@ internal fun HomeScreen(
     currentSongId: String? = null,
     isPlaying: Boolean = false,
     onPlaySong: ((Song) -> Unit)? = null,
+    onMoreClick: ((Song) -> Unit)? = null,
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {}
@@ -139,7 +140,8 @@ internal fun HomeScreen(
                                         song = song,
                                         current = currentSongId == song.id,
                                         isPlaying = isPlaying,
-                                        onPlaySong = onPlaySong
+                                        onPlaySong = onPlaySong,
+                                        onMoreClick = onMoreClick
                                     )
                                 }
                             }
@@ -233,11 +235,25 @@ private fun HomeSection(title: String, content: LazyListScope.() -> Unit) {
 }
 
 @Composable
-private fun SongTile(song: Song, current: Boolean, isPlaying: Boolean, onPlaySong: ((Song) -> Unit)?) {
+private fun SongTile(
+    song: Song,
+    current: Boolean,
+    isPlaying: Boolean,
+    onPlaySong: ((Song) -> Unit)?,
+    onMoreClick: ((Song) -> Unit)? = null
+) {
     val playing = current && isPlaying
     val titleColor by animateColorAsState(if (current) Accent else Color.White, label = "Song title")
     val playbackDescription = stringResource(if (playing) R.string.home_now_playing else R.string.home_paused)
     val clickModifier = if (onPlaySong != null) Modifier.clickable { onPlaySong(song) } else Modifier
+    val moreModifier = if (onMoreClick != null) {
+        Modifier
+            .clip(CircleShape)
+            .clickable { onMoreClick(song) }
+            .padding(4.dp)
+    } else {
+        Modifier
+    }
 
     Row(
         Modifier.width(310.dp).clip(RoundedCornerShape(10.dp)).background(Panel)
@@ -251,7 +267,9 @@ private fun SongTile(song: Song, current: Boolean, isPlaying: Boolean, onPlaySon
         Box(Modifier.weight(1f)) {
             MediaText(song.title, song.artistName, titleColor)
         }
-        PlaybackIndicator(playing)
+        Box(modifier = moreModifier) {
+            PlaybackIndicator(playing)
+        }
     }
 }
 

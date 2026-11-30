@@ -1,0 +1,389 @@
+package ntu.ntth.grandsoniq.feature.player.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
+import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SongMenuSheet(
+    song: Song,
+    isFavorite: Boolean,
+    onDismiss: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onOpenLyrics: (() -> Unit)? = null,
+    onOpenSleepTimer: (() -> Unit)? = null,
+    onOpenArtist: (() -> Unit)? = null,
+    onOpenAlbum: (() -> Unit)? = null,
+    onShare: () -> Unit,
+    onShowSongInfo: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = GrandSoniqPanel,
+        contentColor = GrandSoniqTextPrimary
+    ) {
+        SongMenuSheetContent(
+            song = song,
+            isFavorite = isFavorite,
+            onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = onAddToPlaylist,
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onOpenLyrics = onOpenLyrics,
+            onOpenSleepTimer = onOpenSleepTimer,
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+            onShare = onShare,
+            onShowSongInfo = onShowSongInfo
+        )
+    }
+}
+
+@Composable
+internal fun SongMenuSheetContent(
+    song: Song,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onShare: () -> Unit,
+    onShowSongInfo: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenLyrics: (() -> Unit)? = null,
+    onOpenSleepTimer: (() -> Unit)? = null,
+    onOpenArtist: (() -> Unit)? = null,
+    onOpenAlbum: (() -> Unit)? = null
+) {
+    Column(modifier = modifier.padding(bottom = 24.dp)) {
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = song.title,
+                    color = GrandSoniqTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            supportingContent = {
+                Text(
+                    text = song.artistName.ifBlank { "Nghệ sĩ" },
+                    color = GrandSoniqTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingContent = {
+                GrandSoniqArtwork(
+                    url = song.coverUrl,
+                    modifier = Modifier.size(50.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    fallbackIcon = Icons.Rounded.MusicNote
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
+        )
+
+        HorizontalDivider(color = GrandSoniqDivider, modifier = Modifier.padding(vertical = 4.dp))
+
+        SongMenuActionItem(
+            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            label = if (isFavorite) "Bỏ khỏi bài hát yêu thích" else "Thêm vào bài hát yêu thích",
+            tint = if (isFavorite) GrandSoniqAccent else GrandSoniqTextPrimary,
+            onClick = onToggleFavorite
+        )
+        SongMenuActionItem(
+            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+            label = "Thêm vào playlist",
+            onClick = onAddToPlaylist
+        )
+        SongMenuActionItem(
+            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+            label = "Phát tiếp theo",
+            onClick = onPlayNext
+        )
+        SongMenuActionItem(
+            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            label = "Thêm vào danh sách chờ",
+            onClick = onAddToQueue
+        )
+        if (onOpenLyrics != null) {
+            SongMenuActionItem(
+                icon = Icons.Rounded.Lyrics,
+                label = "Xem lời bài hát",
+                onClick = onOpenLyrics
+            )
+        }
+        if (onOpenSleepTimer != null) {
+            SongMenuActionItem(
+                icon = Icons.Outlined.Bedtime,
+                label = "Hẹn giờ tắt nhạc & Chất lượng",
+                onClick = onOpenSleepTimer
+            )
+        }
+        if (onOpenArtist != null && song.artistId.isNotBlank()) {
+            SongMenuActionItem(
+                icon = Icons.Rounded.Person,
+                label = "Xem hồ sơ nghệ sĩ (${song.artistName})",
+                onClick = onOpenArtist
+            )
+        }
+        if (onOpenAlbum != null && song.albumId.isNotBlank()) {
+            SongMenuActionItem(
+                icon = Icons.Rounded.Album,
+                label = "Xem album",
+                onClick = onOpenAlbum
+            )
+        }
+        SongMenuActionItem(
+            icon = Icons.Rounded.Share,
+            label = "Chia sẻ bài hát",
+            onClick = onShare
+        )
+        SongMenuActionItem(
+            icon = Icons.Outlined.Info,
+            label = "Thông tin bài hát",
+            onClick = onShowSongInfo
+        )
+    }
+}
+
+@Composable
+private fun SongMenuActionItem(
+    icon: ImageVector,
+    label: String,
+    tint: Color = GrandSoniqTextPrimary,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = label,
+            color = GrandSoniqTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+fun AddToPlaylistDialog(
+    song: Song,
+    playlists: List<Playlist>,
+    isLoading: Boolean,
+    onSelectPlaylist: (Playlist) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GrandSoniqPanel,
+        titleContentColor = GrandSoniqTextPrimary,
+        textContentColor = GrandSoniqTextPrimary,
+        title = {
+            Text(
+                text = "Thêm vào playlist",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            when {
+                isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = GrandSoniqAccent)
+                    }
+                }
+                playlists.isEmpty() -> {
+                    Text(
+                        text = "Bạn chưa có playlist nào có thể chỉnh sửa. Hãy tạo playlist mới trong mục Thư viện.",
+                        color = GrandSoniqTextMuted,
+                        fontSize = 14.sp
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            val alreadyInside = song.id in playlist.songIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectPlaylist(playlist) }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = playlist.name,
+                                        color = GrandSoniqTextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${playlist.songIds.size} bài hát",
+                                        color = GrandSoniqTextMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (alreadyInside) {
+                                    Text(
+                                        text = "Đã có",
+                                        color = GrandSoniqAccent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+fun SongInfoDialog(
+    song: Song,
+    currentQuality: AudioQuality,
+    onDismiss: () -> Unit
+) {
+    val availableQualities = song.availableAudioQualities().joinToString(" · ") { it.label }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GrandSoniqPanel,
+        titleContentColor = GrandSoniqTextPrimary,
+        textContentColor = GrandSoniqTextMuted,
+        title = {
+            Text(
+                text = "Thông tin bài hát",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoRow("Tên bài hát", song.title)
+                InfoRow("Nghệ sĩ", song.artistName.ifBlank { "Đang cập nhật" })
+                if (song.genre.isNotBlank()) InfoRow("Thể loại", song.genre)
+                if (song.mood.isNotBlank()) InfoRow("Tâm trạng", song.mood)
+                InfoRow("Thời lượng", DateTimeUtils.formatTrackDuration(song.duration))
+                InfoRow("Lượt nghe", song.playCount.toString())
+                InfoRow("Đang phát chất lượng", currentQuality.label)
+                InfoRow("Chất lượng khả dụng", availableQualities)
+                if (song.isPremium) InfoRow("Gói", "GrandSoniq Premium")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, color = GrandSoniqTextMuted, fontSize = 13.sp)
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            color = GrandSoniqTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}

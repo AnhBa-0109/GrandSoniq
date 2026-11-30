@@ -1,16 +1,27 @@
 package ntu.ntth.grandsoniq.navigation
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -19,6 +30,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
@@ -30,7 +42,14 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
 import ntu.ntth.grandsoniq.feature.library.ui.PlaylistDetailScreen
+import ntu.ntth.grandsoniq.feature.media.ui.KaraokeLyricsRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
+import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
+import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
+import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
+import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
+import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 
 private val AvailableTabs = setOf(MainTab.Home, MainTab.Discover, MainTab.Library)
 
@@ -38,12 +57,49 @@ private val AvailableTabs = setOf(MainTab.Home, MainTab.Discover, MainTab.Librar
 internal fun GrandSoniqNavHost(
     home: HomeViewModel,
     discover: () -> DiscoverViewModel,
-    playbackController: PlaybackController
+    playbackController: PlaybackController,
+    openPlayerTrigger: Int = 0,
+    playerViewModel: PlayerViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
+    val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
+    var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
+    var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
+
+    val isFullScreenPlayerRoute =
+        currentRoute == AppDestination.Player.route || currentRoute == AppDestination.Lyrics.route
+
+    LaunchedEffect(openPlayerTrigger) {
+        if (openPlayerTrigger > 0 && currentRoute != AppDestination.Player.route) {
+            navController.navigate(AppDestination.Player.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    LaunchedEffect(playerViewModel, isFullScreenPlayerRoute) {
+        if (!isFullScreenPlayerRoute) {
+            playerViewModel.events.collect { event ->
+                when (event) {
+                    is PlayerUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                    is PlayerUiEvent.ShareSong -> {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, event.shareText)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Chia sẻ bài hát"))
+                    }
+                }
+            }
+        }
+    }
 
     val selectedTab = when {
         currentRoute == AppDestination.Home.route -> MainTab.Home
@@ -73,7 +129,14 @@ internal fun GrandSoniqNavHost(
                         currentSongId = playbackSnapshot.currentSong?.id,
                         isPlaying = playbackSnapshot.isPlaying,
                         onPlaySong = { song ->
-                            playbackController.playSong(song, home.state.songs)
+                            playerViewModel.playQueue(
+                                songs = home.state.songs,
+                                startSong = song,
+                                sourceTitle = "Trang chủ"
+                            )
+                        },
+                        onMoreClick = { song ->
+                            selectedHomeSongForSheet = song
                         },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
@@ -164,38 +227,148 @@ internal fun GrandSoniqNavHost(
                         }
                     )
                 }
+
+                composable(AppDestination.Player.route) {
+                    PlayerRoute(
+                        viewModel = playerViewModel,
+                        onCollapse = { navController.popBackStack() },
+                        onOpenLyrics = {
+                            navController.navigate(AppDestination.Lyrics.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onNavigateArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onNavigateAlbum = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        }
+                    )
+                }
+
+                composable(AppDestination.Lyrics.route) {
+                    KaraokeLyricsRoute(
+                        viewModel = playerViewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
+            if (!isFullScreenPlayerRoute) {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                )
             }
         }
 
-        playbackSnapshot.currentSong?.let { activeSong ->
-            MiniPlayerBar(
-                song = activeSong,
-                isPlaying = playbackSnapshot.isPlaying,
-                progress = playbackSnapshot.progress,
-                onTogglePlayPause = playbackController::togglePlayPause,
-                onNext = playbackController::skipNext,
-                onClick = playbackController::togglePlayPause
+        if (!isFullScreenPlayerRoute) {
+            playbackSnapshot.currentSong?.let { activeSong ->
+                MiniPlayerBar(
+                    song = activeSong,
+                    isPlaying = playbackSnapshot.isPlaying,
+                    progress = playbackSnapshot.progress,
+                    onTogglePlayPause = playbackController::togglePlayPause,
+                    onNext = playbackController::skipNext,
+                    onClick = {
+                        navController.navigate(AppDestination.Player.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+
+            GrandSoniqBottomBar(
+                selectedTab = selectedTab,
+                enabledTabs = AvailableTabs,
+                onTabSelected = { tab ->
+                    val targetRoute = when (tab) {
+                        MainTab.Home -> AppDestination.Home.route
+                        MainTab.Discover -> AppDestination.Discover.route
+                        MainTab.Library -> AppDestination.Library.route
+                        MainTab.Friends -> return@GrandSoniqBottomBar
+                    }
+                    navController.navigate(targetRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
             )
         }
+    }
 
-        GrandSoniqBottomBar(
-            selectedTab = selectedTab,
-            enabledTabs = AvailableTabs,
-            onTabSelected = { tab ->
-                val targetRoute = when (tab) {
-                    MainTab.Home -> AppDestination.Home.route
-                    MainTab.Discover -> AppDestination.Discover.route
-                    MainTab.Library -> AppDestination.Library.route
-                    MainTab.Friends -> return@GrandSoniqBottomBar
+    selectedHomeSongForSheet?.let { sheetSong ->
+        SongMenuSheet(
+            song = sheetSong,
+            isFavorite = sheetSong.id in playerUiState.favoriteSongIds,
+            onDismiss = { selectedHomeSongForSheet = null },
+            onToggleFavorite = {
+                playerViewModel.toggleFavorite(sheetSong)
+                selectedHomeSongForSheet = null
+            },
+            onAddToPlaylist = {
+                selectedHomeSongForSheet = null
+                playerViewModel.loadUserPlaylists()
+                songForPlaylistDialog = sheetSong
+            },
+            onPlayNext = {
+                playerViewModel.playNextInQueue(sheetSong)
+                selectedHomeSongForSheet = null
+            },
+            onAddToQueue = {
+                playerViewModel.addToQueue(sheetSong)
+                selectedHomeSongForSheet = null
+            },
+            onOpenArtist = if (sheetSong.artistId.isNotBlank()) {
+                {
+                    selectedHomeSongForSheet = null
+                    navController.navigate(AppDestination.ArtistDetail.createRoute(sheetSong.artistId))
                 }
-                navController.navigate(targetRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
+            } else {
+                null
+            },
+            onOpenAlbum = if (sheetSong.albumId.isNotBlank()) {
+                {
+                    selectedHomeSongForSheet = null
+                    navController.navigate(AppDestination.AlbumDetail.createRoute(sheetSong.albumId))
                 }
+            } else {
+                null
+            },
+            onShare = {
+                selectedHomeSongForSheet = null
+                playerViewModel.shareSong(sheetSong)
+            },
+            onShowSongInfo = {
+                selectedHomeSongForSheet = null
+                songForInfoDialog = sheetSong
             }
+        )
+    }
+
+    songForPlaylistDialog?.let { dialogSong ->
+        AddToPlaylistDialog(
+            song = dialogSong,
+            playlists = playerUiState.userPlaylists,
+            isLoading = playerUiState.isLoadingPlaylists,
+            onSelectPlaylist = { playlist ->
+                playerViewModel.addSongToPlaylist(playlist, dialogSong)
+                songForPlaylistDialog = null
+            },
+            onDismiss = { songForPlaylistDialog = null }
+        )
+    }
+
+    songForInfoDialog?.let { infoSong ->
+        SongInfoDialog(
+            song = infoSong,
+            currentQuality = playerUiState.audioQuality,
+            onDismiss = { songForInfoDialog = null }
         )
     }
 }

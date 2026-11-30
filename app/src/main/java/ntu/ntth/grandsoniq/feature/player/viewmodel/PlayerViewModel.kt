@@ -1,3 +1,334 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
-// ViewModel điều phối phát nhạc, equalizer, crossfade, hẹn giờ tắt và chất lượng âm thanh.
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
+import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
+import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.media.data.LyricLine
+import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
+import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import javax.inject.Inject
+
+/**
+ * ViewModel trung tâm cho Luồng 4 (Đang phát, Lời bài hát karaoke, Menu bài hát, Hẹn giờ & Hàng đợi).
+ * Tuân thủ UDF: không tham chiếu Context, View hay ExoPlayer trực tiếp.
+ */
+@HiltViewModel
+class PlayerViewModel @Inject constructor(
+    private val playbackController: PlaybackController,
+    private val playerRepository: PlayerRepository,
+    private val lyricsRepository: LyricsRepository,
+    private val sleepTimerManager: SleepTimerManager
+) : ViewModel() {
+
+    private data class ParsedLyricsCache(
+        val songId: String = "",
+        val rawLyrics: String = "",
+        val lines: List<LyricLine> = emptyList(),
+        val hasSyncedLyrics: Boolean = false
+    )
+
+    private val localFavoriteOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val userPlaylistsState = MutableStateFlow<List<Playlist>>(emptyList())
+    private val isLoadingPlaylistsState = MutableStateFlow(false)
+    private val parsedLyricsState = MutableStateFlow(ParsedLyricsCache())
+
+    private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
+    val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
+
+    private val remoteFavoriteIdsFlow = playerRepository.observeFavoriteSongIds()
+        .catch { emit(emptySet()) }
+
+    private val effectiveFavoriteIdsFlow = combine(
+        remoteFavoriteIdsFlow,
+        localFavoriteOverrides
+    ) { remoteIds, overrides ->
+        val merged = remoteIds.toMutableSet()
+        overrides.forEach { (songId, isFav) ->
+            if (isFav) merged += songId else merged -= songId
+        }
+        merged.toSet()
+    }
+
+    val uiState: StateFlow<PlayerUiState> = combine(
+        playbackController.snapshot,
+        sleepTimerManager.state,
+        effectiveFavoriteIdsFlow,
+        parsedLyricsState,
+        combine(userPlaylistsState, isLoadingPlaylistsState) { playlists, loading ->
+            playlists to loading
+        }
+    ) { snapshot, sleepTimer, favoriteIds, lyricsCache, (playlists, loadingPlaylists) ->
+        val currentSong = snapshot.currentSong
+        val lines = if (currentSong != null && lyricsCache.songId == currentSong.id) {
+            lyricsCache.lines
+        } else {
+            emptyList()
+        }
+        val hasSynced = if (currentSong != null && lyricsCache.songId == currentSong.id) {
+            lyricsCache.hasSyncedLyrics
+        } else {
+            false
+        }
+        val activeLyricIndex = if (lines.isNotEmpty() && hasSynced) {
+            lyricsRepository.findActiveLineIndex(lines, snapshot.currentPositionMs)
+        } else {
+            -1
+        }
+        PlayerUiState(
+            currentSong = currentSong,
+            queue = snapshot.queue,
+            currentIndex = snapshot.currentIndex,
+            isPlaying = snapshot.isPlaying,
+            isBuffering = snapshot.isBuffering,
+            isShuffle = snapshot.isShuffle,
+            repeatMode = snapshot.repeatMode,
+            currentPositionMs = snapshot.currentPositionMs,
+            durationMs = snapshot.durationMs,
+            progress = snapshot.progress,
+            sourceTitle = snapshot.sourceTitle,
+            audioQuality = snapshot.audioQuality,
+            isFavorite = currentSong != null && currentSong.id in favoriteIds,
+            favoriteSongIds = favoriteIds,
+            sleepTimer = sleepTimer,
+            lyrics = lines,
+            hasSyncedLyrics = hasSynced,
+            activeLyricIndex = activeLyricIndex,
+            userPlaylists = playlists,
+            isLoadingPlaylists = loadingPlaylists,
+            errorMessage = snapshot.errorMessage
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = PlayerUiState()
+    )
+
+    init {
+        observeCurrentSongChanges()
+    }
+
+    private fun observeCurrentSongChanges() {
+        viewModelScope.launch {
+            playbackController.snapshot
+                .map { it.currentSong }
+                .distinctUntilChangedBy { song -> song?.id to song?.lyrics }
+                .collect { song ->
+                    if (song == null) {
+                        parsedLyricsState.value = ParsedLyricsCache()
+                        return@collect
+                    }
+                    val parsedLines = lyricsRepository.parseLyrics(song.lyrics)
+                    parsedLyricsState.value = ParsedLyricsCache(
+                        songId = song.id,
+                        rawLyrics = song.lyrics,
+                        lines = parsedLines,
+                        hasSyncedLyrics = lyricsRepository.isSyncedLyrics(parsedLines)
+                    )
+                }
+        }
+
+        viewModelScope.launch {
+            playbackController.snapshot
+                .map { it.currentSong?.id }
+                .distinctUntilChanged()
+                .filterNotNull()
+                .collect { songId ->
+                    playerRepository.incrementPlayCount(songId)
+                    playerRepository.recordRecentSong(songId)
+                }
+        }
+    }
+
+    fun playSong(
+        song: Song,
+        queue: List<Song> = listOf(song),
+        sourceTitle: String = ""
+    ) {
+        playbackController.playSong(song = song, queue = queue, sourceTitle = sourceTitle)
+    }
+
+    fun playQueue(
+        songs: List<Song>,
+        startSong: Song? = null,
+        sourceTitle: String = ""
+    ) {
+        if (songs.isEmpty()) return
+        val targetSong = startSong ?: songs.first()
+        playbackController.playSong(song = targetSong, queue = songs, sourceTitle = sourceTitle)
+    }
+
+    fun togglePlayPause() {
+        playbackController.togglePlayPause()
+    }
+
+    fun seekTo(positionMs: Long) {
+        playbackController.seekTo(positionMs)
+    }
+
+    fun skipNext() {
+        playbackController.skipNext()
+    }
+
+    fun skipPrevious() {
+        playbackController.skipPrevious()
+    }
+
+    fun toggleShuffle() {
+        playbackController.toggleShuffle()
+    }
+
+    fun cycleRepeatMode() {
+        playbackController.cycleRepeatMode()
+    }
+
+    fun setAudioQuality(quality: AudioQuality) {
+        playbackController.setAudioQuality(quality)
+        _events.tryEmit(PlayerUiEvent.ShowMessage("Chất lượng âm thanh: ${quality.label}"))
+    }
+
+    fun selectSleepTimerPreset(preset: SleepTimerPreset) {
+        sleepTimerManager.selectPreset(preset)
+        val message = when (preset) {
+            SleepTimerPreset.OFF -> "Đã tắt hẹn giờ tắt nhạc"
+            SleepTimerPreset.END_OF_SONG -> "Sẽ dừng phát sau khi hết bài hiện tại"
+            else -> "Đã hẹn giờ tắt nhạc sau ${preset.label}"
+        }
+        _events.tryEmit(PlayerUiEvent.ShowMessage(message))
+    }
+
+    fun toggleFavorite(targetSong: Song? = null) {
+        val song = targetSong ?: uiState.value.currentSong ?: return
+        val currentlyFavorite = song.id in uiState.value.favoriteSongIds
+        val optimisticNext = !currentlyFavorite
+
+        localFavoriteOverrides.update { it + (song.id to optimisticNext) }
+
+        viewModelScope.launch {
+            playerRepository.toggleFavoriteSong(song.id)
+                .onSuccess { confirmed ->
+                    localFavoriteOverrides.update { it - song.id }
+                    val msg = if (confirmed) {
+                        "Đã thêm \"${song.title}\" vào Yêu thích"
+                    } else {
+                        "Đã xóa \"${song.title}\" khỏi Yêu thích"
+                    }
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(msg))
+                }
+                .onFailure {
+                    // Giữ trải nghiệm mượt nếu thiết bị offline / chưa mở quyền ghi Firestore, vẫn báo nhẹ cho user
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            if (optimisticNext) "Đã đánh dấu yêu thích trên thiết bị"
+                            else "Đã bỏ yêu thích trên thiết bị"
+                        )
+                    )
+                }
+        }
+    }
+
+    fun addToQueue(song: Song) {
+        playbackController.addToQueue(song)
+        _events.tryEmit(PlayerUiEvent.ShowMessage("Đã thêm \"${song.title}\" vào hàng đợi"))
+    }
+
+    fun playNextInQueue(song: Song) {
+        playbackController.playNextInQueue(song)
+        _events.tryEmit(PlayerUiEvent.ShowMessage("Sẽ phát tiếp theo: \"${song.title}\""))
+    }
+
+    fun removeFromQueue(index: Int) {
+        playbackController.removeFromQueue(index)
+    }
+
+    fun playQueueAt(index: Int) {
+        playbackController.playQueueAt(index)
+    }
+
+    fun loadUserPlaylists() {
+        viewModelScope.launch {
+            isLoadingPlaylistsState.value = true
+            playerRepository.loadEditablePlaylists()
+                .onSuccess { playlists ->
+                    userPlaylistsState.value = playlists
+                }
+                .onFailure { error ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            error.message ?: "Không thể tải danh sách playlist"
+                        )
+                    )
+                }
+            isLoadingPlaylistsState.value = false
+        }
+    }
+
+    fun addSongToPlaylist(playlist: Playlist, song: Song) {
+        viewModelScope.launch {
+            playerRepository.addSongToPlaylist(playlist.id, song.id)
+                .onSuccess { added ->
+                    val message = if (added) {
+                        "Đã thêm \"${song.title}\" vào playlist \"${playlist.name}\""
+                    } else {
+                        "\"${song.title}\" đã có trong \"${playlist.name}\""
+                    }
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(message))
+                }
+                .onFailure { error ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            error.message ?: "Không thể thêm vào playlist"
+                        )
+                    )
+                }
+        }
+    }
+
+    fun shareSong(song: Song? = null) {
+        val target = song ?: uiState.value.currentSong ?: return
+        val shareText = "Nghe \"${target.title}\" - ${target.artistName} trên GrandSoniq!"
+        _events.tryEmit(PlayerUiEvent.ShareSong(shareText))
+    }
+
+    fun refreshCurrentSongDetails(songId: String) {
+        viewModelScope.launch {
+            playerRepository.getSongById(songId).onSuccess { freshSong ->
+                if (freshSong.lyrics.isNotBlank()) {
+                    val parsed = lyricsRepository.parseLyrics(freshSong.lyrics)
+                    if (uiState.value.currentSong?.id == freshSong.id) {
+                        parsedLyricsState.value = ParsedLyricsCache(
+                            songId = freshSong.id,
+                            rawLyrics = freshSong.lyrics,
+                            lines = parsed,
+                            hasSyncedLyrics = lyricsRepository.isSyncedLyrics(parsed)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearError() {
+        playbackController.clearError()
+    }
+}
