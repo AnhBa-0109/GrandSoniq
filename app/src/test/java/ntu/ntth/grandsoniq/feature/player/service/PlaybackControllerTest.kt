@@ -229,4 +229,23 @@ class PlaybackControllerTest {
         assertFalse(sleepTimer.state.value.isActive)
         scope.cancel()
     }
+
+    @Test
+    fun `seekTo ignores immediate stale pre-seek ticks until player reaches target`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+        controller.playSong(song("s1"))
+
+        controller.seekTo(120_000L)
+        assertEquals(120_000L, controller.snapshot.value.currentPositionMs)
+
+        // Simulated stale tick emitted right before ExoPlayer finishes async seek
+        bridge.listener?.onPositionTick(currentPositionMs = 2_500L, durationMs = 200_000L)
+        assertEquals(120_000L, controller.snapshot.value.currentPositionMs)
+
+        // Tick once player settles near the target position
+        bridge.listener?.onPositionTick(currentPositionMs = 120_400L, durationMs = 200_000L)
+        assertEquals(120_400L, controller.snapshot.value.currentPositionMs)
+        scope.cancel()
+    }
 }
