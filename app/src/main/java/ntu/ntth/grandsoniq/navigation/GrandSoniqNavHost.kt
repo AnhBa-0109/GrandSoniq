@@ -50,8 +50,9 @@ import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 
-private val AvailableTabs = setOf(MainTab.Home, MainTab.Discover, MainTab.Library)
+private val AvailableTabs = MainTab.entries.toSet()
 
 @Composable
 internal fun GrandSoniqNavHost(
@@ -68,6 +69,7 @@ internal fun GrandSoniqNavHost(
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var socialConversationVisible by remember { mutableStateOf(false) }
 
     var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
@@ -183,6 +185,10 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
+                composable(AppDestination.Friends.route) {
+                    FriendsScreen(onConversationVisibilityChanged = { socialConversationVisible = it })
+                }
+
                 composable(
                     route = AppDestination.PlaylistDetail.route,
                     arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
@@ -264,7 +270,7 @@ internal fun GrandSoniqNavHost(
             }
         }
 
-        if (!isFullScreenPlayerRoute) {
+        if (!isFullScreenPlayerRoute && !(currentRoute == AppDestination.Friends.route && socialConversationVisible)) {
             playbackSnapshot.currentSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,
@@ -288,7 +294,7 @@ internal fun GrandSoniqNavHost(
                         MainTab.Home -> AppDestination.Home.route
                         MainTab.Discover -> AppDestination.Discover.route
                         MainTab.Library -> AppDestination.Library.route
-                        MainTab.Friends -> return@GrandSoniqBottomBar
+                        MainTab.Friends -> AppDestination.Friends.route
                     }
                     navController.navigate(targetRoute) {
                         popUpTo(navController.graph.findStartDestination().id) {
