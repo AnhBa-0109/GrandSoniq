@@ -1,3 +1,1007 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
-// View (Composable) màn hình đăng nhập / đăng ký (Email, Google, Apple).
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthMode
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthUiEvent
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthUiState
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+
+private val AuthFieldContainerColor = Color(0xFF171B18)
+private val AuthButtonShape = RoundedCornerShape(12.dp)
+private val AuthFieldShape = RoundedCornerShape(12.dp)
+
+@Composable
+fun AuthRoute(
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onAuthSuccess: (displayName: String, email: String) -> Unit = { _, _ -> },
+    viewModel: AuthViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is AuthUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is AuthUiEvent.AuthSuccess -> onAuthSuccess(event.displayName, event.email)
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = GrandSoniqBackground,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { innerPadding ->
+        AuthScreenContent(
+            state = state,
+            modifier = Modifier.padding(innerPadding),
+            onBackFromLogin = onBack,
+            onSwitchMode = viewModel::switchMode,
+            onDisplayNameChanged = viewModel::onDisplayNameChanged,
+            onEmailChanged = viewModel::onEmailChanged,
+            onPasswordChanged = viewModel::onPasswordChanged,
+            onConfirmPasswordChanged = viewModel::onConfirmPasswordChanged,
+            onTogglePasswordVisibility = viewModel::togglePasswordVisibility,
+            onToggleConfirmPasswordVisibility = viewModel::toggleConfirmPasswordVisibility,
+            onForgotPasswordClick = viewModel::openForgotPasswordDialog,
+            onSubmitLogin = viewModel::submitLogin,
+            onSubmitRegister = viewModel::submitRegister,
+            onGoogleClick = { viewModel.continueWithSocial("Google") },
+            onFacebookClick = { viewModel.continueWithSocial("Facebook") }
+        )
+    }
+
+    if (state.showForgotPasswordDialog) {
+        ForgotPasswordDemoDialog(
+            email = state.resetPasswordEmail,
+            onEmailChanged = viewModel::onResetEmailChanged,
+            onDismiss = viewModel::dismissForgotPasswordDialog,
+            onConfirm = viewModel::submitForgotPassword
+        )
+    }
+}
+
+/**
+ * Giao diện không trạng thái (stateless) cho cả màn hình Đăng nhập và Đăng ký.
+ */
+@Composable
+fun AuthScreenContent(
+    state: AuthUiState,
+    modifier: Modifier = Modifier,
+    onBackFromLogin: (() -> Unit)? = null,
+    onSwitchMode: (AuthMode) -> Unit,
+    onDisplayNameChanged: (String) -> Unit,
+    onEmailChanged: (String) -> Unit,
+    onPasswordChanged: (String) -> Unit,
+    onConfirmPasswordChanged: (String) -> Unit,
+    onTogglePasswordVisibility: () -> Unit,
+    onToggleConfirmPasswordVisibility: () -> Unit,
+    onForgotPasswordClick: () -> Unit,
+    onSubmitLogin: () -> Unit,
+    onSubmitRegister: () -> Unit,
+    onGoogleClick: () -> Unit,
+    onFacebookClick: () -> Unit
+) {
+    AnimatedContent(
+        targetState = state.mode,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "auth_mode_transition",
+        modifier = modifier
+            .fillMaxSize()
+            .background(GrandSoniqBackground)
+    ) { mode ->
+        when (mode) {
+            AuthMode.LOGIN -> LoginScreenContent(
+                email = state.email,
+                password = state.password,
+                isPasswordVisible = state.isPasswordVisible,
+                errorMessage = state.errorMessage,
+                onBack = onBackFromLogin,
+                onEmailChanged = onEmailChanged,
+                onPasswordChanged = onPasswordChanged,
+                onTogglePasswordVisibility = onTogglePasswordVisibility,
+                onForgotPasswordClick = onForgotPasswordClick,
+                onLoginClick = onSubmitLogin,
+                onGoogleClick = onGoogleClick,
+                onFacebookClick = onFacebookClick,
+                onSwitchToRegister = { onSwitchMode(AuthMode.REGISTER) }
+            )
+
+            AuthMode.REGISTER -> RegisterScreenContent(
+                displayName = state.displayName,
+                email = state.email,
+                password = state.password,
+                confirmPassword = state.confirmPassword,
+                isPasswordVisible = state.isPasswordVisible,
+                isConfirmPasswordVisible = state.isConfirmPasswordVisible,
+                errorMessage = state.errorMessage,
+                onBack = { onSwitchMode(AuthMode.LOGIN) },
+                onDisplayNameChanged = onDisplayNameChanged,
+                onEmailChanged = onEmailChanged,
+                onPasswordChanged = onPasswordChanged,
+                onConfirmPasswordChanged = onConfirmPasswordChanged,
+                onTogglePasswordVisibility = onTogglePasswordVisibility,
+                onToggleConfirmPasswordVisibility = onToggleConfirmPasswordVisibility,
+                onCreateAccountClick = onSubmitRegister,
+                onGoogleClick = onGoogleClick,
+                onFacebookClick = onFacebookClick,
+                onSwitchToLogin = { onSwitchMode(AuthMode.LOGIN) }
+            )
+        }
+    }
+}
+
+@Composable
+fun LoginScreenContent(
+    email: String,
+    password: String,
+    isPasswordVisible: Boolean,
+    errorMessage: String? = null,
+    onBack: (() -> Unit)? = null,
+    onEmailChanged: (String) -> Unit,
+    onPasswordChanged: (String) -> Unit,
+    onTogglePasswordVisibility: () -> Unit,
+    onForgotPasswordClick: () -> Unit,
+    onLoginClick: () -> Unit,
+    onGoogleClick: () -> Unit,
+    onFacebookClick: () -> Unit,
+    onSwitchToRegister: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AuthPageContainer(
+        footerPromptText = "Chưa có tài khoản?",
+        footerActionText = "Đăng ký",
+        onFooterActionClick = onSwitchToRegister,
+        modifier = modifier
+    ) {
+        if (onBack != null) {
+            AuthTopBackButton(onBack = onBack)
+        } else {
+            Spacer(Modifier.height(28.dp))
+        }
+
+        AuthBrandHeader()
+
+        Spacer(Modifier.height(24.dp))
+
+        Text(
+            text = "Đăng nhập",
+            color = GrandSoniqTextPrimary,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        AuthLabeledTextField(
+            label = "Email",
+            value = email,
+            onValueChange = onEmailChanged,
+            placeholder = "ban@example.com",
+            keyboardType = KeyboardType.Email,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        AuthLabeledTextField(
+            label = "Mật khẩu",
+            value = password,
+            onValueChange = onPasswordChanged,
+            placeholder = "Nhập mật khẩu",
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Done,
+            isPasswordField = true,
+            isPasswordVisible = isPasswordVisible,
+            onTogglePasswordVisibility = onTogglePasswordVisibility,
+            onImeDone = onLoginClick
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Quên mật khẩu?",
+                color = GrandSoniqAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onForgotPasswordClick)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = errorMessage,
+                color = GrandSoniqError,
+                fontSize = 13.sp
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        AuthPrimaryButton(
+            text = "Đăng nhập",
+            onClick = onLoginClick
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        AuthOrDivider()
+
+        Spacer(Modifier.height(20.dp))
+
+        SocialAuthButton(
+            text = "Tiếp tục với Google",
+            onClick = onGoogleClick,
+            leadingIcon = { GoogleBrandIcon(modifier = Modifier.size(20.dp)) }
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        SocialAuthButton(
+            text = "Tiếp tục với Facebook",
+            onClick = onFacebookClick,
+            leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
+        )
+    }
+}
+
+@Composable
+fun RegisterScreenContent(
+    displayName: String,
+    email: String,
+    password: String,
+    confirmPassword: String,
+    isPasswordVisible: Boolean,
+    isConfirmPasswordVisible: Boolean,
+    errorMessage: String? = null,
+    onBack: () -> Unit,
+    onDisplayNameChanged: (String) -> Unit,
+    onEmailChanged: (String) -> Unit,
+    onPasswordChanged: (String) -> Unit,
+    onConfirmPasswordChanged: (String) -> Unit,
+    onTogglePasswordVisibility: () -> Unit,
+    onToggleConfirmPasswordVisibility: () -> Unit,
+    onCreateAccountClick: () -> Unit,
+    onGoogleClick: () -> Unit,
+    onFacebookClick: () -> Unit,
+    onSwitchToLogin: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AuthPageContainer(
+        footerPromptText = "Đã có tài khoản?",
+        footerActionText = "Đăng nhập",
+        onFooterActionClick = onSwitchToLogin,
+        modifier = modifier
+    ) {
+        AuthTopBackButton(onBack = onBack)
+
+        AuthBrandHeader()
+
+        Spacer(Modifier.height(18.dp))
+
+        Text(
+            text = "Đăng ký",
+            color = GrandSoniqTextPrimary,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        AuthLabeledTextField(
+            label = "Tên hiển thị",
+            value = displayName,
+            onValueChange = onDisplayNameChanged,
+            placeholder = "Nhập tên hiển thị",
+            keyboardType = KeyboardType.Text,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        AuthLabeledTextField(
+            label = "Email",
+            value = email,
+            onValueChange = onEmailChanged,
+            placeholder = "ban@example.com",
+            keyboardType = KeyboardType.Email,
+            imeAction = ImeAction.Next
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        AuthLabeledTextField(
+            label = "Mật khẩu",
+            value = password,
+            onValueChange = onPasswordChanged,
+            placeholder = "Tạo mật khẩu",
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Next,
+            isPasswordField = true,
+            isPasswordVisible = isPasswordVisible,
+            onTogglePasswordVisibility = onTogglePasswordVisibility
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        AuthLabeledTextField(
+            label = "Xác nhận mật khẩu",
+            value = confirmPassword,
+            onValueChange = onConfirmPasswordChanged,
+            placeholder = "Nhập lại mật khẩu",
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Done,
+            isPasswordField = true,
+            isPasswordVisible = isConfirmPasswordVisible,
+            onTogglePasswordVisibility = onToggleConfirmPasswordVisibility,
+            onImeDone = onCreateAccountClick
+        )
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = errorMessage,
+                color = GrandSoniqError,
+                fontSize = 13.sp
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        AuthPrimaryButton(
+            text = "Tạo tài khoản",
+            onClick = onCreateAccountClick
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        AuthOrDivider()
+
+        Spacer(Modifier.height(18.dp))
+
+        SocialAuthButton(
+            text = "Đăng kí với Google",
+            onClick = onGoogleClick,
+            leadingIcon = { GoogleBrandIcon(modifier = Modifier.size(20.dp)) }
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        SocialAuthButton(
+            text = "Đăng kí với Facebook",
+            onClick = onFacebookClick,
+            leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
+        )
+    }
+}
+
+@Composable
+private fun AuthPageContainer(
+    footerPromptText: String,
+    footerActionText: String,
+    onFooterActionClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(GrandSoniqBackground)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(20.dp))
+                AuthFooterSwitch(
+                    promptText = footerPromptText,
+                    actionText = footerActionText,
+                    onActionClick = onFooterActionClick
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthTopBackButton(onBack: () -> Unit) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(36.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Quay lại",
+                tint = GrandSoniqTextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthBrandHeader() {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.logo),
+            contentDescription = "GrandSoniq",
+            modifier = Modifier
+                .size(74.dp)
+                .clip(RoundedCornerShape(18.dp))
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "GrandSoniq",
+            color = GrandSoniqTextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.2.sp
+        )
+    }
+}
+
+@Composable
+private fun AuthLabeledTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    keyboardType: KeyboardType,
+    imeAction: ImeAction,
+    isPasswordField: Boolean = false,
+    isPasswordVisible: Boolean = false,
+    onTogglePasswordVisibility: (() -> Unit)? = null,
+    onImeDone: (() -> Unit)? = null
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            color = GrandSoniqTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = AuthFieldShape,
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    color = GrandSoniqTextMuted.copy(alpha = 0.72f),
+                    fontSize = 14.sp
+                )
+            },
+            visualTransformation = if (isPasswordField && !isPasswordVisible) {
+                PasswordVisualTransformation()
+            } else {
+                VisualTransformation.None
+            },
+            trailingIcon = if (isPasswordField && onTogglePasswordVisibility != null) {
+                {
+                    IconButton(onClick = onTogglePasswordVisibility) {
+                        Icon(
+                            imageVector = if (isPasswordVisible) {
+                                Icons.Outlined.Visibility
+                            } else {
+                                Icons.Outlined.VisibilityOff
+                            },
+                            contentDescription = if (isPasswordVisible) {
+                                "Ẩn mật khẩu"
+                            } else {
+                                "Hiện mật khẩu"
+                            },
+                            tint = GrandSoniqTextMuted
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { onImeDone?.invoke() }
+            ),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = AuthFieldContainerColor,
+                unfocusedContainerColor = AuthFieldContainerColor,
+                focusedBorderColor = GrandSoniqAccent,
+                unfocusedBorderColor = GrandSoniqDivider,
+                focusedTextColor = GrandSoniqTextPrimary,
+                unfocusedTextColor = GrandSoniqTextPrimary,
+                cursorColor = GrandSoniqAccent
+            )
+        )
+    }
+}
+
+@Composable
+private fun AuthPrimaryButton(
+    text: String,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp),
+        shape = AuthButtonShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = GrandSoniqAccent,
+            contentColor = GrandSoniqOnAccent
+        ),
+        contentPadding = PaddingValues(vertical = 12.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun AuthOrDivider() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = GrandSoniqDivider
+        )
+        Text(
+            text = "hoặc",
+            color = GrandSoniqTextMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = GrandSoniqDivider
+        )
+    }
+}
+
+@Composable
+private fun SocialAuthButton(
+    text: String,
+    onClick: () -> Unit,
+    leadingIcon: @Composable () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = AuthButtonShape,
+        border = BorderStroke(1.dp, GrandSoniqDivider),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = AuthFieldContainerColor,
+            contentColor = GrandSoniqTextPrimary
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            leadingIcon()
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = text,
+                color = GrandSoniqTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthFooterSwitch(
+    promptText: String,
+    actionText: String,
+    onActionClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$promptText ",
+            color = GrandSoniqTextMuted,
+            fontSize = 13.sp
+        )
+        Text(
+            text = actionText,
+            color = GrandSoniqAccent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onActionClick)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun GoogleBrandIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.21f
+        val inset = strokeWidth / 2f + 1f
+        val arcTopLeft = Offset(inset, inset)
+        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = -146f,
+            sweepAngle = 104f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = stroke
+        )
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 146f,
+            sweepAngle = 68f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = stroke
+        )
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 42f,
+            sweepAngle = 104f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = stroke
+        )
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -4f,
+            sweepAngle = 48f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = stroke
+        )
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(size.width * 0.50f, size.height * 0.50f),
+            end = Offset(size.width - inset + strokeWidth * 0.12f, size.height * 0.50f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Butt
+        )
+    }
+}
+
+@Composable
+private fun FacebookBrandIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        drawCircle(color = Color(0xFF1877F2))
+
+        val path = Path().apply {
+            moveTo(w * 0.43f, h * 0.99f)
+            lineTo(w * 0.57f, h * 0.99f)
+            lineTo(w * 0.57f, h * 0.57f)
+            lineTo(w * 0.69f, h * 0.57f)
+            lineTo(w * 0.71f, h * 0.44f)
+            lineTo(w * 0.57f, h * 0.44f)
+            lineTo(w * 0.57f, h * 0.36f)
+            cubicTo(
+                w * 0.57f, h * 0.31f,
+                w * 0.60f, h * 0.29f,
+                w * 0.66f, h * 0.29f
+            )
+            lineTo(w * 0.72f, h * 0.29f)
+            lineTo(w * 0.72f, h * 0.18f)
+            lineTo(w * 0.61f, h * 0.18f)
+            cubicTo(
+                w * 0.49f, h * 0.18f,
+                w * 0.43f, h * 0.25f,
+                w * 0.43f, h * 0.35f
+            )
+            lineTo(w * 0.43f, h * 0.44f)
+            lineTo(w * 0.33f, h * 0.44f)
+            lineTo(w * 0.33f, h * 0.57f)
+            lineTo(w * 0.43f, h * 0.57f)
+            close()
+        }
+        drawPath(path = path, color = Color.White)
+    }
+}
+
+@Composable
+private fun ForgotPasswordDemoDialog(
+    email: String,
+    onEmailChanged: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GrandSoniqPanel,
+        titleContentColor = GrandSoniqTextPrimary,
+        textContentColor = GrandSoniqTextMuted,
+        title = {
+            Text(
+                text = "Quên mật khẩu?",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu.",
+                    fontSize = 13.sp
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmailChanged,
+                    singleLine = true,
+                    shape = AuthFieldShape,
+                    placeholder = { Text("ban@example.com") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Done
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = AuthFieldContainerColor,
+                        unfocusedContainerColor = AuthFieldContainerColor,
+                        focusedBorderColor = GrandSoniqAccent,
+                        unfocusedBorderColor = GrandSoniqDivider,
+                        focusedTextColor = GrandSoniqTextPrimary,
+                        unfocusedTextColor = GrandSoniqTextPrimary
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Gửi liên kết", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Hủy", color = GrandSoniqTextMuted)
+            }
+        }
+    )
+}
+
+@Preview(name = "Màn hình Đăng Nhập", showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Composable
+private fun LoginScreenPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        LoginScreenContent(
+            email = "",
+            password = "",
+            isPasswordVisible = false,
+            onEmailChanged = {},
+            onPasswordChanged = {},
+            onTogglePasswordVisibility = {},
+            onForgotPasswordClick = {},
+            onLoginClick = {},
+            onGoogleClick = {},
+            onFacebookClick = {},
+            onSwitchToRegister = {}
+        )
+    }
+}
+
+@Preview(name = "Màn hình Đăng Ký", showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Composable
+private fun RegisterScreenPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        RegisterScreenContent(
+            displayName = "",
+            email = "",
+            password = "",
+            confirmPassword = "",
+            isPasswordVisible = false,
+            isConfirmPasswordVisible = false,
+            onBack = {},
+            onDisplayNameChanged = {},
+            onEmailChanged = {},
+            onPasswordChanged = {},
+            onConfirmPasswordChanged = {},
+            onTogglePasswordVisibility = {},
+            onToggleConfirmPasswordVisibility = {},
+            onCreateAccountClick = {},
+            onGoogleClick = {},
+            onFacebookClick = {},
+            onSwitchToLogin = {}
+        )
+    }
+}
+
+@Preview(
+    name = "Demo Đăng Nhập & Đăng Ký",
+    showBackground = true,
+    backgroundColor = 0xFF1F2220,
+    widthDp = 820,
+    heightDp = 840
+)
+@Composable
+private fun AuthDemoSideBySidePreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF1F2220))
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Màn hình Đăng Nhập",
+                    color = GrandSoniqTextMuted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    LoginScreenContent(
+                        email = "",
+                        password = "",
+                        isPasswordVisible = false,
+                        onEmailChanged = {},
+                        onPasswordChanged = {},
+                        onTogglePasswordVisibility = {},
+                        onForgotPasswordClick = {},
+                        onLoginClick = {},
+                        onGoogleClick = {},
+                        onFacebookClick = {},
+                        onSwitchToRegister = {}
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Màn hình Đăng Ký",
+                    color = GrandSoniqTextMuted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    RegisterScreenContent(
+                        displayName = "",
+                        email = "",
+                        password = "",
+                        confirmPassword = "",
+                        isPasswordVisible = false,
+                        isConfirmPasswordVisible = false,
+                        onBack = {},
+                        onDisplayNameChanged = {},
+                        onEmailChanged = {},
+                        onPasswordChanged = {},
+                        onConfirmPasswordChanged = {},
+                        onTogglePasswordVisibility = {},
+                        onToggleConfirmPasswordVisibility = {},
+                        onCreateAccountClick = {},
+                        onGoogleClick = {},
+                        onFacebookClick = {},
+                        onSwitchToLogin = {}
+                    )
+                }
+            }
+        }
+    }
+}
