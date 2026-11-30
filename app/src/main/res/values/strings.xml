@@ -20,4 +20,13 @@
     <string name="discover_empty">Chưa có bài hát.</string>
     <string name="discover_load_failed">Không tải được danh sách bài hát.</string>
     <string name="discover_retry">Thử lại</string>
+    <string name="widget_description">Điều khiển phát nhạc GrandSoniq trên màn hình chính</string>
+    <string name="widget_artwork_desc">Ảnh bìa bài hát</string>
+    <string name="widget_status_playing">Đang phát</string>
+    <string name="widget_status_paused">Tạm dừng</string>
+    <string name="widget_status_idle">GrandSoniq</string>
+    <string name="widget_subtitle_idle">Chạm để mở trình phát nhạc</string>
+    <string name="widget_prev_desc">Bài trước</string>
+    <string name="widget_play_pause_desc">Phát hoặc tạm dừng</string>
+    <string name="widget_next_desc">Bài tiếp theo</string>
 </resources>

@@ -2,9 +2,17 @@ package ntu.ntth.grandsoniq
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import ntu.ntth.grandsoniq.integration.widget.WidgetSyncManager
+import javax.inject.Inject
 
-/**
- * Lớp Application khởi tạo toàn cục (DI, notification channels, cấu hình ứng dụng).
- */
 @HiltAndroidApp
-class GrandSoniqApp : Application()
+class GrandSoniqApp : Application() {
+
+    @Inject
+    lateinit var widgetSyncManager: WidgetSyncManager
+
+    override fun onCreate() {
+        super.onCreate()
+        widgetSyncManager.startObserving()
+    }
+}
