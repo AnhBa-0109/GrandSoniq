@@ -72,6 +72,7 @@ fun SongMenuSheet(
     onOpenLyrics: (() -> Unit)? = null,
     onOpenSleepTimer: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
+    onOpenArtistById: ((String) -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     onShare: () -> Unit,
     onShowSongInfo: () -> Unit
@@ -91,6 +92,7 @@ fun SongMenuSheet(
             onOpenLyrics = onOpenLyrics,
             onOpenSleepTimer = onOpenSleepTimer,
             onOpenArtist = onOpenArtist,
+            onOpenArtistById = onOpenArtistById,
             onOpenAlbum = onOpenAlbum,
             onShare = onShare,
             onShowSongInfo = onShowSongInfo
@@ -112,6 +114,7 @@ internal fun SongMenuSheetContent(
     onOpenLyrics: (() -> Unit)? = null,
     onOpenSleepTimer: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
+    onOpenArtistById: ((String) -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.padding(bottom = 24.dp)) {
@@ -181,7 +184,16 @@ internal fun SongMenuSheetContent(
                 onClick = onOpenSleepTimer
             )
         }
-        if (onOpenArtist != null && song.artistId.isNotBlank()) {
+        val artists = song.resolvedArtists()
+        if (onOpenArtistById != null && artists.isNotEmpty()) {
+            artists.forEach { (artistId, artistName) ->
+                SongMenuActionItem(
+                    icon = Icons.Rounded.Person,
+                    label = "Xem hồ sơ nghệ sĩ ($artistName)",
+                    onClick = { onOpenArtistById(artistId) }
+                )
+            }
+        } else if (onOpenArtist != null && song.artistId.isNotBlank()) {
             SongMenuActionItem(
                 icon = Icons.Rounded.Person,
                 label = "Xem hồ sơ nghệ sĩ (${song.artistName})",
