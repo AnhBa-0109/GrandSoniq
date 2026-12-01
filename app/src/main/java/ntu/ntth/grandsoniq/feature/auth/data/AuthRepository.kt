@@ -45,9 +45,6 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Repository xác thực (Email, Facebook) với Firebase Authentication và đồng bộ hồ sơ Firestore `users`.
- */
 interface AuthRepository {
     val currentUserUid: String?
     fun observeCurrentUser(): Flow<User?>
@@ -55,6 +52,7 @@ interface AuthRepository {
     suspend fun registerWithEmail(displayName: String, email: String, password: String): Result<User>
     suspend fun signInWithFacebookToken(accessToken: String): Result<User>
     suspend fun sendPasswordResetEmail(email: String): Result<Unit>
+    suspend fun updateDisplayName(displayName: String): Result<User>
     fun signOut()
 }
 
@@ -243,6 +241,23 @@ class AuthRepositoryImpl @Inject constructor(
             runCatching {
                 auth.sendPasswordResetEmail(email.trim()).await()
                 Unit
+            }.recoverCatching { throw mapAuthException(it) }
+        }
+
+    override suspend fun updateDisplayName(displayName: String): Result<User> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cleanName = displayName.trim()
+                require(cleanName.isNotBlank()) { "Vui lòng nhập tên hiển thị" }
+                val firebaseUser = auth.currentUser ?: error("Bạn chưa đăng nhập")
+                val profileUpdates = UserProfileChangeRequest.Builder()
+                    .setDisplayName(cleanName)
+                    .build()
+                runCatching { firebaseUser.updateProfile(profileUpdates).await() }
+                syncUserDocument(
+                    firebaseUser = firebaseUser,
+                    explicitDisplayName = cleanName
+                )
             }.recoverCatching { throw mapAuthException(it) }
         }
 

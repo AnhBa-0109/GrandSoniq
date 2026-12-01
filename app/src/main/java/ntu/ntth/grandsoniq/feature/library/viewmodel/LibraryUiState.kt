@@ -36,6 +36,7 @@ data class LibraryUiState(
     val hasAskedSystemLocalPermission: Boolean = false,
     val showLocalPermissionDialog: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
+    val newlyCreatedPlaylistId: String? = null,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null
 )

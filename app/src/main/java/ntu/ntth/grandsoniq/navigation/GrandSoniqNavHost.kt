@@ -7,15 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
@@ -50,7 +45,6 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
@@ -60,6 +54,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -108,7 +103,6 @@ internal fun GrandSoniqNavHost(
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
-    var showDrawerAccountDialog by remember { mutableStateOf(false) }
     var showAppSettingsDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = drawerState.isOpen) {
@@ -173,7 +167,9 @@ internal fun GrandSoniqNavHost(
                 onProfileClick = {
                     coroutineScope.launch { drawerState.close() }
                     if (sessionUser != null) {
-                        showDrawerAccountDialog = true
+                        navController.navigate(AppDestination.Profile.route) {
+                            launchSingleTop = true
+                        }
                     } else {
                         navController.navigate(AppDestination.Auth.route) {
                             launchSingleTop = true
@@ -272,6 +268,26 @@ internal fun GrandSoniqNavHost(
                     FriendsScreen(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer
+                    )
+                }
+
+                composable(AppDestination.Profile.route) {
+                    ProfileRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenPlaylist = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        },
+                        onOpenArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onOpenSettings = {
+                            showAppSettingsDialog = true
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -405,73 +421,6 @@ internal fun GrandSoniqNavHost(
             )
         }
         }
-    }
-
-    if (showDrawerAccountDialog) {
-        val currentAccount = sessionUser
-        val accountEmail = currentAccount?.email?.trim().orEmpty()
-        AlertDialog(
-            onDismissRequest = { showDrawerAccountDialog = false },
-            containerColor = GrandSoniqPanel,
-            titleContentColor = GrandSoniqTextPrimary,
-            textContentColor = GrandSoniqTextMuted,
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    GrandSoniqArtwork(
-                        url = currentAccount?.avatarUrl.orEmpty(),
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        fallbackIcon = Icons.Rounded.Person,
-                        iconSizeFraction = 0.55f
-                    )
-                    Text(
-                        text = currentAccount?.displayName?.ifBlank { "Tài khoản GrandSoniq" }
-                            ?: "Tài khoản GrandSoniq",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (accountEmail.isNotEmpty()) {
-                        Text(
-                            text = accountEmail,
-                            fontSize = 13.sp
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            showDrawerAccountDialog = false
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Text("Chuyển / Đăng nhập tài khoản khác", color = GrandSoniqAccent)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDrawerAccountDialog = false
-                        authViewModel.signOut()
-                        pendingAuthMessage = "Đã đăng xuất tài khoản"
-                    }
-                ) {
-                    Text("Đăng xuất", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDrawerAccountDialog = false }) {
-                    Text("Đóng", color = GrandSoniqTextMuted)
-                }
-            }
-        )
     }
 
     if (showAppSettingsDialog) {

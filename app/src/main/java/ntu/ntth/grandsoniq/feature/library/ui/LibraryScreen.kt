@@ -158,6 +158,12 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(state.newlyCreatedPlaylistId) {
+        val createdId = state.newlyCreatedPlaylistId ?: return@LaunchedEffect
+        viewModel.consumeNewlyCreatedPlaylist()
+        onPlaylistClick(createdId)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
