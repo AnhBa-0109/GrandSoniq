@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const {
   admin,
+  syncPlaylistLinksInCatalog,
   buildGenreDoc,
   buildArtistDoc,
   buildAlbumDoc,
@@ -51,6 +52,7 @@ async function seed() {
   const rawData = JSON.parse(fs.readFileSync(DATA_PATH, "utf8"));
   const baseMs = Date.now();
   const operations = [];
+  const syncedCatalog = syncPlaylistLinksInCatalog(rawData.songs || [], rawData.playlists || []);
 
   (rawData.genres || []).forEach((item) => {
     const doc = buildGenreDoc(item);
@@ -67,12 +69,15 @@ async function seed() {
     operations.push({ collection: "albums", id: doc.id, data: doc.data });
   });
 
-  (rawData.songs || []).forEach((item, index) => {
+  syncedCatalog.songs.forEach((item, index) => {
     const doc = buildSongDoc(item, BASE_DIR, baseMs - index * 60_000);
-    operations.push({ collection: "songs", id: doc.id, data: doc.data });
+    const data = isDryRun
+      ? doc.data
+      : { ...doc.data, artistId: admin.firestore.FieldValue.delete() };
+    operations.push({ collection: "songs", id: doc.id, data });
   });
 
-  (rawData.playlists || []).forEach((item, index) => {
+  syncedCatalog.playlists.forEach((item, index) => {
     const doc = buildPlaylistDoc(item, baseMs - index * 60_000);
     operations.push({ collection: "playlists", id: doc.id, data: doc.data });
   });
