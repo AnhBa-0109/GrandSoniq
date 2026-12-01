@@ -50,8 +50,9 @@ import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 
-private val AvailableTabs = setOf(MainTab.Home, MainTab.Discover, MainTab.Library)
+private val AvailableTabs = MainTab.entries.toSet()
 
 @Composable
 internal fun GrandSoniqNavHost(
@@ -183,6 +184,10 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
+                composable(AppDestination.Friends.route) {
+                    FriendsScreen()
+                }
+
                 composable(
                     route = AppDestination.PlaylistDetail.route,
                     arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
@@ -288,7 +293,7 @@ internal fun GrandSoniqNavHost(
                         MainTab.Home -> AppDestination.Home.route
                         MainTab.Discover -> AppDestination.Discover.route
                         MainTab.Library -> AppDestination.Library.route
-                        MainTab.Friends -> return@GrandSoniqBottomBar
+                        MainTab.Friends -> AppDestination.Friends.route
                     }
                     navController.navigate(targetRoute) {
                         popUpTo(navController.graph.findStartDestination().id) {
