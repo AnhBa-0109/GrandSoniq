@@ -24,6 +24,9 @@ keystore.properties
 serviceAccountKey.json
 *firebase-adminsdk*.json
 node_modules/
+scripts/firebase/.env
+scripts/firebase/inbox/
+scripts/firebase/uploaded/
 
 # IntelliJ / Android Studio personal files
 *.iml
