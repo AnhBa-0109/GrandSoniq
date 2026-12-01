@@ -42,6 +42,153 @@ function normalizeGenre(rawGenre) {
   };
 }
 
+const ARTIST_SPLIT_RE = /\s*[,;&]\s*|\s+(?:feat\.?|ft\.?|x)\s+/i;
+
+function uniqueStrings(values) {
+  const result = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(values) ? values : []) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function splitArtistNames(input) {
+  const chunks = Array.isArray(input) ? input : [input];
+  const names = [];
+  const seenKeys = new Set();
+
+  for (const chunk of chunks) {
+    if (typeof chunk !== "string") continue;
+    for (const part of chunk.split(ARTIST_SPLIT_RE)) {
+      const clean = part.trim();
+      if (!clean) continue;
+      const key = slugify(clean) || clean.toLowerCase();
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      names.push(clean);
+    }
+  }
+
+  return names;
+}
+
+function resolveSongArtists(raw = {}) {
+  const explicitIds = uniqueStrings(raw.artistIds);
+  const explicitNames = uniqueStrings(raw.artistNames);
+
+  let names = [];
+  let ids = [];
+
+  if (explicitNames.length > 0 || explicitIds.length > 0) {
+    names =
+      explicitNames.length > 0
+        ? explicitNames
+        : splitArtistNames(raw.artists || raw.artistName);
+    if (names.length === 0 && explicitIds.length > 0) {
+      names = explicitIds.map((id) => id.replace(/^art_/, "").replace(/_/g, " ") || "Nghệ sĩ");
+    }
+
+    if (explicitIds.length > 0) {
+      ids = [...explicitIds];
+      for (let i = ids.length; i < names.length; i++) {
+        ids.push(`art_${slugify(names[i]) || "nghe_si"}`);
+      }
+    } else {
+      ids = names.map((name) => `art_${slugify(name) || "nghe_si"}`);
+    }
+  } else {
+    names = splitArtistNames(raw.artists || raw.artistName);
+    if (names.length === 0) {
+      names = ["Nghệ sĩ"];
+    }
+    ids = names.map((name, idx) => {
+      if (names.length === 1 && idx === 0 && typeof raw.artistId === "string" && raw.artistId.trim()) {
+        return raw.artistId.trim();
+      }
+      return `art_${slugify(name) || "nghe_si"}`;
+    });
+  }
+
+  const artistIds = [];
+  const artistNames = [];
+  const seenIds = new Set();
+  const limit = Math.max(ids.length, names.length);
+  for (let i = 0; i < limit; i++) {
+    const id = ids[i] || `art_${slugify(names[i]) || "nghe_si"}`;
+    const name = names[i] || id;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    artistIds.push(id);
+    artistNames.push(name);
+  }
+
+  return {
+    artistIds,
+    artistNames,
+    artistName: artistNames.join(", "),
+    primaryArtistId: artistIds[0] || ""
+  };
+}
+
+function syncPlaylistLinksInCatalog(songs, playlists) {
+  const songList = Array.isArray(songs) ? songs : [];
+  const playlistList = Array.isArray(playlists) ? playlists : [];
+
+  const songIdsByPlaylistId = new Map();
+  const playlistIdsBySongId = new Map();
+
+  for (const pl of playlistList) {
+    if (!pl || !pl.id) continue;
+    const ids = uniqueStrings(pl.songIds);
+    songIdsByPlaylistId.set(pl.id, ids);
+    for (const songId of ids) {
+      if (!playlistIdsBySongId.has(songId)) {
+        playlistIdsBySongId.set(songId, []);
+      }
+      const list = playlistIdsBySongId.get(songId);
+      if (!list.includes(pl.id)) list.push(pl.id);
+    }
+  }
+
+  for (const song of songList) {
+    if (!song || !song.id) continue;
+    const fromSong = uniqueStrings(song.playlistIds);
+    for (const plId of fromSong) {
+      if (songIdsByPlaylistId.has(plId)) {
+        const list = songIdsByPlaylistId.get(plId);
+        if (!list.includes(song.id)) list.push(song.id);
+      }
+      if (!playlistIdsBySongId.has(song.id)) {
+        playlistIdsBySongId.set(song.id, []);
+      }
+      const plList = playlistIdsBySongId.get(song.id);
+      if (!plList.includes(plId)) plList.push(plId);
+    }
+  }
+
+  return {
+    songs: songList.map((song) => {
+      if (!song || !song.id) return song;
+      return {
+        ...song,
+        playlistIds: playlistIdsBySongId.get(song.id) || uniqueStrings(song.playlistIds)
+      };
+    }),
+    playlists: playlistList.map((pl) => {
+      if (!pl || !pl.id) return pl;
+      return {
+        ...pl,
+        songIds: songIdsByPlaylistId.get(pl.id) || uniqueStrings(pl.songIds)
+      };
+    })
+  };
+}
+
 function parseSongFilename(basename) {
   const clean = String(basename || "").trim();
   const parts = clean
@@ -95,6 +242,242 @@ function parseSidecarAssetName(basename) {
   }
 
   return null;
+}
+
+const AUDIO_EXT_SUFFIX_RE = /\.(mp3|m4a|flac|wav|ogg)$/i;
+
+function parsePlaylistListContent(content) {
+  const cleanText = String(content || "").replace(/^\uFEFF/, "");
+  const lines = cleanText.split(/\r?\n/);
+  const result = {
+    description: "",
+    category: "",
+    genreRules: [],
+    artistRules: [],
+    includeAll: false,
+    songQueries: []
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+
+    const lower = line.toLowerCase();
+    if (lower === "@all") {
+      result.includeAll = true;
+      continue;
+    }
+    if (lower.startsWith("@description:")) {
+      result.description = line.slice("@description:".length).trim();
+      continue;
+    }
+    if (lower.startsWith("@category:")) {
+      result.category = line.slice("@category:".length).trim();
+      continue;
+    }
+    if (lower.startsWith("@genre:")) {
+      const rawGenre = line.slice("@genre:".length).trim();
+      if (rawGenre) result.genreRules.push(normalizeGenre(rawGenre).id);
+      continue;
+    }
+    if (lower.startsWith("@artist:")) {
+      const rawArtist = line.slice("@artist:".length).trim();
+      const artistSlug = slugify(rawArtist);
+      if (artistSlug) result.artistRules.push(artistSlug);
+      continue;
+    }
+
+    result.songQueries.push(line);
+  }
+
+  return result;
+}
+
+function addUniqueId(target, seen, id) {
+  if (!id || seen.has(id)) return;
+  seen.add(id);
+  target.push(id);
+}
+
+function extractArtistSlugs(artistInput) {
+  const inputs = Array.isArray(artistInput) ? artistInput : [artistInput];
+  const slugs = new Set();
+  for (const raw of inputs) {
+    if (typeof raw !== "string") continue;
+    const clean = raw.trim();
+    if (!clean) continue;
+    const full = slugify(clean);
+    if (full) slugs.add(full);
+    for (const part of splitArtistNames(clean)) {
+      const partSlug = slugify(part);
+      if (partSlug) slugs.add(partSlug);
+    }
+  }
+  return slugs;
+}
+
+function addToBucketMap(map, key, entry) {
+  if (!key) return;
+  const list = map.get(key) || [];
+  if (!list.some((item) => item.id === entry.id)) {
+    list.push(entry);
+    map.set(key, list);
+  }
+}
+
+function getSongArtistSlugSet(song) {
+  const slugs = extractArtistSlugs([song.artistName, ...(Array.isArray(song.artistNames) ? song.artistNames : [])]);
+  for (const id of uniqueStrings(song.artistIds)) {
+    const stripped = id.replace(/^art_/, "");
+    if (stripped) slugs.add(stripped);
+  }
+  if (typeof song.artistId === "string" && song.artistId.trim()) {
+    const stripped = song.artistId.trim().replace(/^art_/, "");
+    if (stripped) slugs.add(stripped);
+  }
+  return slugs;
+}
+
+function resolvePlaylistSongIds(listSpec, songCatalog) {
+  const songs = Array.isArray(songCatalog) ? songCatalog : [];
+  const byId = new Map();
+  const byPair = new Map();
+  const byFullSlug = new Map();
+  const byTitleSlug = new Map();
+
+  for (const song of songs) {
+    if (!song || !song.id) continue;
+    byId.set(String(song.id).toLowerCase(), song.id);
+
+    const titleSlug = slugify(song.title);
+    const resolvedArtists = resolveSongArtists(song);
+    const artistSlug = slugify(resolvedArtists.artistName);
+    if (titleSlug && artistSlug) {
+      byPair.set(`${titleSlug}::${artistSlug}`, song.id);
+      byFullSlug.set(`${titleSlug}_${artistSlug}`, song.id);
+    }
+    if (titleSlug) {
+      for (const singleArtistName of resolvedArtists.artistNames) {
+        const singleSlug = slugify(singleArtistName);
+        if (singleSlug && !byPair.has(`${titleSlug}::${singleSlug}`)) {
+          byPair.set(`${titleSlug}::${singleSlug}`, song.id);
+        }
+      }
+    }
+    addToBucketMap(byTitleSlug, titleSlug, song);
+
+    if (song.filenameTitle && song.filenameArtistName) {
+      const fnTitleSlug = slugify(song.filenameTitle);
+      const fnArtistSlug = slugify(song.filenameArtistName);
+      if (fnTitleSlug && fnArtistSlug) {
+        if (!byPair.has(`${fnTitleSlug}::${fnArtistSlug}`)) {
+          byPair.set(`${fnTitleSlug}::${fnArtistSlug}`, song.id);
+        }
+        if (!byFullSlug.has(`${fnTitleSlug}_${fnArtistSlug}`)) {
+          byFullSlug.set(`${fnTitleSlug}_${fnArtistSlug}`, song.id);
+        }
+      }
+      addToBucketMap(byTitleSlug, fnTitleSlug, song);
+    }
+  }
+
+  const songIds = [];
+  const seen = new Set();
+  const unmatched = [];
+  const ambiguous = [];
+
+  if (listSpec.includeAll) {
+    for (const song of songs) {
+      addUniqueId(songIds, seen, song.id);
+    }
+  }
+
+  for (const ruleGenreId of listSpec.genreRules || []) {
+    for (const song of songs) {
+      const songGenreId = normalizeGenre(song.genreId || song.genre || "").id;
+      if (songGenreId === ruleGenreId) {
+        addUniqueId(songIds, seen, song.id);
+      }
+    }
+  }
+
+  for (const ruleArtistSlug of listSpec.artistRules || []) {
+    for (const song of songs) {
+      const artistSlugs = getSongArtistSlugSet(song);
+      const fnArtistSlug = slugify(song.filenameArtistName || "");
+      const targetArtistId = `art_${ruleArtistSlug}`;
+      if (
+        artistSlugs.has(ruleArtistSlug) ||
+        uniqueStrings(song.artistIds).includes(targetArtistId) ||
+        song.artistId === targetArtistId ||
+        (fnArtistSlug && fnArtistSlug === ruleArtistSlug)
+      ) {
+        addUniqueId(songIds, seen, song.id);
+      }
+    }
+  }
+
+  for (const rawQuery of listSpec.songQueries || []) {
+    const cleaned = String(rawQuery || "").replace(AUDIO_EXT_SUFFIX_RE, "").trim();
+    if (!cleaned) continue;
+
+    const idHit = byId.get(cleaned.toLowerCase());
+    if (idHit) {
+      addUniqueId(songIds, seen, idHit);
+      continue;
+    }
+
+    if (cleaned.includes(" - ")) {
+      const parsed = parseSongFilename(cleaned);
+      const parsedTitleSlug = slugify(parsed.title);
+      const parsedArtistSlug = slugify(parsed.artistName);
+      const pairKey = `${parsedTitleSlug}::${parsedArtistSlug}`;
+      const pairHit = byPair.get(pairKey);
+      if (pairHit) {
+        addUniqueId(songIds, seen, pairHit);
+        continue;
+      }
+
+      const titleMatches = byTitleSlug.get(parsedTitleSlug) || [];
+      const artistFiltered = titleMatches.filter((s) =>
+        getSongArtistSlugSet(s).has(parsedArtistSlug)
+      );
+      if (artistFiltered.length === 1) {
+        addUniqueId(songIds, seen, artistFiltered[0].id);
+        continue;
+      }
+      if (artistFiltered.length > 1) {
+        ambiguous.push({
+          query: rawQuery,
+          candidates: artistFiltered.map((s) => `${s.title} - ${resolveSongArtists(s).artistName} (${s.id})`)
+        });
+        continue;
+      }
+    }
+
+    const fullSlugHit = byFullSlug.get(slugify(cleaned));
+    if (fullSlugHit) {
+      addUniqueId(songIds, seen, fullSlugHit);
+      continue;
+    }
+
+    const titleHits = byTitleSlug.get(slugify(cleaned)) || [];
+    if (titleHits.length === 1) {
+      addUniqueId(songIds, seen, titleHits[0].id);
+      continue;
+    }
+    if (titleHits.length > 1) {
+      ambiguous.push({
+        query: rawQuery,
+        candidates: titleHits.map((s) => `${s.title} - ${resolveSongArtists(s).artistName} (${s.id})`)
+      });
+      continue;
+    }
+
+    unmatched.push(rawQuery);
+  }
+
+  return { songIds, unmatched, ambiguous };
 }
 
 function resolveLyricsContent(entry, baseDir) {
@@ -158,9 +541,17 @@ function buildArtistDoc(raw) {
 
 function buildAlbumDoc(raw, fallbackMs = Date.now()) {
   const title = String(raw.title || "Single").trim();
-  const artistName = String(raw.artistName || "").trim();
-  const artistId = raw.artistId || (artistName ? `art_${slugify(artistName)}` : "");
-  const id = raw.id || `alb_${slugify(title)}${artistName ? `_${slugify(artistName)}` : ""}`;
+  const hasArtist = Boolean(
+    String(raw.artistName || "").trim() ||
+      String(raw.artistId || "").trim() ||
+      (Array.isArray(raw.artistNames) && raw.artistNames.length > 0) ||
+      (Array.isArray(raw.artistIds) && raw.artistIds.length > 0)
+  );
+  const artistMeta = hasArtist ? resolveSongArtists(raw) : null;
+  const artistName = artistMeta ? artistMeta.artistName : "";
+  const artistId = raw.artistId || (artistMeta ? artistMeta.primaryArtistId : "");
+  const primaryArtistSlug = artistMeta ? slugify(artistMeta.artistNames[0] || artistName) : "";
+  const id = raw.id || `alb_${slugify(title)}${primaryArtistSlug ? `_${primaryArtistSlug}` : ""}`;
   return {
     id,
     data: {
@@ -170,7 +561,7 @@ function buildAlbumDoc(raw, fallbackMs = Date.now()) {
       artistId,
       artistName,
       coverUrl: raw.coverUrl || "",
-      songIds: Array.isArray(raw.songIds) ? raw.songIds : [],
+      songIds: uniqueStrings(raw.songIds),
       releaseDate: toTimestamp(raw.releaseDate, fallbackMs)
     }
   };
@@ -178,9 +569,8 @@ function buildAlbumDoc(raw, fallbackMs = Date.now()) {
 
 function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
   const title = String(raw.title || "Bài hát").trim();
-  const artistName = String(raw.artistName || "Nghệ sĩ").trim();
-  const artistId = raw.artistId || `art_${slugify(artistName)}`;
-  const id = raw.id || `song_${slugify(title)}_${slugify(artistName)}`;
+  const artistMeta = resolveSongArtists(raw);
+  const id = raw.id || `song_${slugify(title)}_${slugify(artistMeta.artistName)}`;
   const genreInfo = normalizeGenre(raw.genre || raw.genreId || "V-Pop");
   const audioUrl = String(raw.audioUrl || "").trim();
   const rawAudioUrls = raw.audioUrls || {};
@@ -192,9 +582,11 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
       id,
       title,
       titleLowercase: String(raw.titleLowercase || title).toLowerCase(),
-      artistId,
-      artistName,
+      artistIds: artistMeta.artistIds,
+      artistNames: artistMeta.artistNames,
+      artistName: artistMeta.artistName,
       albumId: raw.albumId || "",
+      playlistIds: uniqueStrings(raw.playlistIds),
       genre: raw.genre || genreInfo.name,
       genreId: raw.genreId || genreInfo.id,
       mood: raw.mood || "Chill",
@@ -315,9 +707,15 @@ module.exports = {
   admin,
   stripVietnamese,
   slugify,
+  uniqueStrings,
+  splitArtistNames,
+  resolveSongArtists,
+  syncPlaylistLinksInCatalog,
   normalizeGenre,
   parseSongFilename,
   parseSidecarAssetName,
+  parsePlaylistListContent,
+  resolvePlaylistSongIds,
   resolveLyricsContent,
   buildGenreDoc,
   buildArtistDoc,
