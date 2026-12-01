@@ -85,6 +85,17 @@ async function seed() {
     isVerified: true,
   });
 
+  batch.set(db.collection("artists").doc("art_002"), {
+    id: "art_002",
+    name: "Nghệ sĩ Kết Hợp",
+    nameLowercase: "nghe si ket hop",
+    avatarUrl: "",
+    coverUrl: "",
+    bio: "Nghệ sĩ kết hợp mẫu minh họa quan hệ nhiều nghệ sĩ trên một bài hát.",
+    followerCount: 0,
+    isVerified: true,
+  });
+
   // 3. Collection: albums
   batch.set(db.collection("albums").doc("alb_001"), {
     id: "alb_001",
@@ -97,14 +108,16 @@ async function seed() {
     releaseDate: now,
   });
 
-  // 4. Collection: songs
+  // 4. Collection: songs (hỗ trợ nhiều nghệ sĩ + thuộc nhiều playlist)
   batch.set(db.collection("songs").doc("song_001"), {
     id: "song_001",
     title: "Bài Hát Mẫu",
     titleLowercase: "bai hat mau",
-    artistId: "art_001",
-    artistName: "Nghệ sĩ Mẫu",
+    artistIds: ["art_001", "art_002"],
+    artistName: "Nghệ sĩ Mẫu, Nghệ sĩ Kết Hợp",
+    artistNames: ["Nghệ sĩ Mẫu", "Nghệ sĩ Kết Hợp"],
     albumId: "alb_001",
+    playlistIds: ["pl_001", "pl_002"],
     genre: "V-Pop",
     mood: "Chill",
     audioUrl: "",
@@ -123,7 +136,7 @@ async function seed() {
     createdAt: now,
   });
 
-  // 5. Collection: playlists
+  // 5. Collection: playlists (một bài hát có thể nằm trong nhiều playlist)
   batch.set(db.collection("playlists").doc("pl_001"), {
     id: "pl_001",
     name: "Nhạc chill code đêm",
@@ -132,6 +145,21 @@ async function seed() {
     ownerName: "GrandSoniq",
     coverUrl: "",
     category: "mood",
+    songIds: ["song_001"],
+    isPublic: true,
+    isCollaborative: false,
+    collaboratorIds: [],
+    createdAt: now,
+  });
+
+  batch.set(db.collection("playlists").doc("pl_002"), {
+    id: "pl_002",
+    name: "Nhạc Việt Nổi Bật",
+    description: "Playlist thứ hai cùng chứa song_001 để minh họa quan hệ nhiều-nhiều.",
+    ownerId: "system",
+    ownerName: "GrandSoniq",
+    coverUrl: "",
+    category: "editorial",
     songIds: ["song_001"],
     isPublic: true,
     isCollaborative: false,
