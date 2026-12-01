@@ -47,6 +47,24 @@ class FirestoreMappersTest {
     }
 
     @Test
+    fun `mapToSong supports multiple artistIds artistNames and playlistIds`() {
+        val raw = mapOf(
+            "title" to "Bản Song Ca",
+            "artistIds" to listOf("art_001", "art_002"),
+            "artistNames" to listOf("An Nhiên", "Hải Nam"),
+            "playlistIds" to listOf("pl_001", "pl_002")
+        )
+
+        val song = mapToSong(docId = "song_collab", data = raw)
+
+        assertEquals("art_001", song.artistId)
+        assertEquals(listOf("art_001", "art_002"), song.artistIds)
+        assertEquals("An Nhiên, Hải Nam", song.artistName)
+        assertEquals(listOf("An Nhiên", "Hải Nam"), song.artistNames)
+        assertEquals(listOf("pl_001", "pl_002"), song.playlistIds)
+    }
+
+    @Test
     fun `mapToUser converts Timestamp and nested settings with safe defaults`() {
         val created = Timestamp(1_732_600_000L, 250_000_000)
         val raw = mapOf(

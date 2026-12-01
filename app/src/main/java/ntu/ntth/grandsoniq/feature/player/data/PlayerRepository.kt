@@ -150,7 +150,15 @@ class PlayerRepositoryImpl @Inject constructor(
                 if (songId in playlist.songIds) {
                     return@runCatching false
                 }
-                playlistRef.update("songIds", FieldValue.arrayUnion(songId)).await()
+                val batch = firestore.batch()
+                batch.update(playlistRef, "songIds", FieldValue.arrayUnion(songId))
+                if (songId.isNotBlank() && !songId.startsWith("local_")) {
+                    val songRef = firestore.collection(COLLECTION_SONGS).document(songId)
+                    if (songRef.get().await().exists()) {
+                        batch.update(songRef, "playlistIds", FieldValue.arrayUnion(playlistId))
+                    }
+                }
+                batch.commit().await()
                 true
             }
         }
