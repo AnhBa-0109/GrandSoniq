@@ -8,6 +8,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,11 +40,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -81,8 +84,11 @@ import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
+import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
+import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 private val Background = Color(0xFF101311)
 private val Panel = Color(0xFF191E1B)
@@ -298,90 +304,114 @@ private fun FriendProfileContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize().drawBehind {
             drawRect(Brush.verticalGradient(
-                colors = listOf(Color(0xFF3D6431), Color(0xFF23341F), Background),
-                endY = 322.dp.toPx()
+                colors = listOf(Color(0xFF5A4537), Color(0xFF2B211B), Background),
+                endY = 290.dp.toPx()
             ))
         },
-        contentPadding = PaddingValues(start = SidePadding, top = 20.dp, end = SidePadding, bottom = 24.dp)
+        contentPadding = PaddingValues(start = SidePadding, top = 12.dp, end = SidePadding, bottom = 28.dp)
     ) {
         item {
             IconButton(onClick = onBack) {
-                Box(
-                    Modifier.size(40.dp).background(Color.White.copy(alpha = 0.15f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.friends_back), tint = Foreground)
-                }
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.friends_back), tint = Foreground)
             }
+
             Row(
-                Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 46.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                FriendAvatar(person.avatarUrl, 80.dp, Modifier.border(1.dp, Muted, CircleShape))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                FriendAvatar(person.avatarUrl, 100.dp, Modifier.border(1.dp, Color(0xFF453B35), CircleShape))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        person.name,
+                        Modifier.semantics { heading() },
+                        color = Foreground,
+                        fontSize = 23.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
                     val followers = person.followerCount + if (following) 1 else 0
                     val count = if (followers < 1_000) followers.toString()
                     else String.format(Locale.ROOT, "%.2fk", followers / 1000.0)
-                    ProfileStat(count, stringResource(R.string.friends_followers))
-                    ProfileStat(person.followingCount.toString(), stringResource(R.string.friends_following_count))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(count, color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("người theo dõi  •", color = Muted, fontSize = 13.sp)
+                        Text(person.followingCount.toString(), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.friends_following_count), color = Muted, fontSize = 13.sp)
+                    }
                 }
             }
-            Text(
-                person.name, Modifier.padding(top = 20.dp, bottom = 4.dp).semantics { heading() },
-                color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
-            )
-            FriendsMessage(stringResource(R.string.friends_username, person.username))
-            Button(
-                onClick = onToggleFollow,
-                modifier = Modifier.padding(top = 14.dp),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                Text(
-                    stringResource(if (following) R.string.friends_following else R.string.friends_follow),
-                    Modifier.padding(start = 6.dp),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                OutlinedButton(
+                    onClick = onToggleFollow,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (following) Accent else Color(0xFF7B827D)
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (following) Color(0xFF242B26) else Color.Transparent,
+                        contentColor = if (following) Accent else Foreground
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(if (following) R.string.friends_following else R.string.friends_follow),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
         item {
             Text(
                 stringResource(R.string.friends_public_playlists),
-                Modifier.padding(top = 16.dp, bottom = 22.dp).semantics { heading() },
-                color = Foreground, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold
+                Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+                color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
             )
         }
         if (person.publicPlaylists.isEmpty()) {
-            item { FriendsMessage(stringResource(R.string.friends_no_public_playlists)) }
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    FriendsMessage(stringResource(R.string.friends_no_public_playlists))
+                }
+            }
         }
         items(person.publicPlaylists) { playlist ->
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 24.dp),
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AsyncImage(
                     model = playlist.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(64.dp).background(Panel)
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     FriendName(playlist.title)
                     FriendsMessage(stringResource(R.string.friends_playlist_song_count, playlist.songCount))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ProfileStat(count: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(count, color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
-        FriendsMessage(label)
     }
 }
 
@@ -555,3 +585,50 @@ private fun FriendDivider() {
 private fun searchKey(value: String): String =
     Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
         .replace(Diacritics, "").replace('đ', 'd')
+
+
+@Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 760)
+@Composable
+private fun FriendsScreenPreview() {
+    val repo = SocialRepository()
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        Column(Modifier.fillMaxSize().background(Background)) {
+            FriendsOverview(
+                viewModel = SocialViewModel(),
+                connections = repo.connections.value,
+                query = "",
+                onQuery = {},
+                onAdd = {},
+                onProfile = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 760)
+@Composable
+private fun FriendProfilePreview() {
+    val sampleFriend = FriendProfile(
+        id = "minh-anh",
+        name = "Minh Anh",
+        avatarUrl = "",
+        username = "minhanh",
+        followerCount = 10_300,
+        followingCount = 1326,
+        publicPlaylists = listOf(
+            FriendPlaylist("List nhạc Chill", 12, ""),
+            FriendPlaylist("List nhạc yêu đời", 5, ""),
+            FriendPlaylist("Những ngày chậm", 15, "")
+        )
+    )
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        Column(Modifier.fillMaxSize().background(Background)) {
+            FriendProfileContent(
+                person = sampleFriend,
+                following = false,
+                onBack = {},
+                onToggleFollow = {}
+            )
+        }
+    }
+}

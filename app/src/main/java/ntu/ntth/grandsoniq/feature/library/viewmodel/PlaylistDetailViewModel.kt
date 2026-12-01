@@ -46,6 +46,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             playlist = data.playlist,
+                            ownerAvatarUrl = data.ownerAvatarUrl,
                             songs = data.songs,
                             availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
                             favoriteSongIds = data.favoriteSongIds,

@@ -1,26 +1,38 @@
 package ntu.ntth.grandsoniq.navigation
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -30,11 +42,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -73,11 +93,21 @@ internal fun GrandSoniqNavHost(
     val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
+    val openUserDrawer: () -> Unit = {
+        coroutineScope.launch { drawerState.open() }
+    }
 
     var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
+    var showAppSettingsDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
 
     val isFullScreenPlayerRoute =
         currentRoute == AppDestination.Player.route ||
@@ -126,10 +156,37 @@ internal fun GrandSoniqNavHost(
         else -> MainTab.Home
     }
 
-    Column(
-        Modifier.fillMaxSize().background(Color(0xFF101311)).safeDrawingPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !isFullScreenPlayerRoute,
+        scrimColor = Color.Black.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxSize().background(Color(0xFF101311)),
+        drawerContent = {
+            UserSideDrawerSheet(
+                user = sessionUser,
+                onProfileClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    if (sessionUser != null) {
+                        navController.navigate(AppDestination.Profile.route) {
+                            launchSingleTop = true
+                        }
+                    } else {
+                        navController.navigate(AppDestination.Auth.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onSettingsClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    showAppSettingsDialog = true
+                }
+            )
+        }
     ) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF101311)).safeDrawingPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             NavHost(
                 navController = navController,
@@ -143,13 +200,7 @@ internal fun GrandSoniqNavHost(
                         currentSongId = playbackSnapshot.currentSong?.id,
                         isPlaying = playbackSnapshot.isPlaying,
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
-                        onAvatarClick = {
-                            navController.navigate(
-                                if (sessionUser != null) AppDestination.Library.route else AppDestination.Auth.route
-                            ) {
-                                launchSingleTop = true
-                            }
-                        },
+                        onAvatarClick = openUserDrawer,
                         onPlaySong = { song ->
                             playerViewModel.playQueue(
                                 songs = home.state.songs,
@@ -188,13 +239,7 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
-                        onAvatarClick = {
-                            navController.navigate(
-                                if (sessionUser != null) AppDestination.Library.route else AppDestination.Auth.route
-                            ) {
-                                launchSingleTop = true
-                            }
-                        }
+                        onAvatarClick = openUserDrawer
                     )
                 }
 
@@ -214,17 +259,32 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Auth.route) {
                                 launchSingleTop = true
                             }
-                        }
+                        },
+                        onAvatarClick = openUserDrawer
                     )
                 }
 
                 composable(AppDestination.Friends.route) {
                     FriendsScreen(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
-                        onAvatarClick = {
-                            navController.navigate(
-                                if (sessionUser != null) AppDestination.Library.route else AppDestination.Auth.route
-                            ) {
+                        onAvatarClick = openUserDrawer
+                    )
+                }
+
+                composable(AppDestination.Profile.route) {
+                    ProfileRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenPlaylist = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        },
+                        onOpenArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onOpenSettings = {
+                            showAppSettingsDialog = true
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
                                 launchSingleTop = true
                             }
                         }
@@ -360,6 +420,56 @@ internal fun GrandSoniqNavHost(
                 }
             )
         }
+        }
+    }
+
+    if (showAppSettingsDialog) {
+        val settings = sessionUser?.settings
+        val audioQualityLabel = when (settings?.audioQuality?.lowercase()) {
+            "lossless" -> "Lossless"
+            "normal", "medium" -> "Tiêu chuẩn"
+            else -> "Cao"
+        }
+        AlertDialog(
+            onDismissRequest = { showAppSettingsDialog = false },
+            containerColor = GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted,
+            title = {
+                Text(text = "Cài đặt", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Chất lượng âm thanh: $audioQualityLabel",
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "Chỉ tải qua Wi-Fi: ${if (settings?.wifiOnlyDownload != false) "Bật" else "Tắt"}",
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = "Tiết kiệm dữ liệu: ${if (settings?.dataSaver == true) "Bật" else "Tắt"}",
+                        fontSize = 13.sp
+                    )
+                    TextButton(
+                        onClick = {
+                            showAppSettingsDialog = false
+                            LocalAudioPermissionHelper.openAppPermissionSettings(context)
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Quyền ứng dụng trên thiết bị", color = GrandSoniqAccent)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppSettingsDialog = false }) {
+                    Text("Đóng", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     selectedHomeSongForSheet?.let { sheetSong ->

@@ -36,6 +36,7 @@ data class LibraryOverviewData(
 
 data class PlaylistDetailData(
     val playlist: Playlist,
+    val ownerAvatarUrl: String,
     val songs: List<Song>,
     val isSaved: Boolean,
     val favoriteSongIds: Set<String>,
@@ -57,6 +58,13 @@ data class ArtistProfileData(
     val relatedPlaylists: List<Playlist>,
     val isFollowing: Boolean,
     val favoriteSongIds: Set<String>
+)
+
+data class ProfileOverviewData(
+    val user: User,
+    val myPlaylists: List<Playlist>,
+    val recentSongs: List<Song>,
+    val recentArtists: List<Artist>
 )
 
 @Singleton
@@ -166,12 +174,82 @@ class LibraryRepository @Inject constructor(
             playlist.collaboratorIds.contains(uid) ||
             savedPlaylistIds.contains(playlist.id)
 
+        val ownerAvatarUrl = if (playlist.ownerId == uid) {
+            user.avatarUrl.ifBlank { auth.currentUser?.photoUrl?.toString().orEmpty() }
+        } else if (playlist.ownerId.isNotBlank()) {
+            runCatching {
+                firestore.collection("users").document(playlist.ownerId).get().await().toUserSafe()?.avatarUrl
+            }.getOrNull().orEmpty()
+        } else {
+            ""
+        }
+
         PlaylistDetailData(
             playlist = playlist,
+            ownerAvatarUrl = ownerAvatarUrl,
             songs = songs,
             isSaved = isSaved,
             favoriteSongIds = user.favoriteSongIds.toSet(),
             availableSongs = catalogDeferred.await()
+        )
+    }
+
+    suspend fun loadOwnedPlaylists(): List<Playlist> {
+        val uid = currentUid()
+        return firestore.collection("playlists")
+            .whereEqualTo("ownerId", uid)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { it.toPlaylistSafe() }
+            .sortedByDescending { it.createdAt }
+    }
+
+    suspend fun loadProfileOverview(): ProfileOverviewData = coroutineScope {
+        val uid = currentUid()
+        val userDocDeferred = async {
+            firestore.collection("users").document(uid).get().await()
+        }
+        val ownedPlaylistsDeferred = async {
+            firestore.collection("playlists")
+                .whereEqualTo("ownerId", uid)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toPlaylistSafe() }
+                .sortedByDescending { it.createdAt }
+        }
+
+        val parsedUser = userDocDeferred.await().toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val firebaseUser = auth.currentUser
+        val user = if (firebaseUser != null && firebaseUser.uid == uid) {
+            val firestoreAvatar = parsedUser.avatarUrl.trim()
+            val firebasePhoto = firebaseUser.photoUrl?.toString()?.trim().orEmpty()
+            val usableFirestoreAvatar = firestoreAvatar.takeUnless {
+                it.contains("graph.facebook.com", ignoreCase = true) &&
+                    !it.contains("access_token=", ignoreCase = true)
+            }.orEmpty()
+            parsedUser.copy(
+                displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
+                email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
+                avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
+            )
+        } else {
+            parsedUser
+        }
+
+        val recentSongs = fetchSongsByIds(user.recentSongIds)
+        val recentArtistIds = recentSongs
+            .flatMap { it.resolvedArtistIds() }
+            .ifEmpty { user.followingArtistIds }
+            .distinct()
+        val recentArtists = fetchArtistsByIds(recentArtistIds)
+
+        ProfileOverviewData(
+            user = user,
+            myPlaylists = ownedPlaylistsDeferred.await(),
+            recentSongs = recentSongs,
+            recentArtists = recentArtists
         )
     }
 
@@ -292,7 +370,9 @@ class LibraryRepository @Inject constructor(
     ): Playlist {
         val uid = currentUid()
         val user = firestore.collection("users").document(uid).get().await().toUserSafe()
-        val ownerName = user?.displayName?.takeIf { it.isNotBlank() } ?: "Bạn"
+        val ownerName = user?.displayName?.takeIf { it.isNotBlank() }
+            ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: "Bạn"
         val docRef = firestore.collection("playlists").document()
         val now = Timestamp.now()
 

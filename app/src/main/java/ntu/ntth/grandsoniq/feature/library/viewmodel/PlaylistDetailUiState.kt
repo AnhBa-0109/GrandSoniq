@@ -6,6 +6,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 data class PlaylistDetailUiState(
     val isLoading: Boolean = true,
     val playlist: Playlist = Playlist(),
+    val ownerAvatarUrl: String = "",
     val songs: List<Song> = emptyList(),
     val availableSongsToAdd: List<Song> = emptyList(),
     val favoriteSongIds: Set<String> = emptySet(),

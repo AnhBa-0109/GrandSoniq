@@ -261,6 +261,7 @@ class LibraryViewModel @Inject constructor(
                     it.copy(
                         playlists = listOf(created) + it.playlists,
                         showCreatePlaylistDialog = false,
+                        newlyCreatedPlaylistId = created.id,
                         feedbackMessage = "Đã tạo playlist \"${created.name}\""
                     )
                 }
@@ -341,6 +342,10 @@ class LibraryViewModel @Inject constructor(
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
+    }
+
+    fun consumeNewlyCreatedPlaylist() {
+        _uiState.update { it.copy(newlyCreatedPlaylistId = null) }
     }
 
     private fun LocalDeviceSong.toPlayableSong(): Song = Song(

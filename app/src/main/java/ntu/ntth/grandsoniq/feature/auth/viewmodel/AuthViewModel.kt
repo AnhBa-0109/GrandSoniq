@@ -223,6 +223,11 @@ class AuthViewModel @Inject constructor(
         emitMessage("$actionLabel bằng Google sẽ được tích hợp ở bước tiếp theo")
     }
 
+    fun signOut() {
+        authRepository.signOut()
+        emitMessage("Đã đăng xuất tài khoản")
+    }
+
     private fun emitMessage(message: String) {
         viewModelScope.launch {
             _events.emit(AuthUiEvent.ShowMessage(message))
