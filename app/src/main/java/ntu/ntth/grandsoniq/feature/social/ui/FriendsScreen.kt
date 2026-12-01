@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +78,7 @@ import java.text.Normalizer
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
@@ -95,7 +97,9 @@ private enum class FriendsPage { Overview, Add, Profile }
 
 @Composable
 internal fun FriendsScreen(
-    viewModel: SocialViewModel = viewModel()
+    viewModel: SocialViewModel = viewModel(),
+    userAvatarUrl: String = "",
+    onAvatarClick: (() -> Unit)? = null
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(FriendsPage.Overview) }
@@ -132,6 +136,8 @@ internal fun FriendsScreen(
                     FriendsPage.Overview -> FriendsOverview(
                         viewModel = viewModel,
                         connections = connections,
+                        userAvatarUrl = userAvatarUrl,
+                        onAvatarClick = onAvatarClick,
                         query = listQuery,
                         onQuery = { listQuery = it },
                         onAdd = {
@@ -168,6 +174,8 @@ internal fun FriendsScreen(
 private fun FriendsOverview(
     viewModel: SocialViewModel,
     connections: FriendConnections,
+    userAvatarUrl: String = "",
+    onAvatarClick: (() -> Unit)? = null,
     query: String,
     onQuery: (String) -> Unit,
     onAdd: () -> Unit,
@@ -175,7 +183,21 @@ private fun FriendsOverview(
 ) {
     GrandSoniqHeader(
         title = stringResource(R.string.nav_friends),
-        avatar = { FriendAvatar(viewModel.profileAvatar, 40.dp) },
+        avatar = {
+            if (onAvatarClick != null || userAvatarUrl.isNotBlank()) {
+                GrandSoniqArtwork(
+                    url = userAvatarUrl,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
+                    shape = CircleShape,
+                    fallbackIcon = Icons.Rounded.Person,
+                    iconSizeFraction = 0.55f
+                )
+            } else {
+                FriendAvatar(viewModel.profileAvatar, 40.dp)
+            }
+        },
         trailingContent = {
             IconButton(onClick = onAdd) {
                 AssetSvgIcon("social/add-friend.svg", 24.dp, stringResource(R.string.friends_add))

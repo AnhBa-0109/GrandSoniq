@@ -34,6 +34,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -46,6 +47,7 @@ import ntu.ntth.grandsoniq.feature.media.ui.KaraokeLyricsRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
@@ -60,22 +62,33 @@ internal fun GrandSoniqNavHost(
     discover: () -> DiscoverViewModel,
     playbackController: PlaybackController,
     openPlayerTrigger: Int = 0,
-    playerViewModel: PlayerViewModel = hiltViewModel()
+    playerViewModel: PlayerViewModel = hiltViewModel(),
+    authViewModel: AuthViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
+    var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
 
     val isFullScreenPlayerRoute =
-        currentRoute == AppDestination.Player.route || currentRoute == AppDestination.Lyrics.route
+        currentRoute == AppDestination.Player.route ||
+            currentRoute == AppDestination.Lyrics.route ||
+            currentRoute == AppDestination.Auth.route
+
+    LaunchedEffect(pendingAuthMessage) {
+        val message = pendingAuthMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        pendingAuthMessage = null
+    }
 
     LaunchedEffect(openPlayerTrigger) {
         if (openPlayerTrigger > 0 && currentRoute != AppDestination.Player.route) {
@@ -129,6 +142,14 @@ internal fun GrandSoniqNavHost(
                         onRetry = home::reload,
                         currentSongId = playbackSnapshot.currentSong?.id,
                         isPlaying = playbackSnapshot.isPlaying,
+                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        onAvatarClick = {
+                            navController.navigate(
+                                if (sessionUser != null) AppDestination.Library.route else AppDestination.Auth.route
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
                         onPlaySong = { song ->
                             playerViewModel.playQueue(
                                 songs = home.state.songs,
@@ -165,6 +186,14 @@ internal fun GrandSoniqNavHost(
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        },
+                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        onAvatarClick = {
+                            navController.navigate(
+                                if (sessionUser != null) AppDestination.Library.route else AppDestination.Auth.route
+                            ) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -180,12 +209,26 @@ internal fun GrandSoniqNavHost(
                         },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
 
                 composable(AppDestination.Friends.route) {
-                    FriendsScreen()
+                    FriendsScreen(
+                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        onAvatarClick = {
+                            navController.navigate(
+                                if (sessionUser != null) AppDestination.Library.route else AppDestination.Auth.route
+                            ) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
                 }
 
                 composable(
@@ -255,6 +298,18 @@ internal fun GrandSoniqNavHost(
                     KaraokeLyricsRoute(
                         viewModel = playerViewModel,
                         onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(AppDestination.Auth.route) {
+                    AuthRoute(
+                        onBack = { navController.popBackStack() },
+                        onAuthSuccess = { displayName, _ ->
+                            pendingAuthMessage = "Đã đăng nhập với tài khoản $displayName"
+                            if (navController.currentDestination?.route == AppDestination.Auth.route) {
+                                navController.popBackStack()
+                            }
+                        }
                     )
                 }
             }

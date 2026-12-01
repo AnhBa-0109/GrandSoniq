@@ -56,11 +56,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -71,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
 import ntu.ntth.grandsoniq.core.model.Album
@@ -82,6 +86,7 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
@@ -107,12 +112,14 @@ fun LibraryScreen(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onOpenAuth: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAccountDialog by remember { mutableStateOf(false) }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -172,7 +179,14 @@ fun LibraryScreen(
             onOpenAppSettings = { LocalAudioPermissionHelper.openAppPermissionSettings(context) },
             onPlaylistClick = onPlaylistClick,
             onAlbumClick = onAlbumClick,
-            onArtistClick = onArtistClick
+            onArtistClick = onArtistClick,
+            onAvatarClick = {
+                if (state.isSignedIn) {
+                    showAccountDialog = true
+                } else {
+                    onOpenAuth()
+                }
+            }
         )
 
         SnackbarHost(
@@ -198,6 +212,65 @@ fun LibraryScreen(
             onConfirm = viewModel::createPlaylist
         )
     }
+
+    if (showAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            containerColor = GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GrandSoniqArtwork(
+                        url = state.user.avatarUrl,
+                        modifier = Modifier.size(44.dp),
+                        shape = CircleShape,
+                        fallbackIcon = Icons.Rounded.Person,
+                        iconSizeFraction = 0.55f
+                    )
+                    Text(
+                        text = state.user.displayName.ifBlank { "Tài khoản GrandSoniq" },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = state.user.email.ifBlank { "Đã đăng nhập tài khoản liên kết" },
+                        fontSize = 13.sp
+                    )
+                    TextButton(
+                        onClick = {
+                            showAccountDialog = false
+                            onOpenAuth()
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Chuyển / Đăng nhập tài khoản khác", color = GrandSoniqAccent)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAccountDialog = false
+                        viewModel.signOut()
+                    }
+                ) {
+                    Text("Đăng xuất", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccountDialog = false }) {
+                    Text("Đóng", color = GrandSoniqTextMuted)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -219,6 +292,7 @@ internal fun LibraryContent(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onAvatarClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val query = state.searchQuery.trim().lowercase()
@@ -257,19 +331,49 @@ internal fun LibraryContent(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            LibraryTopBar(
-                avatarUrl = state.user.avatarUrl,
-                isSearchActive = state.isSearchActive,
-                onToggleSearch = onToggleSearch,
-                onCreateClick = onOpenCreatePlaylist
-            )
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        GrandSoniqHeader(
+            title = stringResource(R.string.nav_library),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            avatar = {
+                GrandSoniqArtwork(
+                    url = state.user.avatarUrl,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = onAvatarClick),
+                    shape = CircleShape,
+                    fallbackIcon = Icons.Rounded.Person,
+                    iconSizeFraction = 0.55f
+                )
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onToggleSearch) {
+                        Icon(
+                            imageVector = if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
+                            contentDescription = "Tìm trong thư viện",
+                            tint = GrandSoniqTextPrimary
+                        )
+                    }
+                    IconButton(onClick = onOpenCreatePlaylist) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Tạo playlist mới",
+                            tint = GrandSoniqAccent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
 
         if (state.isSearchActive) {
             item {
@@ -569,6 +673,7 @@ internal fun LibraryContent(
                 }
             }
         }
+        }
     }
 }
 
@@ -731,52 +836,6 @@ private fun LocalMusicPermissionCard(
                 Spacer(Modifier.width(6.dp))
                 Text("Cài đặt", fontSize = 13.sp)
             }
-        }
-    }
-}
-
-@Composable
-private fun LibraryTopBar(
-    avatarUrl: String,
-    isSearchActive: Boolean,
-    onToggleSearch: () -> Unit,
-    onCreateClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        GrandSoniqArtwork(
-            url = avatarUrl,
-            modifier = Modifier.size(36.dp),
-            shape = CircleShape,
-            fallbackIcon = Icons.Rounded.Person,
-            iconSizeFraction = 0.55f
-        )
-        Text(
-            text = "Thư viện",
-            color = GrandSoniqTextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onToggleSearch) {
-            Icon(
-                imageVector = if (isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
-                contentDescription = "Tìm trong thư viện",
-                tint = GrandSoniqTextPrimary
-            )
-        }
-        IconButton(onClick = onCreateClick) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = "Tạo playlist mới",
-                tint = GrandSoniqAccent,
-                modifier = Modifier.size(26.dp)
-            )
         }
     }
 }

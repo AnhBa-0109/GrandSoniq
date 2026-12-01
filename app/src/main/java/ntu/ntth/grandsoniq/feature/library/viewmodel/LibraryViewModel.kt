@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -20,18 +21,53 @@ import javax.inject.Inject
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val repository: LibraryRepository,
+    private val authRepository: AuthRepository,
     private val localMusicScanner: LocalMusicScanner,
     private val userPreferences: UserPreferences,
     private val playbackController: PlaybackController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        LibraryUiState(hasLocalAudioPermission = localMusicScanner.hasPermission())
+        LibraryUiState(
+            hasLocalAudioPermission = localMusicScanner.hasPermission(),
+            isSignedIn = authRepository.currentUserUid != null
+        )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     init {
+        observeAuthUser()
         observeLocalPermissionPrefs()
+        refresh()
+    }
+
+    private fun observeAuthUser() {
+        viewModelScope.launch {
+            authRepository.observeCurrentUser().collect { authUser ->
+                val signedIn = authUser != null
+                val previousUid = _uiState.value.user.uid
+                val newUid = authUser?.uid.orEmpty()
+                _uiState.update { state ->
+                    state.copy(
+                        isSignedIn = signedIn,
+                        user = authUser ?: state.user
+                    )
+                }
+                if (newUid != previousUid) {
+                    refresh()
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        authRepository.signOut()
+        _uiState.update {
+            it.copy(
+                isSignedIn = false,
+                feedbackMessage = "Đã đăng xuất tài khoản"
+            )
+        }
         refresh()
     }
 
@@ -62,10 +98,24 @@ class LibraryViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching { repository.loadLibraryOverview() }
                 .onSuccess { data ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        val resolvedAvatar = if (
+                            state.isSignedIn &&
+                            state.user.uid == data.user.uid &&
+                            state.user.avatarUrl.isNotBlank() &&
+                            (
+                                data.user.avatarUrl.isBlank() ||
+                                    (data.user.avatarUrl.contains("graph.facebook.com", ignoreCase = true) &&
+                                        !data.user.avatarUrl.contains("access_token=", ignoreCase = true))
+                                )
+                        ) {
+                            state.user.avatarUrl
+                        } else {
+                            data.user.avatarUrl
+                        }
+                        state.copy(
                             isLoading = false,
-                            user = data.user,
+                            user = data.user.copy(avatarUrl = resolvedAvatar),
                             playlists = data.playlists,
                             favoriteSongs = data.favoriteSongs,
                             recentSongs = data.recentSongs,

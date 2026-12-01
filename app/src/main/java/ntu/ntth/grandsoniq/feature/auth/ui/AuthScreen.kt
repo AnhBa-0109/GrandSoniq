@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +50,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,12 +102,26 @@ fun AuthRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var hasNavigatedOut by remember { mutableStateOf(false) }
+    val launchFacebookLogin = rememberFacebookLoginLauncher(
+        onStart = viewModel::onFacebookLoginStarted,
+        onTokenReceived = viewModel::onFacebookTokenReceived,
+        onCancel = viewModel::onFacebookCancelled,
+        onError = viewModel::onFacebookError
+    )
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is AuthUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
-                is AuthUiEvent.AuthSuccess -> onAuthSuccess(event.displayName, event.email)
+                is AuthUiEvent.ShowMessage -> launch {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+                is AuthUiEvent.AuthSuccess -> {
+                    if (!hasNavigatedOut) {
+                        hasNavigatedOut = true
+                        onAuthSuccess(event.displayName, event.email)
+                    }
+                }
             }
         }
     }
@@ -127,8 +145,8 @@ fun AuthRoute(
             onForgotPasswordClick = viewModel::openForgotPasswordDialog,
             onSubmitLogin = viewModel::submitLogin,
             onSubmitRegister = viewModel::submitRegister,
-            onGoogleClick = { viewModel.continueWithSocial("Google") },
-            onFacebookClick = { viewModel.continueWithSocial("Facebook") }
+            onGoogleClick = viewModel::onGoogleUnsupportedClick,
+            onFacebookClick = launchFacebookLogin
         )
     }
 
@@ -176,6 +194,7 @@ fun AuthScreenContent(
                 email = state.email,
                 password = state.password,
                 isPasswordVisible = state.isPasswordVisible,
+                isLoading = state.isLoading,
                 errorMessage = state.errorMessage,
                 onBack = onBackFromLogin,
                 onEmailChanged = onEmailChanged,
@@ -195,6 +214,7 @@ fun AuthScreenContent(
                 confirmPassword = state.confirmPassword,
                 isPasswordVisible = state.isPasswordVisible,
                 isConfirmPasswordVisible = state.isConfirmPasswordVisible,
+                isLoading = state.isLoading,
                 errorMessage = state.errorMessage,
                 onBack = { onSwitchMode(AuthMode.LOGIN) },
                 onDisplayNameChanged = onDisplayNameChanged,
@@ -217,6 +237,7 @@ fun LoginScreenContent(
     email: String,
     password: String,
     isPasswordVisible: Boolean,
+    isLoading: Boolean = false,
     errorMessage: String? = null,
     onBack: (() -> Unit)? = null,
     onEmailChanged: (String) -> Unit,
@@ -307,6 +328,7 @@ fun LoginScreenContent(
 
         AuthPrimaryButton(
             text = "Đăng nhập",
+            isLoading = isLoading,
             onClick = onLoginClick
         )
 
@@ -318,6 +340,7 @@ fun LoginScreenContent(
 
         SocialAuthButton(
             text = "Tiếp tục với Google",
+            enabled = !isLoading,
             onClick = onGoogleClick,
             leadingIcon = { GoogleBrandIcon(modifier = Modifier.size(20.dp)) }
         )
@@ -326,6 +349,7 @@ fun LoginScreenContent(
 
         SocialAuthButton(
             text = "Tiếp tục với Facebook",
+            enabled = !isLoading,
             onClick = onFacebookClick,
             leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
         )
@@ -340,6 +364,7 @@ fun RegisterScreenContent(
     confirmPassword: String,
     isPasswordVisible: Boolean,
     isConfirmPasswordVisible: Boolean,
+    isLoading: Boolean = false,
     errorMessage: String? = null,
     onBack: () -> Unit,
     onDisplayNameChanged: (String) -> Unit,
@@ -437,6 +462,7 @@ fun RegisterScreenContent(
 
         AuthPrimaryButton(
             text = "Tạo tài khoản",
+            isLoading = isLoading,
             onClick = onCreateAccountClick
         )
 
@@ -448,6 +474,7 @@ fun RegisterScreenContent(
 
         SocialAuthButton(
             text = "Đăng kí với Google",
+            enabled = !isLoading,
             onClick = onGoogleClick,
             leadingIcon = { GoogleBrandIcon(modifier = Modifier.size(20.dp)) }
         )
@@ -456,6 +483,7 @@ fun RegisterScreenContent(
 
         SocialAuthButton(
             text = "Đăng kí với Facebook",
+            enabled = !isLoading,
             onClick = onFacebookClick,
             leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
         )
@@ -624,25 +652,37 @@ private fun AuthLabeledTextField(
 @Composable
 private fun AuthPrimaryButton(
     text: String,
+    isLoading: Boolean = false,
     onClick: () -> Unit
 ) {
     Button(
         onClick = onClick,
+        enabled = !isLoading,
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp),
         shape = AuthButtonShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = GrandSoniqAccent,
-            contentColor = GrandSoniqOnAccent
+            contentColor = GrandSoniqOnAccent,
+            disabledContainerColor = GrandSoniqAccent.copy(alpha = 0.6f),
+            disabledContentColor = GrandSoniqOnAccent
         ),
         contentPadding = PaddingValues(vertical = 12.dp)
     ) {
-        Text(
-            text = text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        )
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = GrandSoniqOnAccent,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Text(
+                text = text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -672,11 +712,13 @@ private fun AuthOrDivider() {
 @Composable
 private fun SocialAuthButton(
     text: String,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     leadingIcon: @Composable () -> Unit
 ) {
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),

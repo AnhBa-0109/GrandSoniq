@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
@@ -48,7 +49,9 @@ internal fun GrandSoniqHeader(
             fontSize = 28.sp,
             lineHeight = 36.sp,
             letterSpacing = (-0.2).sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         if (trailingContent == null) {
             Box(Modifier.width(40.dp).height(48.dp), contentAlignment = Alignment.Center) {
