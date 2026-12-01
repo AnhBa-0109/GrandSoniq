@@ -128,11 +128,23 @@ class LibraryRepository @Inject constructor(
         val savedPlaylistIds = ((userDoc.get("savedPlaylistIds") as? List<*>)
             ?.mapNotNull { it as? String } ?: emptyList()).toSet()
 
-        val songs = if (playlist.songIds.isNotEmpty()) {
-            fetchSongsByIds(playlist.songIds)
-        } else {
-            emptyList()
+        val songsByListDeferred = async {
+            if (playlist.songIds.isNotEmpty()) {
+                fetchSongsByIds(playlist.songIds)
+            } else {
+                emptyList()
+            }
         }
+        val songsByBackRefDeferred = async {
+            firestore.collection("songs")
+                .whereArrayContains("playlistIds", playlistId)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+        }
+        val songs = (songsByListDeferred.await() + songsByBackRefDeferred.await())
+            .distinctBy { it.id }
 
         val isSaved = playlist.ownerId == uid ||
             playlist.collaboratorIds.contains(uid) ||
@@ -197,14 +209,21 @@ class LibraryRepository @Inject constructor(
         val userDeferred = async {
             firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid)
         }
-        val songsDeferred = async {
+        val songsByArrayDeferred = async {
+            firestore.collection("songs")
+                .whereArrayContains("artistIds", artistId)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+        }
+        val songsByPrimaryDeferred = async {
             firestore.collection("songs")
                 .whereEqualTo("artistId", artistId)
                 .get()
                 .await()
                 .documents
                 .mapNotNull { it.toSongSafe() }
-                .sortedByDescending { it.playCount }
         }
         val albumsDeferred = async {
             firestore.collection("albums")
@@ -228,10 +247,15 @@ class LibraryRepository @Inject constructor(
         val artist = artistDeferred.await()
             ?: throw IllegalStateException("Không tìm thấy nghệ sĩ")
         val user = userDeferred.await()
-        val songs = songsDeferred.await()
+        val songs = (songsByArrayDeferred.await() + songsByPrimaryDeferred.await())
+            .distinctBy { it.id }
+            .sortedByDescending { it.playCount }
         val artistSongIds = songs.map { it.id }.toSet()
+        val songPlaylistIds = songs.flatMap { it.playlistIds }.toSet()
         val relatedPlaylists = playlistsDeferred.await().filter { pl ->
-            pl.ownerId == artistId || pl.songIds.any { it in artistSongIds }
+            pl.ownerId == artistId ||
+                pl.id in songPlaylistIds ||
+                pl.songIds.any { it in artistSongIds }
         }
 
         ArtistProfileData(
@@ -305,7 +329,28 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun deletePlaylist(playlistId: String) {
-        firestore.collection("playlists").document(playlistId).delete().await()
+        val playlistRef = firestore.collection("playlists").document(playlistId)
+        val playlistSongIds = playlistRef.get().await().toPlaylistSafe()?.songIds.orEmpty()
+        val taggedSongIds = firestore.collection("songs")
+            .whereArrayContains("playlistIds", playlistId)
+            .get()
+            .await()
+            .documents
+            .map { it.id }
+
+        val affectedSongIds = (playlistSongIds + taggedSongIds)
+            .filter { it.isNotBlank() && !it.startsWith("local_") }
+            .distinct()
+
+        val batch = firestore.batch()
+        batch.delete(playlistRef)
+        affectedSongIds.forEach { songId ->
+            val songRef = firestore.collection("songs").document(songId)
+            if (songRef.get().await().exists()) {
+                batch.update(songRef, "playlistIds", FieldValue.arrayRemove(playlistId))
+            }
+        }
+        batch.commit().await()
     }
 
     suspend fun addSongToPlaylist(playlistId: String, song: Song) {
@@ -317,13 +362,28 @@ class LibraryRepository @Inject constructor(
         if (existing != null && existing.coverUrl.isBlank() && song.coverUrl.isNotBlank()) {
             updates["coverUrl"] = song.coverUrl
         }
-        docRef.update(updates).await()
+        val batch = firestore.batch()
+        batch.update(docRef, updates)
+        if (song.id.isNotBlank() && !song.id.startsWith("local_")) {
+            val songRef = firestore.collection("songs").document(song.id)
+            if (songRef.get().await().exists()) {
+                batch.update(songRef, "playlistIds", FieldValue.arrayUnion(playlistId))
+            }
+        }
+        batch.commit().await()
     }
 
     suspend fun removeSongFromPlaylist(playlistId: String, songId: String) {
-        firestore.collection("playlists").document(playlistId)
-            .update("songIds", FieldValue.arrayRemove(songId))
-            .await()
+        val docRef = firestore.collection("playlists").document(playlistId)
+        val batch = firestore.batch()
+        batch.update(docRef, "songIds", FieldValue.arrayRemove(songId))
+        if (songId.isNotBlank() && !songId.startsWith("local_")) {
+            val songRef = firestore.collection("songs").document(songId)
+            if (songRef.get().await().exists()) {
+                batch.update(songRef, "playlistIds", FieldValue.arrayRemove(playlistId))
+            }
+        }
+        batch.commit().await()
     }
 
     suspend fun inviteCollaborator(playlistId: String, emailOrUid: String): String {

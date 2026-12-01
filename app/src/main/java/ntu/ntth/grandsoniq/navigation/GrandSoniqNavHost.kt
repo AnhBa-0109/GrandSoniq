@@ -329,10 +329,10 @@ internal fun GrandSoniqNavHost(
                 playerViewModel.addToQueue(sheetSong)
                 selectedHomeSongForSheet = null
             },
-            onOpenArtist = if (sheetSong.artistId.isNotBlank()) {
-                {
+            onOpenArtistById = if (sheetSong.resolvedArtistIds().isNotEmpty()) {
+                { artistId ->
                     selectedHomeSongForSheet = null
-                    navController.navigate(AppDestination.ArtistDetail.createRoute(sheetSong.artistId))
+                    navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                 }
             } else {
                 null

@@ -10,8 +10,11 @@ data class Song(
     val title: String = "",
     val titleLowercase: String = "",
     val artistId: String = "",
+    val artistIds: List<String> = emptyList(),
     val artistName: String = "",
+    val artistNames: List<String> = emptyList(),
     val albumId: String = "",
+    val playlistIds: List<String> = emptyList(),
     val genre: String = "",
     val mood: String = "",
     val audioUrl: String = "",
@@ -24,7 +27,33 @@ data class Song(
     val lyrics: String = "",
     val isPremium: Boolean = false,
     val createdAt: Long = 0L
-)
+) {
+    fun resolvedArtistIds(): List<String> =
+        artistIds.filter { it.isNotBlank() }
+            .distinct()
+            .ifEmpty { listOfNotNull(artistId.takeIf { it.isNotBlank() }) }
+    
+    fun resolvedArtistNames(): List<String> =
+        artistNames.filter { it.isNotBlank() }
+            .distinct()
+            .ifEmpty {
+                artistName.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+            }
+
+    /** Ghép từng `(artistId, artistName)` để điều hướng tới từng hồ sơ nghệ sĩ của bài hát. */
+    fun resolvedArtists(): List<Pair<String, String>> {
+        val ids = resolvedArtistIds()
+        if (ids.isEmpty()) return emptyList()
+        val names = resolvedArtistNames()
+        return ids.mapIndexed { index, id ->
+            val name = names.getOrNull(index)
+                ?: names.firstOrNull().orEmpty().ifBlank { "Nghệ sĩ" }
+            id to name
+        }
+    }
+}
 
 /**
  * Đường dẫn stream âm thanh theo từng mức chất lượng (`songs.audioUrls`).

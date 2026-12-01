@@ -211,10 +211,10 @@ fun PlayerRoute(
                 showMenuSheet = false
                 showSleepTimerSheet = true
             },
-            onOpenArtist = if (currentSong.artistId.isNotBlank()) {
-                {
+            onOpenArtistById = if (currentSong.resolvedArtistIds().isNotEmpty()) {
+                { artistId ->
                     showMenuSheet = false
-                    onNavigateArtist(currentSong.artistId)
+                    onNavigateArtist(artistId)
                 }
             } else {
                 null

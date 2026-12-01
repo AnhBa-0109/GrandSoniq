@@ -287,13 +287,13 @@ fun PlaylistDetailScreen(
                         selectedSongForSheet = null
                     }
                 )
-                if (song.artistId.isNotBlank()) {
+                song.resolvedArtists().forEach { (artistId, artistName) ->
                     SheetActionRow(
                         icon = Icons.Rounded.Person,
-                        label = "Xem hồ sơ nghệ sĩ (${song.artistName})",
+                        label = "Xem hồ sơ nghệ sĩ ($artistName)",
                         onClick = {
                             selectedSongForSheet = null
-                            onArtistClick(song.artistId)
+                            onArtistClick(artistId)
                         }
                     )
                 }
