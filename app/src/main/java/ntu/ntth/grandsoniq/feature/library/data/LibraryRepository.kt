@@ -76,7 +76,23 @@ class LibraryRepository @Inject constructor(
         }
 
         val userDoc = userDocDeferred.await()
-        val user = userDoc.toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val parsedUser = userDoc.toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val firebaseUser = auth.currentUser
+        val user = if (firebaseUser != null && firebaseUser.uid == uid) {
+            val firestoreAvatar = parsedUser.avatarUrl.trim()
+            val firebasePhoto = firebaseUser.photoUrl?.toString()?.trim().orEmpty()
+            val usableFirestoreAvatar = firestoreAvatar.takeUnless {
+                it.contains("graph.facebook.com", ignoreCase = true) &&
+                    !it.contains("access_token=", ignoreCase = true)
+            }.orEmpty()
+            parsedUser.copy(
+                displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
+                email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
+                avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
+            )
+        } else {
+            parsedUser
+        }
         @Suppress("UNCHECKED_CAST")
         val savedPlaylistIds = ((userDoc.get("savedPlaylistIds") as? List<*>)
             ?.mapNotNull { it as? String } ?: emptyList()).toSet()

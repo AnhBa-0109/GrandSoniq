@@ -64,10 +64,12 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.glance.appwidget)
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    implementation(libs.facebook.login)
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

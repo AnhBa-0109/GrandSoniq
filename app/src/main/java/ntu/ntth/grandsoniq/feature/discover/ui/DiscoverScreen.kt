@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
@@ -79,7 +82,9 @@ internal fun DiscoverScreen(
     onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
-    onPlaylistClick: (String) -> Unit = {}
+    onPlaylistClick: (String) -> Unit = {},
+    userAvatarUrl: String = "",
+    onAvatarClick: (() -> Unit)? = null
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -152,7 +157,20 @@ internal fun DiscoverScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                GrandSoniqHeader(title = stringResource(R.string.nav_discover))
+                GrandSoniqHeader(
+                    title = stringResource(R.string.nav_discover),
+                    avatar = {
+                        GrandSoniqArtwork(
+                            url = userAvatarUrl,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
+                            shape = CircleShape,
+                            fallbackIcon = Icons.Rounded.Person,
+                            iconSizeFraction = 0.55f
+                        )
+                    }
+                )
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     state = overviewScroll,

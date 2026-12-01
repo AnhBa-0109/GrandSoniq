@@ -7,11 +7,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import javax.inject.Inject
 
 sealed interface AuthUiEvent {
@@ -19,13 +23,21 @@ sealed interface AuthUiEvent {
     data class AuthSuccess(val displayName: String, val email: String) : AuthUiEvent
 }
 
+/**
+ * ViewModel điều phối xác thực Email và Facebook qua Firebase Authentication.
+ */
 @HiltViewModel
-class AuthViewModel @Inject constructor() : ViewModel() {
+class AuthViewModel @Inject constructor(
+    private val authRepository: AuthRepository
+) : ViewModel() {
+
+    val currentUser: StateFlow<User?> = authRepository.observeCurrentUser()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<AuthUiEvent>()
+    private val _events = MutableSharedFlow<AuthUiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<AuthUiEvent> = _events.asSharedFlow()
 
     fun switchMode(targetMode: AuthMode) {
@@ -87,12 +99,23 @@ class AuthViewModel @Inject constructor() : ViewModel() {
             emitMessage("Vui lòng nhập email hợp lệ để đặt lại mật khẩu")
             return
         }
-        _uiState.update { it.copy(showForgotPasswordDialog = false) }
-        emitMessage("Đã gửi liên kết đặt lại mật khẩu tới $email (Demo)")
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            authRepository.sendPasswordResetEmail(email)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, showForgotPasswordDialog = false) }
+                    _events.emit(AuthUiEvent.ShowMessage("Đã gửi email đặt lại mật khẩu tới $email"))
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    _events.emit(AuthUiEvent.ShowMessage(err.localizedMessage ?: "Không gửi được email đặt lại mật khẩu"))
+                }
+        }
     }
 
     fun submitLogin() {
         val state = _uiState.value
+        if (state.isLoading) return
         val email = state.email.trim()
         when {
             !isValidEmail(email) -> {
@@ -104,15 +127,27 @@ class AuthViewModel @Inject constructor() : ViewModel() {
                 return
             }
         }
-        val inferredName = email.substringBefore("@").ifBlank { "Bạn" }
         viewModelScope.launch {
-            _events.emit(AuthUiEvent.ShowMessage("Đăng nhập thành công với $email (Demo)"))
-            _events.emit(AuthUiEvent.AuthSuccess(displayName = inferredName, email = email))
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            authRepository.signInWithEmail(email, state.password)
+                .onSuccess { user ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.localizedMessage ?: "Đăng nhập thất bại"
+                        )
+                    }
+                }
         }
     }
 
     fun submitRegister() {
         val state = _uiState.value
+        if (state.isLoading) return
         val name = state.displayName.trim()
         val email = state.email.trim()
         when {
@@ -134,14 +169,58 @@ class AuthViewModel @Inject constructor() : ViewModel() {
             }
         }
         viewModelScope.launch {
-            _events.emit(AuthUiEvent.ShowMessage("Tạo tài khoản thành công cho $name (Demo)"))
-            _events.emit(AuthUiEvent.AuthSuccess(displayName = name, email = email))
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            authRepository.registerWithEmail(name, email, state.password)
+                .onSuccess { user ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.localizedMessage ?: "Đăng ký thất bại"
+                        )
+                    }
+                }
         }
     }
 
-    fun continueWithSocial(provider: String) {
-        val actionLabel = if (_uiState.value.mode == AuthMode.LOGIN) "đăng nhập" else "đăng kí"
-        emitMessage("Đang $actionLabel với $provider (Demo)")
+    fun onFacebookLoginStarted() {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+    }
+
+    fun onFacebookTokenReceived(accessToken: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            authRepository.signInWithFacebookToken(accessToken)
+                .onSuccess { user ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.localizedMessage ?: "Đăng nhập Facebook thất bại"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun onFacebookCancelled() {
+        _uiState.update { it.copy(isLoading = false) }
+        emitMessage("Đã hủy đăng nhập Facebook")
+    }
+
+    fun onFacebookError(message: String) {
+        _uiState.update { it.copy(isLoading = false, errorMessage = message) }
+    }
+
+    fun onGoogleUnsupportedClick() {
+        val actionLabel = if (_uiState.value.mode == AuthMode.LOGIN) "Đăng nhập" else "Đăng ký"
+        emitMessage("$actionLabel bằng Google sẽ được tích hợp ở bước tiếp theo")
     }
 
     private fun emitMessage(message: String) {

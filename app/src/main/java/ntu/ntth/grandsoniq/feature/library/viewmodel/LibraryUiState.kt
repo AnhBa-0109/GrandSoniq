@@ -18,6 +18,7 @@ enum class LibraryFilter(val label: String) {
 
 data class LibraryUiState(
     val isLoading: Boolean = true,
+    val isSignedIn: Boolean = false,
     val user: User = User(),
     val selectedFilter: LibraryFilter = LibraryFilter.ALL,
     val searchQuery: String = "",

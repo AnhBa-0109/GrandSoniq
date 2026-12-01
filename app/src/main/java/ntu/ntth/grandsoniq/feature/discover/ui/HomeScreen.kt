@@ -66,6 +66,7 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
@@ -91,14 +92,27 @@ internal fun HomeScreen(
     onMoreClick: ((Song) -> Unit)? = null,
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
-    onPlaylistClick: (String) -> Unit = {}
+    onPlaylistClick: (String) -> Unit = {},
+    userAvatarUrl: String = "",
+    onAvatarClick: (() -> Unit)? = null
 ) {
     val genres = state.songs.filter { it.genre.isNotBlank() }.distinctBy { it.genre }
 
     Column(Modifier.fillMaxSize().background(Background)) {
         GrandSoniqHeader(
             title = stringResource(R.string.home_title),
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            avatar = {
+                GrandSoniqArtwork(
+                    url = userAvatarUrl,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
+                    shape = CircleShape,
+                    fallbackIcon = Icons.Rounded.Person,
+                    iconSizeFraction = 0.55f
+                )
+            }
         )
         LazyColumn(
             modifier = Modifier.weight(1f),

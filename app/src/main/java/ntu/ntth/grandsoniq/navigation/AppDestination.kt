@@ -22,4 +22,5 @@ sealed class AppDestination(val route: String) {
 
     data object Player : AppDestination("player")
     data object Lyrics : AppDestination("lyrics")
+    data object Auth : AppDestination("auth")
 }

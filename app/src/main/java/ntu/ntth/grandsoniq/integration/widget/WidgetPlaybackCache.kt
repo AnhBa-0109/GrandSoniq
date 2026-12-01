@@ -22,7 +22,7 @@ data class WidgetPlaybackState(
  */
 @Singleton
 class WidgetPlaybackCache @Inject constructor(
-    @param:ApplicationContext context: Context
+    @ApplicationContext context: Context
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -69,7 +69,9 @@ class WidgetPlaybackCache @Inject constructor(
         put("id", id)
         put("title", title)
         put("artistId", artistId)
+        put("artistIds", JSONArray(resolvedArtistIds()))
         put("artistName", artistName)
+        put("artistNames", JSONArray(resolvedArtistNames()))
         put("albumId", albumId)
         put("audioUrl", audioUrl)
         put("normalUrl", audioUrls.normal)
@@ -86,11 +88,15 @@ class WidgetPlaybackCache @Inject constructor(
         obj ?: return null
         val id = obj.optString("id")
         if (id.isBlank()) return null
+        val artistIds = obj.optStringList("artistIds")
+        val artistNames = obj.optStringList("artistNames")
         return Song(
             id = id,
             title = obj.optString("title"),
-            artistId = obj.optString("artistId"),
-            artistName = obj.optString("artistName"),
+            artistId = obj.optString("artistId").ifBlank { artistIds.firstOrNull().orEmpty() },
+            artistIds = artistIds,
+            artistName = obj.optString("artistName").ifBlank { artistNames.joinToString(", ") },
+            artistNames = artistNames,
             albumId = obj.optString("albumId"),
             audioUrl = obj.optString("audioUrl"),
             audioUrls = AudioUrls(
@@ -101,6 +107,15 @@ class WidgetPlaybackCache @Inject constructor(
             coverUrl = obj.optString("coverUrl"),
             duration = obj.optLong("duration", 0L)
         )
+    }
+
+    private fun JSONObject.optStringList(key: String): List<String> {
+        val arr = optJSONArray(key) ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
     }
 
     companion object {
