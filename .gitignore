@@ -50,6 +50,6 @@ desktop.ini
 *.tmp
 *.swp
 *~
-
+app/.env
 app/google-services.json
 

@@ -22,7 +22,7 @@ class GrandSoniqNavigationTest {
         friendsTab.performClick()
         compose.onNodeWithText("Thu Hà").performClick()
 
-        compose.onNodeWithText("@thu-ha").assertExists()
+        compose.onNodeWithText("Playlist công khai").assertExists()
         friendsTab.assertIsSelected()
         compose.onNodeWithContentDescription("Quay lại").performClick()
         friendsTab.assertIsSelected()

@@ -27,7 +27,8 @@ class FriendsScreenTest {
         compose.onNodeWithText("Nghe 20 phút trước").assertExists()
 
         compose.onNodeWithText("Nguyễn Văn A").performClick()
-        compose.onNodeWithText("@nguyen-van-a").assertExists()
+        compose.onNodeWithText("@nguyen-van-a").assertDoesNotExist()
+        compose.onNodeWithText("Playlist công khai").assertExists()
         compose.onNodeWithText("Lời mời").assertDoesNotExist()
         compose.onNodeWithText("Theo dõi").performClick()
         compose.onNodeWithText("Đang theo dõi").assertExists()
@@ -64,7 +65,7 @@ class FriendsScreenTest {
 
         assertSlide(
             compose.onNodeWithText("Minh Anh"),
-            compose.onNodeWithText("@minhanh"),
+            compose.onNodeWithText("Playlist công khai"),
             fromRight = true
         )
         compose.onNodeWithText("Minh Anh").assertExists()
