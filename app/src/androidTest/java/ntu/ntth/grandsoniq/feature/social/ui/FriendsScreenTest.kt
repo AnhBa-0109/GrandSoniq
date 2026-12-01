@@ -1,7 +1,6 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,9 +8,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +22,18 @@ class FriendsScreenTest {
     fun findByPartialNameAndManageIncomingRequests() {
         val viewModel = SocialViewModel()
         compose.setContent { FriendsScreen(viewModel) }
+        compose.onNodeWithText("Đề xuất bạn bè").assertExists()
+        compose.onNodeWithText("1 Bạn bè chung").assertExists()
+        compose.onNodeWithText("Nghe 20 phút trước").assertExists()
+
+        compose.onNodeWithText("Nguyễn Văn A").performClick()
+        compose.onNodeWithText("@nguyen-van-a").assertExists()
+        compose.onNodeWithText("Lời mời").assertDoesNotExist()
+        compose.onNodeWithText("Theo dõi").performClick()
+        compose.onNodeWithText("Đang theo dõi").assertExists()
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+        compose.onNodeWithText("Đề xuất bạn bè").assertExists()
+
         compose.onNodeWithContentDescription("Thêm bạn").performClick()
 
         compose.onNode(hasSetTextAction()).performTextInput("nguyen van")
@@ -44,28 +55,46 @@ class FriendsScreenTest {
     }
 
     @Test
-    fun showsConversationFromTheDesignAndOpensItsSharedMusic() {
+    fun opensTheSelectedFriendProfileAndPreservesSearchOnReturn() {
         val viewModel = SocialViewModel()
         compose.setContent { FriendsScreen(viewModel) }
-        val firstMessage = compose.onNodeWithText("Có bài nào nghe lúc đi về không?")
-        val back = compose.onNodeWithContentDescription("Quay lại")
-        assertSlide(compose.onNodeWithText("Hải Nam"), firstMessage, fromRight = true)
-        compose.onNodeWithText("Hôm nay,", substring = true).assertExists()
-        compose.onNodeWithText("Thử bài này nè").assertExists()
-        compose.onNodeWithText("Đường về nhà").assertExists()
-        compose.onNodeWithContentDescription("Phát bài Đường về nhà").assertIsNotEnabled()
-        val chatBackPosition = back.fetchSemanticsNode().positionInRoot
+        val search = compose.onNode(hasSetTextAction())
+        search.performTextInput("minh anh")
+        compose.onNodeWithText("Thu Hà").assertDoesNotExist()
 
         assertSlide(
-            compose.onNodeWithContentDescription("Thông tin hộp chat"),
-            compose.onNodeWithText("Nhạc đã chia sẻ"),
+            compose.onNodeWithText("Minh Anh"),
+            compose.onNodeWithText("@minhanh"),
             fromRight = true
         )
-        assertEquals(chatBackPosition, back.fetchSemanticsNode().positionInRoot)
-        compose.onNodeWithText("Đường về nhà").assertExists()
+        compose.onNodeWithText("Minh Anh").assertExists()
+        compose.onNodeWithText("Playlist công khai").assertExists()
+        compose.onNodeWithText("List nhạc Chill").assertExists()
+        compose.onNodeWithText("12 Bài hát").assertExists()
+        compose.onNodeWithText("10.30k").assertExists()
+        compose.onNodeWithText("Theo dõi").performClick()
+        compose.onNodeWithText("Đang theo dõi").assertExists()
+        compose.onNodeWithText("Nhắn tin").assertDoesNotExist()
 
-        assertSlide(back, firstMessage, fromRight = false)
-        assertSlide(back, compose.onNodeWithText("Bạn bè"), fromRight = false)
+        assertSlide(
+            compose.onNodeWithContentDescription("Quay lại"),
+            compose.onNodeWithText("Bạn bè"),
+            fromRight = false
+        )
+        compose.onNodeWithText("Minh Anh").assertExists()
+        compose.onNodeWithText("Thu Hà").assertDoesNotExist()
+
+        search.performTextClearance()
+        compose.onNodeWithText("Thu Hà").performClick()
+        compose.onNodeWithText("Thu Hà").assertExists()
+        compose.onNodeWithText("Chưa có playlist công khai.").assertExists()
+        compose.onNodeWithText("List nhạc Chill").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+        search.performTextInput("minh anh")
+        compose.onNodeWithText("Minh Anh").performClick()
+        compose.onNodeWithText("Đang theo dõi").performClick()
+        compose.onNodeWithText("Theo dõi").assertExists()
     }
 
     private fun assertSlide(
@@ -89,38 +118,4 @@ class FriendsScreenTest {
         }
     }
 
-    @Test
-    fun sendsMessagesInSeparateConversationsAndSharesASong() {
-        val viewModel = SocialViewModel()
-        compose.setContent { FriendsScreen(viewModel) }
-        compose.onNodeWithText("Thu Hà").performClick()
-        compose.onNodeWithText("Bạn nghe bài này chưa?").assertExists()
-        compose.onNode(hasSetTextAction()).performTextInput("Bài đó hay lắm!")
-        compose.onNodeWithContentDescription("Gửi tin nhắn").performClick()
-        compose.onNodeWithText("Bài đó hay lắm!").assertExists()
-
-        compose.onNodeWithText("Hồ sơ").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Quay lại").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("chill cuoi")
-        compose.onNodeWithText("Chill cuối tuần").performClick()
-        compose.onNodeWithText("3 thành viên").assertExists()
-        compose.onNodeWithText("Mọi người có bài nào hay thì gửi vào đây nhé.").assertExists()
-        compose.onNodeWithText("Bài đó hay lắm!").assertDoesNotExist()
-
-        compose.onNodeWithContentDescription("Chia sẻ bài hát").performClick()
-        compose.onNodeWithText("Một ngày nhẹ tênh").performClick()
-        compose.onNodeWithText("Một ngày nhẹ tênh").assertExists()
-        compose.onNodeWithContentDescription("Thông tin hộp chat").performClick()
-        compose.onNodeWithText("Nhạc đã chia sẻ").assertExists()
-        compose.onNodeWithText("2 bài hát").assertExists()
-        compose.onNodeWithText("Một ngày nhẹ tênh").assertExists()
-        compose.onNodeWithContentDescription("Phát bài Một ngày nhẹ tênh").assertIsNotEnabled()
-        compose.onNodeWithText("Xem hồ sơ").assertIsNotEnabled()
-        compose.onNodeWithText("Tắt thông báo").performClick()
-        compose.onNodeWithText("Bật thông báo").assertExists()
-        compose.onNodeWithContentDescription("Quay lại").performClick()
-        compose.onNodeWithText("Một ngày nhẹ tênh").assertExists()
-        compose.onNodeWithContentDescription("Quay lại").performClick()
-        compose.onNodeWithText("Đã chia sẻ bài hát · Một ngày nhẹ tênh", substring = true).assertExists()
-    }
 }

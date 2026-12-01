@@ -69,7 +69,6 @@ internal fun GrandSoniqNavHost(
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var socialConversationVisible by remember { mutableStateOf(false) }
 
     var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
@@ -186,7 +185,7 @@ internal fun GrandSoniqNavHost(
                 }
 
                 composable(AppDestination.Friends.route) {
-                    FriendsScreen(onConversationVisibilityChanged = { socialConversationVisible = it })
+                    FriendsScreen()
                 }
 
                 composable(
@@ -270,7 +269,7 @@ internal fun GrandSoniqNavHost(
             }
         }
 
-        if (!isFullScreenPlayerRoute && !(currentRoute == AppDestination.Friends.route && socialConversationVisible)) {
+        if (!isFullScreenPlayerRoute) {
             playbackSnapshot.currentSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,

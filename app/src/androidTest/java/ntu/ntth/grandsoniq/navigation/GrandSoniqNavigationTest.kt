@@ -1,20 +1,15 @@
 package ntu.ntth.grandsoniq.navigation
 
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import ntu.ntth.grandsoniq.MainActivity
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,28 +17,16 @@ class GrandSoniqNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun chatComposerKeepsItsHeightWhileSlidingIn() {
+    fun friendProfileKeepsTheFriendsTabSelected() {
         val friendsTab = compose.onNode(hasText("Bạn bè") and isSelectable())
         friendsTab.performClick()
-        compose.onNodeWithText("Hải Nam").assertExists()
-        val composer = compose.onAllNodesWithContentDescription("Gửi tin nhắn")
-        compose.mainClock.autoAdvance = false
-        val framePositions = try {
-            compose.onNodeWithText("Hải Nam").performSemanticsAction(SemanticsActions.OnClick) { it() }
-            List(16) {
-                compose.mainClock.advanceTimeByFrame()
-                composer.fetchSemanticsNodes().singleOrNull()?.positionInRoot?.y
-            }.filterNotNull()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-        val settledY = compose.onNodeWithContentDescription("Gửi tin nhắn").fetchSemanticsNode().positionInRoot.y
-        assertTrue("Expected to measure the composer during the slide", framePositions.size > 1)
-        assertEquals(listOf(settledY), framePositions.distinct())
-        friendsTab.assertDoesNotExist()
+        compose.onNodeWithText("Thu Hà").performClick()
 
+        compose.onNodeWithText("@thu-ha").assertExists()
+        friendsTab.assertIsSelected()
         compose.onNodeWithContentDescription("Quay lại").performClick()
         friendsTab.assertIsSelected()
+        compose.onNodeWithText("Thu Hà").assertExists()
     }
 
     @Test
