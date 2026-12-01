@@ -113,6 +113,7 @@ fun LibraryScreen(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onOpenAuth: () -> Unit = {},
+    onAvatarClick: (() -> Unit)? = null,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -181,7 +182,9 @@ fun LibraryScreen(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onAvatarClick = {
-                if (state.isSignedIn) {
+                if (onAvatarClick != null) {
+                    onAvatarClick()
+                } else if (state.isSignedIn) {
                     showAccountDialog = true
                 } else {
                     onOpenAuth()
@@ -239,10 +242,13 @@ fun LibraryScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = state.user.email.ifBlank { "Đã đăng nhập tài khoản liên kết" },
-                        fontSize = 13.sp
-                    )
+                    val userEmail = state.user.email.trim()
+                    if (userEmail.isNotEmpty()) {
+                        Text(
+                            text = userEmail,
+                            fontSize = 13.sp
+                        )
+                    }
                     TextButton(
                         onClick = {
                             showAccountDialog = false
