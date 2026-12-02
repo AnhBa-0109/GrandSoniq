@@ -7,6 +7,9 @@ const {
   slugify,
   splitArtistNames,
   resolveSongArtists,
+  resolveUploadedArtists,
+  cleanUploadedTitle,
+  isJunkAlbumTitle,
   syncPlaylistLinksInCatalog,
   normalizeGenre,
   parseSongFilename,
@@ -214,6 +217,15 @@ test("resolvePlaylistSongIds matches songs by rules, id, title-artist, filename,
 test("splitArtistNames & resolveSongArtists handle collaborations without splitting hyphenated names", () => {
   assert.deepEqual(splitArtistNames("Jack - J97"), ["Jack - J97"]);
   assert.deepEqual(splitArtistNames("HIEUTHUHAI, marzuz"), ["HIEUTHUHAI", "marzuz"]);
+  assert.deepEqual(splitArtistNames("Hngle (feat. Bảo Anh)"), ["Hngle", "Bảo Anh"]);
+  assert.deepEqual(splitArtistNames("Sơn Tùng M-TP [ft. Snoop Dogg]"), [
+    "Sơn Tùng M-TP",
+    "Snoop Dogg"
+  ]);
+  assert.deepEqual(
+    splitArtistNames("HIEUTHUHAI/marzuz × Dương Domic featuring Wren Evans"),
+    ["HIEUTHUHAI", "marzuz", "Dương Domic", "Wren Evans"]
+  );
   assert.deepEqual(splitArtistNames("Hngle feat. Bảo Anh & Dương Domic x Wren Evans"), [
     "Hngle",
     "Bảo Anh",
@@ -281,4 +293,33 @@ test("resolvePlaylistSongIds matches featured artists by artistIds and syncPlayl
   assert.deepEqual(synced.songs[0].playlistIds, ["pl_a", "pl_b"]);
   assert.deepEqual(synced.songs[1].playlistIds, ["pl_a"]);
   assert.deepEqual(synced.playlists[1].songIds, ["s1"]);
+});
+
+test("cleanUploadedTitle, isJunkAlbumTitle, and resolveUploadedArtists sanitize dirty MP3 tags", () => {
+  assert.equal(cleanUploadedTitle("Lạ Lùng - Vũ", "Lạ Lùng", ["Vũ"]), "Lạ Lùng");
+  assert.equal(
+    cleanUploadedTitle("Nơi Này Có Anh - Sơn Tùng M-TP", "Nơi Này Có Anh", ["Sơn Tùng M-TP"]),
+    "Nơi Này Có Anh"
+  );
+  assert.equal(
+    cleanUploadedTitle("De Mi Noi Cho Ma Nghe", "Để Mị Nói Cho Mà Nghe", ["Hoàng Thùy Linh"]),
+    "Để Mị Nói Cho Mà Nghe"
+  );
+
+  assert.equal(isJunkAlbumTitle("NhacCuaTui.com", "Mình Yêu Nhau Đi"), true);
+  assert.equal(isJunkAlbumTitle("Bùa Yêu", "Bùa Yêu"), true);
+  assert.equal(isJunkAlbumTitle("Single", "Bùa Yêu"), true);
+  assert.equal(isJunkAlbumTitle("Tuyển tập buitruonglinh", "Giờ Thì"), false);
+
+  const vnMeta = resolveUploadedArtists(
+    { artist: "Hoang Thuy Linh" },
+    "Để Mị Nói Cho Mà Nghe - Hoàng Thùy Linh"
+  );
+  assert.deepEqual(vnMeta.artistNames, ["Hoàng Thùy Linh"]);
+
+  const multiMeta = resolveUploadedArtists(
+    { artist: "Tóc Tiên" },
+    "Có Ai Thương Em Như Anh - Tóc Tiên, Touliver"
+  );
+  assert.deepEqual(multiMeta.artistIds, ["art_toc_tien", "art_touliver"]);
 });

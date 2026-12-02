@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +82,8 @@ private val Foreground = Color(0xFFF3F5EF)
 private val Muted = Color(0xFFB2BBB4)
 private val Accent = Color(0xFFD5F47A)
 private val SidePadding = 20.dp
+private const val MAX_LATEST_SONGS = 9
+private const val MAX_FEATURED_ITEMS = 5
 
 @Composable
 internal fun HomeScreen(
@@ -96,7 +99,13 @@ internal fun HomeScreen(
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null
 ) {
-    val genres = state.songs.filter { it.genre.isNotBlank() }.distinctBy { it.genre }
+    val latestSongs = remember(state.songs) { selectLatestSongs(state.songs) }
+    val featuredPlaylists = remember(state.playlists) { selectFeaturedPlaylists(state.playlists) }
+    val featuredAlbums = remember(state.albums) { selectFeaturedAlbums(state.albums) }
+    val featuredArtists = remember(state.artists, state.songs) {
+        selectFeaturedArtists(state.artists, state.songs)
+    }
+    val featuredGenres = remember(state.songs) { selectFeaturedGenreSongs(state.songs) }
 
     Column(Modifier.fillMaxSize().background(Background)) {
         GrandSoniqHeader(
@@ -147,10 +156,10 @@ internal fun HomeScreen(
                     )
                 }
             }
-            if (state.songs.isNotEmpty()) {
+            if (latestSongs.isNotEmpty()) {
                 item {
                     HomeSection("Bắt đầu nghe") {
-                        items(state.songs.chunked(3)) { songs ->
+                        items(latestSongs.chunked(3)) { songs ->
                             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 songs.forEach { song ->
                                     SongTile(
@@ -166,10 +175,10 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.playlists.isNotEmpty()) {
+            if (featuredPlaylists.isNotEmpty()) {
                 item {
                     HomeSection("Playlist gợi ý") {
-                        items(state.playlists, key = { it.id }) { playlist ->
+                        items(featuredPlaylists, key = { it.id }) { playlist ->
                             ArtworkCard(
                                 title = playlist.name,
                                 subtitle = listOf(playlist.ownerName, "${playlist.songIds.size} bài")
@@ -182,10 +191,10 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.albums.isNotEmpty()) {
+            if (featuredAlbums.isNotEmpty()) {
                 item {
                     HomeSection("Dành cho bạn") {
-                        items(state.albums, key = { it.id }) { album ->
+                        items(featuredAlbums, key = { it.id }) { album ->
                             ArtworkCard(
                                 title = album.title,
                                 subtitle = listOf(album.artistName, "Album")
@@ -198,10 +207,10 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.artists.isNotEmpty()) {
+            if (featuredArtists.isNotEmpty()) {
                 item {
                     HomeSection("Nghệ sĩ") {
-                        items(state.artists, key = { it.id }) { artist ->
+                        items(featuredArtists, key = { it.id }) { artist ->
                             ArtworkCard(
                                 title = artist.name,
                                 subtitle = "Nghệ sĩ",
@@ -214,12 +223,12 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (genres.isNotEmpty()) {
+            if (featuredGenres.isNotEmpty()) {
                 item {
                     HomeSection("Khám phá các thể loại") {
-                        items(genres, key = { it.genre }) { song ->
+                        items(featuredGenres, key = { it.genre.trim() }) { song ->
                             ArtworkCard(
-                                title = song.genre,
+                                title = song.genre.trim(),
                                 subtitle = "",
                                 url = song.coverUrl,
                                 fallbackIcon = Icons.Rounded.MusicNote,
@@ -232,6 +241,75 @@ internal fun HomeScreen(
         }
     }
 }
+
+internal fun selectLatestSongs(songs: List<Song>, limit: Int = MAX_LATEST_SONGS): List<Song> =
+    songs.sortedByDescending { it.createdAt }.take(limit)
+
+internal fun selectFeaturedPlaylists(
+    playlists: List<Playlist>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Playlist> =
+    playlists
+        .sortedWith(
+            compareByDescending<Playlist> { it.songIds.isNotEmpty() }
+                .thenByDescending { it.coverUrl.isNotBlank() }
+                .thenByDescending { it.songIds.size }
+                .thenByDescending { it.createdAt }
+        )
+        .take(limit)
+
+internal fun selectFeaturedAlbums(
+    albums: List<Album>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Album> =
+    albums
+        .sortedWith(
+            compareByDescending<Album> { it.songIds.isNotEmpty() }
+                .thenByDescending { it.coverUrl.isNotBlank() }
+                .thenByDescending { it.songIds.size }
+                .thenByDescending { it.releaseDate }
+        )
+        .take(limit)
+
+internal fun selectFeaturedArtists(
+    artists: List<Artist>,
+    songs: List<Song>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Artist> {
+    val songCountByArtistId = buildMap<String, Int> {
+        songs.forEach { song ->
+            song.resolvedArtistIds().forEach { artistId ->
+                put(artistId, (get(artistId) ?: 0) + 1)
+            }
+        }
+    }
+    return artists
+        .sortedWith(
+            compareByDescending<Artist> { it.isVerified }
+                .thenByDescending { it.followerCount }
+                .thenByDescending { songCountByArtistId[it.id] ?: 0 }
+                .thenByDescending { it.avatarUrl.isNotBlank() }
+        )
+        .take(limit)
+}
+
+internal fun selectFeaturedGenreSongs(
+    songs: List<Song>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Song> =
+    songs
+        .filter { it.genre.isNotBlank() }
+        .groupBy { it.genre.trim() }
+        .values
+        .sortedByDescending { it.size }
+        .take(limit)
+        .mapNotNull { songsInGenre ->
+            songsInGenre.sortedWith(
+                compareByDescending<Song> { it.coverUrl.isNotBlank() }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { it.createdAt }
+            ).firstOrNull()
+        }
 
 @Composable
 private fun HomeSection(title: String, content: LazyListScope.() -> Unit) {

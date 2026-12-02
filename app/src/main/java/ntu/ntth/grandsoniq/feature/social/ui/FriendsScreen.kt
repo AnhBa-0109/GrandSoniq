@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -140,7 +141,8 @@ internal fun FriendsScreen(
             Column(Modifier.fillMaxSize().background(Background)) {
                 when (visiblePage) {
                     FriendsPage.Overview -> FriendsOverview(
-                        viewModel = viewModel,
+                        people = viewModel.people,
+                        profileAvatar = viewModel.profileAvatar,
                         connections = connections,
                         userAvatarUrl = userAvatarUrl,
                         onAvatarClick = onAvatarClick,
@@ -178,7 +180,8 @@ internal fun FriendsScreen(
 
 @Composable
 private fun FriendsOverview(
-    viewModel: SocialViewModel,
+    people: List<FriendProfile>,
+    profileAvatar: String,
     connections: FriendConnections,
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
@@ -201,7 +204,7 @@ private fun FriendsOverview(
                     iconSizeFraction = 0.55f
                 )
             } else {
-                FriendAvatar(viewModel.profileAvatar, 40.dp)
+                FriendAvatar(profileAvatar, 40.dp)
             }
         },
         trailingContent = {
@@ -216,8 +219,8 @@ private fun FriendsOverview(
     )
 
     val keyword = searchKey(query)
-    val friends = viewModel.people.filter { it.id in connections.friends && searchKey(it.name).contains(keyword) }
-    val suggestions = viewModel.people.filter {
+    val friends = people.filter { it.id in connections.friends && searchKey(it.name).contains(keyword) }
+    val suggestions = people.filter {
         it.mutualFriends > 0 && it.id !in connections.friends && it.id !in connections.sent
     }
 
@@ -244,7 +247,7 @@ private fun FriendsOverview(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FriendAvatar(viewModel.profileAvatar, 20.dp)
+                                FriendAvatar(profileAvatar, 20.dp)
                                 FriendsMessage(stringResource(R.string.friends_mutual_count, person.mutualFriends))
                             }
                         }
@@ -590,12 +593,14 @@ private fun searchKey(value: String): String =
 @Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 760)
 @Composable
 private fun FriendsScreenPreview() {
-    val repo = SocialRepository()
+    val repo = remember { SocialRepository() }
+    val connections by repo.connections.collectAsStateWithLifecycle()
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
         Column(Modifier.fillMaxSize().background(Background)) {
             FriendsOverview(
-                viewModel = SocialViewModel(),
-                connections = repo.connections.value,
+                people = repo.people,
+                profileAvatar = repo.profileAvatar,
+                connections = connections,
                 query = "",
                 onQuery = {},
                 onAdd = {},

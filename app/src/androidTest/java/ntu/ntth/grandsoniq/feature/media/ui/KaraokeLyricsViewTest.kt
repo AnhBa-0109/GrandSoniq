@@ -62,11 +62,10 @@ class KaraokeLyricsViewTest {
         }
 
         composeRule.onNodeWithText("Ánh Trăng Đêm").assertIsDisplayed()
-        composeRule.onNodeWithText("Karaoke").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_karaoke_toggle").assertDoesNotExist()
         composeRule.onNodeWithText("Câu hát mãi ngân vang").assertIsDisplayed().performClick()
         assertEquals(25_000L, seekedPosition)
 
-        composeRule.onNodeWithTag("lyrics_karaoke_toggle").performClick()
         composeRule.onNodeWithTag("lyrics_back_button").performClick()
         assertTrue(backClicked)
     }

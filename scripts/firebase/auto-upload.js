@@ -7,6 +7,9 @@ const {
   slugify,
   uniqueStrings,
   resolveSongArtists,
+  resolveUploadedArtists,
+  cleanUploadedTitle,
+  isJunkAlbumTitle,
   normalizeGenre,
   parseSongFilename,
   parseSidecarAssetName,
@@ -84,6 +87,15 @@ function detectGenreFolder(filePath) {
   return topFolder;
 }
 
+function detectAlbumFolder(filePath) {
+  const rel = path.relative(INBOX_DIR, filePath);
+  const parts = rel.split(path.sep);
+  if (parts.length >= 3 && parts[0].toLowerCase() === "_albums") {
+    return parseSongFilename(parts[1]).title;
+  }
+  return "";
+}
+
 function findMatchingDefaultCover(genreId) {
   if (!fs.existsSync(DEFAULT_COVERS_DIR)) return null;
   const files = fs.readdirSync(DEFAULT_COVERS_DIR);
@@ -114,57 +126,90 @@ function uploadBufferToCloudinary(buffer, options) {
   });
 }
 
-async function fetchItunesMetadata(title, artistName) {
-  try {
-    const term = encodeURIComponent(`${title} ${artistName}`.trim());
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${term}&country=vn&entity=song&limit=3`,
-      { signal: AbortSignal.timeout(8000) }
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
-    const hit = json.results?.[0];
-    if (!hit) return null;
-    const artwork = hit.artworkUrl100
-      ? String(hit.artworkUrl100).replace(/100x100bb/i, "600x600bb")
-      : "";
-    return {
-      albumTitle: hit.collectionName || "",
-      coverUrl: artwork,
-      durationMs: typeof hit.trackTimeMillis === "number" ? hit.trackTimeMillis : 0,
-      genre: hit.primaryGenreName || ""
-    };
-  } catch {
-    return null;
+async function fetchItunesMetadata(title, artistNames) {
+  const candidates = uniqueStrings([
+    Array.isArray(artistNames) ? artistNames.join(" ") : artistNames,
+    Array.isArray(artistNames) ? artistNames[0] : ""
+  ]);
+  for (const artistQuery of candidates) {
+    try {
+      const term = encodeURIComponent(`${title} ${artistQuery}`.trim());
+      const res = await fetch(
+        `https://itunes.apple.com/search?term=${term}&country=vn&entity=song&limit=3`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (!res.ok) continue;
+      const json = await res.json();
+      const hit = json.results?.[0];
+      if (!hit) continue;
+      const artwork = hit.artworkUrl100
+        ? String(hit.artworkUrl100).replace(/100x100bb/i, "600x600bb")
+        : "";
+      return {
+        albumTitle: hit.collectionName || "",
+        coverUrl: artwork,
+        durationMs: typeof hit.trackTimeMillis === "number" ? hit.trackTimeMillis : 0,
+        genre: hit.primaryGenreName || ""
+      };
+    } catch {
+      // Thử tiếp tên nghệ sĩ chính nếu truy vấn gộp bị timeout/lỗi
+    }
   }
+  return null;
 }
 
-async function fetchSyncedLyricsFromLrclib(title, artistName) {
-  try {
-    const params = new URLSearchParams({
-      track_name: title,
-      artist_name: artistName
-    });
-    const getRes = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
-      signal: AbortSignal.timeout(8000)
-    });
-    if (getRes.ok) {
-      const data = await getRes.json();
-      if (data.syncedLyrics) return String(data.syncedLyrics).trim();
-      if (data.plainLyrics) return String(data.plainLyrics).trim();
-    }
+async function fetchSyncedLyricsFromLrclib(title, artistNames) {
+  const candidates = uniqueStrings([
+    Array.isArray(artistNames) ? artistNames.join(", ") : artistNames,
+    Array.isArray(artistNames) ? artistNames.join(" ") : "",
+    Array.isArray(artistNames) ? artistNames[0] : ""
+  ]);
+  for (const artistQuery of candidates) {
+    try {
+      const params = new URLSearchParams({
+        track_name: title,
+        artist_name: artistQuery
+      });
+      const getRes = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
+        signal: AbortSignal.timeout(8000)
+      });
+      if (getRes.ok) {
+        const data = await getRes.json();
+        if (data.syncedLyrics) return String(data.syncedLyrics).trim();
+        if (data.plainLyrics) return String(data.plainLyrics).trim();
+      }
 
-    const searchQuery = encodeURIComponent(`${title} ${artistName}`.trim());
-    const searchRes = await fetch(`https://lrclib.net/api/search?q=${searchQuery}`, {
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!searchRes.ok) return "";
-    const list = await searchRes.json();
-    const first = Array.isArray(list) ? list[0] : null;
-    return String(first?.syncedLyrics || first?.plainLyrics || "").trim();
-  } catch {
-    return "";
+      const searchQuery = encodeURIComponent(`${title} ${artistQuery}`.trim());
+      const searchRes = await fetch(`https://lrclib.net/api/search?q=${searchQuery}`, {
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!searchRes.ok) continue;
+      const list = await searchRes.json();
+      const first = Array.isArray(list) ? list[0] : null;
+      const found = String(first?.syncedLyrics || first?.plainLyrics || "").trim();
+      if (found) return found;
+    } catch {
+      // Thử tiếp ứng viên tiếp theo
+    }
   }
+  return "";
+}
+
+function upsertArtistJsonPreserveExisting(list, entry) {
+  const idx = list.findIndex((item) => item.id === entry.doc.id);
+  if (idx < 0) {
+    list.push(entry.doc.data);
+    return;
+  }
+  const prev = list[idx];
+  const next = { ...prev, name: entry.doc.data.name, nameLowercase: entry.doc.data.nameLowercase };
+  if (entry.hasAvatar || (!prev.avatarUrl && entry.avatarUrl)) {
+    next.avatarUrl = entry.avatarUrl;
+  }
+  if (entry.hasBanner || (!prev.coverUrl && entry.coverUrl)) {
+    next.coverUrl = entry.coverUrl;
+  }
+  list[idx] = next;
 }
 
 function moveToUploaded(filePath) {
@@ -235,6 +280,8 @@ async function run() {
   const isDryRun = args.includes("--dry-run");
   const keepFiles = args.includes("--keep");
   const skipDataJsonSync = args.includes("--no-sync-data");
+  const withAlbumsFlag = args.includes("--with-albums") || args.includes("--albums");
+  const noAlbumFlag = args.includes("--no-album");
   const keyArg = args.find((arg) => !arg.startsWith("--"));
 
   ensureWorkspaceDirs();
@@ -361,17 +408,14 @@ async function run() {
     const baseName = path.basename(audioPath, ext);
     const keyBase = path.join(path.dirname(audioPath), baseName).toLowerCase();
     const folderGenre = detectGenreFolder(audioPath);
+    const folderAlbum = detectAlbumFolder(audioPath);
     const nameMeta = parseSongFilename(baseName);
 
     const parsed = await parseFile(audioPath, { duration: true });
     const common = parsed.common || {};
-    const title = String(common.title || nameMeta.title).trim();
-    const rawTagArtists =
-      Array.isArray(common.artists) && common.artists.length > 0 ? common.artists : common.artist;
-    const songArtistMeta = resolveSongArtists({
-      artists: rawTagArtists || nameMeta.artistName
-    });
+    const songArtistMeta = resolveUploadedArtists(common, baseName, nameMeta);
     const { artistIds, artistNames, artistName, primaryArtistId } = songArtistMeta;
+    const title = cleanUploadedTitle(common.title, nameMeta.title, artistNames);
     const primaryArtistSlug = slugify(artistNames[0] || artistName) || "nghe_si";
     const embeddedPicture = common.picture?.[0] || null;
     let durationMs = parsed.format?.duration ? Math.round(parsed.format.duration * 1000) : 0;
@@ -384,26 +428,42 @@ async function run() {
     const songSlug = `${slugify(title)}_${artistSlug}`;
     const songId = `song_${songSlug}`;
 
-    let albumTitle = String(common.album || title).trim();
     let lyricsText = "";
     const matchedLyricPath = pairedLyrics.get(keyBase);
     if (matchedLyricPath) {
       lyricsText = fs.readFileSync(matchedLyricPath, "utf8").replace(/\r\n/g, "\n").trim();
       processedFilesToMove.push(matchedLyricPath);
     } else {
-      lyricsText = await fetchSyncedLyricsFromLrclib(title, artistName);
+      lyricsText = await fetchSyncedLyricsFromLrclib(title, artistNames);
     }
 
     let itunesMeta = null;
     const matchedImagePath = pairedImages.get(keyBase);
     if (!matchedImagePath && !embeddedPicture) {
-      itunesMeta = await fetchItunesMetadata(title, artistName);
-      if (itunesMeta?.albumTitle && !common.album) albumTitle = itunesMeta.albumTitle;
+      itunesMeta = await fetchItunesMetadata(title, artistNames);
       if (durationMs <= 0 && itunesMeta?.durationMs > 0) durationMs = itunesMeta.durationMs;
     }
 
-    const albumSlug = `${slugify(albumTitle)}_${primaryArtistSlug}`;
-    const albumId = `alb_${albumSlug}`;
+    const rawTagAlbum = !isJunkAlbumTitle(common.album, title) ? String(common.album || "").trim() : "";
+    const rawItunesAlbum = !isJunkAlbumTitle(itunesMeta?.albumTitle, title)
+      ? String(itunesMeta?.albumTitle || "").trim()
+      : "";
+    const candidateAlbumTitle = folderAlbum || rawTagAlbum || rawItunesAlbum;
+    const matchedAlbumImg = candidateAlbumTitle
+      ? albumImages.get(`${slugify(candidateAlbumTitle)}::${primaryArtistSlug}`) ||
+        albumImages.get(`${slugify(candidateAlbumTitle)}::${artistSlug}`) ||
+        albumImages.get(`${slugify(candidateAlbumTitle)}::`)
+      : null;
+
+    const shouldAttachAlbum =
+      !noAlbumFlag &&
+      Boolean(
+        folderAlbum ||
+          matchedAlbumImg ||
+          (withAlbumsFlag && candidateAlbumTitle)
+      );
+    const albumTitle = shouldAttachAlbum ? candidateAlbumTitle : "";
+    const albumId = albumTitle ? `alb_${slugify(albumTitle)}_${primaryArtistSlug}` : "";
 
     console.log(`\n▶ Đang xử lý: "${title}" - ${artistName} (${durationMs} ms, thể loại: ${genreInfo.name})`);
 
@@ -517,11 +577,7 @@ async function run() {
     }
 
     let albumCoverUrl = coverUrl;
-    const matchedAlbumImg =
-      albumImages.get(`${slugify(albumTitle)}::${primaryArtistSlug}`) ||
-      albumImages.get(`${slugify(albumTitle)}::${artistSlug}`) ||
-      albumImages.get(`${slugify(albumTitle)}::`);
-    if (matchedAlbumImg) {
+    if (shouldAttachAlbum && matchedAlbumImg) {
       processedFilesToMove.push(matchedAlbumImg);
       if (!isDryRun && hasCloudinary) {
         albumCoverUrl = await uploadFileToCloudinary(matchedAlbumImg, {
@@ -535,17 +591,19 @@ async function run() {
 
     const nowMs = Date.now();
     const genreDoc = buildGenreDoc(genreInfo);
-    const albumDoc = buildAlbumDoc(
-      {
-        id: albumId,
-        title: albumTitle,
-        artistId: primaryArtistId,
-        artistName,
-        coverUrl: albumCoverUrl,
-        songIds: [songId]
-      },
-      nowMs
-    );
+    const albumDoc = shouldAttachAlbum && albumId
+      ? buildAlbumDoc(
+          {
+            id: albumId,
+            title: albumTitle,
+            artistId: primaryArtistId,
+            artistName,
+            coverUrl: albumCoverUrl,
+            songIds: [songId]
+          },
+          nowMs
+        )
+      : null;
     const localSongExisting = (localData.songs || []).find((s) => s.id === songId);
     const basePlaylistIds = uniqueStrings(localSongExisting?.playlistIds);
     const songDoc = buildSongDoc(
@@ -570,7 +628,7 @@ async function run() {
 
     if (isDryRun) {
       console.log(
-        `  [DRY-RUN] song=${songDoc.id}, artists=[${artistIds.join(", ")}], album=${albumDoc.id}, ` +
+        `  [DRY-RUN] song=${songDoc.id}, artists=[${artistIds.join(", ")}], album=${albumDoc ? albumDoc.id : "none"}, ` +
           `lyricsLines=${lyricsText ? lyricsText.split("\n").length : 0}, ` +
           `coverSource=${matchedImagePath ? "file" : embeddedPicture ? "mp3-tag" : itunesMeta?.coverUrl ? "itunes" : "default"}`
       );
@@ -581,25 +639,32 @@ async function run() {
         const artistRef = db.collection("artists").doc(entry.doc.id);
         const existingArtist = await artistRef.get();
         if (existingArtist.exists) {
+          const prevArtist = existingArtist.data() || {};
           const updates = {};
-          if (entry.hasAvatar) updates.avatarUrl = entry.avatarUrl;
-          if (entry.hasBanner) updates.coverUrl = entry.coverUrl;
+          if (entry.hasAvatar || (!prevArtist.avatarUrl && entry.avatarUrl)) {
+            updates.avatarUrl = entry.avatarUrl;
+          }
+          if (entry.hasBanner || (!prevArtist.coverUrl && entry.coverUrl)) {
+            updates.coverUrl = entry.coverUrl;
+          }
           if (Object.keys(updates).length > 0) await artistRef.set(updates, { merge: true });
         } else {
           await artistRef.set(entry.doc.data, { merge: true });
         }
       }
 
-      const albumRef = db.collection("albums").doc(albumDoc.id);
-      const existingAlbum = await albumRef.get();
-      if (existingAlbum.exists) {
-        const albumUpdates = {
-          songIds: admin.firestore.FieldValue.arrayUnion(songId)
-        };
-        if (matchedAlbumImg) albumUpdates.coverUrl = albumCoverUrl;
-        await albumRef.set(albumUpdates, { merge: true });
-      } else {
-        await albumRef.set(albumDoc.data, { merge: true });
+      if (albumDoc) {
+        const albumRef = db.collection("albums").doc(albumDoc.id);
+        const existingAlbum = await albumRef.get();
+        if (existingAlbum.exists) {
+          const albumUpdates = {
+            songIds: admin.firestore.FieldValue.arrayUnion(songId)
+          };
+          if (matchedAlbumImg) albumUpdates.coverUrl = albumCoverUrl;
+          await albumRef.set(albumUpdates, { merge: true });
+        } else {
+          await albumRef.set(albumDoc.data, { merge: true });
+        }
       }
 
       const songRef = db.collection("songs").doc(songDoc.id);
@@ -626,15 +691,17 @@ async function run() {
         }
         upsertJsonEntry(localData.genres, "id", { id: genreDoc.id, ...genreDoc.data });
         for (const entry of artistEntries) {
-          upsertJsonEntry(localData.artists, "id", entry.doc.data);
+          upsertArtistJsonPreserveExisting(localData.artists, entry);
         }
-        upsertJsonEntry(localData.albums, "id", {
-          ...albumDoc.data,
-          releaseDate: undefined
-        });
-        const existingAlbumJson = localData.albums.find((a) => a.id === albumId);
-        if (existingAlbumJson) {
-          existingAlbumJson.songIds = Array.from(new Set([...(existingAlbumJson.songIds || []), songId]));
+        if (albumDoc) {
+          upsertJsonEntry(localData.albums, "id", {
+            ...albumDoc.data,
+            releaseDate: undefined
+          });
+          const existingAlbumJson = localData.albums.find((a) => a.id === albumId);
+          if (existingAlbumJson) {
+            existingAlbumJson.songIds = Array.from(new Set([...(existingAlbumJson.songIds || []), songId]));
+          }
         }
         upsertJsonEntry(localData.songs, "id", {
           id: songId,
