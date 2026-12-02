@@ -259,7 +259,9 @@ fun KaraokeLyricsScreen(
                     state = listState,
                     contentPadding = PaddingValues(vertical = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("lyrics_list")
                 ) {
                     itemsIndexed(
                         items = state.lyrics,

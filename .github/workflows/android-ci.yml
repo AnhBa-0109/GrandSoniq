@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: "21"
           distribution: "temurin"
@@ -92,3 +92,25 @@ jobs:
           name: android-reports
           path: app/build/reports/
           if-no-files-found: ignore
+
+  firebase-scripts-test:
+    name: Firebase Scripts Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "scripts/firebase/package-lock.json"
+
+      - name: Install dependencies & run tests
+        working-directory: scripts/firebase
+        run: |
+          npm ci --no-audit --no-fund
+          npm test

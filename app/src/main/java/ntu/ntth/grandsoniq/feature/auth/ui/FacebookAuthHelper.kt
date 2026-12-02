@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.facebook.CallbackManager
 import com.facebook.FacebookCallback
 import com.facebook.FacebookException
@@ -31,8 +32,8 @@ fun rememberFacebookLoginLauncher(
     val context = LocalContext.current
     val registryOwner = LocalActivityResultRegistryOwner.current ?: context.findRegistryOwner()
 
-    val appId = remember(context) { context.getString(R.string.facebook_app_id).trim() }
-    val clientToken = remember(context) { context.getString(R.string.facebook_client_token).trim() }
+    val appId = stringResource(R.string.facebook_app_id).trim()
+    val clientToken = stringResource(R.string.facebook_client_token).trim()
     val isConfigured = appId.isNotBlank() &&
         appId != PLACEHOLDER_APP_ID &&
         clientToken.isNotBlank() &&

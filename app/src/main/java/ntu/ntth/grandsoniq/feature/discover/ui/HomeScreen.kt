@@ -99,63 +99,13 @@ internal fun HomeScreen(
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null
 ) {
-    val latestSongs = remember(state.songs) {
-        state.songs
-            .sortedByDescending { it.createdAt }
-            .take(MAX_LATEST_SONGS)
-    }
-    val featuredPlaylists = remember(state.playlists) {
-        state.playlists
-            .sortedWith(
-                compareByDescending<Playlist> { it.songIds.isNotEmpty() }
-                    .thenByDescending { it.coverUrl.isNotBlank() }
-                    .thenByDescending { it.songIds.size }
-                    .thenByDescending { it.createdAt }
-            )
-            .take(MAX_FEATURED_ITEMS)
-    }
-    val featuredAlbums = remember(state.albums) {
-        state.albums
-            .sortedWith(
-                compareByDescending<Album> { it.songIds.isNotEmpty() }
-                    .thenByDescending { it.coverUrl.isNotBlank() }
-                    .thenByDescending { it.songIds.size }
-                    .thenByDescending { it.releaseDate }
-            )
-            .take(MAX_FEATURED_ITEMS)
-    }
+    val latestSongs = remember(state.songs) { selectLatestSongs(state.songs) }
+    val featuredPlaylists = remember(state.playlists) { selectFeaturedPlaylists(state.playlists) }
+    val featuredAlbums = remember(state.albums) { selectFeaturedAlbums(state.albums) }
     val featuredArtists = remember(state.artists, state.songs) {
-        val songCountByArtistId = buildMap<String, Int> {
-            state.songs.forEach { song ->
-                song.resolvedArtistIds().forEach { artistId ->
-                    put(artistId, (get(artistId) ?: 0) + 1)
-                }
-            }
-        }
-        state.artists
-            .sortedWith(
-                compareByDescending<Artist> { it.isVerified }
-                    .thenByDescending { it.followerCount }
-                    .thenByDescending { songCountByArtistId[it.id] ?: 0 }
-                    .thenByDescending { it.avatarUrl.isNotBlank() }
-            )
-            .take(MAX_FEATURED_ITEMS)
+        selectFeaturedArtists(state.artists, state.songs)
     }
-    val featuredGenres = remember(state.songs) {
-        state.songs
-            .filter { it.genre.isNotBlank() }
-            .groupBy { it.genre.trim() }
-            .values
-            .sortedByDescending { it.size }
-            .take(MAX_FEATURED_ITEMS)
-            .mapNotNull { songsInGenre ->
-                songsInGenre.sortedWith(
-                    compareByDescending<Song> { it.coverUrl.isNotBlank() }
-                        .thenByDescending { it.playCount }
-                        .thenByDescending { it.createdAt }
-                ).firstOrNull()
-            }
-    }
+    val featuredGenres = remember(state.songs) { selectFeaturedGenreSongs(state.songs) }
 
     Column(Modifier.fillMaxSize().background(Background)) {
         GrandSoniqHeader(
@@ -291,6 +241,75 @@ internal fun HomeScreen(
         }
     }
 }
+
+internal fun selectLatestSongs(songs: List<Song>, limit: Int = MAX_LATEST_SONGS): List<Song> =
+    songs.sortedByDescending { it.createdAt }.take(limit)
+
+internal fun selectFeaturedPlaylists(
+    playlists: List<Playlist>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Playlist> =
+    playlists
+        .sortedWith(
+            compareByDescending<Playlist> { it.songIds.isNotEmpty() }
+                .thenByDescending { it.coverUrl.isNotBlank() }
+                .thenByDescending { it.songIds.size }
+                .thenByDescending { it.createdAt }
+        )
+        .take(limit)
+
+internal fun selectFeaturedAlbums(
+    albums: List<Album>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Album> =
+    albums
+        .sortedWith(
+            compareByDescending<Album> { it.songIds.isNotEmpty() }
+                .thenByDescending { it.coverUrl.isNotBlank() }
+                .thenByDescending { it.songIds.size }
+                .thenByDescending { it.releaseDate }
+        )
+        .take(limit)
+
+internal fun selectFeaturedArtists(
+    artists: List<Artist>,
+    songs: List<Song>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Artist> {
+    val songCountByArtistId = buildMap<String, Int> {
+        songs.forEach { song ->
+            song.resolvedArtistIds().forEach { artistId ->
+                put(artistId, (get(artistId) ?: 0) + 1)
+            }
+        }
+    }
+    return artists
+        .sortedWith(
+            compareByDescending<Artist> { it.isVerified }
+                .thenByDescending { it.followerCount }
+                .thenByDescending { songCountByArtistId[it.id] ?: 0 }
+                .thenByDescending { it.avatarUrl.isNotBlank() }
+        )
+        .take(limit)
+}
+
+internal fun selectFeaturedGenreSongs(
+    songs: List<Song>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Song> =
+    songs
+        .filter { it.genre.isNotBlank() }
+        .groupBy { it.genre.trim() }
+        .values
+        .sortedByDescending { it.size }
+        .take(limit)
+        .mapNotNull { songsInGenre ->
+            songsInGenre.sortedWith(
+                compareByDescending<Song> { it.coverUrl.isNotBlank() }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { it.createdAt }
+            ).firstOrNull()
+        }
 
 @Composable
 private fun HomeSection(title: String, content: LazyListScope.() -> Unit) {
