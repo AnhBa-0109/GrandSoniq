@@ -35,7 +35,8 @@ internal class HomeViewModel : ViewModel() {
             if (cleared) return@addOnSuccessListener
             state = HomeUiState(
                 isLoading = false,
-                songs = songs.documents().mapNotNull { it.toSongSafe() },
+                songs = songs.documents().mapNotNull { it.toSongSafe() }
+                    .sortedByDescending { it.createdAt },
                 albums = albums.documents().mapNotNull { it.toAlbumSafe() },
                 artists = artists.documents().mapNotNull { it.toArtistSafe() },
                 playlists = playlists.documents().mapNotNull { it.toPlaylistSafe() }
