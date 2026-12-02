@@ -79,7 +79,7 @@ internal fun DiscoverScreen(
     onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
-    onPlaylistClick: (String) -> Unit = {}
+    onPlaylistClick: (String) -> Unit = {},
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -92,6 +92,17 @@ internal fun DiscoverScreen(
         showChart = false
         genreId = null
     }
+    val discoverVoice = rememberVoiceSearchController(
+        onTextLiveUpdate = { partial ->
+            searchViewModel.onQueryChange(partial, openAllImmediately = false)
+            showSearch = true
+        },
+        onFinalResult = { spokenText ->
+            searchViewModel.onQueryChange(spokenText, openAllImmediately = true)
+            searchViewModel.saveRecentSearch(spokenText)
+            showSearch = true
+        }
+    )
 
     BackHandler(enabled = showSearch) { showSearch = false }
     BackHandler(enabled = !showSearch && showDetail, onBack = closeDetail)
@@ -160,7 +171,8 @@ internal fun DiscoverScreen(
                     verticalArrangement = Arrangement.spacedBy(32.dp)
                 ) {
                     item { DiscoverSearchEntry(
-                        onSearchClick = { showSearch = true }
+                        onSearchClick = { showSearch = true },
+                        onVoiceClick = discoverVoice.start
                     ) }
                     item {
                         ChartPreview(
@@ -184,11 +196,13 @@ internal fun DiscoverScreen(
             }
         }
     }
+    discoverVoice.content()
 }
 
 @Composable
 private fun DiscoverSearchEntry(
-    onSearchClick: () -> Unit
+    onSearchClick: () -> Unit,
+    onVoiceClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(16.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +224,7 @@ private fun DiscoverSearchEntry(
                 fontSize = 16.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Box(Modifier.size(52.dp).background(Tile, shape).border(1.dp, Border, shape), Alignment.Center) {
+        Box(Modifier.size(52.dp).clip(shape).background(Tile, shape).border(1.dp, Border, shape).clickable(role = Role.Button, onClick = onVoiceClick), Alignment.Center) {
             AssetSvgIcon("discover/recognize.svg", 24.dp, stringResource(R.string.discover_recognize))
         }
     }

@@ -44,6 +44,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
@@ -76,6 +83,14 @@ internal fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val shape = RoundedCornerShape(16.dp)
+    val searchVoice = rememberVoiceSearchController(
+        onFinalResult = { recognizedText ->
+            focusManager.clearFocus()
+            viewModel.onQueryChange(recognizedText, openAllImmediately = true)
+            viewModel.saveRecentSearch(recognizedText)
+        }
+    )
+
 
     BackHandler(enabled = state.showAllResults) {
         viewModel.backToSuggestions()
@@ -156,11 +171,17 @@ internal fun SearchScreen(
             Box(
                 Modifier
                     .size(50.dp)
+                    .clip(shape)
                     .background(Tile, shape)
-                    .border(1.dp, Border, shape),
+                    .border(1.dp, Border, shape)
+                    .clickable { searchVoice.start() },
                 contentAlignment = Alignment.Center
             ) {
-                AssetSvgIcon("discover/recognize.svg", 22.dp, stringResource(R.string.discover_recognize))
+                AssetSvgIcon(
+                    "discover/recognize.svg",
+                    22.dp,
+                    stringResource(R.string.discover_recognize)
+                )
             }
         }
 
@@ -522,6 +543,7 @@ internal fun SearchScreen(
             }
         }
     }
+    searchVoice.content()
 }
 @Composable
 private fun SectionTitle(title: String) {
