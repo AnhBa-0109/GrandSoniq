@@ -61,7 +61,8 @@ scripts/firebase/inbox/
 - Khi không kèm ảnh bìa hay file `.mp3`, bước tạo/cập nhật playlist bằng `.txt` **không cần Cloudinary `.env`**.
 
 **Thứ tự tự động xử lý bài hát:**
-- **Thời lượng (`duration`) & Tag:** Tự đọc từ `.mp3` qua `music-metadata` (nếu thiếu tag thì tách từ `<Tên Bài> - <Nghệ Sĩ>`).
+- **Thời lượng (`duration`) & Tag:** Tự đọc từ `.mp3` qua `music-metadata`, tự làm sạch tiêu đề bị lặp tên nghệ sĩ / thiếu dấu nếu tên file đầy đủ hơn, và tách nhiều nghệ sĩ từ tên file nếu tag `.mp3` ghi thiếu.
+- **Album (`albumId`):** Mặc định khi bạn thả bài vào `inbox/<Thể loại>/` (dù để upload lẻ không thuộc album/playlist nào hay đi cùng `_playlists/`), script **không tự tạo album giả** (`albumId = ""`) và tự loại bỏ tag rác như `NhacCuaTui.com`. Album chỉ được tạo/gắn khi bạn đặt bài vào `inbox/_albums/<Tên Album>/`, có ảnh `Album - <Tên Album> - <Nghệ Sĩ>.*`, hoặc chạy kèm cờ `--with-albums`.
 - **Ảnh bìa bài hát:** Ảnh trùng tên trong `inbox/` -> Ảnh nhúng trong `.mp3` -> Apple iTunes Search -> Ảnh dự phòng trong `scripts/firebase/default-covers/` (nếu bạn tự thêm).
 - **Lời karaoke (`.lrc`):** File `.lrc` trùng tên trong `inbox/` -> Tự tra cứu từ LRCLIB -> Rỗng nếu chưa có.
 
@@ -76,6 +77,8 @@ npm run upload                # Hoặc: node auto-upload.js (Cloudinary + Firest
 
 **Cờ (flag) bổ sung:**
 - `--dry-run`: Xem trước danh sách bài/nghệ sĩ/playlist sẽ xử lý mà không upload hay ghi Firestore.
+- `--with-albums`: Cho phép dùng tag `album` hợp lệ trong file `.mp3` để tự tạo album ngay cả khi không để trong `_albums/`.
+- `--no-album`: Bỏ qua mọi gắn kết album (`albumId = ""`).
 - `--keep`: Giữ nguyên file trong `inbox/` thay vì chuyển sang `uploaded/`.
 - `--no-sync-data`: Chỉ đẩy trực tiếp lên Cloudinary & Firestore, **không ghi** lại vào `data.json` và `lyrics/` (dùng khi không cần giữ bản sao lưu JSON cục bộ).
 

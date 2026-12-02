@@ -24,6 +24,12 @@ function stripVietnamese(input) {
     .replace(/Đ/g, "D");
 }
 
+const VIETNAMESE_DIACRITICS_RE = /[\u00C0-\u024F\u1E00-\u1EFF]/;
+
+function hasDiacritics(input) {
+  return VIETNAMESE_DIACRITICS_RE.test(String(input || ""));
+}
+
 function slugify(input) {
   return stripVietnamese(input)
     .toLowerCase()
@@ -42,7 +48,8 @@ function normalizeGenre(rawGenre) {
   };
 }
 
-const ARTIST_SPLIT_RE = /\s*[,;&]\s*|\s+(?:feat\.?|ft\.?|x)\s+/i;
+const ARTIST_PAREN_COLLAB_RE = /(?:\(|\[)\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)(?:\)|\])/gi;
+const ARTIST_SPLIT_RE = /\s*[,;&×/]\s*|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+/i;
 
 function uniqueStrings(values) {
   const result = [];
@@ -64,8 +71,9 @@ function splitArtistNames(input) {
 
   for (const chunk of chunks) {
     if (typeof chunk !== "string") continue;
-    for (const part of chunk.split(ARTIST_SPLIT_RE)) {
-      const clean = part.trim();
+    const normalizedChunk = chunk.replace(ARTIST_PAREN_COLLAB_RE, ", $1");
+    for (const part of normalizedChunk.split(ARTIST_SPLIT_RE)) {
+      const clean = part.replace(/^[([]+|[)\]]+$/g, "").trim();
       if (!clean) continue;
       const key = slugify(clean) || clean.toLowerCase();
       if (seenKeys.has(key)) continue;
@@ -205,6 +213,80 @@ function parseSongFilename(basename) {
     title: clean || "Bài hát chưa đặt tên",
     artistName: "Nghệ sĩ"
   };
+}
+
+const JUNK_ALBUM_RE = /^(?:single|unknown|album|unknown album|va|various artists|nhaccuatui(?:\.com)?|zingmp3(?:\.vn)?|chiasenhac(?:\.(?:vn|com))?|keeng(?:\.vn)?|soundcloud|youtube|spotify|tiktok)$/i;
+const DOMAIN_LIKE_RE = /\.(?:com|vn|net|org|io|info)\b/i;
+
+function isJunkAlbumTitle(rawAlbum, songTitle = "") {
+  const clean = String(rawAlbum || "").trim();
+  if (!clean) return true;
+  if (JUNK_ALBUM_RE.test(clean) || DOMAIN_LIKE_RE.test(clean)) return true;
+  const albumSlug = slugify(clean);
+  if (!albumSlug) return true;
+  if (songTitle && albumSlug === slugify(songTitle)) return true;
+  return false;
+}
+
+function cleanUploadedTitle(tagTitle, filenameTitle, artistNames = []) {
+  const rawFile = String(filenameTitle || "").trim();
+  let cleanedTag = String(tagTitle || "").trim();
+
+  if (cleanedTag) {
+    const artistVariants = uniqueStrings([
+      ...(Array.isArray(artistNames) ? artistNames : []),
+      Array.isArray(artistNames) ? artistNames.join(", ") : ""
+    ]);
+    const sepIdx = cleanedTag.lastIndexOf(" - ");
+    if (sepIdx > 0) {
+      const suffix = cleanedTag.slice(sepIdx + 3).trim();
+      const suffixSlug = slugify(suffix);
+      if (suffixSlug && artistVariants.some((a) => slugify(a) === suffixSlug)) {
+        cleanedTag = cleanedTag.slice(0, sepIdx).trim();
+      }
+    }
+  }
+
+  if (!cleanedTag) return rawFile || "Bài hát chưa đặt tên";
+  if (
+    rawFile &&
+    hasDiacritics(rawFile) &&
+    !hasDiacritics(cleanedTag) &&
+    slugify(rawFile) === slugify(cleanedTag)
+  ) {
+    return rawFile;
+  }
+  return cleanedTag;
+}
+
+function resolveUploadedArtists(common = {}, baseName = "", nameMeta = parseSongFilename(baseName)) {
+  const rawTagArtists =
+    Array.isArray(common.artists) && common.artists.length > 0 ? common.artists : common.artist;
+  const hasTagArtists = Array.isArray(rawTagArtists)
+    ? rawTagArtists.some((v) => typeof v === "string" && v.trim().length > 0)
+    : typeof rawTagArtists === "string" && rawTagArtists.trim().length > 0;
+  const hasFilenameArtists = String(baseName || "").includes(" - ");
+
+  if (!hasTagArtists) {
+    return resolveSongArtists({ artistName: nameMeta.artistName });
+  }
+
+  const tagMeta = resolveSongArtists({ artists: rawTagArtists });
+  if (hasFilenameArtists) {
+    const fileMeta = resolveSongArtists({ artistName: nameMeta.artistName });
+    if (fileMeta.artistIds.length > tagMeta.artistIds.length) {
+      return fileMeta;
+    }
+    if (
+      fileMeta.artistIds.length === tagMeta.artistIds.length &&
+      hasDiacritics(fileMeta.artistName) &&
+      !hasDiacritics(tagMeta.artistName) &&
+      slugify(fileMeta.artistName) === slugify(tagMeta.artistName)
+    ) {
+      return fileMeta;
+    }
+  }
+  return tagMeta;
 }
 
 function parseSidecarAssetName(basename) {
@@ -706,10 +788,14 @@ function initFirestore(baseDir, explicitArg) {
 module.exports = {
   admin,
   stripVietnamese,
+  hasDiacritics,
   slugify,
   uniqueStrings,
   splitArtistNames,
   resolveSongArtists,
+  resolveUploadedArtists,
+  cleanUploadedTitle,
+  isJunkAlbumTitle,
   syncPlaylistLinksInCatalog,
   normalizeGenre,
   parseSongFilename,
