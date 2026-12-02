@@ -4,8 +4,10 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,25 +33,32 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -129,19 +138,31 @@ fun KaraokeLyricsScreen(
     modifier: Modifier = Modifier
 ) {
     val song = state.currentSong
-    var karaokeHighlightEnabled by remember { mutableStateOf(true) }
-    var autoScrollPaused by remember { mutableStateOf(false) }
+    var autoScrollPaused by remember(song?.id) { mutableStateOf(false) }
+    val hasSyncedLyrics by rememberUpdatedState(state.hasSyncedLyrics)
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && state.hasSyncedLyrics) {
-            autoScrollPaused = true
+    val isActiveLineVisible by remember(state.activeLyricIndex) {
+        derivedStateOf {
+            val activeIdx = state.activeLyricIndex
+            if (activeIdx < 0) return@derivedStateOf true
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) return@derivedStateOf true
+            visibleItems.any { it.index == activeIdx }
         }
     }
 
-    LaunchedEffect(state.activeLyricIndex, karaokeHighlightEnabled, autoScrollPaused) {
-        if (karaokeHighlightEnabled && !autoScrollPaused && state.activeLyricIndex >= 0) {
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start && hasSyncedLyrics) {
+                autoScrollPaused = true
+            }
+        }
+    }
+
+    LaunchedEffect(state.activeLyricIndex, autoScrollPaused, state.lyrics.size, isActiveLineVisible) {
+        if (!autoScrollPaused && state.activeLyricIndex in state.lyrics.indices) {
             val targetIndex = (state.activeLyricIndex - 2).coerceAtLeast(0)
             listState.animateScrollToItem(targetIndex)
         }
@@ -193,20 +214,7 @@ fun KaraokeLyricsScreen(
                 }
             }
 
-            Surface(
-                onClick = { karaokeHighlightEnabled = !karaokeHighlightEnabled },
-                shape = RoundedCornerShape(50),
-                color = if (karaokeHighlightEnabled) GrandSoniqAccent else GrandSoniqPanel,
-                modifier = Modifier.testTag("lyrics_karaoke_toggle")
-            ) {
-                Text(
-                    text = "Karaoke",
-                    color = if (karaokeHighlightEnabled) GrandSoniqOnAccent else GrandSoniqTextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
+            Spacer(modifier = Modifier.size(48.dp))
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -257,7 +265,7 @@ fun KaraokeLyricsScreen(
                         items = state.lyrics,
                         key = { index, line -> "${index}_${line.timeMs}_${line.text.hashCode()}" }
                     ) { index, line ->
-                        val isActive = karaokeHighlightEnabled && index == state.activeLyricIndex
+                        val isActive = index == state.activeLyricIndex
                         LyricLineRow(
                             line = line,
                             isActive = isActive,
@@ -273,7 +281,10 @@ fun KaraokeLyricsScreen(
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = autoScrollPaused && state.hasSyncedLyrics && state.activeLyricIndex >= 0,
+                visible = autoScrollPaused &&
+                    state.hasSyncedLyrics &&
+                    state.activeLyricIndex >= 0 &&
+                    !isActiveLineVisible,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
@@ -303,10 +314,15 @@ fun KaraokeLyricsScreen(
         }
 
         LyricsMiniTransportBar(
+            songId = song?.id,
             currentPositionMs = state.currentPositionMs,
             durationMs = if (state.durationMs > 0L) state.durationMs else song?.duration ?: 0L,
             progress = state.progress,
             isPlaying = state.isPlaying,
+            onSeekTo = { positionMs ->
+                autoScrollPaused = false
+                onSeekTo(positionMs)
+            },
             onTogglePlayPause = onTogglePlayPause,
             onSkipPrevious = onSkipPrevious,
             onSkipNext = onSkipNext,
@@ -347,17 +363,35 @@ private fun LyricLineRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LyricsMiniTransportBar(
+    songId: String?,
     currentPositionMs: Long,
     durationMs: Long,
     progress: Float,
     isPlaying: Boolean,
+    onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onShare: () -> Unit
 ) {
+    var isDragging by remember(songId) { mutableStateOf(false) }
+    var dragFraction by remember(songId) { mutableFloatStateOf(0f) }
+
+    val playbackFraction = if (durationMs > 0L) {
+        (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        progress.coerceIn(0f, 1f)
+    }
+    val sliderFraction = if (isDragging) dragFraction else playbackFraction
+    val displayedPositionMs = if (isDragging) {
+        (dragFraction * durationMs).toLong()
+    } else {
+        currentPositionMs
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -365,24 +399,75 @@ private fun LyricsMiniTransportBar(
             .background(GrandSoniqPanel)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            color = GrandSoniqAccent,
-            trackColor = GrandSoniqDivider,
+        Slider(
+            value = sliderFraction,
+            onValueChange = { fraction ->
+                if (durationMs > 0L) {
+                    isDragging = true
+                    dragFraction = fraction.coerceIn(0f, 1f)
+                }
+            },
+            onValueChangeFinished = {
+                if (durationMs > 0L) {
+                    val targetMs = (dragFraction * durationMs)
+                        .toLong()
+                        .coerceIn(0L, durationMs)
+                    onSeekTo(targetMs)
+                }
+                isDragging = false
+            },
+            enabled = durationMs > 0L,
+            colors = SliderDefaults.colors(
+                thumbColor = GrandSoniqAccent,
+                activeTrackColor = GrandSoniqAccent,
+                inactiveTrackColor = GrandSoniqDivider
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-        )
+                .testTag("lyrics_seek_slider"),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .background(
+                            if (durationMs > 0L) GrandSoniqAccent else GrandSoniqTextMuted,
+                            CircleShape
+                        )
+                )
+            },
+            track = { sliderState ->
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                ) {
+                    val y = size.height / 2
 
-        Spacer(modifier = Modifier.height(6.dp))
+                    drawLine(
+                        color = GrandSoniqDivider,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round
+                    )
+
+                    drawLine(
+                        color = GrandSoniqAccent,
+                        start = Offset(0f, y),
+                        end = Offset(size.width * sliderState.value.coerceIn(0f, 1f), y),
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = DateTimeUtils.formatTrackDuration(currentPositionMs),
+                text = DateTimeUtils.formatTrackDuration(displayedPositionMs),
                 color = GrandSoniqTextMuted,
                 fontSize = 11.sp
             )
