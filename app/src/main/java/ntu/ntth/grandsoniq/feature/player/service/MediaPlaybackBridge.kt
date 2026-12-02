@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,7 +50,8 @@ interface MediaPlaybackBridge {
 
 @Singleton
 class Media3PlaybackBridge @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val offlineMusic: OfflineMusicRepository
 ) : MediaPlaybackBridge {
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -117,7 +119,7 @@ class Media3PlaybackBridge @Inject constructor(
 
             val mediaItem = MediaItem.Builder()
                 .setMediaId(song.id)
-                .setUri(audioUrl)
+                .setUri(offlineMusic.playbackUrl(song.id) ?: audioUrl)
                 .setMediaMetadata(metadata)
                 .build()
 

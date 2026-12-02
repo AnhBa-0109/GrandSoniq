@@ -63,4 +63,24 @@
     <string name="friends_follow">Theo dõi</string>
     <string name="friends_following">Đang theo dõi</string>
     <string name="friends_playlist_song_count">%1$d Bài hát</string>
+    <string name="premium_back">Quay lại</string>
+    <string name="premium_plan_benefits">Quyền lợi Premium</string>
+    <string name="premium_no_ads_benefit">Không quảng cáo giữa các bài</string>
+    <string name="premium_offline_benefit">Tải nhạc để nghe offline</string>
+    <string name="premium_month">Gói tháng</string>
+    <string name="premium_price">29.000 ₫/tháng</string>
+    <string name="premium_demo_disabled">Thanh toán thử chỉ có trong bản demo.</string>
+    <string name="premium_continue_payment">Tiếp tục thanh toán</string>
+    <string name="premium_sign_in">Đăng nhập để nâng cấp</string>
+    <string name="premium_stay_free">Tiếp tục với Free</string>
+    <string name="premium_demo_title">Thanh toán thử</string>
+    <string name="premium_no_charge">Không trừ tiền thật.</string>
+    <string name="premium_month_summary">Gói Premium tháng</string>
+    <string name="premium_demo_confirm">Xác nhận thanh toán thử</string>
+    <string name="premium_saving">Đang kích hoạt…</string>
+    <string name="premium_save_failed">Chưa thể lưu trạng thái Premium. Hãy kiểm tra kết nối hoặc quyền ghi Firestore rồi thử lại.</string>
+    <string name="premium_cancel">Hủy</string>
+    <string name="premium_activated">Premium đã được kích hoạt</string>
+    <string name="premium_demo_complete">Đã hoàn tất thanh toán thử</string>
+    <string name="premium_listen">Nghe tiếp</string>
 </resources>

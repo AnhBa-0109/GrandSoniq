@@ -55,6 +55,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -91,6 +92,9 @@ internal fun GrandSoniqNavHost(
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val openPremium = {
+        navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
+    }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -297,6 +301,7 @@ internal fun GrandSoniqNavHost(
                 ) {
                     PlaylistDetailScreen(
                         playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
@@ -313,6 +318,7 @@ internal fun GrandSoniqNavHost(
                 ) {
                     AlbumDetailScreen(
                         playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
@@ -326,12 +332,23 @@ internal fun GrandSoniqNavHost(
                 ) {
                     ArtistDetailScreen(
                         playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        }
+                    )
+                }
+
+                composable(AppDestination.Premium.route) {
+                    SubscriptionScreen(
+                        accountId = sessionUser?.uid,
+                        onBack = { navController.popBackStack() },
+                        onSignIn = {
+                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
                         }
                     )
                 }
@@ -384,7 +401,7 @@ internal fun GrandSoniqNavHost(
             }
         }
 
-        if (!isFullScreenPlayerRoute) {
+        if (!isFullScreenPlayerRoute && currentRoute != AppDestination.Premium.route) {
             playbackSnapshot.currentSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,

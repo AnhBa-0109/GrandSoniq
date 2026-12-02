@@ -199,6 +199,28 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `removing the only queued song stops playback and clears the current song`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, bridge, _) = newController(scope = scope)
+            val currentSong = song("s1")
+            controller.playSong(currentSong)
+            assertEquals(currentSong.id, controller.snapshot.value.currentSong?.id)
+            assertTrue(controller.snapshot.value.isPlaying)
+
+            controller.removeFromQueue(0)
+
+            val snapshot = controller.snapshot.value
+            assertTrue(snapshot.queue.isEmpty())
+            assertNull(snapshot.currentSong)
+            assertFalse(snapshot.isPlaying)
+            assertEquals(1, bridge.stopCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `setAudioQuality reloads active track with selected quality`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val (controller, bridge, _) = newController(scope = scope)
