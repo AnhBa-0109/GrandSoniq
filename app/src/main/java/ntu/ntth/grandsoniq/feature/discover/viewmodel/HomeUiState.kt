@@ -11,5 +11,13 @@ internal data class HomeUiState(
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
-    val errorCodes: List<String> = emptyList()
-)
+    val errorCodes: List<String> = emptyList(),
+    val errorMessage: String? = null,
+    val isOfflineMode: Boolean = false,
+    val isOfflineEmpty: Boolean = false,
+    val isShowingCachedData: Boolean = false,
+    val downloadedSongIds: Set<String> = emptySet()
+) {
+    val hasAnyContent: Boolean
+        get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() || playlists.isNotEmpty()
+}

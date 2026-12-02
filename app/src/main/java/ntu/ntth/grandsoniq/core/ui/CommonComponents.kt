@@ -1,6 +1,10 @@
 package ntu.ntth.grandsoniq.core.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,18 +26,27 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,11 +60,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
@@ -224,6 +240,158 @@ fun ErrorStateView(
         )
         TextButton(onClick = onRetry) {
             Text("Thử lại", color = GrandSoniqAccent, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/**
+ * Dải thông báo trạng thái mạng kiểu Spotify ở đầu màn hình:
+ * hiện khi mất mạng và nhá xanh ngắn gọn khi kết nối lại.
+ */
+@Composable
+fun SpotifyOfflineBanner(
+    isOnline: Boolean,
+    onOpenDownloads: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var wasOffline by remember { mutableStateOf(!isOnline) }
+    var showReconnected by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOnline) {
+        if (!isOnline) {
+            wasOffline = true
+            showReconnected = false
+        } else if (wasOffline) {
+            wasOffline = false
+            showReconnected = true
+            delay(2_000L)
+            showReconnected = false
+        }
+    }
+
+    val visible = !isOnline || showReconnected
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(),
+        exit = shrinkVertically(),
+        modifier = modifier
+    ) {
+        val bgColor = if (isOnline) GrandSoniqAccent else GrandSoniqPanel
+        val fgColor = if (isOnline) GrandSoniqOnAccent else GrandSoniqTextPrimary
+        val icon = if (isOnline) Icons.Outlined.Wifi else Icons.Outlined.WifiOff
+        val message = if (isOnline) {
+            "Đã kết nối lại Internet"
+        } else {
+            "Bạn đang ngoại tuyến · Chỉ phát được nhạc đã tải"
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(bgColor)
+                .clickable(enabled = !isOnline, onClick = onOpenDownloads)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isOnline) GrandSoniqOnAccent else GrandSoniqAccent,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = message,
+                color = fgColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            if (!isOnline) {
+                Text(
+                    text = "Tải xuống",
+                    color = GrandSoniqAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Trạng thái trống thống nhất khi người dùng mở ứng dụng lần đầu lúc chưa có kết nối Internet và chưa có cache.
+ */
+@Composable
+fun OfflineEmptyState(
+    onOpenDownloads: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = "Bạn đang ngoại tuyến",
+    subtitle: String = "Kết nối mạng để khám phá nội dung mới, hoặc nghe ngay nhạc bạn đã tải về máy."
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(GrandSoniqPanel)
+            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(18.dp))
+            .padding(horizontal = 22.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(GrandSoniqElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CloudOff,
+                contentDescription = null,
+                tint = GrandSoniqAccent,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        Text(
+            text = title,
+            color = GrandSoniqTextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = subtitle,
+            color = GrandSoniqTextMuted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(4.dp))
+        Button(
+            onClick = onOpenDownloads,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = GrandSoniqAccent,
+                contentColor = GrandSoniqOnAccent
+            ),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Mở nhạc đã tải xuống",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        OutlinedButton(
+            onClick = onRetry,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = GrandSoniqTextPrimary),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Thử lại", fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

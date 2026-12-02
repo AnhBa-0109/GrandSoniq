@@ -23,6 +23,7 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
@@ -40,14 +41,16 @@ class PlayerViewModel @Inject constructor(
     private val playerRepository: PlayerRepository,
     private val lyricsRepository: LyricsRepository,
     private val sleepTimerManager: SleepTimerManager,
-    private val offlineRepository: OfflineRepository
+    private val offlineRepository: OfflineRepository,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private data class PlayerAuxState(
         val playlists: List<Playlist> = emptyList(),
         val isLoadingPlaylists: Boolean = false,
         val downloadedIds: Set<String> = emptySet(),
-        val downloadingIds: Set<String> = emptySet()
+        val downloadingIds: Set<String> = emptySet(),
+        val isOnline: Boolean = true
     )
 
     private data class ParsedLyricsCache(
@@ -88,13 +91,15 @@ class PlayerViewModel @Inject constructor(
             userPlaylistsState,
             isLoadingPlaylistsState,
             offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
-            offlineRepository.downloadingSongIds
-        ) { playlists, loading, downloadedIds, downloadingIds ->
+            offlineRepository.downloadingSongIds,
+            networkMonitor.status.map { it.isOnline }.distinctUntilChanged()
+        ) { playlists, loading, downloadedIds, downloadingIds, isOnline ->
             PlayerAuxState(
                 playlists = playlists,
                 isLoadingPlaylists = loading,
                 downloadedIds = downloadedIds,
-                downloadingIds = downloadingIds
+                downloadingIds = downloadingIds,
+                isOnline = isOnline
             )
         }
     ) { snapshot, sleepTimer, favoriteIds, lyricsCache, aux ->
@@ -131,6 +136,7 @@ class PlayerViewModel @Inject constructor(
             favoriteSongIds = favoriteIds,
             downloadedSongIds = aux.downloadedIds,
             downloadingSongIds = aux.downloadingIds,
+            isOnline = aux.isOnline,
             sleepTimer = sleepTimer,
             lyrics = lines,
             hasSyncedLyrics = hasSynced,

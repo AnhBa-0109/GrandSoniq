@@ -270,4 +270,51 @@ class PlaybackControllerTest {
         assertEquals(120_400L, controller.snapshot.value.currentPositionMs)
         scope.cancel()
     }
+
+    @Test
+    fun `playSong falls back to downloaded local file when offline`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val sleepTimer = SleepTimerManager(scope)
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = sleepTimer,
+            scope = scope,
+            localAudioPathResolver = { songId ->
+                if (songId == "s1") "/data/user/0/app/files/offline_music/s1.mp3" else null
+            },
+            isNetworkOnline = { false }
+        )
+
+        controller.playSong(song("s1", url = "https://cdn/s1.mp3"))
+
+        val snap = controller.snapshot.value
+        assertTrue(snap.isPlaying)
+        assertNull(snap.errorMessage)
+        assertTrue(bridge.loadedTracks.last().audioUrl.startsWith("file:/"))
+        scope.cancel()
+    }
+
+    @Test
+    fun `playSong stops un-downloaded remote track cleanly when offline`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val sleepTimer = SleepTimerManager(scope)
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = sleepTimer,
+            scope = scope,
+            localAudioPathResolver = { null },
+            isNetworkOnline = { false }
+        )
+
+        controller.playSong(song("s_remote", url = "https://cdn/s_remote.mp3"))
+
+        val snap = controller.snapshot.value
+        assertFalse(snap.isPlaying)
+        assertEquals(PlaybackController.OFFLINE_UNAVAILABLE_MESSAGE, snap.errorMessage)
+        assertEquals(1, bridge.stopCalls)
+        assertTrue(bridge.loadedTracks.isEmpty())
+        scope.cancel()
+    }
 }
