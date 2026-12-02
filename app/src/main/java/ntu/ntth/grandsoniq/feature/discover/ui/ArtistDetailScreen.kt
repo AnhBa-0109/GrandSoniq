@@ -104,6 +104,7 @@ fun ArtistDetailScreen(
     onBack: () -> Unit,
     onAlbumClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
+    onPremiumRequired: () -> Unit,
     viewModel: ArtistDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -200,7 +201,7 @@ fun ArtistDetailScreen(
                     label = if (isDown) "Xóa bản tải xuống" else "Tải về nghe offline",
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
-                        viewModel.toggleDownloadSong(song)
+                        viewModel.toggleDownloadSong(song, onPremiumRequired)
                         selectedSongForSheet = null
                     }
                 )

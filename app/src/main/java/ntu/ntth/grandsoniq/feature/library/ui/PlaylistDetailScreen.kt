@@ -115,6 +115,7 @@ fun PlaylistDetailScreen(
     onBack: () -> Unit,
     onArtistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
+    onPremiumRequired: () -> Unit,
     viewModel: PlaylistDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -146,7 +147,7 @@ fun PlaylistDetailScreen(
             onRetry = { viewModel.load() },
             onOpenInvite = { viewModel.setInviteDialogVisible(true) },
             onToggleSave = viewModel::toggleSavePlaylist,
-            onToggleDownload = viewModel::toggleDownloadPlaylist,
+            onToggleDownload = { viewModel.toggleDownloadPlaylist(onPremiumRequired) },
             onShare = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -290,7 +291,7 @@ fun PlaylistDetailScreen(
                     label = if (isDown) "Xóa bản tải xuống" else "Tải về nghe offline",
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
-                        viewModel.toggleDownloadSong(song)
+                        viewModel.toggleDownloadSong(song, onPremiumRequired)
                         selectedSongForSheet = null
                     }
                 )
