@@ -25,6 +25,8 @@ data class PlayerUiState(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val isFavorite: Boolean = false,
     val favoriteSongIds: Set<String> = emptySet(),
+    val downloadedSongIds: Set<String> = emptySet(),
+    val downloadingSongIds: Set<String> = emptySet(),
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val lyrics: List<LyricLine> = emptyList(),
     val hasSyncedLyrics: Boolean = false,

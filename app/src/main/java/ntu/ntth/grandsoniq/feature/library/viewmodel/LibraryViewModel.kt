@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -15,6 +16,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import javax.inject.Inject
 
@@ -24,7 +26,8 @@ class LibraryViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val localMusicScanner: LocalMusicScanner,
     private val userPreferences: UserPreferences,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val offlineRepository: OfflineRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -38,6 +41,7 @@ class LibraryViewModel @Inject constructor(
     init {
         observeAuthUser()
         observeLocalPermissionPrefs()
+        observeOfflineDownloads()
         refresh()
     }
 
@@ -55,6 +59,26 @@ class LibraryViewModel @Inject constructor(
                 }
                 if (newUid != previousUid) {
                     refresh()
+                }
+            }
+        }
+    }
+
+    private fun observeOfflineDownloads() {
+        viewModelScope.launch {
+            combine(
+                offlineRepository.observeDownloadedSongs().catch { emit(emptyList()) },
+                offlineRepository.downloadingSongIds,
+                offlineRepository.observeTotalSizeBytes().catch { emit(0L) }
+            ) { downloaded, downloadingIds, totalBytes ->
+                Triple(downloaded.size, downloadingIds.size, totalBytes)
+            }.collect { (downloadedCount, downloadingCount, totalBytes) ->
+                _uiState.update {
+                    it.copy(
+                        downloadedCount = downloadedCount,
+                        downloadingCount = downloadingCount,
+                        downloadedBytes = totalBytes
+                    )
                 }
             }
         }

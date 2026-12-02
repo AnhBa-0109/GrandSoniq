@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
@@ -94,6 +95,7 @@ import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
+import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
@@ -112,6 +114,7 @@ fun LibraryScreen(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onOpenOffline: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     onAvatarClick: (() -> Unit)? = null,
     viewModel: LibraryViewModel = hiltViewModel()
@@ -187,6 +190,7 @@ fun LibraryScreen(
             onPlaylistClick = onPlaylistClick,
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
+            onOpenOffline = onOpenOffline,
             onAvatarClick = {
                 if (onAvatarClick != null) {
                     onAvatarClick()
@@ -304,6 +308,7 @@ internal fun LibraryContent(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -478,6 +483,17 @@ internal fun LibraryContent(
                         if (showAll) onFilterSelect(LibraryFilter.FAVORITES) else onPlayFavorites()
                     },
                     onPlay = onPlayFavorites
+                )
+            }
+        }
+
+        if (showAll) {
+            item {
+                DownloadsSummaryCard(
+                    downloadedCount = state.downloadedCount,
+                    downloadingCount = state.downloadingCount,
+                    downloadedBytes = state.downloadedBytes,
+                    onClick = onOpenOffline
                 )
             }
         }
@@ -913,6 +929,72 @@ private fun LikedSongsCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DownloadsSummaryCard(
+    downloadedCount: Int,
+    downloadingCount: Int,
+    downloadedBytes: Long,
+    onClick: () -> Unit
+) {
+    val subtitle = buildString {
+        append("$downloadedCount bài hát")
+        if (downloadedBytes > 0L) {
+            append(" · ")
+            append(StorageManager.formatSize(downloadedBytes))
+        }
+        if (downloadingCount > 0) {
+            append(" · Đang tải $downloadingCount")
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(GrandSoniqPanel)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(GrandSoniqElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CloudDownload,
+                contentDescription = null,
+                tint = GrandSoniqAccent,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Nhạc đã tải xuống",
+                color = GrandSoniqTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = "Mở quản lý tải xuống",
+            tint = GrandSoniqTextMuted,
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 

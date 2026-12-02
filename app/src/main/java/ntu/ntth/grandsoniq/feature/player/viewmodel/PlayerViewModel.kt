@@ -25,6 +25,7 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import javax.inject.Inject
@@ -38,8 +39,16 @@ class PlayerViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val playerRepository: PlayerRepository,
     private val lyricsRepository: LyricsRepository,
-    private val sleepTimerManager: SleepTimerManager
+    private val sleepTimerManager: SleepTimerManager,
+    private val offlineRepository: OfflineRepository
 ) : ViewModel() {
+
+    private data class PlayerAuxState(
+        val playlists: List<Playlist> = emptyList(),
+        val isLoadingPlaylists: Boolean = false,
+        val downloadedIds: Set<String> = emptySet(),
+        val downloadingIds: Set<String> = emptySet()
+    )
 
     private data class ParsedLyricsCache(
         val songId: String = "",
@@ -75,10 +84,20 @@ class PlayerViewModel @Inject constructor(
         sleepTimerManager.state,
         effectiveFavoriteIdsFlow,
         parsedLyricsState,
-        combine(userPlaylistsState, isLoadingPlaylistsState) { playlists, loading ->
-            playlists to loading
+        combine(
+            userPlaylistsState,
+            isLoadingPlaylistsState,
+            offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
+            offlineRepository.downloadingSongIds
+        ) { playlists, loading, downloadedIds, downloadingIds ->
+            PlayerAuxState(
+                playlists = playlists,
+                isLoadingPlaylists = loading,
+                downloadedIds = downloadedIds,
+                downloadingIds = downloadingIds
+            )
         }
-    ) { snapshot, sleepTimer, favoriteIds, lyricsCache, (playlists, loadingPlaylists) ->
+    ) { snapshot, sleepTimer, favoriteIds, lyricsCache, aux ->
         val currentSong = snapshot.currentSong
         val lines = if (currentSong != null && lyricsCache.songId == currentSong.id) {
             lyricsCache.lines
@@ -110,12 +129,14 @@ class PlayerViewModel @Inject constructor(
             audioQuality = snapshot.audioQuality,
             isFavorite = currentSong != null && currentSong.id in favoriteIds,
             favoriteSongIds = favoriteIds,
+            downloadedSongIds = aux.downloadedIds,
+            downloadingSongIds = aux.downloadingIds,
             sleepTimer = sleepTimer,
             lyrics = lines,
             hasSyncedLyrics = hasSynced,
             activeLyricIndex = activeLyricIndex,
-            userPlaylists = playlists,
-            isLoadingPlaylists = loadingPlaylists,
+            userPlaylists = aux.playlists,
+            isLoadingPlaylists = aux.isLoadingPlaylists,
             errorMessage = snapshot.errorMessage
         )
     }.stateIn(
@@ -255,6 +276,45 @@ class PlayerViewModel @Inject constructor(
     fun playNextInQueue(song: Song) {
         playbackController.playNextInQueue(song)
         _events.tryEmit(PlayerUiEvent.ShowMessage("Sẽ phát tiếp theo: \"${song.title}\""))
+    }
+
+    fun downloadSong(targetSong: Song? = null) {
+        val song = targetSong ?: uiState.value.currentSong ?: return
+        if (song.id in offlineRepository.downloadingSongIds.value) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage("\"${song.title}\" đang được tải xuống"))
+            return
+        }
+        viewModelScope.launch {
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Đang tải \"${song.title}\" để nghe offline..."))
+            offlineRepository.downloadSong(song)
+                .onSuccess {
+                    _events.tryEmit(PlayerUiEvent.ShowMessage("Đã tải xong \"${song.title}\""))
+                }
+                .onFailure { error ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            error.message ?: "Không thể tải bài hát xuống"
+                        )
+                    )
+                }
+        }
+    }
+
+    fun deleteDownloadedSong(targetSong: Song? = null) {
+        val song = targetSong ?: uiState.value.currentSong ?: return
+        viewModelScope.launch {
+            runCatching { offlineRepository.deleteDownloadedSong(song.id) }
+                .onSuccess {
+                    _events.tryEmit(PlayerUiEvent.ShowMessage("Đã xóa bản tải xuống \"${song.title}\""))
+                }
+                .onFailure { error ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            error.message ?: "Không thể xóa bản tải xuống"
+                        )
+                    )
+                }
+        }
     }
 
     fun removeFromQueue(index: Int) {
