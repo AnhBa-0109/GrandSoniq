@@ -27,6 +27,7 @@ data class PlayerUiState(
     val favoriteSongIds: Set<String> = emptySet(),
     val downloadedSongIds: Set<String> = emptySet(),
     val downloadingSongIds: Set<String> = emptySet(),
+    val isOnline: Boolean = true,
     val sleepTimer: SleepTimerState = SleepTimerState(),
     val lyrics: List<LyricLine> = emptyList(),
     val hasSyncedLyrics: Boolean = false,
