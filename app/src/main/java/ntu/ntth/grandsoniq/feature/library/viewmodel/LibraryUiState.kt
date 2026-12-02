@@ -18,6 +18,7 @@ enum class LibraryFilter(val label: String) {
 
 data class LibraryUiState(
     val isLoading: Boolean = true,
+    val isSignedIn: Boolean = false,
     val user: User = User(),
     val selectedFilter: LibraryFilter = LibraryFilter.ALL,
     val searchQuery: String = "",
@@ -34,7 +35,14 @@ data class LibraryUiState(
     val isLocalPermissionDenied: Boolean = false,
     val hasAskedSystemLocalPermission: Boolean = false,
     val showLocalPermissionDialog: Boolean = false,
+    val downloadedCount: Int = 0,
+    val downloadingCount: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val downloadedSongIds: Set<String> = emptySet(),
+    val isOfflineMode: Boolean = false,
+    val isOfflineError: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
+    val newlyCreatedPlaylistId: String? = null,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null
 )

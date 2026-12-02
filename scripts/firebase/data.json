@@ -1,0 +1,446 @@
+{
+  "genres": [
+    {
+      "id": "ballad",
+      "name": "Ballad"
+    },
+    {
+      "id": "vpop",
+      "name": "V-Pop"
+    },
+    {
+      "id": "indie",
+      "name": "Indie"
+    },
+    {
+      "id": "chill",
+      "name": "Chill"
+    },
+    {
+      "id": "rap",
+      "name": "Rap / Hip-Hop"
+    }
+  ],
+  "artists": [
+    {
+      "id": "art_bich_phuong",
+      "name": "Bích Phương",
+      "nameLowercase": "bích phương",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185111/grandsoniq/artists/art_bich_phuong_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185112/grandsoniq/artists/art_bich_phuong_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Bích Phương.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_son_tung_m_tp",
+      "name": "Sơn Tùng M-TP",
+      "nameLowercase": "sơn tùng m-tp",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185117/grandsoniq/artists/art_son_tung_m_tp_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185118/grandsoniq/artists/art_son_tung_m_tp_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Sơn Tùng M-TP.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_toc_tien",
+      "name": "Tóc Tiên",
+      "nameLowercase": "tóc tiên",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185122/grandsoniq/artists/art_toc_tien_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185123/grandsoniq/artists/art_toc_tien_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Tóc Tiên.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_touliver",
+      "name": "Touliver",
+      "nameLowercase": "touliver",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185124/grandsoniq/artists/art_touliver_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185124/grandsoniq/artists/art_touliver_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Touliver.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_vu",
+      "name": "Vũ",
+      "nameLowercase": "vũ",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185129/grandsoniq/artists/art_vu_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185130/grandsoniq/artists/art_vu_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Vũ.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_ha_anh_tuan",
+      "name": "Hà Anh Tuấn",
+      "nameLowercase": "hà anh tuấn",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185141/grandsoniq/artists/art_ha_anh_tuan_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185142/grandsoniq/artists/art_ha_anh_tuan_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Hà Anh Tuấn.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_soobin",
+      "name": "SOOBIN",
+      "nameLowercase": "soobin",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185147/grandsoniq/artists/art_soobin_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185148/grandsoniq/artists/art_soobin_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ SOOBIN.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_hoang_thuy_linh",
+      "name": "Hoàng Thùy Linh",
+      "nameLowercase": "hoàng thùy linh",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185153/grandsoniq/artists/art_hoang_thuy_linh_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185154/grandsoniq/artists/art_hoang_thuy_linh_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Hoàng Thùy Linh.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_mariah_carey",
+      "name": "Mariah Carey",
+      "nameLowercase": "mariah carey",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186835/grandsoniq/artists/art_mariah_carey_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186836/grandsoniq/artists/art_mariah_carey_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Mariah Carey.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_ariana_grande",
+      "name": "Ariana Grande",
+      "nameLowercase": "ariana grande",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186840/grandsoniq/covers/cover_song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186840/grandsoniq/covers/cover_song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.webp",
+      "bio": "Hồ sơ nghệ sĩ Ariana Grande.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_jennifer_hudson",
+      "name": "Jennifer Hudson",
+      "nameLowercase": "jennifer hudson",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186840/grandsoniq/covers/cover_song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186840/grandsoniq/covers/cover_song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.webp",
+      "bio": "Hồ sơ nghệ sĩ Jennifer Hudson.",
+      "followerCount": 1000,
+      "isVerified": true
+    }
+  ],
+  "albums": [],
+  "songs": [
+    {
+      "id": "song_bua_yeu_bich_phuong",
+      "title": "Bùa Yêu",
+      "artistIds": [
+        "art_bich_phuong"
+      ],
+      "artistNames": [
+        "Bích Phương"
+      ],
+      "artistName": "Bích Phương",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 241680,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185109/grandsoniq/songs/song_bua_yeu_bich_phuong.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185110/grandsoniq/covers/cover_song_bua_yeu_bich_phuong.webp",
+      "lyricsFile": "lyrics/song_bua_yeu_bich_phuong.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_chung_ta_khong_thuoc_ve_nhau_son_tung_m_tp",
+      "title": "Chúng Ta Không Thuộc Về Nhau",
+      "artistIds": [
+        "art_son_tung_m_tp"
+      ],
+      "artistNames": [
+        "Sơn Tùng M-TP"
+      ],
+      "artistName": "Sơn Tùng M-TP",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 233040,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185115/grandsoniq/songs/song_chung_ta_khong_thuoc_ve_nhau_son_tung_m_tp.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185116/grandsoniq/covers/cover_song_chung_ta_khong_thuoc_ve_nhau_son_tung_m_tp.webp",
+      "lyricsFile": "lyrics/song_chung_ta_khong_thuoc_ve_nhau_son_tung_m_tp.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_co_ai_thuong_em_nhu_anh_feat_touliver_toc_tien_touliver",
+      "title": "Có Ai Thương Em Như Anh",
+      "artistIds": [
+        "art_toc_tien",
+        "art_touliver"
+      ],
+      "artistNames": [
+        "Tóc Tiên",
+        "Touliver"
+      ],
+      "artistName": "Tóc Tiên, Touliver",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 231523,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185120/grandsoniq/songs/song_co_ai_thuong_em_nhu_anh_feat_touliver_toc_tien_touliver.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185121/grandsoniq/covers/cover_song_co_ai_thuong_em_nhu_anh_feat_touliver_toc_tien_touliver.webp",
+      "lyricsFile": "lyrics/song_co_ai_thuong_em_nhu_anh_feat_touliver_toc_tien_touliver.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_la_lung_vu_vu",
+      "title": "Lạ Lùng",
+      "artistIds": [
+        "art_vu"
+      ],
+      "artistNames": [
+        "Vũ"
+      ],
+      "artistName": "Vũ",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 261590,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185127/grandsoniq/songs/song_la_lung_vu_vu.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185128/grandsoniq/covers/cover_song_la_lung_vu_vu.webp",
+      "lyricsFile": "lyrics/song_la_lung_vu_vu.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_minh_yeu_nhau_di_bich_phuong",
+      "title": "Mình Yêu Nhau Đi",
+      "artistIds": [
+        "art_bich_phuong"
+      ],
+      "artistNames": [
+        "Bích Phương"
+      ],
+      "artistName": "Bích Phương",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 232411,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185132/grandsoniq/songs/song_minh_yeu_nhau_di_bich_phuong.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185133/grandsoniq/covers/cover_song_minh_yeu_nhau_di_bich_phuong.webp",
+      "lyricsFile": "lyrics/song_minh_yeu_nhau_di_bich_phuong.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_noi_nay_co_anh_son_tung_m_tp_son_tung_m_tp",
+      "title": "Nơi Này Có Anh",
+      "artistIds": [
+        "art_son_tung_m_tp"
+      ],
+      "artistNames": [
+        "Sơn Tùng M-TP"
+      ],
+      "artistName": "Sơn Tùng M-TP",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 260153,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185135/grandsoniq/songs/song_noi_nay_co_anh_son_tung_m_tp_son_tung_m_tp.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185136/grandsoniq/covers/cover_song_noi_nay_co_anh_son_tung_m_tp_son_tung_m_tp.webp",
+      "lyricsFile": "lyrics/song_noi_nay_co_anh_son_tung_m_tp_son_tung_m_tp.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_thang_tu_la_loi_noi_doi_cua_em_ha_anh_tuan",
+      "title": "Tháng Tư Là Lời Nói Dối Của Em",
+      "artistIds": [
+        "art_ha_anh_tuan"
+      ],
+      "artistNames": [
+        "Hà Anh Tuấn"
+      ],
+      "artistName": "Hà Anh Tuấn",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 310100,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185139/grandsoniq/songs/song_thang_tu_la_loi_noi_doi_cua_em_ha_anh_tuan.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185140/grandsoniq/covers/cover_song_thang_tu_la_loi_noi_doi_cua_em_ha_anh_tuan.webp",
+      "lyricsFile": "lyrics/song_thang_tu_la_loi_noi_doi_cua_em_ha_anh_tuan.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_xin_dung_lang_im_soobin",
+      "title": "Xin Đừng Lặng Im",
+      "artistIds": [
+        "art_soobin"
+      ],
+      "artistNames": [
+        "SOOBIN"
+      ],
+      "artistName": "SOOBIN",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 268408,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185144/grandsoniq/songs/song_xin_dung_lang_im_soobin.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185146/grandsoniq/covers/cover_song_xin_dung_lang_im_soobin.webp",
+      "lyricsFile": "lyrics/song_xin_dung_lang_im_soobin.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh",
+      "title": "Để Mị Nói Cho Mà Nghe",
+      "artistIds": [
+        "art_hoang_thuy_linh"
+      ],
+      "artistNames": [
+        "Hoàng Thùy Linh"
+      ],
+      "artistName": "Hoàng Thùy Linh",
+      "albumId": "",
+      "playlistIds": [
+        "pl_nhac_viet_nhung_nam_2010"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 193907,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185150/grandsoniq/songs/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185152/grandsoniq/covers/cover_song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.webp",
+      "lyricsFile": "lyrics/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_all_i_want_for_christmas_is_you_mariah_carey",
+      "title": "All I Want For Christmas Is You",
+      "artistIds": [
+        "art_mariah_carey"
+      ],
+      "artistNames": [
+        "Mariah Carey"
+      ],
+      "artistName": "Mariah Carey",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 241607,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796186832/grandsoniq/songs/song_all_i_want_for_christmas_is_you_mariah_carey.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186834/grandsoniq/covers/cover_song_all_i_want_for_christmas_is_you_mariah_carey.webp",
+      "lyricsFile": "lyrics/song_all_i_want_for_christmas_is_you_mariah_carey.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson",
+      "title": "Oh Santa!",
+      "artistIds": [
+        "art_mariah_carey",
+        "art_ariana_grande",
+        "art_jennifer_hudson"
+      ],
+      "artistNames": [
+        "Mariah Carey",
+        "Ariana Grande",
+        "Jennifer Hudson"
+      ],
+      "artistName": "Mariah Carey, Ariana Grande, Jennifer Hudson",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 200516,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796186838/grandsoniq/songs/song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796186840/grandsoniq/covers/cover_song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.webp",
+      "lyricsFile": "lyrics/song_oh_santa_mariah_carey_ariana_grande_jennifer_hudson.lrc",
+      "isPremium": false
+    }
+  ],
+  "playlists": [
+    {
+      "id": "pl_nhac_viet_nhung_nam_2010",
+      "name": "Nhạc Việt những năm 2010",
+      "description": "Tuyển chọn những bản hit Nhạc Việt thập niên 2010.",
+      "ownerId": "user_demo_01",
+      "ownerName": "GrandSoniq",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185156/grandsoniq/covers/cover_pl_nhac_viet_nhung_nam_2010.webp",
+      "category": "mood",
+      "songIds": [
+        "song_bua_yeu_bich_phuong",
+        "song_chung_ta_khong_thuoc_ve_nhau_son_tung_m_tp",
+        "song_co_ai_thuong_em_nhu_anh_feat_touliver_toc_tien_touliver",
+        "song_la_lung_vu_vu",
+        "song_minh_yeu_nhau_di_bich_phuong",
+        "song_noi_nay_co_anh_son_tung_m_tp_son_tung_m_tp",
+        "song_thang_tu_la_loi_noi_doi_cua_em_ha_anh_tuan",
+        "song_xin_dung_lang_im_soobin",
+        "song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh"
+      ],
+      "isPublic": true,
+      "isCollaborative": false
+    }
+  ],
+  "demoUser": {
+    "uid": "user_demo_01",
+    "displayName": "Nguyễn Văn A",
+    "email": "demo@grandsoniq.app",
+    "avatarUrl": "",
+    "favoriteSongIds": [],
+    "recentSongIds": [],
+    "followingArtistIds": [],
+    "followingUserIds": [],
+    "savedAlbumIds": [],
+    "isPremium": false,
+    "settings": {
+      "audioQuality": "high",
+      "wifiOnlyDownload": true,
+      "dataSaver": false
+    }
+  }
+}

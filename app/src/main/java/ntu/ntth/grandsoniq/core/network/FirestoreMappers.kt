@@ -86,13 +86,32 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
 
 internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
     val rawUrls = data.subMap("audioUrls")
+    val rawArtistId = data.str("artistId")
+    val rawArtistName = data.str("artistName")
+    val explicitArtistIds = data.strList("artistIds").filter { it.isNotBlank() }.distinct()
+    val explicitArtistNames = data.strList("artistNames").filter { it.isNotBlank() }.distinct()
+    val parsedArtistIds = explicitArtistIds
+        .ifEmpty { listOfNotNull(rawArtistId.takeIf { it.isNotBlank() }) }
+    val parsedArtistNames = explicitArtistNames
+        .ifEmpty {
+            rawArtistName.split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        }
     return Song(
         id = data.str("id", docId),
         title = data.str("title"),
         titleLowercase = data.str("titleLowercase"),
-        artistId = data.str("artistId"),
-        artistName = data.str("artistName"),
+        artistId = rawArtistId.ifBlank { parsedArtistIds.firstOrNull().orEmpty() },
+        artistIds = parsedArtistIds,
+        artistName = if (explicitArtistNames.isNotEmpty()) {
+            explicitArtistNames.joinToString(", ")
+        } else {
+            rawArtistName.ifBlank { parsedArtistNames.joinToString(", ") }
+        },
+        artistNames = parsedArtistNames,
         albumId = data.str("albumId"),
+        playlistIds = data.strList("playlistIds").filter { it.isNotBlank() }.distinct(),
         genre = data.str("genre"),
         mood = data.str("mood"),
         audioUrl = data.str("audioUrl"),

@@ -1,9 +1,14 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
@@ -32,13 +37,17 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,19 +63,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
-import com.airbnb.lottie.compose.rememberLottieComposition
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.ErrorStateView
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeUiState
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
@@ -77,6 +85,8 @@ private val Foreground = Color(0xFFF3F5EF)
 private val Muted = Color(0xFFB2BBB4)
 private val Accent = Color(0xFFD5F47A)
 private val SidePadding = 20.dp
+private const val MAX_LATEST_SONGS = 9
+private const val MAX_FEATURED_ITEMS = 5
 
 @Composable
 internal fun HomeScreen(
@@ -88,14 +98,35 @@ internal fun HomeScreen(
     onMoreClick: ((Song) -> Unit)? = null,
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
-    onPlaylistClick: (String) -> Unit = {}
+    onPlaylistClick: (String) -> Unit = {},
+    userAvatarUrl: String = "",
+    onAvatarClick: (() -> Unit)? = null,
+    onOpenOffline: () -> Unit = {},
+    onOfflineSongBlocked: ((Song) -> Unit)? = null
 ) {
-    val genres = state.songs.filter { it.genre.isNotBlank() }.distinctBy { it.genre }
+    val latestSongs = remember(state.songs) { selectLatestSongs(state.songs) }
+    val featuredPlaylists = remember(state.playlists) { selectFeaturedPlaylists(state.playlists) }
+    val featuredAlbums = remember(state.albums) { selectFeaturedAlbums(state.albums) }
+    val featuredArtists = remember(state.artists, state.songs) {
+        selectFeaturedArtists(state.artists, state.songs)
+    }
+    val featuredGenres = remember(state.songs) { selectFeaturedGenreSongs(state.songs) }
 
     Column(Modifier.fillMaxSize().background(Background)) {
         GrandSoniqHeader(
             title = stringResource(R.string.home_title),
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            avatar = {
+                GrandSoniqArtwork(
+                    url = userAvatarUrl,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
+                    shape = CircleShape,
+                    fallbackIcon = Icons.Rounded.Person,
+                    iconSizeFraction = 0.55f
+                )
+            }
         )
         LazyColumn(
             modifier = Modifier.weight(1f),
@@ -109,18 +140,26 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.errorCodes.isNotEmpty()) {
+            if (state.isOfflineEmpty) {
                 item {
-                    Column(Modifier.padding(horizontal = SidePadding)) {
-                        Text("Không tải được dữ liệu Firestore", color = Foreground)
-                        Text(state.errorCodes.joinToString(), color = Muted, fontSize = 13.sp)
-                        TextButton(onClick = onRetry) { Text("Thử lại", color = Accent) }
-                    }
+                    OfflineEmptyState(
+                        onOpenDownloads = onOpenOffline,
+                        onRetry = onRetry,
+                        title = "Bạn đang ngoại tuyến",
+                        subtitle = "Kết nối mạng để tải Trang chủ, hoặc mở ngay các bài hát bạn đã tải về máy."
+                    )
+                }
+            } else if (state.errorMessage != null && !state.hasAnyContent) {
+                item {
+                    ErrorStateView(
+                        message = state.errorMessage,
+                        onRetry = onRetry,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
-            if (!state.isLoading && state.errorCodes.isEmpty() &&
-                state.songs.isEmpty() && state.albums.isEmpty() &&
-                state.artists.isEmpty() && state.playlists.isEmpty()
+            if (!state.isLoading && !state.isOfflineEmpty &&
+                state.errorMessage == null && !state.hasAnyContent
             ) {
                 item {
                     Text(
@@ -130,17 +169,22 @@ internal fun HomeScreen(
                     )
                 }
             }
-            if (state.songs.isNotEmpty()) {
+            if (latestSongs.isNotEmpty()) {
                 item {
                     HomeSection("Bắt đầu nghe") {
-                        items(state.songs.chunked(3)) { songs ->
+                        items(latestSongs.chunked(3)) { songs ->
                             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 songs.forEach { song ->
+                                    val downloaded = song.id in state.downloadedSongIds
+                                    val playable = !state.isOfflineMode || downloaded
                                     SongTile(
                                         song = song,
                                         current = currentSongId == song.id,
                                         isPlaying = isPlaying,
+                                        isDownloaded = downloaded,
+                                        isPlayable = playable,
                                         onPlaySong = onPlaySong,
+                                        onOfflineSongBlocked = onOfflineSongBlocked,
                                         onMoreClick = onMoreClick
                                     )
                                 }
@@ -149,10 +193,10 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.playlists.isNotEmpty()) {
+            if (featuredPlaylists.isNotEmpty()) {
                 item {
                     HomeSection("Playlist gợi ý") {
-                        items(state.playlists, key = { it.id }) { playlist ->
+                        items(featuredPlaylists, key = { it.id }) { playlist ->
                             ArtworkCard(
                                 title = playlist.name,
                                 subtitle = listOf(playlist.ownerName, "${playlist.songIds.size} bài")
@@ -165,10 +209,10 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.albums.isNotEmpty()) {
+            if (featuredAlbums.isNotEmpty()) {
                 item {
                     HomeSection("Dành cho bạn") {
-                        items(state.albums, key = { it.id }) { album ->
+                        items(featuredAlbums, key = { it.id }) { album ->
                             ArtworkCard(
                                 title = album.title,
                                 subtitle = listOf(album.artistName, "Album")
@@ -181,10 +225,10 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.artists.isNotEmpty()) {
+            if (featuredArtists.isNotEmpty()) {
                 item {
                     HomeSection("Nghệ sĩ") {
-                        items(state.artists, key = { it.id }) { artist ->
+                        items(featuredArtists, key = { it.id }) { artist ->
                             ArtworkCard(
                                 title = artist.name,
                                 subtitle = "Nghệ sĩ",
@@ -197,16 +241,25 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (genres.isNotEmpty()) {
+            if (featuredGenres.isNotEmpty()) {
                 item {
                     HomeSection("Khám phá các thể loại") {
-                        items(genres, key = { it.genre }) { song ->
+                        items(featuredGenres, key = { it.genre.trim() }) { song ->
+                            val downloaded = song.id in state.downloadedSongIds
+                            val playable = !state.isOfflineMode || downloaded
                             ArtworkCard(
-                                title = song.genre,
+                                title = song.genre.trim(),
                                 subtitle = "",
                                 url = song.coverUrl,
                                 fallbackIcon = Icons.Rounded.MusicNote,
-                                onClick = { onPlaySong?.invoke(song) }
+                                isPlayable = playable,
+                                onClick = {
+                                    if (!playable && onOfflineSongBlocked != null) {
+                                        onOfflineSongBlocked(song)
+                                    } else {
+                                        onPlaySong?.invoke(song)
+                                    }
+                                }
                             )
                         }
                     }
@@ -215,6 +268,75 @@ internal fun HomeScreen(
         }
     }
 }
+
+internal fun selectLatestSongs(songs: List<Song>, limit: Int = MAX_LATEST_SONGS): List<Song> =
+    songs.sortedByDescending { it.createdAt }.take(limit)
+
+internal fun selectFeaturedPlaylists(
+    playlists: List<Playlist>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Playlist> =
+    playlists
+        .sortedWith(
+            compareByDescending<Playlist> { it.songIds.isNotEmpty() }
+                .thenByDescending { it.coverUrl.isNotBlank() }
+                .thenByDescending { it.songIds.size }
+                .thenByDescending { it.createdAt }
+        )
+        .take(limit)
+
+internal fun selectFeaturedAlbums(
+    albums: List<Album>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Album> =
+    albums
+        .sortedWith(
+            compareByDescending<Album> { it.songIds.isNotEmpty() }
+                .thenByDescending { it.coverUrl.isNotBlank() }
+                .thenByDescending { it.songIds.size }
+                .thenByDescending { it.releaseDate }
+        )
+        .take(limit)
+
+internal fun selectFeaturedArtists(
+    artists: List<Artist>,
+    songs: List<Song>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Artist> {
+    val songCountByArtistId = buildMap<String, Int> {
+        songs.forEach { song ->
+            song.resolvedArtistIds().forEach { artistId ->
+                put(artistId, (get(artistId) ?: 0) + 1)
+            }
+        }
+    }
+    return artists
+        .sortedWith(
+            compareByDescending<Artist> { it.isVerified }
+                .thenByDescending { it.followerCount }
+                .thenByDescending { songCountByArtistId[it.id] ?: 0 }
+                .thenByDescending { it.avatarUrl.isNotBlank() }
+        )
+        .take(limit)
+}
+
+internal fun selectFeaturedGenreSongs(
+    songs: List<Song>,
+    limit: Int = MAX_FEATURED_ITEMS
+): List<Song> =
+    songs
+        .filter { it.genre.isNotBlank() }
+        .groupBy { it.genre.trim() }
+        .values
+        .sortedByDescending { it.size }
+        .take(limit)
+        .mapNotNull { songsInGenre ->
+            songsInGenre.sortedWith(
+                compareByDescending<Song> { it.coverUrl.isNotBlank() }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { it.createdAt }
+            ).firstOrNull()
+        }
 
 @Composable
 private fun HomeSection(title: String, content: LazyListScope.() -> Unit) {
@@ -239,13 +361,21 @@ private fun SongTile(
     song: Song,
     current: Boolean,
     isPlaying: Boolean,
+    isDownloaded: Boolean = false,
+    isPlayable: Boolean = true,
     onPlaySong: ((Song) -> Unit)?,
+    onOfflineSongBlocked: ((Song) -> Unit)? = null,
     onMoreClick: ((Song) -> Unit)? = null
 ) {
     val playing = current && isPlaying
     val titleColor by animateColorAsState(if (current) Accent else Color.White, label = "Song title")
     val playbackDescription = stringResource(if (playing) R.string.home_now_playing else R.string.home_paused)
-    val clickModifier = if (onPlaySong != null) Modifier.clickable { onPlaySong(song) } else Modifier
+    val effectivePlayHandler = if (!isPlayable && onOfflineSongBlocked != null) {
+        onOfflineSongBlocked
+    } else {
+        onPlaySong
+    }
+    val clickModifier = if (effectivePlayHandler != null) Modifier.clickable { effectivePlayHandler(song) } else Modifier
     val moreModifier = if (onMoreClick != null) {
         Modifier
             .clip(CircleShape)
@@ -263,9 +393,14 @@ private fun SongTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Artwork(song.coverUrl, Modifier.size(48.dp), RoundedCornerShape(7.dp), Icons.Rounded.MusicNote)
-        Box(Modifier.weight(1f)) {
-            MediaText(song.title, song.artistName, titleColor)
+        Artwork(
+            url = song.coverUrl,
+            modifier = Modifier.size(48.dp).alpha(if (isPlayable) 1f else 0.45f),
+            shape = RoundedCornerShape(7.dp),
+            fallbackIcon = Icons.Rounded.MusicNote
+        )
+        Box(Modifier.weight(1f).alpha(if (isPlayable) 1f else 0.45f)) {
+            MediaText(song.title, song.artistName, titleColor, isDownloaded = isDownloaded)
         }
         Box(modifier = moreModifier) {
             PlaybackIndicator(playing)
@@ -276,39 +411,106 @@ private fun SongTile(
 @Composable
 private fun PlaybackIndicator(playing: Boolean) {
     val transition = updateTransition(playing, label = "Playback icon")
-    val equalizerHeight by transition.animateFloat(
-        transitionSpec = { tween(durationMillis = 250) },
-        label = "Equalizer height"
+    val equalizerAlpha by transition.animateFloat(
+        transitionSpec = { tween(durationMillis = 220) },
+        label = "Equalizer alpha"
     ) { if (it) 1f else 0f }
 
-    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.Center
+    ) {
         Icon(
             Icons.Filled.MoreHoriz,
             contentDescription = null,
             tint = Muted,
-            modifier = Modifier.graphicsLayer { alpha = 1f - equalizerHeight }
+            modifier = Modifier.graphicsLayer { alpha = 1f - equalizerAlpha }
         )
         if (transition.currentState || transition.targetState) {
-            val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.playing_music))
             Box(
-                Modifier.matchParentSize().graphicsLayer {
-                    scaleY = equalizerHeight
-                    alpha = equalizerHeight
-                },
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        alpha = equalizerAlpha
+                        scaleY = 0.65f + 0.35f * equalizerAlpha
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                if (composition != null) {
-                    // Zoom past the transparent padding around the equalizer in the source artboard.
-                    LottieAnimation(
-                        composition,
-                        modifier = Modifier.size(24.dp).scale(7f),
-                        isPlaying = playing,
-                        iterations = LottieConstants.IterateForever
-                    )
-                } else {
-                    Icon(Icons.Filled.Equalizer, contentDescription = null, tint = Accent)
-                }
+                EqualizerWaveBars(
+                    isAnimating = playing,
+                    color = Accent,
+                    modifier = Modifier.size(18.dp)
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun EqualizerWaveBars(
+    isAnimating: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "home_equalizer")
+    val barFractions = listOf(
+        infiniteTransition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_1"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 0.28f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 540, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_2"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.40f,
+            targetValue = 1.00f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_3"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.78f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_4"
+        )
+    )
+
+    Canvas(modifier = modifier) {
+        val barCount = barFractions.size
+        val gap = size.width * 0.14f
+        val barWidth = (size.width - gap * (barCount - 1)) / barCount
+        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+
+        barFractions.forEachIndexed { index, state ->
+            val fraction = if (isAnimating) state.value else 0.35f
+            val barHeight = (size.height * fraction).coerceAtLeast(barWidth)
+            val left = index * (barWidth + gap)
+            val top = size.height - barHeight
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius
+            )
         }
     }
 }
@@ -320,6 +522,7 @@ private fun ArtworkCard(
     url: String,
     round: Boolean = false,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    isPlayable: Boolean = true,
     onClick: () -> Unit = {}
 ) {
     val size = if (round) 128.dp else 148.dp
@@ -327,7 +530,8 @@ private fun ArtworkCard(
         Modifier
             .width(size)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .alpha(if (isPlayable) 1f else 0.45f),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start
     ) {
         Artwork(
@@ -379,7 +583,8 @@ private fun MediaText(
     title: String,
     subtitle: String,
     titleColor: Color = Foreground,
-    horizontalAlignment: Alignment.Horizontal = Alignment.Start
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    isDownloaded: Boolean = false
 ) {
     Column(horizontalAlignment = horizontalAlignment) {
         Text(
@@ -390,14 +595,37 @@ private fun MediaText(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (subtitle.isNotBlank()) {
-            Text(
-                subtitle,
-                color = Muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (subtitle.isNotBlank() || isDownloaded) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (isDownloaded) {
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(Accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = "Đã tải",
+                            tint = Background,
+                            modifier = Modifier.size(9.dp)
+                        )
+                    }
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        color = Muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

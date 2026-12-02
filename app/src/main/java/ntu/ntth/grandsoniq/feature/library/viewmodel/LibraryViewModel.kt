@@ -6,32 +6,116 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import javax.inject.Inject
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val repository: LibraryRepository,
+    private val authRepository: AuthRepository,
     private val localMusicScanner: LocalMusicScanner,
     private val userPreferences: UserPreferences,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val offlineRepository: OfflineRepository,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        LibraryUiState(hasLocalAudioPermission = localMusicScanner.hasPermission())
+        LibraryUiState(
+            hasLocalAudioPermission = localMusicScanner.hasPermission(),
+            isSignedIn = authRepository.currentUserUid != null,
+            isOfflineMode = !networkMonitor.currentStatus().isOnline
+        )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     init {
+        observeAuthUser()
         observeLocalPermissionPrefs()
+        observeOfflineDownloads()
+        observeNetworkChanges()
+        refresh()
+    }
+
+    private fun observeAuthUser() {
+        viewModelScope.launch {
+            authRepository.observeCurrentUser().collect { authUser ->
+                val signedIn = authUser != null
+                val previousUid = _uiState.value.user.uid
+                val newUid = authUser?.uid.orEmpty()
+                _uiState.update { state ->
+                    state.copy(
+                        isSignedIn = signedIn,
+                        user = authUser ?: state.user
+                    )
+                }
+                if (newUid != previousUid) {
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun observeOfflineDownloads() {
+        viewModelScope.launch {
+            combine(
+                offlineRepository.observeDownloadedSongs().catch { emit(emptyList()) },
+                offlineRepository.downloadingSongIds,
+                offlineRepository.observeTotalSizeBytes().catch { emit(0L) }
+            ) { downloaded, downloadingIds, totalBytes ->
+                Triple(downloaded, downloadingIds.size, totalBytes)
+            }.collect { (downloaded, downloadingCount, totalBytes) ->
+                _uiState.update {
+                    it.copy(
+                        downloadedCount = downloaded.size,
+                        downloadingCount = downloadingCount,
+                        downloadedBytes = totalBytes,
+                        downloadedSongIds = downloaded.mapTo(mutableSetOf()) { item -> item.songId }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeNetworkChanges() {
+        viewModelScope.launch {
+            var wasOffline = !networkMonitor.currentStatus().isOnline
+            networkMonitor.status
+                .map { it.isOnline }
+                .distinctUntilChanged()
+                .collect { online ->
+                    _uiState.update { it.copy(isOfflineMode = !online) }
+                    if (wasOffline && online && _uiState.value.errorMessage != null) {
+                        refresh()
+                    }
+                    wasOffline = !online
+                }
+        }
+    }
+
+    fun signOut() {
+        authRepository.signOut()
+        _uiState.update {
+            it.copy(
+                isSignedIn = false,
+                feedbackMessage = "Đã đăng xuất tài khoản"
+            )
+        }
         refresh()
     }
 
@@ -62,10 +146,25 @@ class LibraryViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching { repository.loadLibraryOverview() }
                 .onSuccess { data ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        val resolvedAvatar = if (
+                            state.isSignedIn &&
+                            state.user.uid == data.user.uid &&
+                            state.user.avatarUrl.isNotBlank() &&
+                            (
+                                data.user.avatarUrl.isBlank() ||
+                                    (data.user.avatarUrl.contains("graph.facebook.com", ignoreCase = true) &&
+                                        !data.user.avatarUrl.contains("access_token=", ignoreCase = true))
+                                )
+                        ) {
+                            state.user.avatarUrl
+                        } else {
+                            data.user.avatarUrl
+                        }
+                        state.copy(
                             isLoading = false,
-                            user = data.user,
+                            isOfflineError = false,
+                            user = data.user.copy(avatarUrl = resolvedAvatar),
                             playlists = data.playlists,
                             favoriteSongs = data.favoriteSongs,
                             recentSongs = data.recentSongs,
@@ -75,10 +174,14 @@ class LibraryViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
+                    val onlineNow = networkMonitor.currentStatus().isOnline
+                    val offlineErr = !onlineNow || NetworkErrorMapper.isNetworkUnavailable(err)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải thư viện từ Firestore"
+                            isOfflineMode = !onlineNow,
+                            isOfflineError = offlineErr,
+                            errorMessage = NetworkErrorMapper.toFriendlyMessage(err, onlineNow)
                         )
                     }
                 }
@@ -211,6 +314,7 @@ class LibraryViewModel @Inject constructor(
                     it.copy(
                         playlists = listOf(created) + it.playlists,
                         showCreatePlaylistDialog = false,
+                        newlyCreatedPlaylistId = created.id,
                         feedbackMessage = "Đã tạo playlist \"${created.name}\""
                     )
                 }
@@ -291,6 +395,10 @@ class LibraryViewModel @Inject constructor(
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
+    }
+
+    fun consumeNewlyCreatedPlaylist() {
+        _uiState.update { it.copy(newlyCreatedPlaylistId = null) }
     }
 
     private fun LocalDeviceSong.toPlayableSong(): Song = Song(

@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
+import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
+import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import javax.inject.Inject
 
@@ -18,7 +21,8 @@ import javax.inject.Inject
 class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val offlineMusic: OfflineMusicRepository
 ) : ViewModel() {
 
     private val playlistId: String = savedStateHandle.get<String>("playlistId").orEmpty()
@@ -27,6 +31,12 @@ class PlaylistDetailViewModel @Inject constructor(
     val uiState: StateFlow<PlaylistDetailUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            offlineMusic.refresh()
+            offlineMusic.downloadedSongIds.collect { ids ->
+                _uiState.update { it.copy(downloadedSongIds = ids) }
+            }
+        }
         if (playlistId.isNotBlank()) {
             load(playlistId)
         }
@@ -46,6 +56,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             playlist = data.playlist,
+                            ownerAvatarUrl = data.ownerAvatarUrl,
                             songs = data.songs,
                             availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
                             favoriteSongIds = data.favoriteSongIds,
@@ -103,26 +114,21 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
-    fun toggleDownloadPlaylist() {
-        val current = _uiState.value
-        val allIds = current.songs.map { it.id }.toSet()
-        val allDownloaded = allIds.isNotEmpty() && current.downloadedSongIds.containsAll(allIds)
-        _uiState.update {
-            it.copy(
-                downloadedSongIds = if (allDownloaded) emptySet() else allIds,
-                feedbackMessage = if (allDownloaded) "Đã xóa bản tải xuống của playlist" else "Đang tải playlist về để nghe offline"
-            )
-        }
-    }
+    fun toggleDownloadPlaylist(onPremiumRequired: () -> Unit) =
+        toggleDownloads(_uiState.value.songs, onPremiumRequired)
 
-    fun toggleDownloadSong(song: Song) {
-        _uiState.update { state ->
-            val exists = song.id in state.downloadedSongIds
-            val next = if (exists) state.downloadedSongIds - song.id else state.downloadedSongIds + song.id
-            state.copy(
-                downloadedSongIds = next,
-                feedbackMessage = if (exists) "Đã xóa bản tải của ${song.title}" else "Đã tải ${song.title} để nghe offline"
-            )
+    fun toggleDownloadSong(song: Song, onPremiumRequired: () -> Unit) =
+        toggleDownloads(listOf(song), onPremiumRequired)
+
+    private fun toggleDownloads(songs: List<Song>, onPremiumRequired: () -> Unit) {
+        if (songs.isEmpty()) return
+        viewModelScope.launch {
+            val result = offlineMusic.toggle(songs)
+            if (result == DownloadResult.PremiumRequired) {
+                onPremiumRequired()
+            } else {
+                _uiState.update { it.copy(feedbackMessage = result.feedbackMessage()) }
+            }
         }
     }
 

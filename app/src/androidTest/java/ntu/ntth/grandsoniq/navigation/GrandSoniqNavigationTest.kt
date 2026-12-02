@@ -1,7 +1,6 @@
 package ntu.ntth.grandsoniq.navigation
 
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -18,6 +17,19 @@ class GrandSoniqNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun friendProfileKeepsTheFriendsTabSelected() {
+        val friendsTab = compose.onNode(hasText("Bạn bè") and isSelectable())
+        friendsTab.performClick()
+        compose.onNodeWithText("Thu Hà").performClick()
+
+        compose.onNodeWithText("Playlist công khai").assertExists()
+        friendsTab.assertIsSelected()
+        compose.onNodeWithContentDescription("Quay lại").performClick()
+        friendsTab.assertIsSelected()
+        compose.onNodeWithText("Thu Hà").assertExists()
+    }
+
+    @Test
     fun sharedBarKeepsSelectionInSyncWithHomeAndDiscover() {
         val home = compose.onNode(hasText("Trang chủ") and isSelectable())
         val discover = compose.onNode(hasText("Khám phá") and isSelectable())
@@ -29,7 +41,10 @@ class GrandSoniqNavigationTest {
         compose.onNodeWithText("Bài hát, nghệ sĩ, album…").assertExists()
         compose.onNodeWithContentDescription("Thông báo").assertExists()
         compose.onNode(hasText("Thư viện") and isSelectable()).assertIsEnabled()
-        compose.onNode(hasText("Bạn bè") and isSelectable()).assertIsNotEnabled()
+        val friends = compose.onNode(hasText("Bạn bè") and isSelectable())
+        friends.assertIsEnabled().performClick()
+        friends.assertIsSelected()
+        compose.onNodeWithContentDescription("Thêm bạn").assertExists()
 
         home.performClick()
         home.assertIsSelected()

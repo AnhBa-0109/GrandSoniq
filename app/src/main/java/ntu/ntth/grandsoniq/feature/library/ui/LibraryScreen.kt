@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
@@ -56,11 +57,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -71,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
 import ntu.ntth.grandsoniq.core.model.Album
@@ -82,13 +87,16 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
+import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
@@ -107,12 +115,16 @@ fun LibraryScreen(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onOpenOffline: () -> Unit = {},
+    onOpenAuth: () -> Unit = {},
+    onAvatarClick: (() -> Unit)? = null,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAccountDialog by remember { mutableStateOf(false) }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -150,6 +162,12 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(state.newlyCreatedPlaylistId) {
+        val createdId = state.newlyCreatedPlaylistId ?: return@LaunchedEffect
+        viewModel.consumeNewlyCreatedPlaylist()
+        onPlaylistClick(createdId)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -172,7 +190,17 @@ fun LibraryScreen(
             onOpenAppSettings = { LocalAudioPermissionHelper.openAppPermissionSettings(context) },
             onPlaylistClick = onPlaylistClick,
             onAlbumClick = onAlbumClick,
-            onArtistClick = onArtistClick
+            onArtistClick = onArtistClick,
+            onOpenOffline = onOpenOffline,
+            onAvatarClick = {
+                if (onAvatarClick != null) {
+                    onAvatarClick()
+                } else if (state.isSignedIn) {
+                    showAccountDialog = true
+                } else {
+                    onOpenAuth()
+                }
+            }
         )
 
         SnackbarHost(
@@ -198,6 +226,68 @@ fun LibraryScreen(
             onConfirm = viewModel::createPlaylist
         )
     }
+
+    if (showAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            containerColor = GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GrandSoniqArtwork(
+                        url = state.user.avatarUrl,
+                        modifier = Modifier.size(44.dp),
+                        shape = CircleShape,
+                        fallbackIcon = Icons.Rounded.Person,
+                        iconSizeFraction = 0.55f
+                    )
+                    Text(
+                        text = state.user.displayName.ifBlank { "Tài khoản GrandSoniq" },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val userEmail = state.user.email.trim()
+                    if (userEmail.isNotEmpty()) {
+                        Text(
+                            text = userEmail,
+                            fontSize = 13.sp
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            showAccountDialog = false
+                            onOpenAuth()
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Chuyển / Đăng nhập tài khoản khác", color = GrandSoniqAccent)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAccountDialog = false
+                        viewModel.signOut()
+                    }
+                ) {
+                    Text("Đăng xuất", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccountDialog = false }) {
+                    Text("Đóng", color = GrandSoniqTextMuted)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -219,6 +309,8 @@ internal fun LibraryContent(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onOpenOffline: () -> Unit = {},
+    onAvatarClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val query = state.searchQuery.trim().lowercase()
@@ -257,19 +349,49 @@ internal fun LibraryContent(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            LibraryTopBar(
-                avatarUrl = state.user.avatarUrl,
-                isSearchActive = state.isSearchActive,
-                onToggleSearch = onToggleSearch,
-                onCreateClick = onOpenCreatePlaylist
-            )
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        GrandSoniqHeader(
+            title = stringResource(R.string.nav_library),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            avatar = {
+                GrandSoniqArtwork(
+                    url = state.user.avatarUrl,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = onAvatarClick),
+                    shape = CircleShape,
+                    fallbackIcon = Icons.Rounded.Person,
+                    iconSizeFraction = 0.55f
+                )
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onToggleSearch) {
+                        Icon(
+                            imageVector = if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
+                            contentDescription = "Tìm trong thư viện",
+                            tint = GrandSoniqTextPrimary
+                        )
+                    }
+                    IconButton(onClick = onOpenCreatePlaylist) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Tạo playlist mới",
+                            tint = GrandSoniqAccent,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        )
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
 
         if (state.isSearchActive) {
             item {
@@ -341,18 +463,37 @@ internal fun LibraryContent(
             return@LazyColumn
         }
 
-        if (state.errorMessage != null) {
+        val showAll = state.selectedFilter == LibraryFilter.ALL
+
+        if (state.errorMessage != null && state.selectedFilter != LibraryFilter.LOCAL) {
+            if (showAll) {
+                item {
+                    DownloadsSummaryCard(
+                        downloadedCount = state.downloadedCount,
+                        downloadingCount = state.downloadingCount,
+                        downloadedBytes = state.downloadedBytes,
+                        onClick = onOpenOffline
+                    )
+                }
+            }
             item {
-                ErrorStateView(
-                    message = state.errorMessage,
-                    onRetry = onRetry,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (state.isOfflineError) {
+                    OfflineEmptyState(
+                        onOpenDownloads = onOpenOffline,
+                        onRetry = onRetry,
+                        title = "Thư viện trực tuyến đang ngoại tuyến",
+                        subtitle = "Bạn vẫn có thể nghe nhạc đã tải xuống hoặc chuyển sang mục Trên máy."
+                    )
+                } else {
+                    ErrorStateView(
+                        message = state.errorMessage,
+                        onRetry = onRetry,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
             return@LazyColumn
         }
-
-        val showAll = state.selectedFilter == LibraryFilter.ALL
 
         if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
             item {
@@ -362,6 +503,17 @@ internal fun LibraryContent(
                         if (showAll) onFilterSelect(LibraryFilter.FAVORITES) else onPlayFavorites()
                     },
                     onPlay = onPlayFavorites
+                )
+            }
+        }
+
+        if (showAll) {
+            item {
+                DownloadsSummaryCard(
+                    downloadedCount = state.downloadedCount,
+                    downloadingCount = state.downloadingCount,
+                    downloadedBytes = state.downloadedBytes,
+                    onClick = onOpenOffline
                 )
             }
         }
@@ -409,9 +561,12 @@ internal fun LibraryContent(
                 }
             } else {
                 items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
+                    val downloaded = song.id in state.downloadedSongIds
                     SongListItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSongId,
+                        isDownloaded = downloaded,
+                        isPlayable = !state.isOfflineMode || downloaded,
                         onClick = { onPlaySong(song, filteredFavorites) },
                         onMoreClick = { onToggleFavoriteSong(song) }
                     )
@@ -443,9 +598,12 @@ internal fun LibraryContent(
                 }
             }
             items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
+                val downloaded = song.id in state.downloadedSongIds
                 SongListItem(
                     song = song,
                     isPlaying = song.id == currentPlayingSongId,
+                    isDownloaded = downloaded,
+                    isPlayable = !state.isOfflineMode || downloaded,
                     onClick = { onPlaySong(song, filteredRecent) },
                     onMoreClick = { onToggleFavoriteSong(song) }
                 )
@@ -568,6 +726,7 @@ internal fun LibraryContent(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -736,52 +895,6 @@ private fun LocalMusicPermissionCard(
 }
 
 @Composable
-private fun LibraryTopBar(
-    avatarUrl: String,
-    isSearchActive: Boolean,
-    onToggleSearch: () -> Unit,
-    onCreateClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        GrandSoniqArtwork(
-            url = avatarUrl,
-            modifier = Modifier.size(36.dp),
-            shape = CircleShape,
-            fallbackIcon = Icons.Rounded.Person,
-            iconSizeFraction = 0.55f
-        )
-        Text(
-            text = "Thư viện",
-            color = GrandSoniqTextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onToggleSearch) {
-            Icon(
-                imageVector = if (isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
-                contentDescription = "Tìm trong thư viện",
-                tint = GrandSoniqTextPrimary
-            )
-        }
-        IconButton(onClick = onCreateClick) {
-            Icon(
-                imageVector = Icons.Filled.Add,
-                contentDescription = "Tạo playlist mới",
-                tint = GrandSoniqAccent,
-                modifier = Modifier.size(26.dp)
-            )
-        }
-    }
-}
-
-@Composable
 private fun LikedSongsCard(
     count: Int,
     onClick: () -> Unit,
@@ -842,6 +955,72 @@ private fun LikedSongsCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DownloadsSummaryCard(
+    downloadedCount: Int,
+    downloadingCount: Int,
+    downloadedBytes: Long,
+    onClick: () -> Unit
+) {
+    val subtitle = buildString {
+        append("$downloadedCount bài hát")
+        if (downloadedBytes > 0L) {
+            append(" · ")
+            append(StorageManager.formatSize(downloadedBytes))
+        }
+        if (downloadingCount > 0) {
+            append(" · Đang tải $downloadingCount")
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(GrandSoniqPanel)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(GrandSoniqElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CloudDownload,
+                contentDescription = null,
+                tint = GrandSoniqAccent,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Nhạc đã tải xuống",
+                color = GrandSoniqTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = "Mở quản lý tải xuống",
+            tint = GrandSoniqTextMuted,
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 

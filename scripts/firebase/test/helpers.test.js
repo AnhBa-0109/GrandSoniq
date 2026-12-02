@@ -1,0 +1,325 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  slugify,
+  splitArtistNames,
+  resolveSongArtists,
+  resolveUploadedArtists,
+  cleanUploadedTitle,
+  isJunkAlbumTitle,
+  syncPlaylistLinksInCatalog,
+  normalizeGenre,
+  parseSongFilename,
+  parseSidecarAssetName,
+  parsePlaylistListContent,
+  resolvePlaylistSongIds,
+  buildSongDoc,
+  buildArtistDoc,
+  buildAlbumDoc,
+  buildPlaylistDoc
+} = require("../lib/helpers");
+
+test("slugify removes Vietnamese diacritics and symbols cleanly", () => {
+  assert.equal(slugify("Đêm Mưa Phố"), "dem_mua_pho");
+  assert.equal(slugify("Đường Về Nhà - An Nhiên"), "duong_ve_nha_an_nhien");
+  assert.equal(slugify("Top V-Pop Nổi Bật"), "top_v_pop_noi_bat");
+});
+
+test("normalizeGenre maps common Vietnamese and English labels consistently", () => {
+  assert.deepEqual(normalizeGenre("V-Pop"), { id: "vpop", name: "V-Pop" });
+  assert.deepEqual(normalizeGenre("Ballad"), { id: "ballad", name: "Ballad" });
+  assert.deepEqual(normalizeGenre("Lo-fi"), { id: "chill", name: "Chill" });
+  assert.deepEqual(normalizeGenre("Jazz"), { id: "jazz", name: "Jazz" });
+});
+
+test("parseSongFilename splits Title - Artist cleanly", () => {
+  assert.deepEqual(parseSongFilename("Sau Cơn Mưa - An Nhiên"), {
+    title: "Sau Cơn Mưa",
+    artistName: "An Nhiên"
+  });
+  assert.deepEqual(parseSongFilename("BaiHatDon"), {
+    title: "BaiHatDon",
+    artistName: "Nghệ sĩ"
+  });
+});
+
+test("parseSidecarAssetName identifies album, artist avatar/cover, and playlist assets", () => {
+  assert.deepEqual(parseSidecarAssetName("Album - Đường Về - An Nhiên"), {
+    type: "album",
+    albumTitle: "Đường Về",
+    artistName: "An Nhiên"
+  });
+  assert.deepEqual(parseSidecarAssetName("Artist - An Nhiên - avatar"), {
+    type: "artist_avatar",
+    artistName: "An Nhiên"
+  });
+  assert.deepEqual(parseSidecarAssetName("Artist - An Nhiên - cover"), {
+    type: "artist_cover",
+    artistName: "An Nhiên"
+  });
+  assert.deepEqual(parseSidecarAssetName("Playlist - Top V-Pop Nổi Bật"), {
+    type: "playlist",
+    playlistName: "Top V-Pop Nổi Bật"
+  });
+  assert.equal(parseSidecarAssetName("Sau Cơn Mưa - An Nhiên"), null);
+});
+
+test("builders produce Firestore-compatible schemas matching app mappers", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "grandsoniq-seed-test-"));
+  try {
+    const lyricsDir = path.join(tmpDir, "lyrics");
+    fs.mkdirSync(lyricsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(lyricsDir, "song_test_artist.lrc"),
+      "[00:05.00]Câu hát mở đầu\n[00:12.50]Câu hát tiếp theo\n",
+      "utf8"
+    );
+
+    const artist = buildArtistDoc({ name: "An Nhiên", avatarUrl: "https://cdn/av.webp" });
+    assert.equal(artist.id, "art_an_nhien");
+    assert.equal(artist.data.coverUrl, "https://cdn/av.webp");
+
+    const album = buildAlbumDoc({ title: "Đường Về", artistName: "An Nhiên", songIds: ["s1"] }, 1000);
+    assert.equal(album.id, "alb_duong_ve_an_nhien");
+    assert.equal(album.data.artistId, "art_an_nhien");
+
+    const song = buildSongDoc(
+      {
+        id: "song_test_artist",
+        title: "Bài Test",
+        artistName: "An Nhiên",
+        audioUrl: "https://cdn/test.mp3",
+        duration: 210000,
+        lyricsFile: "lyrics/song_test_artist.lrc"
+      },
+      tmpDir,
+      2000
+    );
+    assert.equal(song.data.audioUrls.high, "https://cdn/test.mp3");
+    assert.equal(song.data.audioUrls.normal, "https://cdn/test.mp3");
+    assert.deepEqual(song.data.artistIds, ["art_an_nhien"]);
+    assert.deepEqual(song.data.artistNames, ["An Nhiên"]);
+    assert.equal(song.data.artistName, "An Nhiên");
+    assert.deepEqual(song.data.playlistIds, []);
+    assert.equal(Object.hasOwn(song.data, "artistId"), false);
+    assert.match(song.data.lyrics, /\[00:05\.00\]Câu hát mở đầu/);
+
+    const collabAlbum = buildAlbumDoc(
+      { title: "Single Chung", artistName: "HIEUTHUHAI, marzuz", songIds: ["song_1"] },
+      2500
+    );
+    assert.equal(collabAlbum.id, "alb_single_chung_hieuthuhai");
+    assert.equal(collabAlbum.data.artistId, "art_hieuthuhai");
+    assert.equal(collabAlbum.data.artistName, "HIEUTHUHAI, marzuz");
+
+    const playlist = buildPlaylistDoc({ name: "Top V-Pop Nổi Bật" }, 3000);
+    assert.equal(playlist.id, "pl_top_v_pop_noi_bat");
+    assert.equal(playlist.data.isPublic, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("parsePlaylistListContent parses directives, comments, BOM, and song queries", () => {
+  const raw =
+    "\uFEFF# Danh sách mẫu\r\n" +
+    "@description: Tuyển chọn nhạc Việt hot\r\n" +
+    "@category: top\r\n" +
+    "@genre: Rap\r\n" +
+    "@artist: buitruonglinh\r\n" +
+    "\r\n" +
+    "Exit Sign - HIEUTHUHAI.mp3\r\n" +
+    "Mất Kết Nối\r\n" +
+    "song_luu_nien_jack_j97\r\n";
+
+  const parsed = parsePlaylistListContent(raw);
+  assert.equal(parsed.description, "Tuyển chọn nhạc Việt hot");
+  assert.equal(parsed.category, "top");
+  assert.deepEqual(parsed.genreRules, ["rap"]);
+  assert.deepEqual(parsed.artistRules, ["buitruonglinh"]);
+  assert.equal(parsed.includeAll, false);
+  assert.deepEqual(parsed.songQueries, [
+    "Exit Sign - HIEUTHUHAI.mp3",
+    "Mất Kết Nối",
+    "song_luu_nien_jack_j97"
+  ]);
+});
+
+test("resolvePlaylistSongIds matches songs by rules, id, title-artist, filename, and flags ambiguous or missing entries", () => {
+  const catalog = [
+    {
+      id: "song_exit_sign_hieuthuhai_marzuz",
+      title: "Exit Sign",
+      artistName: "HIEUTHUHAI, marzuz",
+      artistId: "art_hieuthuhai_marzuz",
+      genreId: "rap",
+      filenameTitle: "Exit Sign",
+      filenameArtistName: "HIEUTHUHAI"
+    },
+    {
+      id: "song_gio_thi_buitruonglinh",
+      title: "Giờ Thì",
+      artistName: "buitruonglinh",
+      artistId: "art_buitruonglinh",
+      genreId: "ballad"
+    },
+    {
+      id: "song_mat_ket_noi_duong_domic",
+      title: "Mất Kết Nối",
+      artistName: "Dương Domic",
+      artistId: "art_duong_domic",
+      genreId: "ballad"
+    },
+    {
+      id: "song_tim_em_hngle_feat_bao_anh",
+      title: "Tìm Em",
+      artistName: "Hngle feat. Bảo Anh",
+      artistId: "art_hngle_feat_bao_anh",
+      genreId: "vpop"
+    },
+    {
+      id: "song_tim_em_an_nhien",
+      title: "Tìm Em",
+      artistName: "An Nhiên",
+      artistId: "art_an_nhien",
+      genreId: "indie"
+    }
+  ];
+
+  const spec = parsePlaylistListContent(
+    [
+      "@genre: Rap / Hip-Hop",
+      "@artist: An",
+      "Exit Sign - HIEUTHUHAI.mp3",
+      "Giờ Thì",
+      "song_mat_ket_noi_duong_domic",
+      "Tìm Em - Hngle",
+      "Tìm Em",
+      "Bài Không Tồn Tại"
+    ].join("\n")
+  );
+
+  const resolved = resolvePlaylistSongIds(spec, catalog);
+  assert.deepEqual(resolved.songIds, [
+    "song_exit_sign_hieuthuhai_marzuz",
+    "song_gio_thi_buitruonglinh",
+    "song_mat_ket_noi_duong_domic",
+    "song_tim_em_hngle_feat_bao_anh"
+  ]);
+  assert.equal(resolved.ambiguous.length, 1);
+  assert.equal(resolved.ambiguous[0].query, "Tìm Em");
+  assert.deepEqual(resolved.unmatched, ["Bài Không Tồn Tại"]);
+});
+
+test("splitArtistNames & resolveSongArtists handle collaborations without splitting hyphenated names", () => {
+  assert.deepEqual(splitArtistNames("Jack - J97"), ["Jack - J97"]);
+  assert.deepEqual(splitArtistNames("HIEUTHUHAI, marzuz"), ["HIEUTHUHAI", "marzuz"]);
+  assert.deepEqual(splitArtistNames("Hngle (feat. Bảo Anh)"), ["Hngle", "Bảo Anh"]);
+  assert.deepEqual(splitArtistNames("Sơn Tùng M-TP [ft. Snoop Dogg]"), [
+    "Sơn Tùng M-TP",
+    "Snoop Dogg"
+  ]);
+  assert.deepEqual(
+    splitArtistNames("HIEUTHUHAI/marzuz × Dương Domic featuring Wren Evans"),
+    ["HIEUTHUHAI", "marzuz", "Dương Domic", "Wren Evans"]
+  );
+  assert.deepEqual(splitArtistNames("Hngle feat. Bảo Anh & Dương Domic x Wren Evans"), [
+    "Hngle",
+    "Bảo Anh",
+    "Dương Domic",
+    "Wren Evans"
+  ]);
+
+  const resolved = resolveSongArtists({ artistName: "HIEUTHUHAI, marzuz" });
+  assert.deepEqual(resolved.artistIds, ["art_hieuthuhai", "art_marzuz"]);
+  assert.deepEqual(resolved.artistNames, ["HIEUTHUHAI", "marzuz"]);
+  assert.equal(resolved.artistName, "HIEUTHUHAI, marzuz");
+  assert.equal(resolved.primaryArtistId, "art_hieuthuhai");
+
+  const fromCollab = buildSongDoc(
+    {
+      title: "Exit Sign",
+      artistName: "HIEUTHUHAI, marzuz",
+      playlistIds: ["pl_top", "pl_top"],
+      audioUrl: "https://cdn/exit.mp3"
+    },
+    os.tmpdir(),
+    5000
+  );
+  assert.equal(fromCollab.id, "song_exit_sign_hieuthuhai_marzuz");
+  assert.deepEqual(fromCollab.data.artistIds, ["art_hieuthuhai", "art_marzuz"]);
+  assert.deepEqual(fromCollab.data.artistNames, ["HIEUTHUHAI", "marzuz"]);
+  assert.deepEqual(fromCollab.data.playlistIds, ["pl_top"]);
+  assert.equal(Object.hasOwn(fromCollab.data, "artistId"), false);
+});
+
+test("resolvePlaylistSongIds matches featured artists by artistIds and syncPlaylistLinksInCatalog syncs two-way", () => {
+  const catalog = [
+    {
+      id: "song_exit_sign_hieuthuhai_marzuz",
+      title: "Exit Sign",
+      artistIds: ["art_hieuthuhai", "art_marzuz"],
+      artistNames: ["HIEUTHUHAI", "marzuz"],
+      artistName: "HIEUTHUHAI, marzuz",
+      genreId: "rap"
+    }
+  ];
+
+  const byFeaturedRule = resolvePlaylistSongIds(
+    parsePlaylistListContent("@artist: marzuz"),
+    catalog
+  );
+  assert.deepEqual(byFeaturedRule.songIds, ["song_exit_sign_hieuthuhai_marzuz"]);
+
+  const byFeaturedPair = resolvePlaylistSongIds(
+    parsePlaylistListContent("Exit Sign - marzuz"),
+    catalog
+  );
+  assert.deepEqual(byFeaturedPair.songIds, ["song_exit_sign_hieuthuhai_marzuz"]);
+
+  const synced = syncPlaylistLinksInCatalog(
+    [
+      { id: "s1", playlistIds: ["pl_b"] },
+      { id: "s2" }
+    ],
+    [
+      { id: "pl_a", songIds: ["s1", "s2"] },
+      { id: "pl_b", songIds: [] }
+    ]
+  );
+  assert.deepEqual(synced.songs[0].playlistIds, ["pl_a", "pl_b"]);
+  assert.deepEqual(synced.songs[1].playlistIds, ["pl_a"]);
+  assert.deepEqual(synced.playlists[1].songIds, ["s1"]);
+});
+
+test("cleanUploadedTitle, isJunkAlbumTitle, and resolveUploadedArtists sanitize dirty MP3 tags", () => {
+  assert.equal(cleanUploadedTitle("Lạ Lùng - Vũ", "Lạ Lùng", ["Vũ"]), "Lạ Lùng");
+  assert.equal(
+    cleanUploadedTitle("Nơi Này Có Anh - Sơn Tùng M-TP", "Nơi Này Có Anh", ["Sơn Tùng M-TP"]),
+    "Nơi Này Có Anh"
+  );
+  assert.equal(
+    cleanUploadedTitle("De Mi Noi Cho Ma Nghe", "Để Mị Nói Cho Mà Nghe", ["Hoàng Thùy Linh"]),
+    "Để Mị Nói Cho Mà Nghe"
+  );
+
+  assert.equal(isJunkAlbumTitle("NhacCuaTui.com", "Mình Yêu Nhau Đi"), true);
+  assert.equal(isJunkAlbumTitle("Bùa Yêu", "Bùa Yêu"), true);
+  assert.equal(isJunkAlbumTitle("Single", "Bùa Yêu"), true);
+  assert.equal(isJunkAlbumTitle("Tuyển tập buitruonglinh", "Giờ Thì"), false);
+
+  const vnMeta = resolveUploadedArtists(
+    { artist: "Hoang Thuy Linh" },
+    "Để Mị Nói Cho Mà Nghe - Hoàng Thùy Linh"
+  );
+  assert.deepEqual(vnMeta.artistNames, ["Hoàng Thùy Linh"]);
+
+  const multiMeta = resolveUploadedArtists(
+    { artist: "Tóc Tiên" },
+    "Có Ai Thương Em Như Anh - Tóc Tiên, Touliver"
+  );
+  assert.deepEqual(multiMeta.artistIds, ["art_toc_tien", "art_touliver"]);
+});

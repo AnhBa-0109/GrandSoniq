@@ -95,6 +95,7 @@ fun AlbumDetailScreen(
     playbackSnapshot: PlaybackUiSnapshot,
     onBack: () -> Unit,
     onArtistClick: (String) -> Unit,
+    onPremiumRequired: () -> Unit,
     viewModel: AlbumDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -122,7 +123,7 @@ fun AlbumDetailScreen(
             onRetry = { viewModel.load() },
             onArtistClick = onArtistClick,
             onToggleSave = viewModel::toggleSaveAlbum,
-            onToggleDownload = viewModel::toggleDownloadAlbum,
+            onToggleDownload = { viewModel.toggleDownloadAlbum(onPremiumRequired) },
             onShare = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -190,17 +191,17 @@ fun AlbumDetailScreen(
                     label = if (isDown) "Xóa bản tải xuống" else "Tải về nghe offline",
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
-                        viewModel.toggleDownloadSong(song)
+                        viewModel.toggleDownloadSong(song, onPremiumRequired)
                         selectedSongForSheet = null
                     }
                 )
-                if (song.artistId.isNotBlank()) {
+                song.resolvedArtists().forEach { (artistId, artistName) ->
                     AlbumSheetActionRow(
                         icon = Icons.Rounded.Person,
-                        label = "Xem hồ sơ nghệ sĩ (${song.artistName})",
+                        label = "Xem hồ sơ nghệ sĩ ($artistName)",
                         onClick = {
                             selectedSongForSheet = null
-                            onArtistClick(song.artistId)
+                            onArtistClick(artistId)
                         }
                     )
                 }

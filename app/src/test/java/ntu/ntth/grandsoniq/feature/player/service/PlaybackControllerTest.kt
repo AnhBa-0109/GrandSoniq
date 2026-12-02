@@ -199,6 +199,28 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `removing the only queued song stops playback and clears the current song`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, bridge, _) = newController(scope = scope)
+            val currentSong = song("s1")
+            controller.playSong(currentSong)
+            assertEquals(currentSong.id, controller.snapshot.value.currentSong?.id)
+            assertTrue(controller.snapshot.value.isPlaying)
+
+            controller.removeFromQueue(0)
+
+            val snapshot = controller.snapshot.value
+            assertTrue(snapshot.queue.isEmpty())
+            assertNull(snapshot.currentSong)
+            assertFalse(snapshot.isPlaying)
+            assertEquals(1, bridge.stopCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `setAudioQuality reloads active track with selected quality`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val (controller, bridge, _) = newController(scope = scope)
@@ -227,6 +249,72 @@ class PlaybackControllerTest {
         assertEquals("s1", controller.snapshot.value.currentSong?.id)
         assertFalse(controller.snapshot.value.isPlaying)
         assertFalse(sleepTimer.state.value.isActive)
+        scope.cancel()
+    }
+
+    @Test
+    fun `seekTo ignores immediate stale pre-seek ticks until player reaches target`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, bridge, _) = newController(scope = scope)
+        controller.playSong(song("s1"))
+
+        controller.seekTo(120_000L)
+        assertEquals(120_000L, controller.snapshot.value.currentPositionMs)
+
+        // Simulated stale tick emitted right before ExoPlayer finishes async seek
+        bridge.listener?.onPositionTick(currentPositionMs = 2_500L, durationMs = 200_000L)
+        assertEquals(120_000L, controller.snapshot.value.currentPositionMs)
+
+        // Tick once player settles near the target position
+        bridge.listener?.onPositionTick(currentPositionMs = 120_400L, durationMs = 200_000L)
+        assertEquals(120_400L, controller.snapshot.value.currentPositionMs)
+        scope.cancel()
+    }
+
+    @Test
+    fun `playSong falls back to downloaded local file when offline`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val sleepTimer = SleepTimerManager(scope)
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = sleepTimer,
+            scope = scope,
+            localAudioPathResolver = { songId ->
+                if (songId == "s1") "/data/user/0/app/files/offline_music/s1.mp3" else null
+            },
+            isNetworkOnline = { false }
+        )
+
+        controller.playSong(song("s1", url = "https://cdn/s1.mp3"))
+
+        val snap = controller.snapshot.value
+        assertTrue(snap.isPlaying)
+        assertNull(snap.errorMessage)
+        assertTrue(bridge.loadedTracks.last().audioUrl.startsWith("file:/"))
+        scope.cancel()
+    }
+
+    @Test
+    fun `playSong stops un-downloaded remote track cleanly when offline`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val sleepTimer = SleepTimerManager(scope)
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = sleepTimer,
+            scope = scope,
+            localAudioPathResolver = { null },
+            isNetworkOnline = { false }
+        )
+
+        controller.playSong(song("s_remote", url = "https://cdn/s_remote.mp3"))
+
+        val snap = controller.snapshot.value
+        assertFalse(snap.isPlaying)
+        assertEquals(PlaybackController.OFFLINE_UNAVAILABLE_MESSAGE, snap.errorMessage)
+        assertEquals(1, bridge.stopCalls)
+        assertTrue(bridge.loadedTracks.isEmpty())
         scope.cancel()
     }
 }

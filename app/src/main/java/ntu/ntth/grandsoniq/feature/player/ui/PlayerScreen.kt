@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -62,8 +64,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -178,9 +182,13 @@ fun PlayerRoute(
 
     val currentSong = state.currentSong
     if (showMenuSheet && currentSong != null) {
+        val isCurrentDownloaded = currentSong.id in state.downloadedSongIds
+        val isCurrentDownloading = currentSong.id in state.downloadingSongIds
         SongMenuSheet(
             song = currentSong,
             isFavorite = state.isFavorite,
+            isDownloaded = isCurrentDownloaded,
+            isDownloading = isCurrentDownloading,
             onDismiss = { showMenuSheet = false },
             onToggleFavorite = {
                 viewModel.toggleFavorite(currentSong)
@@ -199,6 +207,14 @@ fun PlayerRoute(
                 viewModel.addToQueue(currentSong)
                 showMenuSheet = false
             },
+            onDownloadClick = {
+                showMenuSheet = false
+                if (isCurrentDownloaded) {
+                    viewModel.deleteDownloadedSong(currentSong)
+                } else {
+                    viewModel.downloadSong(currentSong)
+                }
+            },
             onOpenLyrics = {
                 showMenuSheet = false
                 onOpenLyrics()
@@ -207,10 +223,10 @@ fun PlayerRoute(
                 showMenuSheet = false
                 showSleepTimerSheet = true
             },
-            onOpenArtist = if (currentSong.artistId.isNotBlank()) {
-                {
+            onOpenArtistById = if (currentSong.resolvedArtistIds().isNotEmpty()) {
+                { artistId ->
                     showMenuSheet = false
-                    onNavigateArtist(currentSong.artistId)
+                    onNavigateArtist(artistId)
                 }
             } else {
                 null
@@ -280,6 +296,7 @@ fun PlayerRoute(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
@@ -428,14 +445,19 @@ fun PlayerScreen(
         Slider(
             value = sliderFraction,
             onValueChange = { fraction ->
-                isDragging = true
-                dragFraction = fraction
+                if (effectiveDurationMs > 0L) {
+                    isDragging = true
+                    dragFraction = fraction.coerceIn(0f, 1f)
+                }
             },
             onValueChangeFinished = {
-                isDragging = false
                 if (effectiveDurationMs > 0L) {
-                    onSeekTo((dragFraction * effectiveDurationMs).toLong())
+                    val targetMs = (dragFraction * effectiveDurationMs)
+                        .toLong()
+                        .coerceIn(0L, effectiveDurationMs)
+                    onSeekTo(targetMs)
                 }
+                isDragging = false
             },
             enabled = effectiveDurationMs > 0L,
             colors = SliderDefaults.colors(
@@ -445,7 +467,42 @@ fun PlayerScreen(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("player_seek_slider")
+                .testTag("player_seek_slider"),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .background(
+                            if (effectiveDurationMs > 0L) GrandSoniqAccent else GrandSoniqTextMuted,
+                            CircleShape
+                        )
+                )
+            },
+            track = { sliderState ->
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                ) {
+                    val y = size.height / 2
+
+                    drawLine(
+                        color = GrandSoniqDivider,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round
+                    )
+
+                    drawLine(
+                        color = GrandSoniqAccent,
+                        start = Offset(0f, y),
+                        end = Offset(size.width * sliderState.value.coerceIn(0f, 1f), y),
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         )
 
         Row(

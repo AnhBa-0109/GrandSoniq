@@ -19,8 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Album
@@ -72,9 +74,13 @@ fun SongMenuSheet(
     onOpenLyrics: (() -> Unit)? = null,
     onOpenSleepTimer: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
+    onOpenArtistById: ((String) -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     onShare: () -> Unit,
-    onShowSongInfo: () -> Unit
+    onShowSongInfo: () -> Unit,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
+    onDownloadClick: (() -> Unit)? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -91,9 +97,13 @@ fun SongMenuSheet(
             onOpenLyrics = onOpenLyrics,
             onOpenSleepTimer = onOpenSleepTimer,
             onOpenArtist = onOpenArtist,
+            onOpenArtistById = onOpenArtistById,
             onOpenAlbum = onOpenAlbum,
             onShare = onShare,
-            onShowSongInfo = onShowSongInfo
+            onShowSongInfo = onShowSongInfo,
+            isDownloaded = isDownloaded,
+            isDownloading = isDownloading,
+            onDownloadClick = onDownloadClick
         )
     }
 }
@@ -112,7 +122,11 @@ internal fun SongMenuSheetContent(
     onOpenLyrics: (() -> Unit)? = null,
     onOpenSleepTimer: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
-    onOpenAlbum: (() -> Unit)? = null
+    onOpenArtistById: ((String) -> Unit)? = null,
+    onOpenAlbum: (() -> Unit)? = null,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
+    onDownloadClick: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.padding(bottom = 24.dp)) {
         ListItem(
@@ -167,6 +181,18 @@ internal fun SongMenuSheetContent(
             label = "Thêm vào danh sách chờ",
             onClick = onAddToQueue
         )
+        if (onDownloadClick != null) {
+            SongMenuActionItem(
+                icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Outlined.Download,
+                label = when {
+                    isDownloading -> "Đang tải xuống..."
+                    isDownloaded -> "Đã tải xuống (Nhấn để xóa)"
+                    else -> "Tải xuống nghe offline"
+                },
+                tint = if (isDownloaded || isDownloading) GrandSoniqAccent else GrandSoniqTextPrimary,
+                onClick = onDownloadClick
+            )
+        }
         if (onOpenLyrics != null) {
             SongMenuActionItem(
                 icon = Icons.Rounded.Lyrics,
@@ -181,7 +207,16 @@ internal fun SongMenuSheetContent(
                 onClick = onOpenSleepTimer
             )
         }
-        if (onOpenArtist != null && song.artistId.isNotBlank()) {
+        val artists = song.resolvedArtists()
+        if (onOpenArtistById != null && artists.isNotEmpty()) {
+            artists.forEach { (artistId, artistName) ->
+                SongMenuActionItem(
+                    icon = Icons.Rounded.Person,
+                    label = "Xem hồ sơ nghệ sĩ ($artistName)",
+                    onClick = { onOpenArtistById(artistId) }
+                )
+            }
+        } else if (onOpenArtist != null && song.artistId.isNotBlank()) {
             SongMenuActionItem(
                 icon = Icons.Rounded.Person,
                 label = "Xem hồ sơ nghệ sĩ (${song.artistName})",

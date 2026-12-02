@@ -1,3 +1,833 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
-// View (Composable) màn hình hồ sơ cá nhân và thông tin tài khoản.
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiEvent
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
+import ntu.ntth.grandsoniq.feature.library.ui.CreatePlaylistDialog
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import java.text.NumberFormat
+import java.util.Locale
+
+private val ProfileGradientTop = Color(0xFF5A4537)
+private val ProfileGradientMid = Color(0xFF2B211B)
+private val ProfileOutlineColor = Color(0xFF7B827D)
+
+@Composable
+fun ProfileRoute(
+    onBack: () -> Unit,
+    onOpenPlaylist: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAuth: () -> Unit,
+    viewModel: ProfileViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is ProfileUiEvent.OpenCreatedPlaylist -> onOpenPlaylist(event.playlistId)
+                ProfileUiEvent.SignedOut -> onBack()
+            }
+        }
+    }
+
+    LaunchedEffect(state.feedbackMessage) {
+        val message = state.feedbackMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearFeedback()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(GrandSoniqBackground)
+    ) {
+        ProfileScreenContent(
+            state = state,
+            onBack = onBack,
+            onEditProfileClick = { viewModel.setEditDialogVisible(true) },
+            onSettingsClick = onOpenSettings,
+            onCreatePlaylistClick = { viewModel.setCreatePlaylistDialogVisible(true) },
+            onPlaylistClick = onOpenPlaylist,
+            onSelectRecentTab = viewModel::selectRecentTab,
+            onToggleShowAllRecent = viewModel::toggleShowAllRecent,
+            onArtistClick = onOpenArtist,
+            onPlayRecentSong = viewModel::playRecentSong,
+            onSwitchAccountClick = onOpenAuth,
+            onSignOutClick = viewModel::signOut
+        )
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+        )
+    }
+
+    if (state.showEditDialog) {
+        EditProfileDialog(
+            initialName = state.user?.displayName.orEmpty(),
+            isSaving = state.isSaving,
+            onDismiss = { viewModel.setEditDialogVisible(false) },
+            onSave = viewModel::updateDisplayName,
+            onSwitchAccount = {
+                viewModel.setEditDialogVisible(false)
+                onOpenAuth()
+            },
+            onSignOut = viewModel::signOut
+        )
+    }
+
+    if (state.showCreatePlaylistDialog) {
+        CreatePlaylistDialog(
+            onDismiss = { viewModel.setCreatePlaylistDialogVisible(false) },
+            onConfirm = viewModel::createPlaylist
+        )
+    }
+}
+
+@Composable
+internal fun ProfileScreenContent(
+    state: ProfileUiState,
+    onBack: () -> Unit,
+    onEditProfileClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onCreatePlaylistClick: () -> Unit,
+    onPlaylistClick: (String) -> Unit,
+    onSelectRecentTab: (ProfileRecentTab) -> Unit,
+    onToggleShowAllRecent: () -> Unit,
+    onArtistClick: (String) -> Unit,
+    onPlayRecentSong: (Song) -> Unit,
+    onSwitchAccountClick: () -> Unit,
+    onSignOutClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val user = state.user
+    val displayName = user?.displayName?.ifBlank { "Tài khoản GrandSoniq" } ?: "Tài khoản GrandSoniq"
+    val followingCount = (user?.followingArtistIds?.size ?: 0) + (user?.followingUserIds?.size ?: 0)
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    val visibleArtists = if (state.showAllRecent) {
+        state.recentArtists
+    } else {
+        state.recentArtists.take(3)
+    }
+    val visibleSongs = if (state.showAllRecent) {
+        state.recentSongs
+    } else {
+        state.recentSongs.take(3)
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(
+                    Brush.verticalGradient(
+                        colors = listOf(ProfileGradientTop, ProfileGradientMid, GrandSoniqBackground),
+                        endY = 290.dp.toPx()
+                    )
+                )
+            },
+        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 28.dp)
+    ) {
+        item {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.padding(start = 0.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Quay lại",
+                    tint = GrandSoniqTextPrimary
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = user?.avatarUrl.orEmpty(),
+                    modifier = Modifier
+                        .size(100.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, Color(0xFF453B35), CircleShape),
+                    shape = CircleShape,
+                    fallbackIcon = Icons.Rounded.Person,
+                    iconSizeFraction = 0.52f
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = displayName,
+                        modifier = Modifier.semantics { heading() },
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 23.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)) {
+                                append("0")
+                            }
+                            withStyle(SpanStyle(color = GrandSoniqTextMuted)) {
+                                append(" người theo dõi  •  ")
+                            }
+                            withStyle(SpanStyle(color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)) {
+                                append(formatCountVi(followingCount.toLong()))
+                            }
+                            withStyle(SpanStyle(color = GrandSoniqTextMuted)) {
+                                append(" Đang theo dõi")
+                            }
+                        },
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onEditProfileClick,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, ProfileOutlineColor),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Chỉnh sửa",
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                IconButton(onClick = onSettingsClick) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Cài đặt",
+                        tint = GrandSoniqTextMuted,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+
+                Box {
+                    IconButton(onClick = { showOverflowMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "Tùy chọn tài khoản",
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = GrandSoniqPanel
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Tạo danh sách phát", color = GrandSoniqTextPrimary) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onCreatePlaylistClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Chuyển tài khoản", color = GrandSoniqTextPrimary) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onSwitchAccountClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Đăng xuất", color = Color(0xFFFF7A7A)) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onSignOutClick()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Danh sách phát",
+                    modifier = Modifier.semantics { heading() },
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = onCreatePlaylistClick) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "Thêm danh sách phát",
+                        tint = GrandSoniqAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+
+        if (state.isLoading && state.myPlaylists.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = GrandSoniqAccent, modifier = Modifier.size(28.dp))
+                }
+            }
+        } else if (state.myPlaylists.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 18.dp, horizontal = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Không có danh sách phát nào",
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Người khác sẽ có thể xem nội dung bạn yêu thích, chia sẻ danh sách phát và lưu lại để nghe sau.",
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = onCreatePlaylistClick,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, ProfileOutlineColor),
+                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Thêm danh sách phát",
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        } else {
+            items(state.myPlaylists, key = { "pl_${it.id}" }) { playlist ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onPlaylistClick(playlist.id) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    GrandSoniqArtwork(
+                        url = playlist.coverUrl,
+                        modifier = Modifier.size(56.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        iconSizeFraction = 0.44f
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = playlist.name,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${playlist.songIds.size} bài hát",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 26.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (state.selectedRecentTab == ProfileRecentTab.ARTISTS) {
+                        "Nghệ sĩ đã nghe gần đây"
+                    } else {
+                        "Bài hát đã nghe gần đây"
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RecentModeChip(
+                        label = "Nghệ sĩ",
+                        selected = state.selectedRecentTab == ProfileRecentTab.ARTISTS,
+                        onClick = { onSelectRecentTab(ProfileRecentTab.ARTISTS) }
+                    )
+                    RecentModeChip(
+                        label = "Bài hát",
+                        selected = state.selectedRecentTab == ProfileRecentTab.SONGS,
+                        onClick = { onSelectRecentTab(ProfileRecentTab.SONGS) }
+                    )
+                }
+            }
+        }
+
+        when (state.selectedRecentTab) {
+            ProfileRecentTab.ARTISTS -> {
+                if (state.recentArtists.isEmpty() && !state.isLoading) {
+                    item {
+                        Text(
+                            text = "Chưa có nghệ sĩ nào trong lịch sử nghe gần đây.",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    items(visibleArtists, key = { "artist_${it.id}" }) { artist ->
+                        RecentArtistRow(
+                            artist = artist,
+                            onClick = { onArtistClick(artist.id) }
+                        )
+                    }
+                    if (state.recentArtists.size > 3) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                OutlinedButton(
+                                    onClick = onToggleShowAllRecent,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, ProfileOutlineColor),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.showAllRecent) "Thu gọn" else "Xem tất cả nghệ sĩ",
+                                        color = GrandSoniqTextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ProfileRecentTab.SONGS -> {
+                if (state.recentSongs.isEmpty() && !state.isLoading) {
+                    item {
+                        Text(
+                            text = "Chưa có bài hát nào trong lịch sử nghe gần đây.",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    items(visibleSongs, key = { "song_${it.id}" }) { song ->
+                        RecentSongRow(
+                            song = song,
+                            onClick = { onPlayRecentSong(song) }
+                        )
+                    }
+                    if (state.recentSongs.size > 3) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                OutlinedButton(
+                                    onClick = onToggleShowAllRecent,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, ProfileOutlineColor),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.showAllRecent) "Thu gọn" else "Xem tất cả bài hát",
+                                        color = GrandSoniqTextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Text(
+        text = label,
+        color = if (selected) GrandSoniqOnAccent else GrandSoniqTextMuted,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) GrandSoniqAccent else GrandSoniqElevated)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    )
+}
+
+@Composable
+private fun RecentArtistRow(
+    artist: Artist,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        GrandSoniqArtwork(
+            url = artist.avatarUrl.ifBlank { artist.coverUrl },
+            modifier = Modifier.size(56.dp),
+            shape = CircleShape,
+            fallbackIcon = Icons.Rounded.Person,
+            iconSizeFraction = 0.52f
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = artist.name.ifBlank { "Nghệ sĩ" },
+                color = GrandSoniqTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${formatCountVi(artist.followerCount)} người theo dõi",
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentSongRow(
+    song: Song,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        GrandSoniqArtwork(
+            url = song.coverUrl,
+            modifier = Modifier.size(56.dp),
+            shape = RoundedCornerShape(6.dp),
+            fallbackIcon = Icons.Rounded.MusicNote
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = song.title,
+                color = GrandSoniqTextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = buildString {
+                    append(song.artistName.ifBlank { "Nghệ sĩ" })
+                    if (song.duration > 0L) {
+                        append(" · ${DateTimeUtils.formatTrackDuration(song.duration)}")
+                    }
+                },
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditProfileDialog(
+    initialName: String,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onSwitchAccount: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GrandSoniqPanel,
+        titleContentColor = GrandSoniqTextPrimary,
+        title = {
+            Text(text = "Chỉnh sửa hồ sơ", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Tên hiển thị") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = GrandSoniqAccent,
+                        unfocusedBorderColor = GrandSoniqDivider,
+                        focusedTextColor = GrandSoniqTextPrimary,
+                        unfocusedTextColor = GrandSoniqTextPrimary,
+                        cursorColor = GrandSoniqAccent,
+                        focusedLabelColor = GrandSoniqAccent,
+                        unfocusedLabelColor = GrandSoniqTextMuted
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(
+                    onClick = onSwitchAccount,
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text("Chuyển / Đăng nhập tài khoản khác", color = GrandSoniqAccent)
+                }
+                TextButton(
+                    onClick = onSignOut,
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text("Đăng xuất", color = Color(0xFFFF7A7A))
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name) },
+                enabled = !isSaving && name.isNotBlank(),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GrandSoniqAccent,
+                    contentColor = GrandSoniqOnAccent
+                )
+            ) {
+                Text("Lưu", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Hủy", color = GrandSoniqTextMuted)
+            }
+        }
+    )
+}
+
+private fun formatCountVi(count: Long): String =
+    NumberFormat.getIntegerInstance(Locale.Builder().setLanguage("vi").setRegion("VN").build()).format(count)
+
+@Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 820)
+@Composable
+private fun ProfileScreenPreview() {
+    val sampleState = ProfileUiState(
+        isLoading = false,
+        user = User(
+            uid = "u1",
+            displayName = "Thanh Hương",
+            followingArtistIds = listOf("a1", "a2", "a3", "a4")
+        ),
+        myPlaylists = emptyList(),
+        recentArtists = listOf(
+            Artist(id = "a1", name = "Shartnuss", followerCount = 17_672L),
+            Artist(id = "a2", name = "Minh Huy", followerCount = 66_054L)
+        )
+    )
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        ProfileScreenContent(
+            state = sampleState,
+            onBack = {},
+            onEditProfileClick = {},
+            onSettingsClick = {},
+            onCreatePlaylistClick = {},
+            onPlaylistClick = {},
+            onSelectRecentTab = {},
+            onToggleShowAllRecent = {},
+            onArtistClick = {},
+            onPlayRecentSong = {},
+            onSwitchAccountClick = {},
+            onSignOutClick = {}
+        )
+    }
+}

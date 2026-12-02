@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,7 +50,8 @@ interface MediaPlaybackBridge {
 
 @Singleton
 class Media3PlaybackBridge @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val offlineMusic: OfflineMusicRepository
 ) : MediaPlaybackBridge {
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -71,6 +73,23 @@ class Media3PlaybackBridge @Inject constructor(
             if (playbackState == Player.STATE_ENDED) {
                 stopPositionPolling()
                 listener?.onTrackEnded()
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            ) {
+                val controller = mediaController ?: return
+                val duration = controller.duration.takeIf { it > 0L } ?: 0L
+                listener?.onPositionTick(
+                    currentPositionMs = newPosition.positionMs.coerceAtLeast(0L),
+                    durationMs = duration
+                )
             }
         }
 
@@ -100,7 +119,7 @@ class Media3PlaybackBridge @Inject constructor(
 
             val mediaItem = MediaItem.Builder()
                 .setMediaId(song.id)
-                .setUri(audioUrl)
+                .setUri(offlineMusic.playbackUrl(song.id) ?: audioUrl)
                 .setMediaMetadata(metadata)
                 .build()
 
@@ -124,7 +143,6 @@ class Media3PlaybackBridge @Inject constructor(
     override fun seekTo(positionMs: Long) {
         withController { controller ->
             controller.seekTo(positionMs.coerceAtLeast(0L))
-            emitPosition()
         }
     }
 
@@ -180,9 +198,11 @@ class Media3PlaybackBridge @Inject constructor(
     private fun emitState() {
         val controller = mediaController ?: return
         val duration = controller.duration.takeIf { it > 0L } ?: 0L
+        val isBuffering = controller.playbackState == Player.STATE_BUFFERING
+        val effectivePlaying = controller.isPlaying || (controller.playWhenReady && isBuffering)
         listener?.onPlaybackStateChanged(
-            isPlaying = controller.isPlaying,
-            isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+            isPlaying = effectivePlaying,
+            isBuffering = isBuffering,
             currentPositionMs = controller.currentPosition.coerceAtLeast(0L),
             durationMs = duration
         )

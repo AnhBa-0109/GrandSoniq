@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.navigation
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,13 +9,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,10 +35,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
+import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
+import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -43,15 +54,19 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
 import ntu.ntth.grandsoniq.feature.library.ui.PlaylistDetailScreen
 import ntu.ntth.grandsoniq.feature.media.ui.KaraokeLyricsRoute
+import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
+import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 
-private val AvailableTabs = setOf(MainTab.Home, MainTab.Discover, MainTab.Library)
+private val AvailableTabs = MainTab.entries.toSet()
 
 @Composable
 internal fun GrandSoniqNavHost(
@@ -59,22 +74,46 @@ internal fun GrandSoniqNavHost(
     discover: () -> DiscoverViewModel,
     playbackController: PlaybackController,
     openPlayerTrigger: Int = 0,
-    playerViewModel: PlayerViewModel = hiltViewModel()
+    playerViewModel: PlayerViewModel = hiltViewModel(),
+    authViewModel: AuthViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val openPremium = {
+        navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
+    }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val coroutineScope = rememberCoroutineScope()
+    val openUserDrawer: () -> Unit = {
+        coroutineScope.launch { drawerState.open() }
+    }
 
     var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
+    var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
 
     val isFullScreenPlayerRoute =
-        currentRoute == AppDestination.Player.route || currentRoute == AppDestination.Lyrics.route
+        currentRoute == AppDestination.Player.route ||
+            currentRoute == AppDestination.Lyrics.route ||
+            currentRoute == AppDestination.Auth.route ||
+            currentRoute == AppDestination.Settings.route
+
+    LaunchedEffect(pendingAuthMessage) {
+        val message = pendingAuthMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        pendingAuthMessage = null
+    }
 
     LaunchedEffect(openPlayerTrigger) {
         if (openPlayerTrigger > 0 && currentRoute != AppDestination.Player.route) {
@@ -101,21 +140,78 @@ internal fun GrandSoniqNavHost(
         }
     }
 
+    LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
+        val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
+        if (!isFullScreenPlayerRoute) {
+            snackbarHostState.showSnackbar(errorMsg)
+            playbackController.clearError()
+        }
+    }
+
     val selectedTab = when {
         currentRoute == AppDestination.Home.route -> MainTab.Home
         currentRoute == AppDestination.Discover.route -> MainTab.Discover
         currentRoute == AppDestination.Friends.route -> MainTab.Friends
         currentRoute == AppDestination.Library.route ||
+            currentRoute == AppDestination.Offline.route ||
             currentRoute?.startsWith("playlist/") == true ||
             currentRoute?.startsWith("album/") == true ||
             currentRoute?.startsWith("artist/") == true -> MainTab.Library
         else -> MainTab.Home
     }
 
-    Column(
-        Modifier.fillMaxSize().background(Color(0xFF101311)).safeDrawingPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val openOfflineScreen = {
+        navController.navigate(AppDestination.Offline.route) {
+            launchSingleTop = true
+        }
+    }
+    val notifyOfflineSongBlocked: (Song) -> Unit = { blockedSong ->
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(
+                "\"${blockedSong.title}\" chưa được tải xuống. Bật mạng hoặc mở Nhạc đã tải xuống."
+            )
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !isFullScreenPlayerRoute,
+        scrimColor = Color.Black.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxSize().background(Color(0xFF101311)),
+        drawerContent = {
+            UserSideDrawerSheet(
+                user = sessionUser,
+                onProfileClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    if (sessionUser != null) {
+                        navController.navigate(AppDestination.Profile.route) {
+                            launchSingleTop = true
+                        }
+                    } else {
+                        navController.navigate(AppDestination.Auth.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onSettingsClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    navController.navigate(AppDestination.Settings.route) {
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
     ) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF101311)).safeDrawingPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+        if (!isFullScreenPlayerRoute) {
+            SpotifyOfflineBanner(
+                isOnline = playerUiState.isOnline,
+                onOpenDownloads = openOfflineScreen
+            )
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             NavHost(
                 navController = navController,
@@ -128,6 +224,8 @@ internal fun GrandSoniqNavHost(
                         onRetry = home::reload,
                         currentSongId = playbackSnapshot.currentSong?.id,
                         isPlaying = playbackSnapshot.isPlaying,
+                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        onAvatarClick = openUserDrawer,
                         onPlaySong = { song ->
                             playerViewModel.playQueue(
                                 songs = home.state.songs,
@@ -146,7 +244,9 @@ internal fun GrandSoniqNavHost(
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        }
+                        },
+                        onOpenOffline = openOfflineScreen,
+                        onOfflineSongBlocked = notifyOfflineSongBlocked
                     )
                 }
 
@@ -164,7 +264,11 @@ internal fun GrandSoniqNavHost(
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        }
+                        },
+                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        onAvatarClick = openUserDrawer,
+                        onOpenOffline = openOfflineScreen,
+                        onOfflineSongBlocked = notifyOfflineSongBlocked
                     )
                 }
 
@@ -179,6 +283,46 @@ internal fun GrandSoniqNavHost(
                         },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onOpenOffline = {
+                            navController.navigate(AppDestination.Offline.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onAvatarClick = openUserDrawer
+                    )
+                }
+
+                composable(AppDestination.Friends.route) {
+                    FriendsScreen(
+                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        onAvatarClick = openUserDrawer
+                    )
+                }
+
+                composable(AppDestination.Profile.route) {
+                    ProfileRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenPlaylist = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        },
+                        onOpenArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onOpenSettings = {
+                            navController.navigate(AppDestination.Settings.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -189,6 +333,7 @@ internal fun GrandSoniqNavHost(
                 ) {
                     PlaylistDetailScreen(
                         playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
@@ -205,6 +350,7 @@ internal fun GrandSoniqNavHost(
                 ) {
                     AlbumDetailScreen(
                         playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
@@ -218,12 +364,23 @@ internal fun GrandSoniqNavHost(
                 ) {
                     ArtistDetailScreen(
                         playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        }
+                    )
+                }
+
+                composable(AppDestination.Premium.route) {
+                    SubscriptionScreen(
+                        accountId = sessionUser?.uid,
+                        onBack = { navController.popBackStack() },
+                        onSignIn = {
+                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
                         }
                     )
                 }
@@ -252,6 +409,40 @@ internal fun GrandSoniqNavHost(
                         onBack = { navController.popBackStack() }
                     )
                 }
+
+                composable(AppDestination.Auth.route) {
+                    AuthRoute(
+                        onBack = { navController.popBackStack() },
+                        onAuthSuccess = { displayName, _ ->
+                            pendingAuthMessage = "Đã đăng nhập với tài khoản $displayName"
+                            if (navController.currentDestination?.route == AppDestination.Auth.route) {
+                                navController.popBackStack()
+                            }
+                        }
+                    )
+                }
+
+                composable(AppDestination.Offline.route) {
+                    OfflineRoute(
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(AppDestination.Settings.route) {
+                    SettingsRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenOfflineManager = {
+                            navController.navigate(AppDestination.Offline.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
             }
 
             if (!isFullScreenPlayerRoute) {
@@ -264,7 +455,7 @@ internal fun GrandSoniqNavHost(
             }
         }
 
-        if (!isFullScreenPlayerRoute) {
+        if (!isFullScreenPlayerRoute && currentRoute != AppDestination.Premium.route) {
             playbackSnapshot.currentSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,
@@ -288,7 +479,7 @@ internal fun GrandSoniqNavHost(
                         MainTab.Home -> AppDestination.Home.route
                         MainTab.Discover -> AppDestination.Discover.route
                         MainTab.Library -> AppDestination.Library.route
-                        MainTab.Friends -> return@GrandSoniqBottomBar
+                        MainTab.Friends -> AppDestination.Friends.route
                     }
                     navController.navigate(targetRoute) {
                         popUpTo(navController.graph.findStartDestination().id) {
@@ -300,12 +491,17 @@ internal fun GrandSoniqNavHost(
                 }
             )
         }
+        }
     }
 
     selectedHomeSongForSheet?.let { sheetSong ->
+        val isSheetSongDownloaded = sheetSong.id in playerUiState.downloadedSongIds
+        val isSheetSongDownloading = sheetSong.id in playerUiState.downloadingSongIds
         SongMenuSheet(
             song = sheetSong,
             isFavorite = sheetSong.id in playerUiState.favoriteSongIds,
+            isDownloaded = isSheetSongDownloaded,
+            isDownloading = isSheetSongDownloading,
             onDismiss = { selectedHomeSongForSheet = null },
             onToggleFavorite = {
                 playerViewModel.toggleFavorite(sheetSong)
@@ -324,10 +520,18 @@ internal fun GrandSoniqNavHost(
                 playerViewModel.addToQueue(sheetSong)
                 selectedHomeSongForSheet = null
             },
-            onOpenArtist = if (sheetSong.artistId.isNotBlank()) {
-                {
+            onDownloadClick = {
+                selectedHomeSongForSheet = null
+                if (isSheetSongDownloaded) {
+                    playerViewModel.deleteDownloadedSong(sheetSong)
+                } else {
+                    playerViewModel.downloadSong(sheetSong)
+                }
+            },
+            onOpenArtistById = if (sheetSong.resolvedArtistIds().isNotEmpty()) {
+                { artistId ->
                     selectedHomeSongForSheet = null
-                    navController.navigate(AppDestination.ArtistDetail.createRoute(sheetSong.artistId))
+                    navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                 }
             } else {
                 null

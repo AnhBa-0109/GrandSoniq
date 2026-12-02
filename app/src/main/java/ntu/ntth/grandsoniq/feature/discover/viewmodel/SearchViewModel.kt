@@ -105,9 +105,12 @@ internal class SearchViewModel(application: Application) : AndroidViewModel(appl
             val allAlbums = snapshots.getOrNull(2)?.documents?.mapNotNull { it.toAlbumSafe() }.orEmpty()
             val allPlaylists = snapshots.getOrNull(3)?.documents?.mapNotNull { it.toPlaylistSafe() }.orEmpty()
 
-            // 1. Lọc Bài hát theo tên & theo lời bài hát
-            val titleMatched = allSongs.filter {
-                repository.normalizeKeyword(it.title).contains(normalizedQuery)
+            // 1. Lọc Bài hát theo tên, nghệ sĩ tham gia & theo lời bài hát
+            val titleMatched = allSongs.filter { song ->
+                repository.normalizeKeyword(song.title).contains(normalizedQuery) ||
+                    song.resolvedArtistNames().any { artistName ->
+                        repository.normalizeKeyword(artistName).contains(normalizedQuery)
+                    }
             }
             val snippetsMap = mutableMapOf<String, String>()
             val lyricsMatched = allSongs.filter { song ->

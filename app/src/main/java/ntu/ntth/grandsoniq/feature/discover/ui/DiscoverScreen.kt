@@ -23,9 +23,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +45,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,7 +61,9 @@ import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
@@ -80,6 +86,10 @@ internal fun DiscoverScreen(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    userAvatarUrl: String = "",
+    onAvatarClick: (() -> Unit)? = null,
+    onOpenOffline: () -> Unit = {},
+    onOfflineSongBlocked: ((Song) -> Unit)? = null
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,6 +113,14 @@ internal fun DiscoverScreen(
             showSearch = true
         }
     )
+    val handleSongTap: (Song, List<Song>) -> Unit = { song, queue ->
+        val playable = !viewModel.isOfflineMode || song.id in viewModel.downloadedSongIds
+        if (!playable && onOfflineSongBlocked != null) {
+            onOfflineSongBlocked(song)
+        } else {
+            onPlaySong(song, queue)
+        }
+    }
 
     BackHandler(enabled = showSearch) { showSearch = false }
     BackHandler(enabled = !showSearch && showDetail, onBack = closeDetail)
@@ -122,7 +140,7 @@ internal fun DiscoverScreen(
                     viewModel = searchViewModel,
                     onBack = { showSearch = false },
                     onSongClick = { song ->
-                        onPlaySong(song, searchViewModel.uiState.songs)
+                        handleSongTap(song, searchViewModel.uiState.songs)
                     },
                     onArtistClick = { artist ->
                         onArtistClick(artist.id)
@@ -155,15 +173,32 @@ internal fun DiscoverScreen(
                     title = selectedGenre?.name ?: stringResource(R.string.discover_chart),
                     state = state,
                     ranked = showChart,
+                    isOfflineMode = viewModel.isOfflineMode,
+                    downloadedSongIds = viewModel.downloadedSongIds,
                     onBack = closeDetail,
                     onRetry = {
                         if (selectedGenre == null) viewModel.loadChart()
                         else viewModel.loadGenre(selectedGenre.id)
                     },
+                    onOpenOffline = onOpenOffline,
+                    onSongClick = { song -> handleSongTap(song, state.items) },
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                GrandSoniqHeader(title = stringResource(R.string.nav_discover))
+                GrandSoniqHeader(
+                    title = stringResource(R.string.nav_discover),
+                    avatar = {
+                        GrandSoniqArtwork(
+                            url = userAvatarUrl,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
+                            shape = CircleShape,
+                            fallbackIcon = Icons.Rounded.Person,
+                            iconSizeFraction = 0.55f
+                        )
+                    }
+                )
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     state = overviewScroll,
@@ -174,23 +209,46 @@ internal fun DiscoverScreen(
                         onSearchClick = { showSearch = true },
                         onVoiceClick = discoverVoice.start
                     ) }
-                    item {
-                        ChartPreview(
-                            state = viewModel.chart,
-                            onSeeMore = { showChart = true },
-                            onRetry = viewModel::loadChart
-                        )
-                    }
-                    item { NewReleases(viewModel.releases, viewModel::loadReleases) }
-                    item {
-                        DiscoverGenreGrid(
-                            state = viewModel.genres,
-                            onRetry = viewModel::loadGenres,
-                            onSelect = { genre ->
-                                viewModel.loadGenre(genre.id)
-                                genreId = genre.id
-                            }
-                        )
+                    if (viewModel.isOfflineOverviewEmpty) {
+                        item {
+                            OfflineEmptyState(
+                                onOpenDownloads = onOpenOffline,
+                                onRetry = viewModel::retryAll,
+                                title = "Khám phá đang ngoại tuyến",
+                                subtitle = "Kết nối mạng để xem Bảng xếp hạng, Phát hành mới và Thể loại, hoặc nghe nhạc đã tải xuống.",
+                                modifier = Modifier.padding(horizontal = 0.dp)
+                            )
+                        }
+                    } else {
+                        item {
+                            ChartPreview(
+                                state = viewModel.chart,
+                                isOfflineMode = viewModel.isOfflineMode,
+                                downloadedSongIds = viewModel.downloadedSongIds,
+                                onSeeMore = { showChart = true },
+                                onRetry = viewModel::loadChart,
+                                onSongClick = { song -> handleSongTap(song, viewModel.chart.items) }
+                            )
+                        }
+                        item {
+                            NewReleases(
+                                state = viewModel.releases,
+                                isOfflineMode = viewModel.isOfflineMode,
+                                downloadedSongIds = viewModel.downloadedSongIds,
+                                onRetry = viewModel::loadReleases,
+                                onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
+                            )
+                        }
+                        item {
+                            DiscoverGenreGrid(
+                                state = viewModel.genres,
+                                onRetry = viewModel::loadGenres,
+                                onSelect = { genre ->
+                                    viewModel.loadGenre(genre.id)
+                                    genreId = genre.id
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -272,7 +330,14 @@ internal fun DiscoverGenreGrid(
 }
 
 @Composable
-private fun ChartPreview(state: DiscoverList<Song>, onSeeMore: () -> Unit, onRetry: () -> Unit) {
+private fun ChartPreview(
+    state: DiscoverList<Song>,
+    isOfflineMode: Boolean,
+    downloadedSongIds: Set<String>,
+    onSeeMore: () -> Unit,
+    onRetry: () -> Unit,
+    onSongClick: (Song) -> Unit
+) {
     Column {
         Row(
             Modifier.fillMaxWidth(),
@@ -294,24 +359,46 @@ private fun ChartPreview(state: DiscoverList<Song>, onSeeMore: () -> Unit, onRet
         DiscoverListStatus(state, onRetry)
         state.items.take(ChartPreviewSize).forEachIndexed { index, song ->
             if (index > 0) SongDivider()
-            DiscoverSongRow(song, rank = index + 1)
+            val downloaded = song.id in downloadedSongIds
+            DiscoverSongRow(
+                song = song,
+                rank = index + 1,
+                isDownloaded = downloaded,
+                isPlayable = !isOfflineMode || downloaded,
+                onClick = { onSongClick(song) }
+            )
         }
     }
 }
 
 @Composable
-private fun NewReleases(state: DiscoverList<Song>, onRetry: () -> Unit) {
+private fun NewReleases(
+    state: DiscoverList<Song>,
+    isOfflineMode: Boolean,
+    downloadedSongIds: Set<String>,
+    onRetry: () -> Unit,
+    onSongClick: (Song) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DiscoverHeading(stringResource(R.string.discover_releases))
         DiscoverListStatus(state, onRetry)
         if (state.items.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.items.forEach { song ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val downloaded = song.id in downloadedSongIds
+                    val playable = !isOfflineMode || downloaded
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSongClick(song) }
+                            .alpha(if (playable) 1f else 0.45f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Artwork(
                             song.coverUrl, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(8.dp)
                         )
-                        DiscoverSongText(song)
+                        DiscoverSongText(song, isDownloaded = downloaded)
                     }
                 }
                 if (state.items.size == 1) Spacer(Modifier.weight(1f))
@@ -325,8 +412,12 @@ private fun SongListDetail(
     title: String,
     state: DiscoverList<Song>,
     ranked: Boolean,
+    isOfflineMode: Boolean,
+    downloadedSongIds: Set<String>,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onOpenOffline: () -> Unit,
+    onSongClick: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -343,19 +434,49 @@ private fun SongListDetail(
             DiscoverHeading(title)
         }
         LazyColumn(contentPadding = PaddingValues(horizontal = SidePadding)) {
-            if (state.items.isEmpty()) item { DiscoverListStatus(state, onRetry) }
+            if (state.items.isEmpty()) {
+                item {
+                    if (state.hasError && (isOfflineMode || state.isOfflineError)) {
+                        OfflineEmptyState(
+                            onOpenDownloads = onOpenOffline,
+                            onRetry = onRetry,
+                            modifier = Modifier.padding(horizontal = 0.dp)
+                        )
+                    } else {
+                        DiscoverListStatus(state, onRetry)
+                    }
+                }
+            }
             itemsIndexed(state.items) { index, song ->
                 if (index > 0) SongDivider()
-                DiscoverSongRow(song, rank = if (ranked) index + 1 else null)
+                val downloaded = song.id in downloadedSongIds
+                DiscoverSongRow(
+                    song = song,
+                    rank = if (ranked) index + 1 else null,
+                    isDownloaded = downloaded,
+                    isPlayable = !isOfflineMode || downloaded,
+                    onClick = { onSongClick(song) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DiscoverSongRow(song: Song, rank: Int?) {
+private fun DiscoverSongRow(
+    song: Song,
+    rank: Int?,
+    isDownloaded: Boolean = false,
+    isPlayable: Boolean = true,
+    onClick: (() -> Unit)? = null
+) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .alpha(if (isPlayable) 1f else 0.45f)
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -367,23 +488,56 @@ private fun DiscoverSongRow(song: Song, rank: Int?) {
             )
         }
         Artwork(song.coverUrl, Modifier.size(52.dp), RoundedCornerShape(8.dp))
-        DiscoverSongText(song, Modifier.weight(1f), emphasized = rank == null || rank == 1)
+        DiscoverSongText(
+            song = song,
+            modifier = Modifier.weight(1f),
+            emphasized = rank == null || rank == 1,
+            isDownloaded = isDownloaded
+        )
     }
 }
 
 @Composable
-private fun DiscoverSongText(song: Song, modifier: Modifier = Modifier, emphasized: Boolean = true) {
+private fun DiscoverSongText(
+    song: Song,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = true,
+    isDownloaded: Boolean = false
+) {
     Column(modifier) {
         Text(
             song.title.ifBlank { song.id }, color = Foreground, fontSize = 16.sp, lineHeight = 24.sp,
             fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
-        if (song.artistName.isNotBlank()) {
-            Text(
-                song.artistName, color = Muted, fontSize = 14.sp, lineHeight = 20.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+        if (song.artistName.isNotBlank() || isDownloaded) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isDownloaded) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(Accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = "Đã tải",
+                            tint = Background,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
+                if (song.artistName.isNotBlank()) {
+                    Text(
+                        song.artistName, color = Muted, fontSize = 14.sp, lineHeight = 20.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -400,7 +554,7 @@ private fun DiscoverListStatus(
             CircularProgressIndicator(Modifier.size(24.dp), color = Accent)
         }
         state.hasError -> Column {
-            Text(stringResource(errorMessage), color = Muted, fontSize = 14.sp)
+            Text(state.errorMessage ?: stringResource(errorMessage), color = Muted, fontSize = 14.sp)
             TextButton(onClick = onRetry) { Text(stringResource(R.string.discover_retry), color = Accent) }
         }
         state.items.isEmpty() -> Text(stringResource(emptyMessage), color = Muted, fontSize = 14.sp)
