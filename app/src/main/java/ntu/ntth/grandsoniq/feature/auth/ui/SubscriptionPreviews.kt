@@ -10,8 +10,8 @@ private fun SubscriptionPlanPreview() {
     GrandSoniqTheme(darkTheme = true) {
         SubscriptionContent(
             demoAvailable = true,
-            initiallyPremium = false,
-            onConfirm = { true },
+            isPremium = false,
+            onConfirm = {},
             onBack = {},
             signedIn = true,
             onSignIn = {}
@@ -25,8 +25,8 @@ private fun SubscriptionActivatedPreview() {
     GrandSoniqTheme(darkTheme = true) {
         SubscriptionContent(
             demoAvailable = true,
-            initiallyPremium = true,
-            onConfirm = { true },
+            isPremium = true,
+            onConfirm = {},
             onBack = {},
             signedIn = true,
             onSignIn = {}

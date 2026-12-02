@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -94,14 +97,19 @@ internal fun SubscriptionScreen(
     onSignIn: () -> Unit,
     viewModel: SubscriptionViewModel = hiltViewModel()
 ) {
+    val premiumAccount by viewModel.premiumAccount.collectAsStateWithLifecycle()
+    val confirmation by viewModel.confirmation.collectAsStateWithLifecycle()
+    val confirmationForAccount = confirmation.takeIf { it.uid == accountId }
     key(accountId) {
         SubscriptionContent(
             demoAvailable = viewModel.isDemoAvailable,
-            initiallyPremium = viewModel.isPremium(accountId),
+            isPremium = premiumAccount?.let { it.uid == accountId && it.isPremium } == true,
             onConfirm = { viewModel.confirmDemoPurchase(accountId) },
             onBack = onBack,
             signedIn = accountId != null,
-            onSignIn = onSignIn
+            onSignIn = onSignIn,
+            saving = confirmationForAccount?.saving == true,
+            saveFailed = confirmationForAccount?.failed == true
         )
     }
 }
@@ -110,14 +118,18 @@ internal fun SubscriptionScreen(
 @Composable
 internal fun SubscriptionContent(
     demoAvailable: Boolean,
-    initiallyPremium: Boolean,
-    onConfirm: () -> Boolean,
+    isPremium: Boolean,
+    onConfirm: () -> Unit,
     onBack: () -> Unit,
     signedIn: Boolean,
-    onSignIn: () -> Unit
+    onSignIn: () -> Unit,
+    saving: Boolean = false,
+    saveFailed: Boolean = false
 ) {
     var showConfirmation by rememberSaveable { mutableStateOf(false) }
-    var isPremium by rememberSaveable { mutableStateOf(initiallyPremium) }
+    LaunchedEffect(isPremium) {
+        if (isPremium) showConfirmation = false
+    }
     val planScroll = rememberScrollState()
     val waveBackground = if (isPremium) Modifier else Modifier.premiumWaveBackground(planScroll)
 
@@ -238,7 +250,7 @@ internal fun SubscriptionContent(
 
     if (showConfirmation && !isPremium && demoAvailable && signedIn) {
         ModalBottomSheet(
-            onDismissRequest = { showConfirmation = false },
+            onDismissRequest = { if (!saving) showConfirmation = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = GrandSoniqPanel,
             contentColor = GrandSoniqTextPrimary
@@ -256,14 +268,24 @@ internal fun SubscriptionContent(
                     Text(stringResource(R.string.premium_price), fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(20.dp))
+                if (saveFailed) {
+                    Text(
+                        stringResource(R.string.premium_save_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
                 PremiumButton(
-                    stringResource(R.string.premium_demo_confirm),
-                    onClick = {
-                        if (onConfirm()) isPremium = true
-                        showConfirmation = false
-                    }
+                    stringResource(if (saving) R.string.premium_saving else R.string.premium_demo_confirm),
+                    enabled = !saving,
+                    loading = saving,
+                    onClick = onConfirm
                 )
-                TextButton(onClick = { showConfirmation = false }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                TextButton(
+                    onClick = { showConfirmation = false },
+                    enabled = !saving,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
                     Text(stringResource(R.string.premium_cancel), color = GrandSoniqTextMuted)
                 }
             }
@@ -272,7 +294,12 @@ internal fun SubscriptionContent(
 }
 
 @Composable
-private fun PremiumButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun PremiumButton(
+    label: String,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    onClick: () -> Unit
+) {
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -280,6 +307,14 @@ private fun PremiumButton(label: String, enabled: Boolean = true, onClick: () ->
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent)
     ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = GrandSoniqAccent,
+                strokeWidth = 2.dp
+            )
+            Spacer(Modifier.size(8.dp))
+        }
         Text(label, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }

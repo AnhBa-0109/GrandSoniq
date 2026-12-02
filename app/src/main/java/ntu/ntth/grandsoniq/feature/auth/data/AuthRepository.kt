@@ -565,7 +565,6 @@ class AuthRepositoryImpl @Inject constructor(
             payload["followingUserIds"] = emptyList<String>()
             payload["savedAlbumIds"] = emptyList<String>()
             payload["savedPlaylistIds"] = emptyList<String>()
-            payload["isPremium"] = false
             payload["settings"] = mapOf(
                 "audioQuality" to "high",
                 "wifiOnlyDownload" to true,

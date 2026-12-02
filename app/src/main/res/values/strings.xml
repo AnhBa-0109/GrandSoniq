@@ -77,6 +77,8 @@
     <string name="premium_no_charge">Không trừ tiền thật.</string>
     <string name="premium_month_summary">Gói Premium tháng</string>
     <string name="premium_demo_confirm">Xác nhận thanh toán thử</string>
+    <string name="premium_saving">Đang kích hoạt…</string>
+    <string name="premium_save_failed">Chưa thể lưu trạng thái Premium. Hãy kiểm tra kết nối hoặc quyền ghi Firestore rồi thử lại.</string>
     <string name="premium_cancel">Hủy</string>
     <string name="premium_activated">Premium đã được kích hoạt</string>
     <string name="premium_demo_complete">Đã hoàn tất thanh toán thử</string>
