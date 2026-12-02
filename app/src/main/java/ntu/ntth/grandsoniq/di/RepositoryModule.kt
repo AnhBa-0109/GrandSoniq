@@ -6,8 +6,12 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepositoryImpl
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepositoryImpl
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepositoryImpl
 import javax.inject.Singleton
 
 @Module
@@ -25,4 +29,16 @@ abstract class RepositoryModule {
     abstract fun bindPlayerRepository(
         impl: PlayerRepositoryImpl
     ): PlayerRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSettingsRepository(
+        impl: SettingsRepositoryImpl
+    ): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindOfflineRepository(
+        impl: OfflineRepositoryImpl
+    ): OfflineRepository
 }

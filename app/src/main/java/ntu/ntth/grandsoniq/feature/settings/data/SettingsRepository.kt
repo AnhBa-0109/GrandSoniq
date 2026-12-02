@@ -1,3 +1,93 @@
 package ntu.ntth.grandsoniq.feature.settings.data
 
-// Repository đồng bộ cài đặt (chế độ tối, tiết kiệm dữ liệu, chất lượng nhạc, chỉ tải qua Wi-Fi).
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.database.UserPreferences
+import ntu.ntth.grandsoniq.core.database.dao.PlaybackCacheDao
+import ntu.ntth.grandsoniq.core.database.dao.PlayerPreferencesDao
+import ntu.ntth.grandsoniq.core.database.mapper.toDomain
+import ntu.ntth.grandsoniq.core.database.mapper.toEntity
+import ntu.ntth.grandsoniq.core.model.PlayerPreferences
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Contract đồng bộ cài đặt ứng dụng (DataStore) và cấu hình trình phát cục bộ (Room).
+ */
+interface SettingsRepository {
+    val audioQuality: Flow<AudioQuality>
+    val wifiOnlyDownload: Flow<Boolean>
+    val dataSaver: Flow<Boolean>
+    val darkModeEnabled: Flow<Boolean>
+
+    fun observePlayerPreferences(): Flow<PlayerPreferences>
+    fun observeHasPlaybackCache(): Flow<Boolean>
+    suspend fun setAudioQuality(quality: AudioQuality)
+    suspend fun setWifiOnlyDownload(enabled: Boolean)
+    suspend fun setDataSaver(enabled: Boolean)
+    suspend fun setDarkMode(enabled: Boolean)
+    suspend fun savePlayerPreferences(preferences: PlayerPreferences)
+    suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean)
+    suspend fun clearPlaybackCache()
+}
+
+@Singleton
+class SettingsRepositoryImpl @Inject constructor(
+    private val userPreferences: UserPreferences,
+    private val playerPreferencesDao: PlayerPreferencesDao,
+    private val playbackCacheDao: PlaybackCacheDao
+) : SettingsRepository {
+
+    override val audioQuality: Flow<AudioQuality> =
+        userPreferences.audioQualityKey.map { AudioQuality.fromKey(it) }
+
+    override val wifiOnlyDownload: Flow<Boolean> = userPreferences.wifiOnlyDownload
+    override val dataSaver: Flow<Boolean> = userPreferences.dataSaver
+    override val darkModeEnabled: Flow<Boolean> = userPreferences.darkModeEnabled
+
+    override fun observePlayerPreferences(): Flow<PlayerPreferences> =
+        playerPreferencesDao.observePreferences().map { it?.toDomain() ?: PlayerPreferences() }
+
+    override fun observeHasPlaybackCache(): Flow<Boolean> =
+        playbackCacheDao.observeCache().map { cache -> cache != null && cache.lastSongId.isNotBlank() }
+
+    override suspend fun setAudioQuality(quality: AudioQuality) {
+        userPreferences.updatePlaybackSettings(audioQuality = quality.key)
+    }
+
+    override suspend fun setWifiOnlyDownload(enabled: Boolean) {
+        userPreferences.updatePlaybackSettings(wifiOnlyDownload = enabled)
+    }
+
+    override suspend fun setDataSaver(enabled: Boolean) {
+        userPreferences.updatePlaybackSettings(dataSaver = enabled)
+    }
+
+    override suspend fun setDarkMode(enabled: Boolean) {
+        userPreferences.updatePlaybackSettings(darkMode = enabled)
+    }
+
+    override suspend fun savePlayerPreferences(preferences: PlayerPreferences) {
+        withContext(Dispatchers.IO) {
+            playerPreferencesDao.savePreferences(preferences.toEntity())
+        }
+    }
+
+    override suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean) {
+        withContext(Dispatchers.IO) {
+            val current = playerPreferencesDao.getPreferences()?.toDomain() ?: PlayerPreferences()
+            playerPreferencesDao.savePreferences(
+                current.copy(repeatMode = repeatMode, isShuffle = isShuffle).toEntity()
+            )
+        }
+    }
+
+    override suspend fun clearPlaybackCache() {
+        withContext(Dispatchers.IO) {
+            playbackCacheDao.clear()
+        }
+    }
+}

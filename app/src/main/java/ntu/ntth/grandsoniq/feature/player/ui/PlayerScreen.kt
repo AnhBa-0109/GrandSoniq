@@ -182,9 +182,13 @@ fun PlayerRoute(
 
     val currentSong = state.currentSong
     if (showMenuSheet && currentSong != null) {
+        val isCurrentDownloaded = currentSong.id in state.downloadedSongIds
+        val isCurrentDownloading = currentSong.id in state.downloadingSongIds
         SongMenuSheet(
             song = currentSong,
             isFavorite = state.isFavorite,
+            isDownloaded = isCurrentDownloaded,
+            isDownloading = isCurrentDownloading,
             onDismiss = { showMenuSheet = false },
             onToggleFavorite = {
                 viewModel.toggleFavorite(currentSong)
@@ -202,6 +206,14 @@ fun PlayerRoute(
             onAddToQueue = {
                 viewModel.addToQueue(currentSong)
                 showMenuSheet = false
+            },
+            onDownloadClick = {
+                showMenuSheet = false
+                if (isCurrentDownloaded) {
+                    viewModel.deleteDownloadedSong(currentSong)
+                } else {
+                    viewModel.downloadSong(currentSong)
+                }
             },
             onOpenLyrics = {
                 showMenuSheet = false
