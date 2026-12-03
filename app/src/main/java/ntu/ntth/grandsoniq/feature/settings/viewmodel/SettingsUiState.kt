@@ -2,14 +2,13 @@ package ntu.ntth.grandsoniq.feature.settings.viewmodel
 
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 
-/**
- * StateFlow UiState cho màn hình Cài đặt hệ thống & cá nhân hóa.
- */
 data class SettingsUiState(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val wifiOnlyDownload: Boolean = true,
     val dataSaver: Boolean = false,
     val darkModeEnabled: Boolean = true,
+    val privateListeningEnabled: Boolean = false,
+    val hideFriendsWidgetOnLockScreen: Boolean = true,
     val eqPreset: String = "Flat",
     val crossfadeSeconds: Int = 0,
     val downloadedCount: Int = 0,

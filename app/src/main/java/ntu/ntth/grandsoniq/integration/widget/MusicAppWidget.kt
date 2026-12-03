@@ -1,9 +1,7 @@
 package ntu.ntth.grandsoniq.integration.widget
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -23,24 +22,32 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image as GlanceImage
 import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.action.actionStartService
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -52,23 +59,21 @@ import androidx.glance.layout.ContentScale as GlanceContentScale
 import androidx.glance.layout.Row as GlanceRow
 import androidx.glance.layout.Spacer as GlanceSpacer
 import androidx.glance.layout.fillMaxSize as glanceFillMaxSize
+import androidx.glance.layout.fillMaxWidth as glanceFillMaxWidth
+import androidx.glance.layout.height as glanceHeight
 import androidx.glance.layout.padding as glancePadding
 import androidx.glance.layout.size as glanceSize
 import androidx.glance.layout.width as glanceWidth
 import androidx.glance.text.FontWeight as GlanceFontWeight
 import androidx.glance.text.Text as GlanceText
 import androidx.glance.text.TextStyle as GlanceTextStyle
-import androidx.glance.unit.ColorProvider
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import coil.transform.RoundedCornersTransformation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackService
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
@@ -82,8 +87,9 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 /**
- * App Widget tích hợp hoàn toàn giao diện Glance Compose ngay trong [MusicAppWidget]
- * (không cần file XML layout rời) và đồng bộ hai chiều với [PlaybackService].
+ * Widget Đang phát hỗ trợ nền sáng/tối và kích thước responsive 2x2, 4x2, 4x4:
+ * - Điều khiển Trước / Phát-Tạm dừng / Sau / Yêu thích qua MediaSessionService không cần mở app.
+ * - Khi chưa đăng nhập và chưa có bài đang phát sẽ hiện nút Đăng nhập.
  */
 class MusicAppWidget : GlanceAppWidgetReceiver() {
 
@@ -105,125 +111,503 @@ class MusicAppWidget : GlanceAppWidgetReceiver() {
 
 private class MusicGlanceWidget : GlanceAppWidget() {
 
+    companion object {
+        private val SIZE_COMPACT_2X2 = DpSize(120.dp, 110.dp)
+        private val SIZE_MEDIUM_4X2 = DpSize(240.dp, 110.dp)
+        private val SIZE_LARGE_4X4 = DpSize(240.dp, 220.dp)
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(SIZE_COMPACT_2X2, SIZE_MEDIUM_4X2, SIZE_LARGE_4X4)
+    )
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetPlaybackCache(context).read()
-        val song = state.song
-        val artworkBitmap = song?.coverUrl
-            ?.takeIf { it.isNotBlank() }
-            ?.let { loadRoundedBitmap(context, it) }
+        val initialState = WidgetPlaybackCache(context).read()
+        val initialCoverUrl = initialState.song?.coverUrl.orEmpty()
+        val initialBitmap = initialCoverUrl
+            .takeIf { it.isNotBlank() }
+            ?.let { loadRoundedWidgetBitmap(context, it) }
 
-        val openAppAction = actionStartActivity(
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(PlaybackService.EXTRA_OPEN_PLAYER, true)
-            }
-        )
-
-        val statusText = when {
-            song == null -> context.getString(R.string.widget_status_idle)
-            state.isPlaying -> context.getString(R.string.widget_status_playing)
-            else -> context.getString(R.string.widget_status_paused)
-        }
-        val titleText = song?.title?.ifBlank { context.getString(R.string.app_name) }
-            ?: context.getString(R.string.app_name)
-        val artistText = song?.artistName?.ifBlank { context.getString(R.string.widget_subtitle_idle) }
-            ?: context.getString(R.string.widget_subtitle_idle)
-
-        val prevAction: Action = if (song != null) {
-            serviceAction(context, PlaybackService.ACTION_WIDGET_PREV)
-        } else {
-            openAppAction
-        }
-        val playPauseAction: Action = if (song != null) {
-            serviceAction(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE)
-        } else {
-            openAppAction
-        }
-        val nextAction: Action = if (song != null) {
-            serviceAction(context, PlaybackService.ACTION_WIDGET_NEXT)
-        } else {
-            openAppAction
-        }
+        val openPlayer = openAppAction(context, WidgetDeepLinks.DEST_PLAYER, uriSuffix = "now_playing")
+        val openAuth = openAuthAction(context, uriSuffix = "now_playing_auth")
 
         provideContent {
-            GlanceRow(
+            val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            val song = state.song
+
+            var artworkBitmap by remember { mutableStateOf(initialBitmap) }
+            var loadedCoverUrl by remember { mutableStateOf(initialCoverUrl) }
+            LaunchedEffect(song?.coverUrl) {
+                val targetUrl = song?.coverUrl.orEmpty()
+                if (targetUrl != loadedCoverUrl) {
+                    loadedCoverUrl = targetUrl
+                    artworkBitmap = targetUrl
+                        .takeIf { it.isNotBlank() }
+                        ?.let { loadRoundedWidgetBitmap(context, it) }
+                }
+            }
+
+            val statusText = when {
+                song == null -> context.getString(R.string.widget_status_idle)
+                state.isPlaying -> context.getString(R.string.widget_status_playing)
+                else -> context.getString(R.string.widget_status_paused)
+            }
+            val titleText = song?.title?.ifBlank { context.getString(R.string.app_name) }
+                ?: context.getString(R.string.app_name)
+            val artistText = song?.artistName?.ifBlank { context.getString(R.string.widget_subtitle_idle) }
+                ?: context.getString(R.string.widget_subtitle_idle)
+
+            val prevAction: Action = if (song != null) {
+                playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PREV, "prev")
+            } else {
+                openPlayer
+            }
+            val playPauseAction: Action = if (song != null) {
+                playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, "play_pause")
+            } else {
+                openPlayer
+            }
+            val nextAction: Action = if (song != null) {
+                playbackServiceAction(context, PlaybackService.ACTION_WIDGET_NEXT, "next")
+            } else {
+                openPlayer
+            }
+            val favoriteAction: Action = if (song != null) {
+                playbackServiceAction(
+                    context,
+                    PlaybackService.ACTION_WIDGET_TOGGLE_FAVORITE,
+                    "fav_${song.id}"
+                )
+            } else {
+                openPlayer
+            }
+
+            val upcomingSongs = if (state.currentIndex >= 0 && state.currentIndex + 1 < state.queue.size) {
+                state.queue.subList(state.currentIndex + 1, state.queue.size)
+                    .take(3)
+                    .mapIndexed { offset, upcoming ->
+                        (state.currentIndex + 1 + offset) to upcoming
+                    }
+            } else {
+                emptyList()
+            }
+
+            val size = LocalSize.current
+            if (!state.isLoggedIn && song == null) {
+                WidgetSignInCard(
+                    title = context.getString(R.string.widget_now_playing_label),
+                    message = context.getString(R.string.widget_login_prompt_music),
+                    loginLabel = context.getString(R.string.widget_login_button),
+                    loginAction = openAuth
+                )
+            } else when {
+                size.height >= SIZE_LARGE_4X4.height && size.width >= SIZE_LARGE_4X4.width -> {
+                    LargeNowPlayingWidgetContent(
+                        context = context,
+                        state = state,
+                        artworkBitmap = artworkBitmap,
+                        statusText = statusText,
+                        titleText = titleText,
+                        artistText = artistText,
+                        upcomingSongs = upcomingSongs,
+                        openPlayer = openPlayer,
+                        favoriteAction = favoriteAction,
+                        prevAction = prevAction,
+                        playPauseAction = playPauseAction,
+                        nextAction = nextAction
+                    )
+                }
+
+                size.width < SIZE_MEDIUM_4X2.width -> {
+                    CompactNowPlayingWidgetContent(
+                        context = context,
+                        state = state,
+                        artworkBitmap = artworkBitmap,
+                        titleText = titleText,
+                        artistText = artistText,
+                        openPlayer = openPlayer,
+                        favoriteAction = favoriteAction,
+                        prevAction = prevAction,
+                        playPauseAction = playPauseAction,
+                        nextAction = nextAction
+                    )
+                }
+
+                else -> {
+                    MediumNowPlayingWidgetContent(
+                        context = context,
+                        state = state,
+                        artworkBitmap = artworkBitmap,
+                        statusText = statusText,
+                        titleText = titleText,
+                        artistText = artistText,
+                        openPlayer = openPlayer,
+                        favoriteAction = favoriteAction,
+                        prevAction = prevAction,
+                        playPauseAction = playPauseAction,
+                        nextAction = nextAction
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactNowPlayingWidgetContent(
+    context: Context,
+    state: WidgetPlaybackState,
+    artworkBitmap: Bitmap?,
+    titleText: String,
+    artistText: String,
+    openPlayer: Action,
+    favoriteAction: Action,
+    prevAction: Action,
+    playPauseAction: Action,
+    nextAction: Action
+) {
+    val song = state.song
+    GlanceColumn(
+        modifier = GlanceModifier
+            .glanceFillMaxSize()
+            .glanceBackground(ImageProvider(R.drawable.widget_bg))
+            .cornerRadius(18.dp)
+            .glancePadding(10.dp),
+        verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+    ) {
+        GlanceRow(
+            modifier = GlanceModifier.glanceFillMaxWidth(),
+            verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+        ) {
+            WidgetArtworkBox(
+                artworkBitmap = artworkBitmap,
+                contentDescription = context.getString(R.string.widget_artwork_desc),
+                sizeDp = 42,
+                onClick = openPlayer
+            )
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+            GlanceColumn(
                 modifier = GlanceModifier
-                    .glanceFillMaxSize()
-                    .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                    .cornerRadius(18.dp)
-                    .glancePadding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+                    .defaultWeight()
+                    .clickable(openPlayer)
             ) {
-                GlanceBox(
-                    modifier = GlanceModifier
-                        .glanceSize(52.dp)
-                        .glanceBackground(ImageProvider(R.drawable.widget_art_bg))
-                        .cornerRadius(12.dp)
-                        .clickable(openAppAction),
-                    contentAlignment = GlanceAlignment.Center
-                ) {
-                    GlanceImage(
-                        provider = if (artworkBitmap != null) {
-                            ImageProvider(artworkBitmap)
-                        } else {
-                            ImageProvider(R.drawable.logo)
-                        },
-                        contentDescription = context.getString(R.string.widget_artwork_desc),
-                        contentScale = GlanceContentScale.Crop,
-                        modifier = GlanceModifier
-                            .glanceFillMaxSize()
-                            .cornerRadius(12.dp)
-                    )
-                }
+                GlanceText(
+                    text = titleText,
+                    style = GlanceTextStyle(
+                        color = WidgetColors.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = GlanceFontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+                GlanceText(
+                    text = artistText,
+                    style = GlanceTextStyle(
+                        color = WidgetColors.textMuted,
+                        fontSize = 11.sp
+                    ),
+                    maxLines = 1
+                )
+            }
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(4.dp))
+            WidgetIconButton(
+                iconRes = if (state.isFavorite) {
+                    R.drawable.ic_widget_heart_filled
+                } else {
+                    R.drawable.ic_widget_heart_outline
+                },
+                bgRes = R.drawable.widget_control_bg,
+                contentDescription = context.getString(R.string.widget_favorite_desc),
+                buttonSize = 28.dp,
+                iconPadding = 6.dp,
+                action = favoriteAction
+            )
+        }
 
-                GlanceSpacer(modifier = GlanceModifier.glanceWidth(12.dp))
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
 
-                GlanceColumn(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .clickable(openAppAction)
-                ) {
-                    GlanceText(
-                        text = statusText,
-                        style = GlanceTextStyle(
-                            color = ColorProvider(GrandSoniqAccent),
-                            fontSize = 11.sp,
-                            fontWeight = GlanceFontWeight.Bold
-                        ),
-                        maxLines = 1
-                    )
-                    GlanceText(
-                        text = titleText,
-                        style = GlanceTextStyle(
-                            color = ColorProvider(GrandSoniqTextPrimary),
-                            fontSize = 15.sp,
-                            fontWeight = GlanceFontWeight.Bold
-                        ),
-                        maxLines = 1
-                    )
-                    GlanceText(
-                        text = artistText,
-                        style = GlanceTextStyle(
-                            color = ColorProvider(GrandSoniqTextMuted),
-                            fontSize = 12.sp
-                        ),
-                        maxLines = 1
-                    )
-                }
+        GlanceRow(
+            modifier = GlanceModifier.glanceFillMaxWidth(),
+            horizontalAlignment = GlanceAlignment.Horizontal.CenterHorizontally,
+            verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+        ) {
+            WidgetIconButton(
+                iconRes = R.drawable.ic_widget_prev,
+                bgRes = R.drawable.widget_control_bg,
+                contentDescription = context.getString(R.string.widget_prev_desc),
+                buttonSize = 32.dp,
+                iconPadding = 7.dp,
+                action = prevAction
+            )
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+            WidgetIconButton(
+                iconRes = if (song != null && state.isPlaying) {
+                    R.drawable.ic_widget_pause
+                } else {
+                    R.drawable.ic_widget_play
+                },
+                bgRes = R.drawable.widget_play_btn_bg,
+                contentDescription = context.getString(R.string.widget_play_pause_desc),
+                buttonSize = 36.dp,
+                iconPadding = 8.dp,
+                action = playPauseAction
+            )
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+            WidgetIconButton(
+                iconRes = R.drawable.ic_widget_next,
+                bgRes = R.drawable.widget_control_bg,
+                contentDescription = context.getString(R.string.widget_next_desc),
+                buttonSize = 32.dp,
+                iconPadding = 7.dp,
+                action = nextAction
+            )
+        }
+    }
+}
 
-                GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+@Composable
+private fun MediumNowPlayingWidgetContent(
+    context: Context,
+    state: WidgetPlaybackState,
+    artworkBitmap: Bitmap?,
+    statusText: String,
+    titleText: String,
+    artistText: String,
+    openPlayer: Action,
+    favoriteAction: Action,
+    prevAction: Action,
+    playPauseAction: Action,
+    nextAction: Action
+) {
+    val song = state.song
+    GlanceRow(
+        modifier = GlanceModifier
+            .glanceFillMaxSize()
+            .glanceBackground(ImageProvider(R.drawable.widget_bg))
+            .cornerRadius(18.dp)
+            .glancePadding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+    ) {
+        WidgetArtworkBox(
+            artworkBitmap = artworkBitmap,
+            contentDescription = context.getString(R.string.widget_artwork_desc),
+            sizeDp = 50,
+            onClick = openPlayer
+        )
 
+        GlanceSpacer(modifier = GlanceModifier.glanceWidth(10.dp))
+
+        GlanceColumn(
+            modifier = GlanceModifier
+                .defaultWeight()
+                .clickable(openPlayer)
+        ) {
+            GlanceText(
+                text = statusText,
+                style = GlanceTextStyle(
+                    color = WidgetColors.accent,
+                    fontSize = 10.sp,
+                    fontWeight = GlanceFontWeight.Bold
+                ),
+                maxLines = 1
+            )
+            GlanceText(
+                text = titleText,
+                style = GlanceTextStyle(
+                    color = WidgetColors.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = GlanceFontWeight.Bold
+                ),
+                maxLines = 1
+            )
+            GlanceText(
+                text = artistText,
+                style = GlanceTextStyle(
+                    color = WidgetColors.textMuted,
+                    fontSize = 12.sp
+                ),
+                maxLines = 1
+            )
+        }
+
+        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+
+        WidgetIconButton(
+            iconRes = if (state.isFavorite) {
+                R.drawable.ic_widget_heart_filled
+            } else {
+                R.drawable.ic_widget_heart_outline
+            },
+            bgRes = R.drawable.widget_control_bg,
+            contentDescription = context.getString(R.string.widget_favorite_desc),
+            buttonSize = 32.dp,
+            iconPadding = 7.dp,
+            action = favoriteAction
+        )
+
+        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+
+        WidgetIconButton(
+            iconRes = R.drawable.ic_widget_prev,
+            bgRes = R.drawable.widget_control_bg,
+            contentDescription = context.getString(R.string.widget_prev_desc),
+            buttonSize = 32.dp,
+            iconPadding = 7.dp,
+            action = prevAction
+        )
+
+        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+
+        WidgetIconButton(
+            iconRes = if (song != null && state.isPlaying) {
+                R.drawable.ic_widget_pause
+            } else {
+                R.drawable.ic_widget_play
+            },
+            bgRes = R.drawable.widget_play_btn_bg,
+            contentDescription = context.getString(R.string.widget_play_pause_desc),
+            buttonSize = 38.dp,
+            iconPadding = 8.dp,
+            action = playPauseAction
+        )
+
+        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+
+        WidgetIconButton(
+            iconRes = R.drawable.ic_widget_next,
+            bgRes = R.drawable.widget_control_bg,
+            contentDescription = context.getString(R.string.widget_next_desc),
+            buttonSize = 32.dp,
+            iconPadding = 7.dp,
+            action = nextAction
+        )
+    }
+}
+
+@Composable
+private fun LargeNowPlayingWidgetContent(
+    context: Context,
+    state: WidgetPlaybackState,
+    artworkBitmap: Bitmap?,
+    statusText: String,
+    titleText: String,
+    artistText: String,
+    upcomingSongs: List<Pair<Int, Song>>,
+    openPlayer: Action,
+    favoriteAction: Action,
+    prevAction: Action,
+    playPauseAction: Action,
+    nextAction: Action
+) {
+    val song = state.song
+    val durationMs = state.durationMs
+    val progress = if (durationMs > 0L) {
+        (state.currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        state.progress.coerceIn(0f, 1f)
+    }
+
+    GlanceColumn(
+        modifier = GlanceModifier
+            .glanceFillMaxSize()
+            .glanceBackground(ImageProvider(R.drawable.widget_bg))
+            .cornerRadius(18.dp)
+            .glancePadding(12.dp)
+    ) {
+        GlanceRow(
+            modifier = GlanceModifier.glanceFillMaxWidth(),
+            verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+        ) {
+            WidgetArtworkBox(
+                artworkBitmap = artworkBitmap,
+                contentDescription = context.getString(R.string.widget_artwork_desc),
+                sizeDp = 52,
+                onClick = openPlayer
+            )
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(10.dp))
+            GlanceColumn(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .clickable(openPlayer)
+            ) {
+                GlanceText(
+                    text = statusText,
+                    style = GlanceTextStyle(
+                        color = WidgetColors.accent,
+                        fontSize = 10.sp,
+                        fontWeight = GlanceFontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+                GlanceText(
+                    text = titleText,
+                    style = GlanceTextStyle(
+                        color = WidgetColors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = GlanceFontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+                GlanceText(
+                    text = artistText,
+                    style = GlanceTextStyle(
+                        color = WidgetColors.textMuted,
+                        fontSize = 12.sp
+                    ),
+                    maxLines = 1
+                )
+            }
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+            WidgetIconButton(
+                iconRes = if (state.isFavorite) {
+                    R.drawable.ic_widget_heart_filled
+                } else {
+                    R.drawable.ic_widget_heart_outline
+                },
+                bgRes = R.drawable.widget_control_bg,
+                contentDescription = context.getString(R.string.widget_favorite_desc),
+                buttonSize = 34.dp,
+                iconPadding = 8.dp,
+                action = favoriteAction
+            )
+        }
+
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+
+        LinearProgressIndicator(
+            progress = progress,
+            modifier = GlanceModifier
+                .glanceFillMaxWidth()
+                .glanceHeight(4.dp)
+                .cornerRadius(2.dp),
+            color = WidgetColors.accent,
+            backgroundColor = WidgetColors.divider
+        )
+
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+
+        GlanceRow(
+            modifier = GlanceModifier.glanceFillMaxWidth(),
+            verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+        ) {
+            GlanceText(
+                text = DateTimeUtils.formatTrackDuration(state.currentPositionMs),
+                style = GlanceTextStyle(
+                    color = WidgetColors.textMuted,
+                    fontSize = 10.sp
+                )
+            )
+            GlanceSpacer(modifier = GlanceModifier.defaultWeight())
+            GlanceRow(verticalAlignment = GlanceAlignment.Vertical.CenterVertically) {
                 WidgetIconButton(
                     iconRes = R.drawable.ic_widget_prev,
                     bgRes = R.drawable.widget_control_bg,
                     contentDescription = context.getString(R.string.widget_prev_desc),
-                    buttonSize = 36.dp,
-                    iconPadding = 8.dp,
+                    buttonSize = 32.dp,
+                    iconPadding = 7.dp,
                     action = prevAction
                 )
-
                 GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
-
                 WidgetIconButton(
                     iconRes = if (song != null && state.isPlaying) {
                         R.drawable.ic_widget_pause
@@ -232,68 +616,142 @@ private class MusicGlanceWidget : GlanceAppWidget() {
                     },
                     bgRes = R.drawable.widget_play_btn_bg,
                     contentDescription = context.getString(R.string.widget_play_pause_desc),
-                    buttonSize = 42.dp,
-                    iconPadding = 9.dp,
+                    buttonSize = 38.dp,
+                    iconPadding = 8.dp,
                     action = playPauseAction
                 )
-
                 GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
-
                 WidgetIconButton(
                     iconRes = R.drawable.ic_widget_next,
                     bgRes = R.drawable.widget_control_bg,
                     contentDescription = context.getString(R.string.widget_next_desc),
-                    buttonSize = 36.dp,
-                    iconPadding = 8.dp,
+                    buttonSize = 32.dp,
+                    iconPadding = 7.dp,
                     action = nextAction
                 )
             }
+            GlanceSpacer(modifier = GlanceModifier.defaultWeight())
+            GlanceText(
+                text = DateTimeUtils.formatTrackDuration(durationMs),
+                style = GlanceTextStyle(
+                    color = WidgetColors.textMuted,
+                    fontSize = 10.sp
+                )
+            )
+        }
+
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+
+        GlanceText(
+            text = context.getString(R.string.widget_up_next),
+            style = GlanceTextStyle(
+                color = WidgetColors.accent,
+                fontSize = 11.sp,
+                fontWeight = GlanceFontWeight.Bold
+            ),
+            maxLines = 1
+        )
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+
+        if (upcomingSongs.isEmpty()) {
+            GlanceBox(
+                modifier = GlanceModifier
+                    .glanceFillMaxWidth()
+                    .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+                    .cornerRadius(10.dp)
+                    .glancePadding(horizontal = 10.dp, vertical = 8.dp)
+                    .clickable(openPlayer)
+            ) {
+                GlanceText(
+                    text = context.getString(R.string.widget_up_next_empty),
+                    style = GlanceTextStyle(
+                        color = WidgetColors.textMuted,
+                        fontSize = 11.sp
+                    ),
+                    maxLines = 1
+                )
+            }
+        } else {
+            upcomingSongs.forEachIndexed { idx, (queueIndex, upcomingSong) ->
+                if (idx > 0) {
+                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+                }
+                val playQueueItemAction = playbackServiceAction(
+                    context = context,
+                    action = PlaybackService.ACTION_WIDGET_PLAY_QUEUE_INDEX,
+                    uriSuffix = "queue_$queueIndex"
+                ) {
+                    putExtra(PlaybackService.EXTRA_QUEUE_INDEX, queueIndex)
+                }
+                GlanceRow(
+                    modifier = GlanceModifier
+                        .glanceFillMaxWidth()
+                        .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+                        .cornerRadius(10.dp)
+                        .glancePadding(horizontal = 10.dp, vertical = 6.dp)
+                        .clickable(playQueueItemAction),
+                    verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+                ) {
+                    GlanceText(
+                        text = "${idx + 1}.",
+                        style = GlanceTextStyle(
+                            color = WidgetColors.accent,
+                            fontSize = 11.sp,
+                            fontWeight = GlanceFontWeight.Bold
+                        )
+                    )
+                    GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                    GlanceText(
+                        text = upcomingSong.title.ifBlank { context.getString(R.string.app_name) },
+                        style = GlanceTextStyle(
+                            color = WidgetColors.textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = GlanceFontWeight.Medium
+                        ),
+                        maxLines = 1,
+                        modifier = GlanceModifier.defaultWeight()
+                    )
+                    GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                    GlanceText(
+                        text = upcomingSong.artistName,
+                        style = GlanceTextStyle(
+                            color = WidgetColors.textMuted,
+                            fontSize = 11.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
-
-    private fun serviceAction(context: Context, action: String): Action =
-        actionStartService(
-            intent = Intent(context, PlaybackService::class.java).apply {
-                this.action = action
-            },
-            isForegroundService = true
-        )
-
-    private suspend fun loadRoundedBitmap(context: Context, url: String): Bitmap? = runCatching {
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .size(160)
-            .transformations(RoundedCornersTransformation(24f))
-            .allowHardware(false)
-            .build()
-        val result = context.imageLoader.execute(request) as? SuccessResult
-        (result?.drawable as? BitmapDrawable)?.bitmap?.takeUnless { it.isRecycled }
-    }.getOrNull()
 }
 
 @Composable
-private fun WidgetIconButton(
-    iconRes: Int,
-    bgRes: Int,
+private fun WidgetArtworkBox(
+    artworkBitmap: Bitmap?,
     contentDescription: String,
-    buttonSize: androidx.compose.ui.unit.Dp,
-    iconPadding: androidx.compose.ui.unit.Dp,
-    action: Action
+    sizeDp: Int,
+    onClick: Action
 ) {
     GlanceBox(
         modifier = GlanceModifier
-            .glanceSize(buttonSize)
-            .glanceBackground(ImageProvider(bgRes))
-            .cornerRadius(buttonSize / 2)
-            .clickable(action)
-            .glancePadding(iconPadding),
+            .glanceSize(sizeDp.dp)
+            .glanceBackground(ImageProvider(R.drawable.widget_art_bg))
+            .cornerRadius(12.dp)
+            .clickable(onClick),
         contentAlignment = GlanceAlignment.Center
     ) {
         GlanceImage(
-            provider = ImageProvider(iconRes),
+            provider = if (artworkBitmap != null) {
+                ImageProvider(artworkBitmap)
+            } else {
+                ImageProvider(R.drawable.logo)
+            },
             contentDescription = contentDescription,
-            contentScale = GlanceContentScale.Fit,
-            modifier = GlanceModifier.glanceFillMaxSize()
+            contentScale = GlanceContentScale.Crop,
+            modifier = GlanceModifier
+                .glanceFillMaxSize()
+                .cornerRadius(12.dp)
         )
     }
 }
@@ -315,11 +773,11 @@ private fun MusicAppWidgetPreview() {
                     .border(1.dp, GrandSoniqDivider, RoundedCornerShape(18.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(GrandSoniqArtworkBg),
                     contentAlignment = Alignment.Center
@@ -328,20 +786,20 @@ private fun MusicAppWidgetPreview() {
                         imageVector = Icons.Rounded.MusicNote,
                         contentDescription = null,
                         tint = GrandSoniqAccent,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Đang phát",
                         color = GrandSoniqAccent,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "Sau cơn mưa",
                         color = GrandSoniqTextPrimary,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -356,7 +814,21 @@ private fun MusicAppWidgetPreview() {
                 }
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(GrandSoniqElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = GrandSoniqAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(GrandSoniqElevated),
                     contentAlignment = Alignment.Center
@@ -365,12 +837,12 @@ private fun MusicAppWidgetPreview() {
                         imageVector = Icons.Filled.SkipPrevious,
                         contentDescription = null,
                         tint = GrandSoniqTextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(GrandSoniqAccent),
                     contentAlignment = Alignment.Center
@@ -379,12 +851,12 @@ private fun MusicAppWidgetPreview() {
                         imageVector = Icons.Filled.Pause,
                         contentDescription = null,
                         tint = GrandSoniqOnAccent,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(GrandSoniqElevated),
                     contentAlignment = Alignment.Center
@@ -393,7 +865,7 @@ private fun MusicAppWidgetPreview() {
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = null,
                         tint = GrandSoniqTextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

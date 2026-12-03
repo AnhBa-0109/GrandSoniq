@@ -21,9 +21,16 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackService
+import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 import ntu.ntth.grandsoniq.navigation.GrandSoniqNavHost
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import javax.inject.Inject
+
+internal data class WidgetNavigationRequest(
+    val seq: Long,
+    val destination: String,
+    val noticeMessage: String? = null
+)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -32,6 +39,8 @@ class MainActivity : ComponentActivity() {
     lateinit var playbackController: PlaybackController
 
     private var openPlayerTrigger by mutableIntStateOf(0)
+    private var widgetNavigationRequest by mutableStateOf<WidgetNavigationRequest?>(null)
+    private var widgetRequestSeq = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +53,7 @@ class MainActivity : ComponentActivity() {
         val discover by lazy { ViewModelProvider(this)[DiscoverViewModel::class.java] }
         setContent {
             var showSplash by rememberSaveable {
-                mutableStateOf(savedInstanceState == null && openPlayerTrigger == 0)
+                mutableStateOf(savedInstanceState == null && openPlayerTrigger == 0 && widgetNavigationRequest == null)
             }
             GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -52,7 +61,8 @@ class MainActivity : ComponentActivity() {
                         home = home,
                         discover = { discover },
                         playbackController = playbackController,
-                        openPlayerTrigger = openPlayerTrigger
+                        openPlayerTrigger = openPlayerTrigger,
+                        widgetNavigationRequest = widgetNavigationRequest
                     )
                     GrandSoniqSplashOverlay(
                         visible = showSplash,
@@ -70,9 +80,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val widgetDest = intent?.getStringExtra(PlaybackService.EXTRA_WIDGET_DESTINATION)
+        val widgetNotice = intent?.getStringExtra(PlaybackService.EXTRA_WIDGET_NOTICE)
+        if (!widgetDest.isNullOrBlank()) {
+            intent.removeExtra(PlaybackService.EXTRA_WIDGET_DESTINATION)
+            intent.removeExtra(PlaybackService.EXTRA_WIDGET_NOTICE)
+            intent.removeExtra(PlaybackService.EXTRA_OPEN_PLAYER)
+            widgetRequestSeq += 1L
+            widgetNavigationRequest = WidgetNavigationRequest(
+                seq = widgetRequestSeq,
+                destination = widgetDest,
+                noticeMessage = widgetNotice
+            )
+            return
+        }
         if (intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
             intent.removeExtra(PlaybackService.EXTRA_OPEN_PLAYER)
-            openPlayerTrigger += 1
+            if (widgetNavigationRequest == null) {
+                widgetRequestSeq += 1L
+                widgetNavigationRequest = WidgetNavigationRequest(
+                    seq = widgetRequestSeq,
+                    destination = WidgetDeepLinks.DEST_PLAYER
+                )
+            } else {
+                openPlayerTrigger += 1
+            }
         }
     }
 }
