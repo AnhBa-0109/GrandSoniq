@@ -40,7 +40,7 @@ class PlayerViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val sleepTimerManager: SleepTimerManager,
     private val offlineRepository: OfflineRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 

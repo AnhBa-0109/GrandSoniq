@@ -103,7 +103,7 @@ internal fun HomeScreen(
     onPlaylistClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
-    resetTrigger: Int = 0
+    resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     onOfflineSongBlocked: ((Song) -> Unit)? = null
 ) {
