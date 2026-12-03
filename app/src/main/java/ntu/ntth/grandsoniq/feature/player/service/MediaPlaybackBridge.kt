@@ -148,6 +148,7 @@ class Media3PlaybackBridge @Inject constructor(
 
     override fun stop() {
         stopPositionPolling()
+        pendingAction = null
         mediaController?.let { controller ->
             mainScope.launch {
                 controller.stop()

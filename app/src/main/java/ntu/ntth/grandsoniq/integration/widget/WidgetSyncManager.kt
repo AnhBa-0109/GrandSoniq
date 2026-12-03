@@ -25,10 +25,6 @@ import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Quan sát [PlaybackController.snapshot], trạng thái đăng nhập, cài đặt riêng tư và thư viện
- * để đồng bộ cache dùng chung và cập nhật toàn bộ App Widget màn hình chính.
- */
 @Singleton
 class WidgetSyncManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -150,7 +146,18 @@ class WidgetSyncManager @Inject constructor(
                             nextLyricLine = nextLyric
                         )
                     } else {
-                        widgetPlaybackCache.updateFavorite(false)
+                        widgetPlaybackCache.save(
+                            song = null,
+                            queue = emptyList(),
+                            isPlaying = false,
+                            currentIndex = -1,
+                            isFavorite = false,
+                            currentPositionMs = 0L,
+                            durationMs = 0L,
+                            progress = 0f,
+                            currentLyricLine = "",
+                            nextLyricLine = ""
+                        )
                     }
 
                     val currentKey = RenderKey(
@@ -196,6 +203,7 @@ class WidgetSyncManager @Inject constructor(
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent?) {
+                WidgetPlaybackCache.notifyLockStateChanged()
                 FriendsListeningAppWidget.updateAllWidgets(ctx)
             }
         }

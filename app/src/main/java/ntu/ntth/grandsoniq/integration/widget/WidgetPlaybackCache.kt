@@ -3,6 +3,11 @@ package ntu.ntth.grandsoniq.integration.widget
 import android.content.Context
 import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Song
 import org.json.JSONArray
@@ -74,12 +79,21 @@ class WidgetPlaybackCache @Inject constructor(
                 putString(KEY_QUEUE, queue.take(30).toJsonArray().toString())
             }
         }
+        publishSnapshot()
+    }
+
+    fun setPlaying(isPlaying: Boolean) {
+        prefs.edit {
+            putBoolean(KEY_IS_PLAYING, isPlaying)
+        }
+        publishSnapshot()
     }
 
     fun updateFavorite(isFavorite: Boolean) {
         prefs.edit {
             putBoolean(KEY_IS_FAVORITE, isFavorite)
         }
+        publishSnapshot()
     }
 
     fun saveAccountAndPrivacy(
@@ -98,6 +112,7 @@ class WidgetPlaybackCache @Inject constructor(
                 putBoolean(KEY_IS_FAVORITE, false)
             }
         }
+        publishSnapshot()
     }
 
     fun saveQuickAccess(
@@ -120,6 +135,11 @@ class WidgetPlaybackCache @Inject constructor(
             }
             putString(KEY_LIBRARY_PLAYLISTS, playlistArray.toString())
         }
+        publishSnapshot()
+    }
+
+    private fun publishSnapshot() {
+        liveState.value = read()
     }
 
     fun read(): WidgetPlaybackState {
@@ -270,5 +290,25 @@ class WidgetPlaybackCache @Inject constructor(
         private const val KEY_FAVORITE_SONGS = "favorite_songs"
         private const val KEY_RECENT_SONGS = "recent_songs"
         private const val KEY_LIBRARY_PLAYLISTS = "library_playlists"
+
+        private val liveStateLock = Any()
+        private val liveState = MutableStateFlow<WidgetPlaybackState?>(null)
+        private val lockStateTick = MutableStateFlow(0L)
+
+        fun observe(context: Context): Flow<WidgetPlaybackState> {
+            val cache = WidgetPlaybackCache(context.applicationContext)
+            synchronized(liveStateLock) {
+                if (liveState.value == null) {
+                    liveState.value = cache.read()
+                }
+            }
+            return liveState.filterNotNull()
+        }
+
+        fun observeLockTick(): StateFlow<Long> = lockStateTick.asStateFlow()
+
+        fun notifyLockStateChanged() {
+            lockStateTick.value += 1L
+        }
     }
 }

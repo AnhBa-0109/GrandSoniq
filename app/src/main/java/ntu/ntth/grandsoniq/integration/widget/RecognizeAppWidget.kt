@@ -1,6 +1,8 @@
 package ntu.ntth.grandsoniq.integration.widget
 
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +70,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_1X1, SIZE_2X1))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetPlaybackCache(context).read()
+        val initialState = WidgetPlaybackCache(context).read()
         val openRecognize = openAppAction(
             context = context,
             destination = WidgetDeepLinks.DEST_DISCOVER,
@@ -78,6 +80,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
         val openAuth = openAuthAction(context, uriSuffix = "recognize_auth")
 
         provideContent {
+            val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
             val size = LocalSize.current
             val isWide = size.width >= SIZE_2X1.width
             val primaryAction = if (state.isLoggedIn) openRecognize else openAuth

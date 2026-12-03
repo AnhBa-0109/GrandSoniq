@@ -1,6 +1,8 @@
 package ntu.ntth.grandsoniq.integration.widget
 
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -54,8 +56,7 @@ class LyricsAppWidget : GlanceAppWidgetReceiver() {
 private class LyricsGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetPlaybackCache(context).read()
-        val song = state.song
+        val initialState = WidgetPlaybackCache(context).read()
         val openLyrics = openAppAction(
             context = context,
             destination = WidgetDeepLinks.DEST_LYRICS,
@@ -63,23 +64,25 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
         )
         val openAuth = openAuthAction(context, uriSuffix = "lyrics_auth")
 
-        val headerText = if (song != null) {
-            "${song.title} · ${song.artistName}"
-        } else {
-            context.getString(R.string.widget_lyrics_title)
-        }
-        val currentLine = when {
-            song == null -> context.getString(R.string.widget_lyrics_idle_line)
-            state.currentLyricLine.isNotBlank() -> state.currentLyricLine
-            else -> context.getString(R.string.widget_lyrics_missing)
-        }
-        val nextLine = when {
-            song == null -> context.getString(R.string.widget_lyrics_tap_hint)
-            state.nextLyricLine.isNotBlank() -> state.nextLyricLine
-            else -> context.getString(R.string.widget_lyrics_tap_hint)
-        }
-
         provideContent {
+            val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            val song = state.song
+
+            val headerText = if (song != null) {
+                "${song.title} · ${song.artistName}"
+            } else {
+                context.getString(R.string.widget_lyrics_title)
+            }
+            val currentLine = when {
+                song == null -> context.getString(R.string.widget_lyrics_idle_line)
+                state.currentLyricLine.isNotBlank() -> state.currentLyricLine
+                else -> context.getString(R.string.widget_lyrics_missing)
+            }
+            val nextLine = when {
+                song == null -> context.getString(R.string.widget_lyrics_tap_hint)
+                state.nextLyricLine.isNotBlank() -> state.nextLyricLine
+                else -> context.getString(R.string.widget_lyrics_tap_hint)
+            }
             if (!state.isLoggedIn && song == null) {
                 WidgetSignInCard(
                     title = context.getString(R.string.widget_lyrics_badge),

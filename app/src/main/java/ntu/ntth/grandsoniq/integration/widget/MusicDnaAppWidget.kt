@@ -2,6 +2,8 @@ package ntu.ntth.grandsoniq.integration.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +68,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_2X2, SIZE_4X2))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetPlaybackCache(context).read()
+        val initialState = WidgetPlaybackCache(context).read()
         val openAuth = openAuthAction(context, uriSuffix = "dna_auth")
         val openDnaAction = openAppAction(
             context = context,
@@ -82,6 +84,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
         )
 
         provideContent {
+            val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
             val size = LocalSize.current
             val isWide = size.width >= SIZE_4X2.width
 

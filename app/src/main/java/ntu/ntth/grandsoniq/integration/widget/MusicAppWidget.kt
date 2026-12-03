@@ -22,6 +22,12 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,61 +122,76 @@ private class MusicGlanceWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetPlaybackCache(context).read()
-        val song = state.song
-        val artworkBitmap = song?.coverUrl
-            ?.takeIf { it.isNotBlank() }
+        val initialState = WidgetPlaybackCache(context).read()
+        val initialCoverUrl = initialState.song?.coverUrl.orEmpty()
+        val initialBitmap = initialCoverUrl
+            .takeIf { it.isNotBlank() }
             ?.let { loadRoundedWidgetBitmap(context, it) }
 
         val openPlayer = openAppAction(context, WidgetDeepLinks.DEST_PLAYER, uriSuffix = "now_playing")
         val openAuth = openAuthAction(context, uriSuffix = "now_playing_auth")
 
-        val statusText = when {
-            song == null -> context.getString(R.string.widget_status_idle)
-            state.isPlaying -> context.getString(R.string.widget_status_playing)
-            else -> context.getString(R.string.widget_status_paused)
-        }
-        val titleText = song?.title?.ifBlank { context.getString(R.string.app_name) }
-            ?: context.getString(R.string.app_name)
-        val artistText = song?.artistName?.ifBlank { context.getString(R.string.widget_subtitle_idle) }
-            ?: context.getString(R.string.widget_subtitle_idle)
-
-        val prevAction: Action = if (song != null) {
-            playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PREV, "prev")
-        } else {
-            openPlayer
-        }
-        val playPauseAction: Action = if (song != null) {
-            playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, "play_pause")
-        } else {
-            openPlayer
-        }
-        val nextAction: Action = if (song != null) {
-            playbackServiceAction(context, PlaybackService.ACTION_WIDGET_NEXT, "next")
-        } else {
-            openPlayer
-        }
-        val favoriteAction: Action = if (song != null) {
-            playbackServiceAction(
-                context,
-                PlaybackService.ACTION_WIDGET_TOGGLE_FAVORITE,
-                "fav_${song.id}"
-            )
-        } else {
-            openPlayer
-        }
-
-        val upcomingSongs = if (state.currentIndex >= 0 && state.currentIndex + 1 < state.queue.size) {
-            state.queue.subList(state.currentIndex + 1, state.queue.size)
-                .take(3)
-                .mapIndexed { offset, upcoming ->
-                    (state.currentIndex + 1 + offset) to upcoming
-                }
-        } else {
-            emptyList()
-        }
-
         provideContent {
+            val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            val song = state.song
+
+            var artworkBitmap by remember { mutableStateOf(initialBitmap) }
+            var loadedCoverUrl by remember { mutableStateOf(initialCoverUrl) }
+            LaunchedEffect(song?.coverUrl) {
+                val targetUrl = song?.coverUrl.orEmpty()
+                if (targetUrl != loadedCoverUrl) {
+                    loadedCoverUrl = targetUrl
+                    artworkBitmap = targetUrl
+                        .takeIf { it.isNotBlank() }
+                        ?.let { loadRoundedWidgetBitmap(context, it) }
+                }
+            }
+
+            val statusText = when {
+                song == null -> context.getString(R.string.widget_status_idle)
+                state.isPlaying -> context.getString(R.string.widget_status_playing)
+                else -> context.getString(R.string.widget_status_paused)
+            }
+            val titleText = song?.title?.ifBlank { context.getString(R.string.app_name) }
+                ?: context.getString(R.string.app_name)
+            val artistText = song?.artistName?.ifBlank { context.getString(R.string.widget_subtitle_idle) }
+                ?: context.getString(R.string.widget_subtitle_idle)
+
+            val prevAction: Action = if (song != null) {
+                playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PREV, "prev")
+            } else {
+                openPlayer
+            }
+            val playPauseAction: Action = if (song != null) {
+                playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, "play_pause")
+            } else {
+                openPlayer
+            }
+            val nextAction: Action = if (song != null) {
+                playbackServiceAction(context, PlaybackService.ACTION_WIDGET_NEXT, "next")
+            } else {
+                openPlayer
+            }
+            val favoriteAction: Action = if (song != null) {
+                playbackServiceAction(
+                    context,
+                    PlaybackService.ACTION_WIDGET_TOGGLE_FAVORITE,
+                    "fav_${song.id}"
+                )
+            } else {
+                openPlayer
+            }
+
+            val upcomingSongs = if (state.currentIndex >= 0 && state.currentIndex + 1 < state.queue.size) {
+                state.queue.subList(state.currentIndex + 1, state.queue.size)
+                    .take(3)
+                    .mapIndexed { offset, upcoming ->
+                        (state.currentIndex + 1 + offset) to upcoming
+                    }
+            } else {
+                emptyList()
+            }
+
             val size = LocalSize.current
             if (!state.isLoggedIn && song == null) {
                 WidgetSignInCard(

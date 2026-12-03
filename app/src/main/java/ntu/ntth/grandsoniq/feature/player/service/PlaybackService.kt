@@ -93,6 +93,22 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun pause() {
+                super.pause()
+                if (playbackController.snapshot.value.isPlaying) {
+                    playbackController.pause()
+                }
+            }
+
+            override fun stop() {
+                super.stop()
+                if (playbackController.snapshot.value.isPlaying) {
+                    playbackController.pause()
+                }
+                widgetPlaybackCache.setPlaying(false)
+                MusicAppWidget.updateAllWidgets(applicationContext)
+            }
+
             override fun seekToNext() {
                 playbackController.skipNext()
             }
@@ -202,11 +218,13 @@ class PlaybackService : MediaSessionService() {
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0 ||
             player.playbackState == Player.STATE_ENDED
         ) {
+            markPlaybackStoppedForWidget()
             stopSelf()
         }
     }
 
     override fun onDestroy() {
+        markPlaybackStoppedForWidget()
         serviceScope.cancel()
         mediaSession?.run {
             player.release()
@@ -214,6 +232,16 @@ class PlaybackService : MediaSessionService() {
             mediaSession = null
         }
         super.onDestroy()
+    }
+
+    private fun markPlaybackStoppedForWidget() {
+        if (playbackController.snapshot.value.isPlaying) {
+            playbackController.pause()
+        }
+        if (widgetPlaybackCache.read().isPlaying) {
+            widgetPlaybackCache.setPlaying(false)
+            MusicAppWidget.updateAllWidgets(applicationContext)
+        }
     }
 
     private suspend fun playQuickCollection(kind: String, playlistId: String) {

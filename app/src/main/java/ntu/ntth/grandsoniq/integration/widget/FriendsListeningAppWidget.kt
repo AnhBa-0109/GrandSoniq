@@ -2,6 +2,8 @@ package ntu.ntth.grandsoniq.integration.widget
 
 import android.app.KeyguardManager
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -54,9 +56,7 @@ class FriendsListeningAppWidget : GlanceAppWidgetReceiver() {
 private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetPlaybackCache(context).read()
-        val isDeviceLocked = context.getSystemService(KeyguardManager::class.java)
-            ?.isKeyguardLocked == true
+        val initialState = WidgetPlaybackCache(context).read()
         val friends = SocialRepository().people.take(3)
         val openAuth = openAuthAction(context, uriSuffix = "friends_auth")
         val openFriendsWithNotice = openAppAction(
@@ -72,6 +72,11 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
         )
 
         provideContent {
+            val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            @Suppress("UNUSED_VARIABLE")
+            val lockTick by WidgetPlaybackCache.observeLockTick().collectAsState()
+            val isDeviceLocked = context.getSystemService(KeyguardManager::class.java)
+                ?.isKeyguardLocked == true
             when {
                 !state.isLoggedIn -> {
                     WidgetSignInCard(
