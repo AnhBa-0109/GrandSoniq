@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -97,8 +99,15 @@ internal fun HomeScreen(
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
-    onAvatarClick: (() -> Unit)? = null
+    onAvatarClick: (() -> Unit)? = null,
+    resetTrigger: Int = 0
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(resetTrigger) {
+        if (resetTrigger > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
     val latestSongs = remember(state.songs) { selectLatestSongs(state.songs) }
     val featuredPlaylists = remember(state.playlists) { selectFeaturedPlaylists(state.playlists) }
     val featuredAlbums = remember(state.albums) { selectFeaturedAlbums(state.albums) }
@@ -124,6 +133,7 @@ internal fun HomeScreen(
             }
         )
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
