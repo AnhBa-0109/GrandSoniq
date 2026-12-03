@@ -22,6 +22,9 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -41,7 +44,8 @@ class PlayerViewModel @Inject constructor(
     private val sleepTimerManager: SleepTimerManager,
     private val offlineRepository: OfflineRepository,
     private val settingsRepository: SettingsRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val accessControlManager: AccessControlManager
 ) : ViewModel() {
 
     private data class PlayerAuxState(
@@ -234,6 +238,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setAudioQuality(quality: AudioQuality) {
+        val permission = accessControlManager.checkAudioQuality(quality, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
+            return
+        }
         playbackController.setAudioQuality(quality)
         _events.tryEmit(PlayerUiEvent.ShowMessage("Chất lượng âm thanh: ${quality.label}"))
     }
@@ -249,6 +258,11 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleFavorite(targetSong: Song? = null) {
+        val permission = accessControlManager.check(AppPermission.MANAGE_PERSONAL_LIBRARY, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
+            return
+        }
         val song = targetSong ?: uiState.value.currentSong ?: return
         val currentlyFavorite = song.id in uiState.value.favoriteSongIds
         val optimisticNext = !currentlyFavorite

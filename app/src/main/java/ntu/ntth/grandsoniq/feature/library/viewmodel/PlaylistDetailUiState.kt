@@ -1,6 +1,8 @@
 package ntu.ntth.grandsoniq.feature.library.viewmodel
 
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.PlaylistMember
+import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 
 data class PlaylistDetailUiState(
@@ -11,10 +13,18 @@ data class PlaylistDetailUiState(
     val availableSongsToAdd: List<Song> = emptyList(),
     val favoriteSongIds: Set<String> = emptySet(),
     val downloadedSongIds: Set<String> = emptySet(),
+    val members: List<PlaylistMember> = emptyList(),
+    val currentUserUid: String = "",
+    val currentUserRole: PlaylistRole = PlaylistRole.NONE,
     val isSaved: Boolean = false,
     val isOwner: Boolean = false,
     val canEdit: Boolean = false,
+    val canEditMetadata: Boolean = false,
+    val canManageMembers: Boolean = false,
+    val canDelete: Boolean = false,
+    val isReorderingSongs: Boolean = false,
     val showInviteDialog: Boolean = false,
+    val showMembersSheet: Boolean = false,
     val showEditDialog: Boolean = false,
     val showAddSongsSheet: Boolean = false,
     val isDeleted: Boolean = false,

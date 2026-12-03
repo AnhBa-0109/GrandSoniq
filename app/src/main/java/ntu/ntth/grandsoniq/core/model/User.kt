@@ -1,9 +1,12 @@
 package ntu.ntth.grandsoniq.core.model
 
+import ntu.ntth.grandsoniq.core.auth.AdminRole
+
 /**
  * Tài khoản người dùng (Firestore collection: `users`, Document ID = `uid`).
- * Các trường `Timestamp` lưu dưới dạng epoch milliseconds (`Long`).
- * Dùng `toUserSafe()` trong `core.network.FirestoreMappers` khi đọc từ Firestore để tránh lỗi `Timestamp -> Long`.
+ * Tách biệt gói nghe (`listeningTier`: guest | free | premium) và vai trò quản trị (`adminRoles`: artist | editor | admin).
+ * Các trường nhạy cảm (`listeningTier`, `isPremium`, `premiumUntil`, `adminRoles`, `managedArtistIds`, `accountStatus`)
+ * chỉ được cập nhật từ phía server (Cloud Functions / Admin SDK), client chỉ đọc.
  */
 data class User(
     val uid: String = "",
@@ -17,6 +20,12 @@ data class User(
     val savedAlbumIds: List<String> = emptyList(),
     val isPremium: Boolean = false,
     val premiumUntil: Long? = null,
+    val listeningTier: String = "",
+    val adminRoles: List<AdminRole> = emptyList(),
+    val managedArtistIds: List<String> = emptyList(),
+    val accountStatus: String = "active",
+    val lockReason: String = "",
+    val lockedAt: Long? = null,
     val settings: UserSettings = UserSettings(),
     val createdAt: Long = 0L
 )

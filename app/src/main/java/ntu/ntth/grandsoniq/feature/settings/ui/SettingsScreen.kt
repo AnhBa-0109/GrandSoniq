@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Nightlight
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SignalCellularAlt
@@ -83,6 +84,7 @@ fun SettingsRoute(
     onBack: () -> Unit,
     onOpenOfflineManager: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenPersonalData: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,7 +126,8 @@ fun SettingsRoute(
             onOpenClearCacheDialog = { viewModel.setClearCacheDialogVisible(true) },
             onDismissClearCacheDialog = { viewModel.setClearCacheDialogVisible(false) },
             onConfirmClearCache = viewModel::clearPlaybackCache,
-            onOpenAuth = onOpenAuth
+            onOpenAuth = onOpenAuth,
+            onOpenPersonalData = onOpenPersonalData
         )
 
         SnackbarHost(
@@ -161,7 +164,8 @@ fun SettingsScreen(
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier,
     onTogglePrivateListening: (Boolean) -> Unit = {},
-    onToggleHideFriendsOnLockScreen: (Boolean) -> Unit = {}
+    onToggleHideFriendsOnLockScreen: (Boolean) -> Unit = {},
+    onOpenPersonalData: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -343,6 +347,13 @@ fun SettingsScreen(
                             "Chưa đăng nhập · Nhấn để đăng nhập"
                         },
                         onClick = onOpenAuth
+                    )
+                    SectionDivider()
+                    SettingsActionRow(
+                        icon = Icons.Outlined.ManageAccounts,
+                        title = "Quản lý dữ liệu cá nhân",
+                        subtitle = "Xuất bản sao dữ liệu & yêu cầu xóa tài khoản",
+                        onClick = onOpenPersonalData
                     )
                     SectionDivider()
                     Row(

@@ -4,11 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.model.PlaylistAction
+import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
+import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
@@ -30,6 +35,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(PlaylistDetailUiState())
     val uiState: StateFlow<PlaylistDetailUiState> = _uiState.asStateFlow()
 
+    private var observeJob: Job? = null
+
     init {
         viewModelScope.launch {
             offlineMusic.refresh()
@@ -44,33 +51,63 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun load(id: String = playlistId) {
         if (id.isBlank()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            runCatching { repository.loadPlaylistDetail(id) }
-                .onSuccess { data ->
-                    val uid = repository.currentUid()
-                    val isOwner = data.playlist.ownerId == uid
-                    val canEdit = isOwner || data.playlist.collaboratorIds.contains(uid)
-                    val existingIds = data.songs.map { it.id }.toSet()
+        observeJob?.cancel()
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        observeJob = viewModelScope.launch {
+            repository.observePlaylistDetail(id)
+                .catch { err ->
                     _uiState.update {
                         it.copy(
                             isLoading = false,
+                            errorMessage = err.localizedMessage ?: "Không thể tải playlist"
+                        )
+                    }
+                }
+                .collect { data ->
+                    val uid = repository.currentUid()
+                    val role = PlaylistPermissionChecker.resolveRole(data.playlist, uid)
+                    val isOwner = role == PlaylistRole.OWNER
+                    val canEditSongs = PlaylistPermissionChecker.canPerform(
+                        data.playlist,
+                        uid,
+                        PlaylistAction.EDIT_SONGS
+                    )
+                    val canEditMeta = PlaylistPermissionChecker.canPerform(
+                        data.playlist,
+                        uid,
+                        PlaylistAction.EDIT_METADATA
+                    )
+                    val canManageMembers = PlaylistPermissionChecker.canPerform(
+                        data.playlist,
+                        uid,
+                        PlaylistAction.MANAGE_MEMBERS
+                    )
+                    val canDelete = PlaylistPermissionChecker.canPerform(
+                        data.playlist,
+                        uid,
+                        PlaylistAction.DELETE_PLAYLIST
+                    )
+                    val existingIds = data.songs.map { it.id }.toSet()
+
+                    _uiState.update { state ->
+                        state.copy(
+                            isLoading = false,
+                            errorMessage = null,
                             playlist = data.playlist,
                             ownerAvatarUrl = data.ownerAvatarUrl,
                             songs = data.songs,
                             availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
                             favoriteSongIds = data.favoriteSongIds,
+                            members = data.members,
+                            currentUserUid = uid,
+                            currentUserRole = role,
                             isSaved = data.isSaved,
                             isOwner = isOwner,
-                            canEdit = canEdit
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải playlist"
+                            canEdit = canEditSongs,
+                            canEditMetadata = canEditMeta,
+                            canManageMembers = canManageMembers,
+                            canDelete = canDelete,
+                            isReorderingSongs = state.isReorderingSongs && canEditSongs && data.songs.size > 1
                         )
                     }
                 }
@@ -111,6 +148,9 @@ class PlaylistDetailViewModel @Inject constructor(
                         )
                     }
                 }
+                .onFailure { err ->
+                    _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể lưu playlist") }
+                }
         }
     }
 
@@ -149,22 +189,47 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun setInviteDialogVisible(visible: Boolean) {
+        if (visible && !_uiState.value.canManageMembers) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời thành viên")
+            }
+            return
+        }
         _uiState.update { it.copy(showInviteDialog = visible) }
     }
 
-    fun inviteCollaborator(emailOrUid: String) {
-        val id = _uiState.value.playlist.id
+    fun setMembersSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showMembersSheet = visible) }
+    }
+
+    fun toggleReorderingMode() {
+        val state = _uiState.value
+        if (!state.canEdit) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ Chủ playlist hoặc Biên tập mới có thể sắp xếp bài hát")
+            }
+            return
+        }
+        _uiState.update { it.copy(isReorderingSongs = !it.isReorderingSongs) }
+    }
+
+    fun inviteCollaborator(emailOrUid: String, role: PlaylistRole = PlaylistRole.EDITOR) {
+        val state = _uiState.value
+        val id = state.playlist.id
         if (id.isBlank()) return
+        if (!state.canManageMembers) {
+            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời thành viên") }
+            return
+        }
         viewModelScope.launch {
-            runCatching { repository.inviteCollaborator(id, emailOrUid) }
+            runCatching { repository.inviteCollaborator(id, emailOrUid, role) }
                 .onSuccess { invitedName ->
                     _uiState.update {
                         it.copy(
                             showInviteDialog = false,
-                            feedbackMessage = "Đã mời $invitedName cộng tác playlist"
+                            feedbackMessage = "Đã mời $invitedName (${role.displayNameVi}) tham gia playlist"
                         )
                     }
-                    load(id)
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -174,24 +239,81 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
+    fun changeMemberRole(memberUid: String, newRole: PlaylistRole) {
+        val state = _uiState.value
+        val id = state.playlist.id
+        if (id.isBlank()) return
+        val uid = state.currentUserUid.ifBlank { repository.currentUid() }
+        if (!PlaylistPermissionChecker.canChangeMemberRole(state.playlist, uid, memberUid, newRole)) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền thay đổi vai trò thành viên")
+            }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.updateMemberRole(id, memberUid, newRole) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(feedbackMessage = "Đã cập nhật vai trò thành ${newRole.displayNameVi}")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể thay đổi vai trò")
+                    }
+                }
+        }
+    }
+
+    fun removeMember(memberUid: String) {
+        val state = _uiState.value
+        val id = state.playlist.id
+        if (id.isBlank()) return
+        val uid = state.currentUserUid.ifBlank { repository.currentUid() }
+        if (!PlaylistPermissionChecker.canRemoveMember(state.playlist, uid, memberUid)) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa thành viên")
+            }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.removeMember(id, memberUid) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(feedbackMessage = "Đã xóa thành viên khỏi playlist")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể xóa thành viên")
+                    }
+                }
+        }
+    }
+
     fun setEditDialogVisible(visible: Boolean) {
+        if (visible && !_uiState.value.canEditMetadata) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa thông tin playlist")
+            }
+            return
+        }
         _uiState.update { it.copy(showEditDialog = visible) }
     }
 
     fun updatePlaylist(name: String, description: String, isPublic: Boolean, isCollaborative: Boolean) {
-        val id = _uiState.value.playlist.id
+        val state = _uiState.value
+        val id = state.playlist.id
         if (id.isBlank() || name.isBlank()) return
+        if (!state.canEditMetadata) {
+            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa playlist") }
+            return
+        }
         viewModelScope.launch {
             runCatching { repository.updatePlaylist(id, name, description, isPublic, isCollaborative) }
                 .onSuccess {
-                    _uiState.update { state ->
-                        state.copy(
-                            playlist = state.playlist.copy(
-                                name = name.trim(),
-                                description = description.trim(),
-                                isPublic = isPublic,
-                                isCollaborative = isCollaborative
-                            ),
+                    _uiState.update { current ->
+                        current.copy(
                             showEditDialog = false,
                             feedbackMessage = "Đã cập nhật playlist"
                         )
@@ -204,46 +326,116 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun setAddSongsSheetVisible(visible: Boolean) {
+        if (visible && !_uiState.value.canEdit) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Bạn đang ở chế độ Chỉ xem, không thể thêm bài hát")
+            }
+            return
+        }
         _uiState.update { it.copy(showAddSongsSheet = visible) }
     }
 
     fun addSongToPlaylist(song: Song) {
-        val id = _uiState.value.playlist.id
+        val state = _uiState.value
+        val id = state.playlist.id
         if (id.isBlank()) return
+        if (!state.canEdit) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Bạn không có quyền thêm bài hát vào playlist này")
+            }
+            return
+        }
         viewModelScope.launch {
             runCatching { repository.addSongToPlaylist(id, song) }
                 .onSuccess {
-                    _uiState.update { state ->
-                        state.copy(
-                            songs = state.songs + song,
-                            availableSongsToAdd = state.availableSongsToAdd.filterNot { it.id == song.id },
-                            feedbackMessage = "Đã thêm \"${song.title}\" vào playlist"
-                        )
+                    _uiState.update { current ->
+                        current.copy(feedbackMessage = "Đã thêm \"${song.title}\" vào playlist")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể thêm bài hát")
                     }
                 }
         }
     }
 
     fun removeSongFromPlaylist(song: Song) {
-        val id = _uiState.value.playlist.id
+        val state = _uiState.value
+        val id = state.playlist.id
         if (id.isBlank()) return
+        if (!state.canEdit) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Bạn không có quyền xóa bài hát khỏi playlist này")
+            }
+            return
+        }
         viewModelScope.launch {
             runCatching { repository.removeSongFromPlaylist(id, song.id) }
                 .onSuccess {
-                    _uiState.update { state ->
-                        state.copy(
-                            songs = state.songs.filterNot { it.id == song.id },
-                            availableSongsToAdd = listOf(song) + state.availableSongsToAdd,
-                            feedbackMessage = "Đã xóa \"${song.title}\" khỏi playlist"
-                        )
+                    _uiState.update { current ->
+                        current.copy(feedbackMessage = "Đã xóa \"${song.title}\" khỏi playlist")
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể xóa bài hát")
                     }
                 }
         }
     }
 
+    fun moveSong(index: Int, delta: Int) {
+        val state = _uiState.value
+        if (!state.canEdit) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Bạn không có quyền sắp xếp bài hát trong playlist này")
+            }
+            return
+        }
+        val currentSongs = state.songs
+        val targetIndex = index + delta
+        if (index !in currentSongs.indices || targetIndex !in currentSongs.indices) return
+
+        val reordered = currentSongs.toMutableList()
+        val moved = reordered.removeAt(index)
+        reordered.add(targetIndex, moved)
+
+        val expectedVersion = state.playlist.version
+        val newOrderIds = reordered.map { it.id }
+
+        // Optimistic UI update while Firestore transaction runs
+        _uiState.update { it.copy(songs = reordered) }
+
+        viewModelScope.launch {
+            runCatching {
+                repository.reorderSongsInPlaylist(
+                    playlistId = state.playlist.id,
+                    reorderedSongIds = newOrderIds,
+                    expectedVersion = expectedVersion
+                )
+            }.onFailure { err ->
+                // Revert to previous server order on failure/conflict; real-time listener also refreshes latest snapshot
+                _uiState.update {
+                    it.copy(
+                        songs = currentSongs,
+                        feedbackMessage = err.localizedMessage ?: "Không thể cập nhật thứ tự bài hát"
+                    )
+                }
+            }
+        }
+    }
+
     fun deletePlaylist() {
-        val id = _uiState.value.playlist.id
+        val state = _uiState.value
+        val id = state.playlist.id
         if (id.isBlank()) return
+        if (!state.canDelete) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa playlist")
+            }
+            return
+        }
         viewModelScope.launch {
             runCatching { repository.deletePlaylist(id) }
                 .onSuccess {
@@ -257,5 +449,9 @@ class PlaylistDetailViewModel @Inject constructor(
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
+    }
+
+    override fun onCleared() {
+        observeJob?.cancel()
     }
 }

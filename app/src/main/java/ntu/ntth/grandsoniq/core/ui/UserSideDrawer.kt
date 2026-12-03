@@ -30,7 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 
@@ -48,11 +51,24 @@ internal fun UserSideDrawerSheet(
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val summary = PermissionChecker.summarize(user)
     val displayName = when {
         user != null -> user.displayName.ifBlank { "Tài khoản GrandSoniq" }
-        else -> "Đăng nhập"
+        else -> "Đăng nhập (Khách / Demo)"
     }
     val email = user?.email?.trim().orEmpty()
+    val roleLine = buildList {
+        add(
+            when {
+                summary.isLocked -> "Bị khóa"
+                summary.isPremiumExpired -> "Premium (Hết hạn → Free)"
+                else -> "Gói ${summary.effectiveTier.displayName}"
+            }
+        )
+        if (summary.adminRoles.isNotEmpty()) {
+            add(summary.adminRoles.joinToString(", ") { it.displayName })
+        }
+    }.joinToString(" · ")
 
     ModalDrawerSheet(
         drawerShape = RectangleShape,
@@ -104,6 +120,18 @@ internal fun UserSideDrawerSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Text(
+                        text = roleLine,
+                        color = if (summary.isLocked || summary.isPremiumExpired) {
+                            GrandSoniqError
+                        } else {
+                            GrandSoniqAccent
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Icon(

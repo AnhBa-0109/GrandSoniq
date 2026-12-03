@@ -73,7 +73,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
-import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -105,6 +104,7 @@ fun ProfileRoute(
     onOpenArtist: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenPersonalData: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -153,7 +153,8 @@ fun ProfileRoute(
             onArtistClick = onOpenArtist,
             onPlayRecentSong = viewModel::playRecentSong,
             onSwitchAccountClick = onOpenAuth,
-            onSignOutClick = viewModel::signOut
+            onSignOutClick = viewModel::signOut,
+            onPersonalDataClick = onOpenPersonalData
         )
 
         SnackbarHost(
@@ -200,7 +201,8 @@ internal fun ProfileScreenContent(
     onPlayRecentSong: (Song) -> Unit,
     onSwitchAccountClick: () -> Unit,
     onSignOutClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPersonalDataClick: () -> Unit = {}
 ) {
     val user = state.user
     val displayName = user?.displayName?.ifBlank { "Tài khoản GrandSoniq" } ?: "Tài khoản GrandSoniq"
@@ -348,6 +350,13 @@ internal fun ProfileScreenContent(
                             onClick = {
                                 showOverflowMenu = false
                                 onCreatePlaylistClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Quản lý dữ liệu cá nhân", color = GrandSoniqTextPrimary) },
+                            onClick = {
+                                showOverflowMenu = false
+                                onPersonalDataClick()
                             }
                         )
                         DropdownMenuItem(

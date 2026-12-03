@@ -26,5 +26,6 @@ sealed class AppDestination(val route: String) {
     data object Auth : AppDestination("auth")
     data object Profile : AppDestination("profile")
     data object Settings : AppDestination("settings")
+    data object PersonalData : AppDestination("personal_data")
     data object Offline : AppDestination("offline")
 }

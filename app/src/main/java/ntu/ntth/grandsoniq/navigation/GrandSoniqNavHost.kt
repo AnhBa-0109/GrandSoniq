@@ -38,6 +38,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
@@ -45,7 +46,9 @@ import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
@@ -65,6 +68,7 @@ import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
@@ -87,6 +91,8 @@ internal fun GrandSoniqNavHost(
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
+    val dailyUsage by authViewModel.dailyUsage.collectAsStateWithLifecycle()
     val openPremium = {
         navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
     }
@@ -102,6 +108,14 @@ internal fun GrandSoniqNavHost(
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
+    var showGovernanceConsole by remember { mutableStateOf(false) }
+    var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
+
+    LaunchedEffect(authViewModel) {
+        authViewModel.denialEvents.collect { denial ->
+            activePermissionDenial = denial
+        }
+    }
 
     BackHandler(enabled = drawerState.isOpen) {
         coroutineScope.launch { drawerState.close() }
@@ -111,7 +125,8 @@ internal fun GrandSoniqNavHost(
         currentRoute == AppDestination.Player.route ||
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
-            currentRoute == AppDestination.Settings.route
+            currentRoute == AppDestination.Settings.route ||
+            currentRoute == AppDestination.PersonalData.route
 
     LaunchedEffect(pendingAuthMessage) {
         val message = pendingAuthMessage ?: return@LaunchedEffect
@@ -374,6 +389,11 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Auth.route) {
                                 launchSingleTop = true
                             }
+                        },
+                        onOpenPersonalData = {
+                            navController.navigate(AppDestination.PersonalData.route) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -464,8 +484,12 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Auth.route) {
                     AuthRoute(
                         onBack = { navController.popBackStack() },
-                        onAuthSuccess = { displayName, _ ->
-                            pendingAuthMessage = "Đã đăng nhập với tài khoản $displayName"
+                        onAuthSuccess = { displayName, email ->
+                            pendingAuthMessage = if (email.isBlank()) {
+                                "Đang sử dụng chế độ $displayName"
+                            } else {
+                                "Đã đăng nhập: $displayName ($email)"
+                            }
                             if (navController.currentDestination?.route == AppDestination.Auth.route) {
                                 navController.popBackStack()
                             }
@@ -489,6 +513,30 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenAuth = {
                             navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenPersonalData = {
+                            navController.navigate(AppDestination.PersonalData.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(AppDestination.PersonalData.route) {
+                    PersonalDataRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onAccountDeletedDone = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                popUpTo(navController.graph.startDestinationId) {
+                                    inclusive = false
+                                }
                                 launchSingleTop = true
                             }
                         }
@@ -644,6 +692,28 @@ internal fun GrandSoniqNavHost(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
             onDismiss = { songForInfoDialog = null }
+        )
+    }
+
+    if (showGovernanceConsole) {
+        GovernanceConsoleDialog(
+            user = sessionUser,
+            tierConfig = tierConfig,
+            governanceService = authViewModel.governanceService,
+            onDismiss = { showGovernanceConsole = false }
+        )
+    }
+
+    activePermissionDenial?.let { denial ->
+        PermissionDeniedDialog(
+            denial = denial,
+            onDismiss = { activePermissionDenial = null },
+            onOpenAuth = {
+                navController.navigate(AppDestination.Auth.route) {
+                    launchSingleTop = true
+                }
+            },
+            onOpenPremium = openPremium
         )
     }
 }

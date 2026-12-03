@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -28,7 +31,8 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val offlineRepository: OfflineRepository,
     private val authRepository: AuthRepository,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val accessControlManager: AccessControlManager
 ) : ViewModel() {
 
     private val showQualityDialog = MutableStateFlow(false)
@@ -105,6 +109,12 @@ class SettingsViewModel @Inject constructor(
     )
 
     fun setAudioQuality(quality: AudioQuality) {
+        val permission = accessControlManager.checkAudioQuality(quality, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) {
+            showQualityDialog.value = false
+            _events.tryEmit(SettingsUiEvent.ShowMessage(permission.message))
+            return
+        }
         viewModelScope.launch {
             settingsRepository.setAudioQuality(quality)
             playbackController.setAudioQuality(quality)

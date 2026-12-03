@@ -14,8 +14,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage
+import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import javax.inject.Inject
 
 sealed interface AuthUiEvent {
@@ -28,11 +36,17 @@ sealed interface AuthUiEvent {
  */
 @HiltViewModel
 class AuthViewModel @Inject constructor(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val accessControlManager: AccessControlManager,
+    val governanceService: AdminGovernanceService
 ) : ViewModel() {
 
     val currentUser: StateFlow<User?> = authRepository.observeCurrentUser()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+
+    val tierConfig: StateFlow<TierQuotaConfig> = accessControlManager.tierConfig
+    val dailyUsage: StateFlow<DailyQuotaUsage> = accessControlManager.dailyUsage
+    val denialEvents: SharedFlow<PermissionCheckResult.Denied> = accessControlManager.denialEvents
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -132,6 +146,20 @@ class AuthViewModel @Inject constructor(
             authRepository.signInWithEmail(email, state.password)
                 .onSuccess { user ->
                     _uiState.update { it.copy(isLoading = false) }
+                    when {
+                        PermissionChecker.isLocked(user) -> {
+                            _events.emit(
+                                AuthUiEvent.ShowMessage(
+                                    "Tài khoản đang bị khóa (${user.lockReason.ifBlank { "liên hệ Admin" }}). Thao tác sẽ bị chặn."
+                                )
+                            )
+                        }
+                        PermissionChecker.isPremiumExpired(user) -> {
+                            _events.emit(
+                                AuthUiEvent.ShowMessage("Gói Premium đã hết hạn — quyền nghe tạm hạ về Free.")
+                            )
+                        }
+                    }
                     _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
                 }
                 .onFailure { err ->
@@ -227,6 +255,45 @@ class AuthViewModel @Inject constructor(
         authRepository.signOut()
         emitMessage("Đã đăng xuất tài khoản")
     }
+
+    fun continueAsGuest() {
+        authRepository.signOut()
+        viewModelScope.launch {
+            _events.emit(AuthUiEvent.ShowMessage("Đang dùng chế độ Khách (Guest)"))
+            _events.emit(AuthUiEvent.AuthSuccess("Khách (Guest)", ""))
+        }
+    }
+
+    fun loginWithDemoAccount(preset: DemoRoleAccount) {
+        if (preset.isGuestMode) {
+            continueAsGuest()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                mode = AuthMode.LOGIN,
+                email = preset.email,
+                password = preset.password,
+                errorMessage = null
+            )
+        }
+        submitLogin()
+    }
+
+    suspend fun attemptSelfPrivilegeEscalationTest(): Result<String> =
+        accessControlManager.attemptSelfPrivilegeEscalationTest()
+
+    suspend fun attemptQuotaResetTamperTest(): Result<String> =
+        accessControlManager.attemptQuotaResetTamperTest()
+
+    fun tryConsumeSkipTest(): PermissionCheckResult =
+        accessControlManager.tryConsumeSkip(emitDenialEvent = false)
+
+    suspend fun tryConsumeAiPlaylistTest(): PermissionCheckResult =
+        accessControlManager.tryConsumeAiPlaylist(emitDenialEvent = false)
+
+    fun checkPermissionTest(permission: AppPermission): PermissionCheckResult =
+        accessControlManager.check(permission, emitDenialEvent = false)
 
     private fun emitMessage(message: String) {
         viewModelScope.launch {
