@@ -1,9 +1,5 @@
 package ntu.ntth.grandsoniq.core.model
 
-/**
- * Playlist nhạc cá nhân, gợi ý hệ thống hoặc cộng tác (Firestore collection: `playlists`).
- * Dùng `toPlaylistSafe()` trong `core.network.FirestoreMappers` khi đọc từ Firestore để tránh lỗi `Timestamp -> Long`.
- */
 data class Playlist(
     val id: String = "",
     val name: String = "",
@@ -16,5 +12,9 @@ data class Playlist(
     val isPublic: Boolean = true,
     val isCollaborative: Boolean = false,
     val collaboratorIds: List<String> = emptyList(),
+    val memberRoles: Map<String, String> = emptyMap(),
+    val version: Long = 0L,
+    val updatedAt: Long = 0L,
+    val lastEditedBy: String = "",
     val createdAt: Long = 0L
 )

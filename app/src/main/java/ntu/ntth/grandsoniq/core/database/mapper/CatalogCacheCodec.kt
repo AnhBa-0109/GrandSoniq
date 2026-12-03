@@ -9,10 +9,6 @@ import ntu.ntth.grandsoniq.core.network.mapToArtist
 import ntu.ntth.grandsoniq.core.network.mapToPlaylist
 import ntu.ntth.grandsoniq.core.network.mapToSong
 
-/**
- * Codec JSON thuần Kotlin (không phụ thuộc `org.json` Android) dùng để cache danh mục Trang chủ/Khám phá
- * xuống bảng `cached_feed` và tái sử dụng trực tiếp `FirestoreMappers` khi giải mã.
- */
 internal object CatalogCacheCodec {
 
     fun encodeSongs(songs: List<Song>): String = SimpleJson.stringify(songs.map { it.toCacheMap() })
@@ -123,6 +119,10 @@ internal object CatalogCacheCodec {
         "isPublic" to isPublic,
         "isCollaborative" to isCollaborative,
         "collaboratorIds" to collaboratorIds,
+        "memberRoles" to memberRoles,
+        "version" to version,
+        "updatedAt" to updatedAt,
+        "lastEditedBy" to lastEditedBy,
         "createdAt" to createdAt
     )
 }

@@ -40,6 +40,16 @@ private fun Map<String, Any?>.bool(key: String, default: Boolean = false): Boole
 private fun Map<String, Any?>.strList(key: String): List<String> =
     (this[key] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
 
+private fun Map<String, Any?>.strMap(key: String): Map<String, String> =
+    (this[key] as? Map<*, *>)?.entries
+        ?.mapNotNull { (k, v) ->
+            val keyStr = k as? String ?: return@mapNotNull null
+            val valStr = v as? String ?: return@mapNotNull null
+            keyStr to valStr
+        }
+        ?.toMap()
+        ?: emptyMap()
+
 @Suppress("UNCHECKED_CAST")
 private fun Map<String, Any?>.subMap(key: String): Map<String, Any?> =
     (this[key] as? Map<String, Any?>) ?: emptyMap()
@@ -164,6 +174,10 @@ internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist = P
     isPublic = data.bool("isPublic", true),
     isCollaborative = data.bool("isCollaborative", false),
     collaboratorIds = data.strList("collaboratorIds"),
+    memberRoles = data.strMap("memberRoles"),
+    version = data.numLong("version", 0L),
+    updatedAt = data["updatedAt"].toEpochMillis(),
+    lastEditedBy = data.str("lastEditedBy"),
     createdAt = data["createdAt"].toEpochMillis()
 )
 

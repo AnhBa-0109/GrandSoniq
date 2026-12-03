@@ -205,29 +205,59 @@ service cloud.firestore {
       allow write: if isEditor() || ownsArtistResource(request.resource.data.get('artistId', ''));
     }
 
-    // 3. Playlist cá nhân & hệ thống (`playlists/{playlistId}`)
+    // 3. Playlist cá nhân & Playlist cộng tác (`playlists/{playlistId}`)
     match /playlists/{playlistId} {
+      function isPlaylistOwner() {
+        return isSignedIn() && resource.data.get('ownerId', '') == request.auth.uid;
+      }
+
+      function playlistMemberRole() {
+        return resource.data.get('memberRoles', {}).get(request.auth.uid, '');
+      }
+
+      // Biên tập (Editor) của playlist: có role == 'editor', hoặc dữ liệu cũ có trong collaboratorIds mà chưa gán 'viewer'
+      function isPlaylistCollaboratorEditor() {
+        return isSignedIn() && (
+          playlistMemberRole() == 'editor' ||
+          (!(request.auth.uid in resource.data.get('memberRoles', {})) &&
+           request.auth.uid in resource.data.get('collaboratorIds', []))
+        );
+      }
+
+      function isPlaylistMember() {
+        return isSignedIn() && (
+          isPlaylistOwner() ||
+          request.auth.uid in resource.data.get('memberRoles', {}) ||
+          request.auth.uid in resource.data.get('collaboratorIds', [])
+        );
+      }
+
       allow read: if resource.data.get('isPublic', true) == true ||
-        (isSignedIn() && (
-          resource.data.get('ownerId', '') == request.auth.uid ||
-          request.auth.uid in resource.data.get('collaboratorIds', []) ||
-          isEditor()
-        ));
+        isPlaylistMember() ||
+        isEditor();
 
       allow create: if isActiveAccount() &&
         request.resource.data.get('ownerId', '') == request.auth.uid &&
+        request.resource.data.get('memberRoles', {}).size() == 0 &&
         (request.resource.data.get('category', 'user') == 'user' || isEditor());
 
       allow update: if isActiveAccount() && (
         isEditor() ||
-        (resource.data.get('ownerId', '') == request.auth.uid &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId'])) ||
-        (request.auth.uid in resource.data.get('collaboratorIds', []) &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['songIds', 'coverUrl']))
+        // Chủ playlist (Owner): sửa metadata, bài hát, mời/xóa thành viên và đổi vai trò; không đổi ownerId/tự nhường bất hợp lệ
+        (isPlaylistOwner() &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId', 'createdAt']) &&
+         !(resource.data.get('ownerId', '') in request.resource.data.get('memberRoles', {})) &&
+         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['version']) ||
+          request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1)) ||
+        // Biên tập viên (Editor): CHỈ được thêm/xóa/sắp xếp songIds & coverUrl kèm tăng version; KHÔNG được sửa memberRoles/collaboratorIds/metadata
+        (isPlaylistCollaboratorEditor() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['songIds', 'coverUrl', 'version', 'updatedAt', 'lastEditedBy']) &&
+         request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1 &&
+         request.resource.data.get('lastEditedBy', '') == request.auth.uid)
       );
 
       allow delete: if isActiveAccount() && (
-        resource.data.get('ownerId', '') == request.auth.uid || isEditor()
+        isPlaylistOwner() || isEditor()
       );
     }
 
