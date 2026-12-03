@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -28,19 +29,17 @@ import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
 
-/**
- * ViewModel trung tâm cho Luồng 4 (Đang phát, Lời bài hát karaoke, Menu bài hát, Hẹn giờ & Hàng đợi).
- * Tuân thủ UDF: không tham chiếu Context, View hay ExoPlayer trực tiếp.
- */
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val playerRepository: PlayerRepository,
     private val lyricsRepository: LyricsRepository,
     private val sleepTimerManager: SleepTimerManager,
-    private val offlineRepository: OfflineRepository
+    private val offlineRepository: OfflineRepository,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     private data class PlayerAuxState(
@@ -176,7 +175,12 @@ class PlayerViewModel @Inject constructor(
                 .filterNotNull()
                 .collect { songId ->
                     playerRepository.incrementPlayCount(songId)
-                    playerRepository.recordRecentSong(songId)
+                    val isPrivate = runCatching {
+                        settingsRepository.privateListeningEnabled.first()
+                    }.getOrDefault(false)
+                    if (!isPrivate) {
+                        playerRepository.recordRecentSong(songId)
+                    }
                 }
         }
     }

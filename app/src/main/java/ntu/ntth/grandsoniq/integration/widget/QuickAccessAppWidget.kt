@@ -1,0 +1,263 @@
+package ntu.ntth.grandsoniq.integration.widget
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
+import androidx.glance.action.Action
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import androidx.glance.background as glanceBackground
+import androidx.glance.layout.Column as GlanceColumn
+import androidx.glance.layout.Row as GlanceRow
+import androidx.glance.layout.Spacer as GlanceSpacer
+import androidx.glance.layout.fillMaxSize as glanceFillMaxSize
+import androidx.glance.layout.fillMaxWidth as glanceFillMaxWidth
+import androidx.glance.layout.height as glanceHeight
+import androidx.glance.layout.padding as glancePadding
+import androidx.glance.layout.width as glanceWidth
+import androidx.glance.text.FontWeight as GlanceFontWeight
+import androidx.glance.text.Text as GlanceText
+import androidx.glance.text.TextStyle as GlanceTextStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.player.service.PlaybackService
+
+/**
+ * Widget Truy cập nhanh (4x2, 4x4) hỗ trợ nền sáng/tối và hiển thị nút Đăng nhập khi chưa đăng nhập.
+ */
+class QuickAccessAppWidget : GlanceAppWidgetReceiver() {
+
+    override val glanceAppWidget: GlanceAppWidget = QuickAccessGlanceWidget()
+
+    companion object {
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun updateAllWidgets(context: Context) {
+            val appContext = context.applicationContext
+            widgetScope.launch {
+                runCatching {
+                    QuickAccessGlanceWidget().updateAll(appContext)
+                }
+            }
+        }
+    }
+}
+
+private data class QuickTileItem(
+    val title: String,
+    val subtitle: String,
+    val isReady: Boolean,
+    val action: Action
+)
+
+private class QuickAccessGlanceWidget : GlanceAppWidget() {
+
+    companion object {
+        private val SIZE_4X2 = DpSize(240.dp, 110.dp)
+        private val SIZE_4X4 = DpSize(240.dp, 220.dp)
+    }
+
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_4X2, SIZE_4X4))
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val state = WidgetPlaybackCache(context).read()
+        val openAuth = openAuthAction(context, uriSuffix = "quick_auth")
+
+        val favoritesTile = QuickTileItem(
+            title = context.getString(R.string.widget_quick_favorites),
+            subtitle = if (state.favoriteSongs.isNotEmpty()) {
+                context.getString(R.string.widget_song_count_format, state.favoriteSongs.size)
+            } else {
+                context.getString(R.string.widget_quick_empty)
+            },
+            isReady = state.favoriteSongs.isNotEmpty(),
+            action = if (state.favoriteSongs.isNotEmpty()) {
+                playbackServiceAction(
+                    context = context,
+                    action = PlaybackService.ACTION_WIDGET_PLAY_QUICK_COLLECTION,
+                    uriSuffix = "quick_favorites"
+                ) {
+                    putExtra(PlaybackService.EXTRA_QUICK_KIND, PlaybackService.QUICK_KIND_FAVORITES)
+                }
+            } else {
+                openAppAction(context, WidgetDeepLinks.DEST_LIBRARY, uriSuffix = "quick_fav_lib")
+            }
+        )
+
+        val recentsTile = QuickTileItem(
+            title = context.getString(R.string.widget_quick_recents),
+            subtitle = if (state.recentSongs.isNotEmpty()) {
+                context.getString(R.string.widget_song_count_format, state.recentSongs.size)
+            } else {
+                context.getString(R.string.widget_quick_empty)
+            },
+            isReady = state.recentSongs.isNotEmpty(),
+            action = if (state.recentSongs.isNotEmpty()) {
+                playbackServiceAction(
+                    context = context,
+                    action = PlaybackService.ACTION_WIDGET_PLAY_QUICK_COLLECTION,
+                    uriSuffix = "quick_recents"
+                ) {
+                    putExtra(PlaybackService.EXTRA_QUICK_KIND, PlaybackService.QUICK_KIND_RECENTS)
+                }
+            } else {
+                openAppAction(context, WidgetDeepLinks.DEST_HOME, uriSuffix = "quick_recents_home")
+            }
+        )
+
+        val dailyMixTile = QuickTileItem(
+            title = context.getString(R.string.widget_quick_daily_mix),
+            subtitle = context.getString(R.string.widget_developing_badge),
+            isReady = false,
+            action = openAppAction(
+                context = context,
+                destination = WidgetDeepLinks.DEST_HOME,
+                noticeMessage = context.getString(R.string.widget_quick_daily_mix_notice),
+                uriSuffix = "quick_daily_mix"
+            )
+        )
+
+        val pinnedPlaylistTile = QuickTileItem(
+            title = context.getString(R.string.widget_quick_pinned_playlist),
+            subtitle = context.getString(R.string.widget_developing_badge),
+            isReady = false,
+            action = openAppAction(
+                context = context,
+                destination = WidgetDeepLinks.DEST_LIBRARY,
+                noticeMessage = context.getString(R.string.widget_quick_pinned_notice),
+                uriSuffix = "quick_pinned"
+            )
+        )
+
+        val baseTiles = listOf(favoritesTile, recentsTile, dailyMixTile, pinnedPlaylistTile)
+        val extraPlaylistTiles = state.libraryPlaylists.take(4).mapIndexed { index, playlist ->
+            val hasSongs = playlist.songs.isNotEmpty()
+            QuickTileItem(
+                title = playlist.name,
+                subtitle = if (hasSongs) {
+                    context.getString(R.string.widget_song_count_format, playlist.songs.size)
+                } else {
+                    context.getString(R.string.widget_quick_empty)
+                },
+                isReady = hasSongs,
+                action = if (hasSongs) {
+                    playbackServiceAction(
+                        context = context,
+                        action = PlaybackService.ACTION_WIDGET_PLAY_QUICK_COLLECTION,
+                        uriSuffix = "quick_pl_$index"
+                    ) {
+                        putExtra(PlaybackService.EXTRA_QUICK_KIND, PlaybackService.QUICK_KIND_PLAYLIST)
+                        putExtra(PlaybackService.EXTRA_PLAYLIST_ID, playlist.id)
+                    }
+                } else {
+                    openAppAction(context, WidgetDeepLinks.DEST_LIBRARY, uriSuffix = "quick_pl_empty_$index")
+                }
+            )
+        }
+
+        provideContent {
+            val size = LocalSize.current
+            if (!state.isLoggedIn) {
+                WidgetSignInCard(
+                    title = context.getString(R.string.widget_quick_title),
+                    message = context.getString(R.string.widget_login_prompt_quick),
+                    loginLabel = context.getString(R.string.widget_login_button),
+                    loginAction = openAuth
+                )
+            } else {
+                val showExpandedGrid = size.height >= SIZE_4X4.height
+                val tiles = if (showExpandedGrid) {
+                    (baseTiles + extraPlaylistTiles).take(8)
+                } else {
+                    baseTiles
+                }
+
+                GlanceColumn(
+                    modifier = GlanceModifier
+                        .glanceFillMaxSize()
+                        .glanceBackground(ImageProvider(R.drawable.widget_bg))
+                        .cornerRadius(18.dp)
+                        .glancePadding(12.dp)
+                ) {
+                    GlanceText(
+                        text = context.getString(R.string.widget_quick_title),
+                        style = GlanceTextStyle(
+                            color = WidgetColors.accent,
+                            fontSize = 11.sp,
+                            fontWeight = GlanceFontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+
+                    tiles.chunked(2).forEachIndexed { rowIdx, rowItems ->
+                        if (rowIdx > 0) {
+                            GlanceSpacer(modifier = GlanceModifier.glanceHeight(6.dp))
+                        }
+                        GlanceRow(modifier = GlanceModifier.glanceFillMaxWidth()) {
+                            QuickAccessTileCard(
+                                item = rowItems[0],
+                                modifier = GlanceModifier.defaultWeight()
+                            )
+                            GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                            if (rowItems.size > 1) {
+                                QuickAccessTileCard(
+                                    item = rowItems[1],
+                                    modifier = GlanceModifier.defaultWeight()
+                                )
+                            } else {
+                                GlanceSpacer(modifier = GlanceModifier.defaultWeight())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAccessTileCard(
+    item: QuickTileItem,
+    modifier: GlanceModifier = GlanceModifier
+) {
+    GlanceColumn(
+        modifier = modifier
+            .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+            .cornerRadius(12.dp)
+            .glancePadding(horizontal = 10.dp, vertical = 8.dp)
+            .clickable(item.action)
+    ) {
+        GlanceText(
+            text = item.title,
+            style = GlanceTextStyle(
+                color = WidgetColors.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = GlanceFontWeight.Bold
+            ),
+            maxLines = 1
+        )
+        GlanceText(
+            text = item.subtitle,
+            style = GlanceTextStyle(
+                color = if (item.isReady) WidgetColors.accent else WidgetColors.textMuted,
+                fontSize = 10.sp
+            ),
+            maxLines = 1
+        )
+    }
+}

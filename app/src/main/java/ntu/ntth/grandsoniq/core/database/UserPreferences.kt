@@ -47,6 +47,14 @@ class UserPreferences @Inject constructor(
         prefs[KEY_DARK_MODE] ?: true
     }
 
+    val privateListeningEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_PRIVATE_LISTENING] ?: false
+    }
+
+    val hideFriendsWidgetOnLockScreen: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_HIDE_FRIENDS_LOCK_SCREEN] ?: true
+    }
+
     suspend fun setLocalMusicPermissionDenied(denied: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_LOCAL_MUSIC_PERMISSION_DENIED] = denied
@@ -64,13 +72,17 @@ class UserPreferences @Inject constructor(
         audioQuality: String? = null,
         wifiOnlyDownload: Boolean? = null,
         dataSaver: Boolean? = null,
-        darkMode: Boolean? = null
+        darkMode: Boolean? = null,
+        privateListening: Boolean? = null,
+        hideFriendsWidgetOnLockScreen: Boolean? = null
     ) {
         dataStore.edit { prefs ->
             audioQuality?.let { prefs[KEY_AUDIO_QUALITY] = it }
             wifiOnlyDownload?.let { prefs[KEY_WIFI_ONLY_DOWNLOAD] = it }
             dataSaver?.let { prefs[KEY_DATA_SAVER] = it }
             darkMode?.let { prefs[KEY_DARK_MODE] = it }
+            privateListening?.let { prefs[KEY_PRIVATE_LISTENING] = it }
+            hideFriendsWidgetOnLockScreen?.let { prefs[KEY_HIDE_FRIENDS_LOCK_SCREEN] = it }
         }
     }
 
@@ -83,5 +95,8 @@ class UserPreferences @Inject constructor(
         private val KEY_WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
         private val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
         private val KEY_DARK_MODE = booleanPreferencesKey("dark_mode")
+        private val KEY_PRIVATE_LISTENING = booleanPreferencesKey("private_listening")
+        private val KEY_HIDE_FRIENDS_LOCK_SCREEN =
+            booleanPreferencesKey("hide_friends_widget_on_lock_screen")
     }
 }

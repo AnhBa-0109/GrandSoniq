@@ -17,6 +17,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
@@ -64,6 +66,7 @@ import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
+import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 
 private val AvailableTabs = MainTab.entries.toSet()
 
@@ -73,6 +76,7 @@ internal fun GrandSoniqNavHost(
     discover: () -> DiscoverViewModel,
     playbackController: PlaybackController,
     openPlayerTrigger: Int = 0,
+    widgetNavigationRequest: WidgetNavigationRequest? = null,
     playerViewModel: PlayerViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
 ) {
@@ -122,6 +126,45 @@ internal fun GrandSoniqNavHost(
         }
     }
 
+    LaunchedEffect(widgetNavigationRequest?.seq) {
+        val req = widgetNavigationRequest ?: return@LaunchedEffect
+        val targetRoute = when (req.destination) {
+            WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
+            WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
+            WidgetDeepLinks.DEST_DISCOVER -> AppDestination.Discover.route
+            WidgetDeepLinks.DEST_FRIENDS -> AppDestination.Friends.route
+            WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
+            WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
+            WidgetDeepLinks.DEST_AUTH -> AppDestination.Auth.route
+            WidgetDeepLinks.DEST_PROFILE -> if (sessionUser != null) {
+                AppDestination.Profile.route
+            } else {
+                AppDestination.Auth.route
+            }
+            else -> null
+        }
+        if (targetRoute != null && currentRoute != targetRoute) {
+            val isMainTabRoute = targetRoute in setOf(
+                AppDestination.Home.route,
+                AppDestination.Discover.route,
+                AppDestination.Library.route,
+                AppDestination.Friends.route
+            )
+            navController.navigate(targetRoute) {
+                if (isMainTabRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    restoreState = true
+                }
+                launchSingleTop = true
+            }
+        }
+        if (!req.noticeMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(req.noticeMessage)
+        }
+    }
+
     LaunchedEffect(playerViewModel, isFullScreenPlayerRoute) {
         if (!isFullScreenPlayerRoute) {
             playerViewModel.events.collect { event ->
@@ -138,6 +181,11 @@ internal fun GrandSoniqNavHost(
             }
         }
     }
+
+    var homeResetTrigger by remember { mutableIntStateOf(0) }
+    var discoverResetTrigger by remember { mutableIntStateOf(0) }
+    var libraryResetTrigger by remember { mutableIntStateOf(0) }
+    var friendsResetTrigger by remember { mutableIntStateOf(0) }
 
     val selectedTab = when {
         currentRoute == AppDestination.Home.route -> MainTab.Home
@@ -216,7 +264,8 @@ internal fun GrandSoniqNavHost(
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        }
+                        },
+                        resetTrigger = homeResetTrigger
                     )
                 }
 
@@ -236,7 +285,8 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
-                        onAvatarClick = openUserDrawer
+                        onAvatarClick = openUserDrawer,
+                        resetTrigger = discoverResetTrigger
                     )
                 }
 
@@ -262,14 +312,16 @@ internal fun GrandSoniqNavHost(
                                 launchSingleTop = true
                             }
                         },
-                        onAvatarClick = openUserDrawer
+                        onAvatarClick = openUserDrawer,
+                        resetTrigger = libraryResetTrigger
                     )
                 }
 
                 composable(AppDestination.Friends.route) {
                     FriendsScreen(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
-                        onAvatarClick = openUserDrawer
+                        onAvatarClick = openUserDrawer,
+                        resetTrigger = friendsResetTrigger
                     )
                 }
 
@@ -449,12 +501,32 @@ internal fun GrandSoniqNavHost(
                         MainTab.Library -> AppDestination.Library.route
                         MainTab.Friends -> AppDestination.Friends.route
                     }
-                    navController.navigate(targetRoute) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                    if (selectedTab == tab) {
+                        if (currentRoute != targetRoute) {
+                            val popped = navController.popBackStack(targetRoute, inclusive = false)
+                            if (!popped) {
+                                navController.navigate(targetRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                }
+                            }
                         }
-                        launchSingleTop = true
-                        restoreState = true
+                        when (tab) {
+                            MainTab.Home -> homeResetTrigger++
+                            MainTab.Discover -> discoverResetTrigger++
+                            MainTab.Library -> libraryResetTrigger++
+                            MainTab.Friends -> friendsResetTrigger++
+                        }
+                    } else {
+                        navController.navigate(targetRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
                 }
             )

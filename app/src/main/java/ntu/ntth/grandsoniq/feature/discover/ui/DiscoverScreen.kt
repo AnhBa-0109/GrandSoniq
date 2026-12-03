@@ -84,7 +84,8 @@ internal fun DiscoverScreen(
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
-    onAvatarClick: (() -> Unit)? = null
+    onAvatarClick: (() -> Unit)? = null,
+    resetTrigger: Int = 0
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -96,6 +97,13 @@ internal fun DiscoverScreen(
     val closeDetail = {
         showChart = false
         genreId = null
+    }
+    LaunchedEffect(resetTrigger) {
+        if (resetTrigger > 0) {
+            showSearch = false
+            closeDetail()
+            overviewScroll.animateScrollToItem(0)
+        }
     }
 
     BackHandler(enabled = showSearch) { showSearch = false }
