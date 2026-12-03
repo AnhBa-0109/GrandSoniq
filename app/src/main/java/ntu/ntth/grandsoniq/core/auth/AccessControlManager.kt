@@ -25,8 +25,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Nguồn chân lý (single source of truth) quản lý phân quyền gói nghe, vai trò quản trị
- * và hạn mức sử dụng theo ngày trong toàn ứng dụng.
+ * Nguồn chân lý (single source of truth) quản lý trạng thái phân quyền người dùng toàn ứng dụng.
+ * Đồng bộ realtime với FirebaseAuth + `users/{uid}` trên Firestore.
  */
 @Singleton
 class AccessControlManager @Inject constructor(

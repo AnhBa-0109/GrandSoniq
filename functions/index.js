@@ -239,3 +239,135 @@ exports.getPremiumSongStream = onCall(async (request) => {
   }
   return { songId, audioUrls: songSnap.data()?.audioUrls || {} };
 });
+
+async function loadTierQuotaConfig() {
+  const snap = await db.collection("app_config").doc("listening_tiers").get();
+  const data = snap.exists ? snap.data() || {} : {};
+  return {
+    guestPreviewSeconds: Number(data.guestPreviewSeconds ?? 30),
+    freeDailySkipLimit: Number(data.freeDailySkipLimit ?? 6),
+    freeDailyAiPlaylistLimit: Number(data.freeDailyAiPlaylistLimit ?? 2),
+    premiumDailyAiPlaylistLimit: Number(data.premiumDailyAiPlaylistLimit ?? 20),
+    premiumCanCreateLiveJam: data.premiumCanCreateLiveJam !== false
+  };
+}
+
+async function autoDowngradeIfPremiumExpired(uid, userData) {
+  if (!userData) return { effectiveTier: "free", downgraded: false };
+  const rawTier = String(userData.listeningTier || (userData.isPremium ? "premium" : "free")).toLowerCase();
+  if (rawTier !== "premium") return { effectiveTier: "free", downgraded: false };
+
+  const expiryMs = userData.premiumUntil?.toMillis ? userData.premiumUntil.toMillis() : userData.premiumUntil;
+  if (typeof expiryMs === "number" && expiryMs <= Date.now()) {
+    await db.collection("users").doc(uid).update({
+      listeningTier: "free",
+      isPremium: false
+    });
+    await db.collection("audit_logs").add({
+      action: "AUTO_DOWNGRADE_EXPIRED_PREMIUM",
+      actorUid: "system",
+      targetUid: uid,
+      expiredAtMs: expiryMs,
+      createdAt: FieldValue.serverTimestamp()
+    });
+    return { effectiveTier: "free", downgraded: true };
+  }
+  return { effectiveTier: "premium", downgraded: false };
+}
+
+/**
+ * 5. Kiểm tra thời hạn Premium & tự động chuyển quyền về Free trên Firestore nếu đã hết hạn.
+ */
+exports.checkAndDowngradeExpiredPremium = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const userData = await loadActiveCaller(uid);
+  const res = await autoDowngradeIfPremiumExpired(uid, userData);
+  return { uid, ...res };
+});
+
+/**
+ * 6. Tiêu thụ hạn mức theo ngày phía server (`skipsUsed` hoặc `aiPlaylistsUsed`) — chống gọi API vượt hạn mức.
+ */
+exports.consumeDailyQuota = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const userData = await loadActiveCaller(uid);
+  const { effectiveTier, downgraded } = await autoDowngradeIfPremiumExpired(uid, userData);
+
+  const quotaType = String(request.data?.quotaType || "").trim();
+  if (quotaType !== "skip" && quotaType !== "ai_playlist") {
+    throw new HttpsError("invalid-argument", "quotaType phải là 'skip' hoặc 'ai_playlist'.");
+  }
+
+  const config = await loadTierQuotaConfig();
+  if (quotaType === "skip" && effectiveTier === "premium") {
+    return { allowed: true, effectiveTier, downgraded, unlimited: true };
+  }
+
+  const limit = quotaType === "skip"
+    ? config.freeDailySkipLimit
+    : (effectiveTier === "premium" ? config.premiumDailyAiPlaylistLimit : config.freeDailyAiPlaylistLimit);
+
+  const dateKey = new Date().toISOString().slice(0, 10);
+  const usageRef = db.collection("users").doc(uid).collection("daily_usage").doc(dateKey);
+  const fieldName = quotaType === "skip" ? "skipsUsed" : "aiPlaylistsUsed";
+
+  const nextUsed = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(usageRef);
+    const data = snap.exists ? snap.data() || {} : {};
+    const cur = Number(data[fieldName] || 0);
+    if (cur >= limit) {
+      throw new HttpsError(
+        "resource-exhausted",
+        `Đã đạt hạn mức ngày (${cur}/${limit}) cho gói ${effectiveTier}.`
+      );
+    }
+    const updated = cur + 1;
+    tx.set(
+      usageRef,
+      {
+        uid,
+        dateKey,
+        skipsUsed: quotaType === "skip" ? updated : Number(data.skipsUsed || 0),
+        aiPlaylistsUsed: quotaType === "ai_playlist" ? updated : Number(data.aiPlaylistsUsed || 0),
+        updatedAt: FieldValue.serverTimestamp()
+      },
+      { merge: true }
+    );
+    return updated;
+  });
+
+  return { allowed: true, effectiveTier, downgraded, dateKey, usedToday: nextUsed, dailyLimit: limit };
+});
+
+/**
+ * 7. Tạo phòng Live Jam: chỉ cho phép Premium còn hiệu lực (tự hạ nếu hết hạn).
+ */
+exports.createLiveJamRoom = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const userData = await loadActiveCaller(uid);
+  const { effectiveTier, downgraded } = await autoDowngradeIfPremiumExpired(uid, userData);
+  const config = await loadTierQuotaConfig();
+
+  if (effectiveTier !== "premium" || !config.premiumCanCreateLiveJam) {
+    throw new HttpsError(
+      "permission-denied",
+      downgraded
+        ? "Gói Premium đã hết hạn và chuyển về Free. Gia hạn để tạo phòng Live Jam."
+        : "Chỉ tài khoản Premium mới được tạo phòng Live Jam."
+    );
+  }
+
+  const roomName = String(request.data?.name || "Phòng Live Jam").trim().slice(0, 60);
+  const roomRef = db.collection("listening_rooms").doc();
+  await roomRef.set({
+    id: roomRef.id,
+    name: roomName,
+    hostId: uid,
+    participantIds: [uid],
+    isActive: true,
+    createdAt: FieldValue.serverTimestamp()
+  });
+
+  return { ok: true, roomId: roomRef.id, name: roomName };
+});
+

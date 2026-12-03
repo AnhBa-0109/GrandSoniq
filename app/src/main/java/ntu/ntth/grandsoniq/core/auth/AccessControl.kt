@@ -198,6 +198,8 @@ object PermissionChecker {
     fun resolveAccountStatus(user: User?): AccountStatus =
         if (user == null) AccountStatus.ACTIVE else AccountStatus.fromKey(user.accountStatus)
 
+    fun isLocked(user: User?): Boolean = resolveAccountStatus(user) == AccountStatus.LOCKED
+
     fun summarize(user: User?, nowMs: Long = System.currentTimeMillis()): AccountAccessSummary {
         return AccountAccessSummary(
             rawTier = resolveRawTier(user),
@@ -324,7 +326,7 @@ object PermissionChecker {
                 if (user == null) {
                     PermissionCheckResult.Denied(
                         reason = PermissionDenialReason.PREVIEW_LIMIT_REACHED,
-                        message = "Tài khoản Guest chỉ được nghe thử ${config.guestPreviewSeconds} giây. Đăng nhập tài khoản Free hoặc Premium để nghe trọn bài."
+                        message = "Tài khoản Khách chỉ được nghe thử ${config.guestPreviewSeconds} giây. Đăng nhập để nghe trọn bài."
                     )
                 } else {
                     PermissionCheckResult.Allowed

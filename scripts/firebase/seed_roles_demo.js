@@ -188,6 +188,28 @@ async function main() {
     );
   }
 
+  await db.collection("app_config").doc("listening_tiers").set(
+    {
+      guestPreviewSeconds: 30,
+      freeDailySkipLimit: 6,
+      freeDailyAiPlaylistLimit: 2,
+      premiumDailyAiPlaylistLimit: 20,
+      freeAllowedQualities: ["normal"],
+      premiumAllowedQualities: ["normal", "high", "lossless"],
+      guestCanBrowseCatalog: true,
+      freeCanUseBlend: true,
+      freeCanJoinLiveJam: true,
+      freeCanImportPlaylist: true,
+      freeCanUseMusicDna: true,
+      freeCanMultiDeviceSync: true,
+      premiumCanCreateLiveJam: true,
+      version: 1,
+      updatedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
+  console.log("✓ app_config/listening_tiers đã đồng bộ cấu hình hạn mức lên Firestore.");
+
   console.log(`\nHoàn tất tạo ${demoAccounts.length} tài khoản demo trên Firebase Auth & Firestore.`);
   console.log(`Mật khẩu dùng chung để test: ${DEMO_PASSWORD}`);
 }

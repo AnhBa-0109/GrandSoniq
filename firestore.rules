@@ -105,6 +105,53 @@ service cloud.firestore {
       );
 
       allow delete: if isAdmin();
+
+      // Bộ đếm sử dụng theo ngày (`users/{uid}/daily_usage/{dateKey}`) - chỉ tăng đơn điệu, chống reset
+      match /daily_usage/{dateKey} {
+        function tierConfigDoc() {
+          return exists(/databases/$(database)/documents/app_config/listening_tiers)
+            ? get(/databases/$(database)/documents/app_config/listening_tiers).data
+            : { 'freeDailySkipLimit': 6, 'freeDailyAiPlaylistLimit': 2, 'premiumDailyAiPlaylistLimit': 20 };
+        }
+
+        function callerSkipLimit() {
+          return hasEffectivePremium() ? 999999 : tierConfigDoc().get('freeDailySkipLimit', 6);
+        }
+
+        function callerAiLimit() {
+          return hasEffectivePremium()
+            ? tierConfigDoc().get('premiumDailyAiPlaylistLimit', 20)
+            : tierConfigDoc().get('freeDailyAiPlaylistLimit', 2);
+        }
+
+        allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+
+        allow create: if isActiveAccount() &&
+          request.auth.uid == uid &&
+          request.resource.data.get('skipsUsed', 0) >= 0 &&
+          request.resource.data.get('skipsUsed', 0) <= 1 &&
+          request.resource.data.get('aiPlaylistsUsed', 0) >= 0 &&
+          request.resource.data.get('aiPlaylistsUsed', 0) <= 1 &&
+          request.resource.data.get('skipsUsed', 0) <= callerSkipLimit() &&
+          request.resource.data.get('aiPlaylistsUsed', 0) <= callerAiLimit();
+
+        allow update: if isActiveAccount() &&
+          request.auth.uid == uid &&
+          request.resource.data.get('skipsUsed', 0) >= resource.data.get('skipsUsed', 0) &&
+          request.resource.data.get('aiPlaylistsUsed', 0) >= resource.data.get('aiPlaylistsUsed', 0) &&
+          (request.resource.data.get('skipsUsed', 0) - resource.data.get('skipsUsed', 0)) <= 1 &&
+          (request.resource.data.get('aiPlaylistsUsed', 0) - resource.data.get('aiPlaylistsUsed', 0)) <= 1 &&
+          request.resource.data.get('skipsUsed', 0) <= callerSkipLimit() &&
+          request.resource.data.get('aiPlaylistsUsed', 0) <= callerAiLimit();
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 1b. Cấu hình hạn mức từ xa (`app_config/listening_tiers`)
+    match /app_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     // 2. Kho nhạc công khai (`songs`, `albums`, `artists`, `genres`)
@@ -194,11 +241,17 @@ service cloud.firestore {
     }
 
     // 6. Phòng nghe chung (`listening_rooms/{roomId}`)
+    // Chỉ Premium (hoặc Admin) được tạo phòng Live Jam; Free & Premium đang hoạt động được tham gia
     match /listening_rooms/{roomId} {
       allow read: if isSignedIn();
-      allow create: if isActiveAccount() &&
+      allow create: if (hasEffectivePremium() || isAdmin()) &&
         request.resource.data.get('hostId', '') == request.auth.uid;
-      allow update, delete: if isActiveAccount() &&
+      allow update: if isActiveAccount() && (
+        resource.data.get('hostId', '') == request.auth.uid ||
+        isAdmin() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'listenerIds', 'updatedAt'])
+      );
+      allow delete: if isActiveAccount() &&
         (resource.data.get('hostId', '') == request.auth.uid || isAdmin());
     }
   }

@@ -48,7 +48,7 @@ class GrandSoniqApp : Application() {
             accessControlManager.reportDenial(
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.PREVIEW_LIMIT_REACHED,
-                    message = "Bạn đã nghe hết ${secs} giây nghe thử ở chế độ Guest. Đăng nhập tài khoản Free hoặc Premium để nghe trọn bài."
+                    message = "Bạn đã nghe hết ${secs} giây nghe thử ở chế độ Khách. Đăng nhập tài khoản Free hoặc Premium để nghe trọn bài."
                 )
             )
         }
