@@ -216,7 +216,7 @@ object PermissionChecker {
 
     fun resolveAdminRoles(user: User?): Set<AdminRole> {
         if (user == null) return emptySet()
-        return user.adminRoles.mapNotNull(AdminRole::fromKey).toSet()
+        return user.adminRoles.toSet()
     }
 
     fun resolveAccountStatus(user: User?): AccountStatus =

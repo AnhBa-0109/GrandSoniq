@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.core.network
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
@@ -101,7 +102,7 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         isPremium = isPremiumFlag || rawTier.equals("premium", ignoreCase = true),
         premiumUntil = data["premiumUntil"].toEpochMillisOrNull(),
         listeningTier = rawTier.lowercase(),
-        adminRoles = mergedRoles,
+        adminRoles = mergedRoles.mapNotNull(AdminRole::fromKey),
         managedArtistIds = data.strList("managedArtistIds"),
         accountStatus = rawStatus.lowercase(),
         lockReason = data.str("lockReason"),

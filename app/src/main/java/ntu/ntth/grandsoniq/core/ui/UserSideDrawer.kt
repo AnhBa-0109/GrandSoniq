@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
@@ -50,7 +49,6 @@ internal fun UserSideDrawerSheet(
     user: User?,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    onOpenRoleAccess: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val summary = PermissionChecker.summarize(user)
@@ -170,30 +168,6 @@ internal fun UserSideDrawerSheet(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-            }
-
-            if (onOpenRoleAccess != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenRoleAccess)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Security,
-                        contentDescription = "Kiểm tra phân quyền",
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = "Phân quyền & Gói nghe",
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
             }
         }
     }

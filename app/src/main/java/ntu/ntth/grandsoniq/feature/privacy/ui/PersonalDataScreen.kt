@@ -21,19 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,7 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -84,7 +71,6 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
@@ -94,7 +80,6 @@ import java.util.Date
 import java.util.Locale
 
 private val DangerRed = Color(0xFFFF6B6B)
-private val WarningAmber = Color(0xFFFFCA64)
 
 @Composable
 fun PersonalDataRoute(
@@ -195,8 +180,7 @@ fun PersonalDataScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(
@@ -205,235 +189,127 @@ fun PersonalDataScreen(
                     tint = GrandSoniqTextPrimary
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Quản lý dữ liệu cá nhân",
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Quyền truy cập, xuất & xóa tài khoản",
-                    color = GrandSoniqTextMuted,
-                    fontSize = 12.sp
-                )
-            }
+            Text(
+                text = "Quản lý dữ liệu cá nhân",
+                color = GrandSoniqTextPrimary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Thẻ xác minh chủ sở hữu tài khoản
+            // 1. Tài khoản sở hữu
             item {
-                CardContainer(borderColor = GrandSoniqDivider) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.VerifiedUser,
-                            contentDescription = null,
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = "Xác thực chính chủ tài khoản",
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                PrivacySection(title = "Tài khoản sở hữu") {
                     if (state.isSignedIn) {
-                        Text(
-                            text = buildString {
-                                append(state.ownerName.ifBlank { "Người dùng GrandSoniq" })
-                                if (state.ownerEmail.isNotBlank()) append(" · ${state.ownerEmail}")
-                            },
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                        PrivacyInfoRow(
+                            title = state.ownerName.ifBlank { "Tài khoản GrandSoniq" },
+                            subtitle = buildString {
+                                if (state.ownerEmail.isNotBlank()) append("${state.ownerEmail}\n")
+                                append("UID: ${state.ownerUid} · Gói ${state.listeningTier.displayName}")
+                            }
                         )
-                        Text(
-                            text = "UID: ${state.ownerUid} · Gói: ${state.listeningTier.displayName}",
-                            color = GrandSoniqTextMuted,
-                            fontSize = 12.sp
+                        PrivacyDivider()
+                        PrivacyInfoRow(
+                            title = "Quyền thao tác chính chủ",
+                            subtitle = "Chỉ chủ tài khoản đang đăng nhập mới được yêu cầu xuất hoặc xóa dữ liệu của chính mình."
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Lock,
-                                contentDescription = null,
-                                tint = GrandSoniqAccent,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Chỉ chủ tài khoản đang đăng nhập mới được xuất hoặc xóa dữ liệu của chính mình.",
-                                color = GrandSoniqTextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
                     } else {
-                        Text(
-                            text = "Bạn đang ở chế độ Guest (chưa đăng nhập). Vui lòng đăng nhập đúng tài khoản sở hữu để yêu cầu xuất dữ liệu hoặc xóa tài khoản.",
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp
+                        PrivacyActionRow(
+                            title = "Chưa đăng nhập (Guest)",
+                            subtitle = "Nhấn để đăng nhập đúng tài khoản sở hữu trước khi xuất hoặc xóa dữ liệu",
+                            onClick = onOpenAuth
                         )
-                        Button(
-                            onClick = onOpenAuth,
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GrandSoniqAccent,
-                                contentColor = GrandSoniqOnAccent
-                            )
-                        ) {
-                            Text("Đăng nhập ngay", fontWeight = FontWeight.Bold)
-                        }
                     }
                 }
             }
 
-            // 2. Mục Xuất dữ liệu cá nhân
+            // 2. Xuất dữ liệu cá nhân
             item {
-                CardContainer(borderColor = GrandSoniqDivider) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Description,
-                            contentDescription = null,
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "1. Xuất dữ liệu cá nhân",
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Tạo bản sao tệp JSON tải xuống được",
-                                color = GrandSoniqTextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Gói dữ liệu xuất bao gồm đầy đủ thông tin thuộc tài khoản của bạn:",
-                        color = GrandSoniqTextMuted,
-                        fontSize = 13.sp
+                PrivacySection(title = "Xuất dữ liệu cá nhân") {
+                    PrivacyInfoRow(
+                        title = "Dữ liệu trong bản sao (.JSON)",
+                        subtitle = "Hồ sơ tài khoản · Playlist sở hữu & cộng tác · Danh sách yêu thích · Danh sách theo dõi · Cài đặt đồng bộ & thiết bị"
                     )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BulletLine("Hồ sơ cá nhân (tên, email, gói nghe, vai trò, ngày tạo)")
-                        BulletLine("Danh sách Playlist sở hữu & Playlist cộng tác")
-                        BulletLine("Danh sách bài hát yêu thích & album đã lưu")
-                        BulletLine("Danh sách nghệ sĩ và bạn bè đang theo dõi")
-                        BulletLine("Cài đặt tài khoản (chất lượng âm thanh, EQ, riêng tư, tải xuống)")
-                    }
-
-                    Button(
-                        onClick = onRequestExport,
-                        enabled = state.isSignedIn && !state.isExporting && !state.isDeletingAccount,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GrandSoniqAccent,
-                            contentColor = GrandSoniqOnAccent
-                        )
-                    ) {
-                        if (state.isExporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = GrandSoniqOnAccent,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Đang tổng hợp tệp dữ liệu...", fontWeight = FontWeight.Bold)
+                    PrivacyDivider()
+                    PrivacyActionRow(
+                        title = "Yêu cầu xuất dữ liệu cá nhân",
+                        subtitle = if (state.isExporting) {
+                            "Đang tổng hợp và tạo tệp tải xuống..."
                         } else {
-                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Yêu cầu xuất dữ liệu (.JSON)", fontWeight = FontWeight.Bold)
-                        }
-                    }
+                            "Tạo tệp JSON lưu vào thư mục Downloads/GrandSoniq"
+                        },
+                        enabled = state.isSignedIn && !state.isExporting && !state.isDeletingAccount,
+                        isLoading = state.isExporting,
+                        trailingLabel = if (state.isSignedIn) "Xuất" else null,
+                        onClick = onRequestExport
+                    )
 
                     state.exportResult?.let { result ->
-                        ExportResultCard(
-                            result = result,
-                            onOpenFile = { onOpenExportedFile(result) },
-                            onShareFile = { onShareExportedFile(result) }
+                        val exportedTimeText = remember(result.exportedAtMillis) {
+                            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                                .format(Date(result.exportedAtMillis))
+                        }
+                        PrivacyDivider()
+                        PrivacyInfoRow(
+                            title = "Tệp đã tạo: ${result.fileName}",
+                            subtitle = "${StorageManager.formatSize(result.fileSizeBytes)} · Lưu tại ${result.displayLocation}\n" +
+                                "Lúc $exportedTimeText · ${result.summary.playlistCount} playlist, " +
+                                "${result.summary.favoriteSongCount} bài thích, " +
+                                "${result.summary.followingArtistCount + result.summary.followingUserCount} theo dõi",
+                            titleColor = GrandSoniqAccent
+                        )
+                        PrivacyDivider()
+                        PrivacyActionRow(
+                            title = "Mở tệp dữ liệu đã xuất",
+                            subtitle = "Xem trực tiếp hoặc lưu bằng ứng dụng quản lý tệp",
+                            onClick = { onOpenExportedFile(result) }
+                        )
+                        PrivacyDivider()
+                        PrivacyActionRow(
+                            title = "Chia sẻ / Lưu sang nơi khác",
+                            subtitle = "Gửi tệp JSON qua các ứng dụng trên thiết bị",
+                            onClick = { onShareExportedFile(result) }
                         )
                     }
                 }
             }
 
-            // 3. Mục Xóa tài khoản & xử lý dữ liệu liên quan
+            // 3. Xóa tài khoản & Chính sách xử lý
             item {
-                CardContainer(borderColor = DangerRed.copy(alpha = 0.45f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteForever,
-                            contentDescription = null,
-                            tint = DangerRed,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "2. Xóa tài khoản vĩnh viễn",
-                                color = DangerRed,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Thực thi thông qua Cloud Functions phía máy chủ",
-                                color = GrandSoniqTextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    PolicyBlock(
-                        icon = Icons.Outlined.Shield,
-                        iconTint = DangerRed,
-                        title = "Dữ liệu bị xóa trên hệ thống Firebase",
-                        body = "${state.deletionPolicyInfo.firestoreDeletionNote}\n${state.deletionPolicyInfo.storageDeletionNote}\n${state.deletionPolicyInfo.authDeletionNote}"
+                PrivacySection(title = "Xóa tài khoản & Chính sách") {
+                    PrivacyInfoRow(
+                        title = "Dữ liệu bị xóa trên máy chủ",
+                        subtitle = "${state.deletionPolicyInfo.firestoreDeletionNote}\n" +
+                            "${state.deletionPolicyInfo.storageDeletionNote}\n" +
+                            state.deletionPolicyInfo.authDeletionNote
                     )
-
-                    PolicyBlock(
-                        icon = Icons.Outlined.WarningAmber,
-                        iconTint = WarningAmber,
+                    PrivacyDivider()
+                    PrivacyInfoRow(
                         title = "Xử lý đăng ký đang hoạt động",
-                        body = state.deletionPolicyInfo.activeSubscriptionPolicyNote
+                        subtitle = state.deletionPolicyInfo.activeSubscriptionPolicyNote
                     )
-
-                    PolicyBlock(
-                        icon = Icons.Outlined.Gavel,
-                        iconTint = GrandSoniqAccent,
+                    PrivacyDivider()
+                    PrivacyInfoRow(
                         title = "Nghĩa vụ lưu giữ dữ liệu pháp lý",
-                        body = state.deletionPolicyInfo.legalRetentionPolicyNote
+                        subtitle = state.deletionPolicyInfo.legalRetentionPolicyNote
                     )
-
-                    OutlinedButton(
-                        onClick = onOpenDeleteDialog,
+                    PrivacyDivider()
+                    PrivacyActionRow(
+                        title = "Yêu cầu xóa tài khoản vĩnh viễn",
+                        subtitle = "Xác nhận danh tính trước khi xử lý qua Cloud Functions máy chủ",
+                        titleColor = if (state.isSignedIn) DangerRed else GrandSoniqTextMuted,
                         enabled = state.isSignedIn && !state.isDeletingAccount && !state.isExporting,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, if (state.isSignedIn) DangerRed else GrandSoniqDivider),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerRed)
-                    ) {
-                        Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Yêu cầu xóa tài khoản", fontWeight = FontWeight.Bold)
-                    }
+                        trailingLabel = if (state.isSignedIn) "Xóa" else null,
+                        trailingColor = DangerRed,
+                        onClick = onOpenDeleteDialog
+                    )
                 }
             }
 
@@ -458,68 +334,60 @@ fun PersonalDataScreen(
 }
 
 @Composable
-private fun CardContainer(
-    borderColor: Color,
+private fun PrivacySection(
+    title: String,
     content: @Composable () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun BulletLine(text: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.CheckCircle,
-            contentDescription = null,
-            tint = GrandSoniqAccent,
-            modifier = Modifier.size(15.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            color = GrandSoniqAccent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
-        Text(text = text, color = GrandSoniqTextPrimary, fontSize = 13.sp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(GrandSoniqPanel)
+                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
+        ) {
+            content()
+        }
     }
 }
 
 @Composable
-private fun PolicyBlock(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconTint: Color,
+private fun PrivacyDivider() {
+    HorizontalDivider(
+        color = GrandSoniqDivider,
+        modifier = Modifier.padding(horizontal = 14.dp)
+    )
+}
+
+@Composable
+private fun PrivacyInfoRow(
     title: String,
-    body: String
+    subtitle: String,
+    titleColor: Color = GrandSoniqTextPrimary
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(GrandSoniqElevated)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
-            Text(
-                text = title,
-                color = GrandSoniqTextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
         Text(
-            text = body,
+            text = title,
+            color = titleColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
             color = GrandSoniqTextMuted,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -528,86 +396,60 @@ private fun PolicyBlock(
 }
 
 @Composable
-private fun ExportResultCard(
-    result: PersonalDataExportResult,
-    onOpenFile: () -> Unit,
-    onShareFile: () -> Unit
+private fun PrivacyActionRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    titleColor: Color = GrandSoniqTextPrimary,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
+    trailingLabel: String? = null,
+    trailingColor: Color = GrandSoniqAccent
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(GrandSoniqElevated)
-            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.CloudDone,
-                contentDescription = null,
-                tint = GrandSoniqAccent,
-                modifier = Modifier.size(18.dp)
+            Text(
+                text = title,
+                color = if (enabled) titleColor else GrandSoniqTextMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "Tệp dữ liệu đã sẵn sàng tải xuống",
-                color = GrandSoniqAccent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
+                text = subtitle,
+                color = GrandSoniqTextMuted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
             )
         }
-        Text(
-            text = "${result.fileName} (${StorageManager.formatSize(result.fileSizeBytes)})",
-            color = GrandSoniqTextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val exportedTimeText = remember(result.exportedAtMillis) {
-            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(result.exportedAtMillis))
-        }
-        Text(
-            text = "Vị trí lưu: ${result.displayLocation}\nThời điểm: $exportedTimeText",
-            color = GrandSoniqTextMuted,
-            fontSize = 12.sp
-        )
-        Text(
-            text = "Bao gồm: ${result.summary.playlistCount} playlist · ${result.summary.favoriteSongCount} bài thích · ${result.summary.savedAlbumCount} album · ${result.summary.followingArtistCount + result.summary.followingUserCount} đang theo dõi · cài đặt cá nhân",
-            color = GrandSoniqTextPrimary,
-            fontSize = 12.sp
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onOpenFile,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GrandSoniqAccent,
-                    contentColor = GrandSoniqOnAccent
-                )
-            ) {
-                Icon(Icons.Outlined.Description, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Mở tệp", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            OutlinedButton(
-                onClick = onShareFile,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, GrandSoniqDivider),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = GrandSoniqTextPrimary)
-            ) {
-                Icon(Icons.Outlined.Share, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Chia sẻ", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            }
+        when {
+            isLoading -> CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = GrandSoniqAccent,
+                strokeWidth = 2.dp
+            )
+            trailingLabel != null -> Text(
+                text = trailingLabel,
+                color = if (enabled) trailingColor else GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            else -> Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = GrandSoniqTextMuted
+            )
         }
     }
 }
@@ -669,11 +511,11 @@ private fun IdentityVerificationDeleteDialog(
                         singleLine = true,
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Icon(
-                                    imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = "Hiện/ẩn mật khẩu",
-                                    tint = GrandSoniqTextMuted
+                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Text(
+                                    text = if (passwordVisible) "Ẩn" else "Hiện",
+                                    color = GrandSoniqTextMuted,
+                                    fontSize = 12.sp
                                 )
                             }
                         },
@@ -821,7 +663,7 @@ private fun AccountDeletionResultDialog(
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GrandSoniqAccent,
-                    contentColor = GrandSoniqOnAccent
+                    contentColor = Color.Black
                 )
             ) {
                 Text("Hoàn tất", fontWeight = FontWeight.Bold)
@@ -830,7 +672,7 @@ private fun AccountDeletionResultDialog(
     )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 900)
+@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 880)
 @Composable
 private fun PersonalDataScreenPreview() {
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {

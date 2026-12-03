@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -582,4 +583,29 @@ private fun RoleGateNotice(message: String) {
     ) {
         Text(text = message, color = GrandSoniqError, fontSize = 12.sp)
     }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121212)
+@Composable
+private fun GovernanceConsoleDialogPreview() {
+    val previewUser = User(
+        uid = "admin_001",
+        email = "admin@grandsoniq.com",
+        listeningTier = "premium",
+        adminRoles = listOf(AdminRole.ADMIN),
+        accountStatus = "active"
+    )
+
+    val previewTierConfig = TierQuotaConfig(
+        freeDailySkipLimit = 6
+    )
+
+    AdminGovernanceSection(
+        user = previewUser,
+        tierConfig = previewTierConfig,
+        managedUsers = emptyList(),
+        auditLogs = emptyList(),
+        onToggleLock = {},
+        onUpdateSkipLimit = {}
+    )
 }

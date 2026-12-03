@@ -370,22 +370,22 @@ internal fun PlaylistDetailContent(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onOpenInvite: () -> Unit,
-    onOpenMembers: () -> Unit = {},
-    onToggleReorder: () -> Unit = {},
-    onMoveSongUp: (Int) -> Unit = {},
-    onMoveSongDown: (Int) -> Unit = {},
     onToggleSave: () -> Unit,
     onToggleDownload: () -> Unit,
     onShare: () -> Unit,
     onToggleShuffle: () -> Unit,
     onPlayAll: () -> Unit,
     onOpenAddSongs: () -> Unit,
-    onQuickAddSong: (Song) -> Unit = {},
     onOpenEdit: () -> Unit,
     onDeletePlaylist: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenMembers: () -> Unit = {},
+    onToggleReorder: () -> Unit = {},
+    onMoveSongUp: (Int) -> Unit = {},
+    onMoveSongDown: (Int) -> Unit = {},
+    onQuickAddSong: (Song) -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
 

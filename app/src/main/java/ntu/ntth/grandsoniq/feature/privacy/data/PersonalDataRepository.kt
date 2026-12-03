@@ -61,7 +61,7 @@ class PersonalDataRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val settingsRepository: SettingsRepository,
     private val authRepository: AuthRepository,
-    @ApplicationContext private val appContext: Context
+    @param:ApplicationContext private val appContext: Context
 ) {
 
     fun currentIdentityStatus(): IdentityProviderStatus {
@@ -365,7 +365,7 @@ class PersonalDataRepository @Inject constructor(
                 put("listeningTier", user.listeningTier.ifBlank { if (user.isPremium) "premium" else "free" })
                 put("isPremium", user.isPremium)
                 put("premiumUntil", user.premiumUntil ?: JSONObject.NULL)
-                put("adminRoles", JSONArray(user.adminRoles))
+                put("adminRoles", JSONArray(user.adminRoles.map { it.key }))
                 put("accountStatus", user.accountStatus)
                 put("createdAt", user.createdAt)
             })

@@ -453,6 +453,5 @@ class PlaylistDetailViewModel @Inject constructor(
 
     override fun onCleared() {
         observeJob?.cancel()
-        super.onCleared()
     }
 }

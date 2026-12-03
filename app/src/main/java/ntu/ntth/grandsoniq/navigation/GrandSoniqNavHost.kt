@@ -48,7 +48,6 @@ import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
-import ntu.ntth.grandsoniq.feature.auth.ui.RoleAccessDialog
 import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
@@ -109,7 +108,6 @@ internal fun GrandSoniqNavHost(
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
-    var showRoleAccessDialog by remember { mutableStateOf(false) }
     var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
 
@@ -262,10 +260,6 @@ internal fun GrandSoniqNavHost(
                     navController.navigate(AppDestination.Settings.route) {
                         launchSingleTop = true
                     }
-                },
-                onOpenRoleAccess = {
-                    coroutineScope.launch { drawerState.close() }
-                    showRoleAccessDialog = true
                 }
             )
         }
@@ -698,26 +692,6 @@ internal fun GrandSoniqNavHost(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
             onDismiss = { songForInfoDialog = null }
-        )
-    }
-
-    if (showRoleAccessDialog) {
-        RoleAccessDialog(
-            user = sessionUser,
-            tierConfig = tierConfig,
-            dailyUsage = dailyUsage,
-            onDismiss = { showRoleAccessDialog = false },
-            onSwitchAccount = {
-                navController.navigate(AppDestination.Auth.route) {
-                    launchSingleTop = true
-                }
-            },
-            onSignOut = authViewModel::signOut,
-            onTestSkip = authViewModel::tryConsumeSkipTest,
-            onTestAiPlaylist = authViewModel::tryConsumeAiPlaylistTest,
-            onOpenGovernanceConsole = { showGovernanceConsole = true },
-            onAttemptSelfEscalation = authViewModel::attemptSelfPrivilegeEscalationTest,
-            onAttemptQuotaResetTamper = authViewModel::attemptQuotaResetTamperTest
         )
     }
 

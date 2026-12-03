@@ -97,7 +97,7 @@ class AccessControlTest {
             listeningTier = "premium",
             isPremium = true,
             premiumUntil = nowMs + 86_400_000L,
-            adminRoles = listOf("artist"),
+            adminRoles = listOf(AdminRole.ARTIST),
             managedArtistIds = listOf("art_001")
         )
         val today = DailyQuotaUsage.currentUtcDateKey(nowMs)
@@ -130,7 +130,7 @@ class AccessControlTest {
             listeningTier = "premium",
             isPremium = true,
             premiumUntil = nowMs - 1_000L,
-            adminRoles = listOf("editor")
+            adminRoles = listOf(AdminRole.EDITOR)
         )
         val today = DailyQuotaUsage.currentUtcDateKey(nowMs)
         val freeExhaustedUsage = DailyQuotaUsage(dateKey = today, skipsUsed = 6, aiPlaylistsUsed = 2)
@@ -171,7 +171,7 @@ class AccessControlTest {
             uid = "u_locked",
             listeningTier = "premium",
             isPremium = true,
-            adminRoles = listOf("admin", "editor"),
+            adminRoles = listOf(AdminRole.ADMIN, AdminRole.EDITOR),
             accountStatus = "locked",
             lockReason = "Bất thường"
         )
@@ -188,7 +188,7 @@ class AccessControlTest {
         val artistOnly = User(
             uid = "u_art_only",
             listeningTier = "free",
-            adminRoles = listOf("artist"),
+            adminRoles = listOf(AdminRole.ARTIST),
             managedArtistIds = listOf("art_mine")
         )
         assertTrue(PermissionChecker.check(artistOnly, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_mine", customConfig, nowMs = nowMs).isAllowed)
@@ -197,10 +197,10 @@ class AccessControlTest {
         assertFalse(PermissionChecker.check(artistOnly, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
         assertFalse(PermissionChecker.check(artistOnly, AppPermission.MANAGE_HOME_BANNERS, config = customConfig, nowMs = nowMs).isAllowed)
 
-        val artistNoManagedIds = User(uid = "u_art_empty", listeningTier = "free", adminRoles = listOf("artist"))
+        val artistNoManagedIds = User(uid = "u_art_empty", listeningTier = "free", adminRoles = listOf(AdminRole.ARTIST))
         assertFalse(PermissionChecker.check(artistNoManagedIds, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_any", customConfig, nowMs = nowMs).isAllowed)
 
-        val editorOnly = User(uid = "u_ed_only", listeningTier = "free", adminRoles = listOf("editor"))
+        val editorOnly = User(uid = "u_ed_only", listeningTier = "free", adminRoles = listOf(AdminRole.EDITOR))
         assertTrue(PermissionChecker.check(editorOnly, AppPermission.EDIT_ANY_ARTIST_PROFILE, "art_any", customConfig, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(editorOnly, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(editorOnly, AppPermission.MANAGE_EDITORIAL_PLAYLISTS, config = customConfig, nowMs = nowMs).isAllowed)
@@ -221,7 +221,7 @@ class AccessControlTest {
             assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (denied as PermissionCheckResult.Denied).reason)
         }
 
-        val admin = User(uid = "u_admin", listeningTier = "premium", adminRoles = listOf("admin"))
+        val admin = User(uid = "u_admin", listeningTier = "premium", adminRoles = listOf(AdminRole.ADMIN))
         AppPermission.entries.forEach { perm ->
             assertTrue("Admin should be allowed for $perm", PermissionChecker.check(admin, perm, "art_any", customConfig, nowMs = nowMs).isAllowed)
         }

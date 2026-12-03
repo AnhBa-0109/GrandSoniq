@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.core.model
 
+import ntu.ntth.grandsoniq.core.auth.AdminRole
+
 /**
  * Tài khoản người dùng (Firestore collection: `users`, Document ID = `uid`).
  * Tách biệt gói nghe (`listeningTier`: guest | free | premium) và vai trò quản trị (`adminRoles`: artist | editor | admin).
@@ -19,7 +21,7 @@ data class User(
     val isPremium: Boolean = false,
     val premiumUntil: Long? = null,
     val listeningTier: String = "",
-    val adminRoles: List<String> = emptyList(),
+    val adminRoles: List<AdminRole> = emptyList(),
     val managedArtistIds: List<String> = emptyList(),
     val accountStatus: String = "active",
     val lockReason: String = "",

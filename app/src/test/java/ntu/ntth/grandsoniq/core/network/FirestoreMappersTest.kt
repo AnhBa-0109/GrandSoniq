@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.network
 
 import com.google.firebase.Timestamp
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -104,7 +105,7 @@ class FirestoreMappersTest {
         val user = mapToUser(docId = "u_role_01", data = raw)
 
         assertEquals("premium", user.listeningTier)
-        assertEquals(listOf("artist", "editor"), user.adminRoles)
+        assertEquals(listOf(AdminRole.ARTIST, AdminRole.EDITOR), user.adminRoles)
         assertEquals(listOf("art_son_tung_m_tp"), user.managedArtistIds)
         assertEquals("locked", user.accountStatus)
         assertEquals("Vi phạm", user.lockReason)
