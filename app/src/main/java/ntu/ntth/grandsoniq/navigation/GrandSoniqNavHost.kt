@@ -292,7 +292,7 @@ internal fun GrandSoniqNavHost(
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
-                        resetTrigger = homeResetTrigger
+                        resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
                         onOfflineSongBlocked = notifyOfflineSongBlocked
                     )
@@ -315,7 +315,7 @@ internal fun GrandSoniqNavHost(
                         },
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
-                        resetTrigger = discoverResetTrigger
+                        resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
                         onOfflineSongBlocked = notifyOfflineSongBlocked
                     )
