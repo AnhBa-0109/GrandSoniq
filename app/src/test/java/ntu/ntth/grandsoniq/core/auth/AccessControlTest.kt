@@ -182,4 +182,48 @@ class AccessControlTest {
             assertEquals(PermissionDenialReason.ACCOUNT_LOCKED, (result as PermissionCheckResult.Denied).reason)
         }
     }
+
+    @Test
+    fun `least privilege enforces artist ownership and blocks editor from admin escalation`() {
+        val artistOnly = User(
+            uid = "u_art_only",
+            listeningTier = "free",
+            adminRoles = listOf("artist"),
+            managedArtistIds = listOf("art_mine")
+        )
+        assertTrue(PermissionChecker.check(artistOnly, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_mine", customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(artistOnly, AppPermission.VIEW_OWN_ARTIST_ANALYTICS, "art_mine", customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(artistOnly, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_other", customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(artistOnly, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(artistOnly, AppPermission.MANAGE_HOME_BANNERS, config = customConfig, nowMs = nowMs).isAllowed)
+
+        val artistNoManagedIds = User(uid = "u_art_empty", listeningTier = "free", adminRoles = listOf("artist"))
+        assertFalse(PermissionChecker.check(artistNoManagedIds, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_any", customConfig, nowMs = nowMs).isAllowed)
+
+        val editorOnly = User(uid = "u_ed_only", listeningTier = "free", adminRoles = listOf("editor"))
+        assertTrue(PermissionChecker.check(editorOnly, AppPermission.EDIT_ANY_ARTIST_PROFILE, "art_any", customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(editorOnly, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(editorOnly, AppPermission.MANAGE_EDITORIAL_PLAYLISTS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(editorOnly, AppPermission.MANAGE_HOME_BANNERS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(editorOnly, AppPermission.REMOVE_VIOLATING_CONTENT, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(editorOnly, AppPermission.HANDLE_USER_REPORTS, config = customConfig, nowMs = nowMs).isAllowed)
+
+        // Editor KHÔNG được thực hiện quyền Admin
+        listOf(
+            AppPermission.LOCK_UNLOCK_ACCOUNTS,
+            AppPermission.ASSIGN_REVOKE_ROLES,
+            AppPermission.CONFIGURE_TIER_QUOTAS,
+            AppPermission.VIEW_AUDIT_LOGS,
+            AppPermission.MANAGE_USERS_AND_ROLES
+        ).forEach { adminPerm ->
+            val denied = PermissionChecker.check(editorOnly, adminPerm, config = customConfig, nowMs = nowMs)
+            assertTrue("Editor must be denied for $adminPerm", denied is PermissionCheckResult.Denied)
+            assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (denied as PermissionCheckResult.Denied).reason)
+        }
+
+        val admin = User(uid = "u_admin", listeningTier = "premium", adminRoles = listOf("admin"))
+        AppPermission.entries.forEach { perm ->
+            assertTrue("Admin should be allowed for $perm", PermissionChecker.check(admin, perm, "art_any", customConfig, nowMs = nowMs).isAllowed)
+        }
+    }
 }

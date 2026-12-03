@@ -147,7 +147,11 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
     tx.set(auditRef, {
       action: "ADMIN_UPDATE_ROLE_TIER",
       actorUid: callerUid,
+      actorRoles: callerRoles,
+      targetType: "user",
+      targetId: targetUid,
       targetUid,
+      summary: `Cập nhật phân quyền/trạng thái cho ${targetUid}`,
       changes: updates,
       createdAt: FieldValue.serverTimestamp()
     });
@@ -370,4 +374,226 @@ exports.createLiveJamRoom = onCall(async (request) => {
 
   return { ok: true, roomId: roomRef.id, name: roomName };
 });
+
+function hasRole(userData, role) {
+  const roles = Array.isArray(userData?.adminRoles) ? userData.adminRoles : [];
+  return roles.includes(role);
+}
+
+async function writeAuditLog({ action, actorUid, actorRoles, targetType, targetId, summary, changes = null }) {
+  await db.collection("audit_logs").add({
+    action,
+    actorUid,
+    actorRoles: Array.isArray(actorRoles) ? actorRoles : [],
+    targetType,
+    targetId,
+    summary,
+    changes,
+    createdAt: FieldValue.serverTimestamp()
+  });
+}
+
+/**
+ * 8. Artist (chủ sở hữu) hoặc Editor/Admin cập nhật hồ sơ nghệ sĩ.
+ */
+exports.updateOwnArtistProfile = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  const { artistId, bio, avatarUrl, coverUrl } = request.data || {};
+  if (!artistId || typeof artistId !== "string") {
+    throw new HttpsError("invalid-argument", "Thiếu artistId.");
+  }
+
+  const isEditorOrAdmin = hasRole(caller, "admin") || hasRole(caller, "editor");
+  const managedIds = Array.isArray(caller.managedArtistIds) ? caller.managedArtistIds : [];
+  const isOwnerArtist = hasRole(caller, "artist") && managedIds.includes(artistId);
+
+  if (!isEditorOrAdmin && !isOwnerArtist) {
+    throw new HttpsError(
+      "permission-denied",
+      "Artist chỉ được chỉnh sửa hồ sơ nghệ sĩ thuộc quyền sở hữu của mình."
+    );
+  }
+
+  const updates = { updatedAt: FieldValue.serverTimestamp() };
+  if (typeof bio === "string") updates.bio = bio.trim();
+  if (typeof avatarUrl === "string" && avatarUrl.trim()) updates.avatarUrl = avatarUrl.trim();
+  if (typeof coverUrl === "string" && coverUrl.trim()) updates.coverUrl = coverUrl.trim();
+
+  await db.collection("artists").doc(artistId).set(updates, { merge: true });
+  await writeAuditLog({
+    action: "UPDATE_ARTIST_PROFILE",
+    actorUid: uid,
+    actorRoles: caller.adminRoles,
+    targetType: "artist",
+    targetId: artistId,
+    summary: `Cập nhật hồ sơ nghệ sĩ ${artistId}`,
+    changes: updates
+  });
+  return { ok: true, artistId };
+});
+
+/**
+ * 9. Artist gửi bài hát mới lên chờ Editor/Admin duyệt (`pending_review`).
+ */
+exports.submitArtistSong = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  const { artistId, title, genre = "V-Pop", audioUrl = "", coverUrl = "" } = request.data || {};
+  if (!artistId || !title) {
+    throw new HttpsError("invalid-argument", "Thiếu artistId hoặc title.");
+  }
+
+  const isEditorOrAdmin = hasRole(caller, "admin") || hasRole(caller, "editor");
+  const managedIds = Array.isArray(caller.managedArtistIds) ? caller.managedArtistIds : [];
+  if (!isEditorOrAdmin && !(hasRole(caller, "artist") && managedIds.includes(artistId))) {
+    throw new HttpsError("permission-denied", "Artist chỉ được đăng bài hát cho nghệ sĩ sở hữu.");
+  }
+
+  const artistSnap = await db.collection("artists").doc(artistId).get();
+  const artistName = artistSnap.exists ? (artistSnap.data()?.name || artistId) : artistId;
+  const docRef = db.collection("songs").doc();
+  const cleanTitle = String(title).trim();
+
+  await docRef.set({
+    id: docRef.id,
+    title: cleanTitle,
+    titleLowercase: cleanTitle.toLowerCase(),
+    artistId,
+    artistIds: [artistId],
+    artistName,
+    artistNames: [artistName],
+    genre: String(genre).trim() || "V-Pop",
+    audioUrl: String(audioUrl).trim(),
+    audioUrls: { normal: String(audioUrl).trim(), high: String(audioUrl).trim(), lossless: "" },
+    coverUrl: String(coverUrl).trim(),
+    playCount: 0,
+    isPremium: false,
+    moderationStatus: "pending_review",
+    submittedByUid: uid,
+    createdAt: FieldValue.serverTimestamp()
+  });
+
+  await writeAuditLog({
+    action: "ARTIST_SUBMIT_SONG",
+    actorUid: uid,
+    actorRoles: caller.adminRoles,
+    targetType: "song",
+    targetId: docRef.id,
+    summary: `Artist gửi bài "${cleanTitle}" chờ duyệt`
+  });
+  return { ok: true, songId: docRef.id };
+});
+
+/**
+ * 10. Editor hoặc Admin duyệt / từ chối / gỡ vi phạm cho bài hát, album hoặc playlist.
+ */
+exports.reviewCatalogSubmission = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  if (!hasRole(caller, "editor") && !hasRole(caller, "admin")) {
+    throw new HttpsError("permission-denied", "Chỉ Editor hoặc Admin mới có quyền duyệt hoặc gỡ nội dung.");
+  }
+
+  const { targetType = "song", targetId, moderationStatus, reviewNote = "" } = request.data || {};
+  const allowedStatuses = new Set(["approved", "rejected", "removed", "pending_review"]);
+  if (!targetId || !allowedStatuses.has(moderationStatus)) {
+    throw new HttpsError("invalid-argument", "targetId hoặc moderationStatus không hợp lệ.");
+  }
+
+  const colMap = { song: "songs", album: "albums", playlist: "playlists", comment: "comments" };
+  const collection = colMap[targetType];
+  if (!collection) {
+    throw new HttpsError("invalid-argument", "targetType không hợp lệ.");
+  }
+
+  if (collection === "comments" && moderationStatus === "removed") {
+    await db.collection(collection).doc(targetId).delete();
+  } else {
+    await db.collection(collection).doc(targetId).update({
+      moderationStatus,
+      reviewNote: String(reviewNote).trim(),
+      reviewedBy: uid,
+      reviewedAt: FieldValue.serverTimestamp()
+    });
+  }
+
+  await writeAuditLog({
+    action: moderationStatus === "removed" ? "REMOVE_VIOLATING_CONTENT" : "REVIEW_SUBMISSION",
+    actorUid: uid,
+    actorRoles: caller.adminRoles,
+    targetType,
+    targetId,
+    summary: `${targetType} ${targetId} -> ${moderationStatus}: ${String(reviewNote).trim()}`
+  });
+  return { ok: true, targetId, moderationStatus };
+});
+
+/**
+ * 11. Chỉ Admin được cấu hình các gói nghe và hạn mức sử dụng trên `app_config/listening_tiers`.
+ */
+exports.updateTierQuotaConfig = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  if (!hasRole(caller, "admin")) {
+    throw new HttpsError("permission-denied", "Chỉ Admin mới được thay đổi cấu hình gói nghe & hạn mức.");
+  }
+
+  const d = request.data || {};
+  const nextConfig = {
+    guestPreviewSeconds: Number(d.guestPreviewSeconds ?? 30),
+    freeDailySkipLimit: Number(d.freeDailySkipLimit ?? 6),
+    freeDailyAiPlaylistLimit: Number(d.freeDailyAiPlaylistLimit ?? 2),
+    premiumDailyAiPlaylistLimit: Number(d.premiumDailyAiPlaylistLimit ?? 20),
+    freeAllowedQualities: Array.isArray(d.freeAllowedQualities) ? d.freeAllowedQualities : ["normal"],
+    premiumAllowedQualities: Array.isArray(d.premiumAllowedQualities) ? d.premiumAllowedQualities : ["normal", "high", "lossless"],
+    version: Number(d.version ?? Date.now()),
+    updatedBy: uid,
+    updatedAt: FieldValue.serverTimestamp()
+  };
+
+  await db.collection("app_config").doc("listening_tiers").set(nextConfig, { merge: true });
+  await writeAuditLog({
+    action: "ADMIN_UPDATE_TIER_CONFIG",
+    actorUid: uid,
+    actorRoles: caller.adminRoles,
+    targetType: "app_config",
+    targetId: "listening_tiers",
+    summary: `Cập nhật config tier (skipFree=${nextConfig.freeDailySkipLimit}, aiFree=${nextConfig.freeDailyAiPlaylistLimit}, aiPrem=${nextConfig.premiumDailyAiPlaylistLimit})`
+  });
+  return { ok: true, config: nextConfig };
+});
+
+/**
+ * 12. Audit trigger tự động cho banner trang chủ & báo cáo vi phạm khi ghi trực tiếp qua SDK (đã qua Rules).
+ */
+exports.auditBannerWrites = onDocumentWritten("home_banners/{bannerId}", async (event) => {
+  const after = event.data?.after;
+  const data = after?.exists ? after.data() : event.data?.before?.data();
+  await writeAuditLog({
+    action: after?.exists ? "UPSERT_HOME_BANNER" : "DELETE_HOME_BANNER",
+    actorUid: data?.updatedBy || "system",
+    actorRoles: [],
+    targetType: "home_banner",
+    targetId: event.params.bannerId,
+    summary: `Banner "${data?.title || event.params.bannerId}"`
+  });
+});
+
+exports.auditReportModeration = onDocumentWritten("content_reports/{reportId}", async (event) => {
+  const after = event.data?.after;
+  if (!after?.exists) return;
+  const beforeData = event.data?.before?.data();
+  const afterData = after.data();
+  if (!beforeData || beforeData.status === afterData.status) return;
+  await writeAuditLog({
+    action: "HANDLE_CONTENT_REPORT",
+    actorUid: afterData.handledBy || "system",
+    actorRoles: [],
+    targetType: "content_report",
+    targetId: event.params.reportId,
+    summary: `Report ${event.params.reportId}: ${beforeData.status} -> ${afterData.status}`
+  });
+});
+
 

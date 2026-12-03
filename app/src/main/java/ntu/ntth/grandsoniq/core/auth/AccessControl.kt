@@ -85,16 +85,40 @@ enum class AppPermission(val title: String) {
     MULTI_DEVICE_SYNC("Đồng bộ đa thiết bị"),
 
     // Quyền theo vai trò quản trị (tách biệt với gói nghe)
-    MANAGE_OWN_ARTIST_CATALOG("Quản lý bài hát & album nghệ sĩ sở hữu"),
+    EDIT_OWN_ARTIST_PROFILE("Chỉnh sửa hồ sơ nghệ sĩ của mình"),
+    MANAGE_OWN_ARTIST_CATALOG("Đăng & chỉnh sửa bài hát, album thuộc sở hữu"),
+    VIEW_OWN_ARTIST_ANALYTICS("Xem thống kê lượt nghe bài hát & album của mình"),
+    EDIT_ANY_ARTIST_PROFILE("Chỉnh sửa hồ sơ bất kỳ nghệ sĩ nào"),
+    REVIEW_SUBMISSIONS("Duyệt bài hát & album nghệ sĩ gửi lên"),
+    MANAGE_EDITORIAL_PLAYLISTS("Quản lý playlist biên tập"),
+    MANAGE_HOME_BANNERS("Quản lý banner trang chủ"),
+    REMOVE_VIOLATING_CONTENT("Duyệt & gỡ nội dung vi phạm"),
+    HANDLE_USER_REPORTS("Xử lý báo cáo từ người dùng"),
     EDIT_PLATFORM_CATALOG("Biên tập kho nhạc & playlist hệ thống"),
     MODERATE_COMMENTS("Kiểm duyệt bình luận"),
+    LOCK_UNLOCK_ACCOUNTS("Khóa & mở khóa tài khoản"),
+    ASSIGN_REVOKE_ROLES("Gán & thu hồi vai trò quản trị"),
+    CONFIGURE_TIER_QUOTAS("Cấu hình gói nghe & hạn mức sử dụng"),
+    VIEW_AUDIT_LOGS("Xem nhật ký thao tác quản trị"),
     MANAGE_USERS_AND_ROLES("Quản lý người dùng, khóa tài khoản & cấp quyền");
 
     val isAdminScoped: Boolean
         get() = when (this) {
+            EDIT_OWN_ARTIST_PROFILE,
             MANAGE_OWN_ARTIST_CATALOG,
+            VIEW_OWN_ARTIST_ANALYTICS,
+            EDIT_ANY_ARTIST_PROFILE,
+            REVIEW_SUBMISSIONS,
+            MANAGE_EDITORIAL_PLAYLISTS,
+            MANAGE_HOME_BANNERS,
+            REMOVE_VIOLATING_CONTENT,
+            HANDLE_USER_REPORTS,
             EDIT_PLATFORM_CATALOG,
             MODERATE_COMMENTS,
+            LOCK_UNLOCK_ACCOUNTS,
+            ASSIGN_REVOKE_ROLES,
+            CONFIGURE_TIER_QUOTAS,
+            VIEW_AUDIT_LOGS,
             MANAGE_USERS_AND_ROLES -> true
             else -> false
         }
@@ -356,33 +380,45 @@ object PermissionChecker {
             AppPermission.USE_MUSIC_DNA -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanUseMusicDna)
             AppPermission.MULTI_DEVICE_SYNC -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanMultiDeviceSync)
 
-            AppPermission.MANAGE_OWN_ARTIST_CATALOG -> {
+            AppPermission.EDIT_OWN_ARTIST_PROFILE,
+            AppPermission.MANAGE_OWN_ARTIST_CATALOG,
+            AppPermission.VIEW_OWN_ARTIST_ANALYTICS -> {
                 if (user == null) {
                     return PermissionCheckResult.Denied(
                         reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
-                        message = "Cần đăng nhập tài khoản Artist hoặc Admin để quản lý nội dung nghệ sĩ.",
+                        message = "Cần đăng nhập tài khoản Artist hoặc Admin để thực hiện '${permission.title}'.",
                         requiredRoles = setOf(AdminRole.ARTIST, AdminRole.ADMIN)
                     )
                 }
                 val roles = summary.adminRoles
                 when {
-                    AdminRole.ADMIN in roles -> PermissionCheckResult.Allowed
+                    AdminRole.ADMIN in roles || AdminRole.EDITOR in roles -> PermissionCheckResult.Allowed
                     AdminRole.ARTIST !in roles -> PermissionCheckResult.Denied(
                         reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Bạn cần vai trò Artist hoặc Admin để thực hiện thao tác này.",
-                        requiredRoles = setOf(AdminRole.ARTIST, AdminRole.ADMIN)
+                        message = "Bạn cần vai trò Artist để thực hiện '${permission.title}'.",
+                        requiredRoles = setOf(AdminRole.ARTIST)
+                    )
+                    summary.managedArtistIds.isEmpty() -> PermissionCheckResult.Denied(
+                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                        message = "Tài khoản Artist chưa được gán hồ sơ nghệ sĩ sở hữu.",
+                        requiredRoles = setOf(AdminRole.ARTIST)
                     )
                     !targetArtistId.isNullOrBlank() &&
-                        summary.managedArtistIds.isNotEmpty() &&
                         targetArtistId !in summary.managedArtistIds -> PermissionCheckResult.Denied(
                         reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Tài khoản Artist chỉ được chỉnh sửa nội dung thuộc nghệ sĩ bạn sở hữu.",
+                        message = "Nguyên tắc quyền tối thiểu: Artist chỉ được thao tác trên nội dung thuộc sở hữu của mình.",
                         requiredRoles = setOf(AdminRole.ARTIST)
                     )
                     else -> PermissionCheckResult.Allowed
                 }
             }
 
+            AppPermission.EDIT_ANY_ARTIST_PROFILE,
+            AppPermission.REVIEW_SUBMISSIONS,
+            AppPermission.MANAGE_EDITORIAL_PLAYLISTS,
+            AppPermission.MANAGE_HOME_BANNERS,
+            AppPermission.REMOVE_VIOLATING_CONTENT,
+            AppPermission.HANDLE_USER_REPORTS,
             AppPermission.EDIT_PLATFORM_CATALOG,
             AppPermission.MODERATE_COMMENTS -> {
                 if (user == null) {
@@ -404,11 +440,15 @@ object PermissionChecker {
                 }
             }
 
+            AppPermission.LOCK_UNLOCK_ACCOUNTS,
+            AppPermission.ASSIGN_REVOKE_ROLES,
+            AppPermission.CONFIGURE_TIER_QUOTAS,
+            AppPermission.VIEW_AUDIT_LOGS,
             AppPermission.MANAGE_USERS_AND_ROLES -> {
                 if (user == null) {
                     return PermissionCheckResult.Denied(
                         reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
-                        message = "Cần đăng nhập tài khoản Admin để quản lý người dùng và phân quyền.",
+                        message = "Cần đăng nhập tài khoản Admin để thực hiện thao tác quản trị hệ thống.",
                         requiredRoles = setOf(AdminRole.ADMIN)
                     )
                 }
@@ -417,7 +457,7 @@ object PermissionChecker {
                 } else {
                     PermissionCheckResult.Denied(
                         reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Không đủ quyền: chỉ Admin mới được quản lý người dùng, khóa tài khoản hoặc gán vai trò.",
+                        message = "Không đủ quyền: chỉ Admin mới được thực hiện '${permission.title}'.",
                         requiredRoles = setOf(AdminRole.ADMIN)
                     )
                 }

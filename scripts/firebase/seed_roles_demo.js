@@ -210,6 +210,40 @@ async function main() {
   );
   console.log("✓ app_config/listening_tiers đã đồng bộ cấu hình hạn mức lên Firestore.");
 
+  await db.collection("home_banners").doc("banner_demo_01").set(
+    {
+      id: "banner_demo_01",
+      title: "Nhạc Việt Chọn Lọc 2026",
+      subtitle: "Tuyển tập do Editor GrandSoniq biên tập",
+      imageUrl: "",
+      targetType: "playlist",
+      targetId: "pl_top_vpop",
+      priority: 10,
+      isActive: true,
+      updatedBy: "demo_editor_free_01",
+      updatedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
+
+  await db.collection("content_reports").doc("report_demo_01").set(
+    {
+      id: "report_demo_01",
+      reporterUid: "demo_free_01",
+      targetType: "comment",
+      targetId: "cmt_001",
+      reason: "Nội dung spam (Mẫu test Editor)",
+      detail: "Báo cáo mẫu để kiểm thử quy trình xử lý báo cáo của Editor/Admin.",
+      status: "open",
+      resolutionNote: "",
+      handledBy: "",
+      createdAt: admin.firestore.Timestamp.fromMillis(nowMs),
+      updatedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
+  console.log("✓ Đã seed home_banners/banner_demo_01 và content_reports/report_demo_01.");
+
   console.log(`\nHoàn tất tạo ${demoAccounts.length} tài khoản demo trên Firebase Auth & Firestore.`);
   console.log(`Mật khẩu dùng chung để test: ${DEMO_PASSWORD}`);
 }

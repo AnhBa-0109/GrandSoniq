@@ -49,6 +49,7 @@ import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.RoleAccessDialog
+import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
@@ -108,6 +109,7 @@ internal fun GrandSoniqNavHost(
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var showRoleAccessDialog by remember { mutableStateOf(false) }
+    var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
 
     LaunchedEffect(authViewModel) {
@@ -682,8 +684,18 @@ internal fun GrandSoniqNavHost(
             onSignOut = authViewModel::signOut,
             onTestSkip = authViewModel::tryConsumeSkipTest,
             onTestAiPlaylist = authViewModel::tryConsumeAiPlaylistTest,
+            onOpenGovernanceConsole = { showGovernanceConsole = true },
             onAttemptSelfEscalation = authViewModel::attemptSelfPrivilegeEscalationTest,
             onAttemptQuotaResetTamper = authViewModel::attemptQuotaResetTamperTest
+        )
+    }
+
+    if (showGovernanceConsole) {
+        GovernanceConsoleDialog(
+            user = sessionUser,
+            tierConfig = tierConfig,
+            governanceService = authViewModel.governanceService,
+            onDismiss = { showGovernanceConsole = false }
         )
     }
 

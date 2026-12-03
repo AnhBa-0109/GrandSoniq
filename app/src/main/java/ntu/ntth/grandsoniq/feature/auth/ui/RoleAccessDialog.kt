@@ -74,6 +74,7 @@ fun RoleAccessDialog(
     onSignOut: () -> Unit,
     onTestSkip: () -> PermissionCheckResult = { PermissionChecker.check(user, AppPermission.SKIP_SONG, config = tierConfig, usage = dailyUsage) },
     onTestAiPlaylist: suspend () -> PermissionCheckResult = { PermissionChecker.check(user, AppPermission.GENERATE_AI_PLAYLIST, config = tierConfig, usage = dailyUsage) },
+    onOpenGovernanceConsole: (() -> Unit)? = null,
     onAttemptSelfEscalation: suspend () -> Result<String>,
     onAttemptQuotaResetTamper: suspend () -> Result<String> = { Result.success("Chưa cấu hình kiểm thử server") }
 ) {
@@ -393,6 +394,23 @@ fun RoleAccessDialog(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+                if (onOpenGovernanceConsole != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenGovernanceConsole()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Mở Bảng điều khiển Quản trị",
+                            color = GrandSoniqAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         },

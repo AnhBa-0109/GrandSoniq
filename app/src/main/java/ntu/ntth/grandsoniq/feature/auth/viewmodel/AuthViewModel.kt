@@ -23,6 +23,7 @@ import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import javax.inject.Inject
 
 sealed interface AuthUiEvent {
@@ -36,7 +37,8 @@ sealed interface AuthUiEvent {
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    val governanceService: AdminGovernanceService
 ) : ViewModel() {
 
     val currentUser: StateFlow<User?> = authRepository.observeCurrentUser()

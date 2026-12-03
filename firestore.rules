@@ -163,7 +163,10 @@ service cloud.firestore {
     match /artists/{artistId} {
       allow read: if true;
       allow create, delete: if isEditor();
-      allow update: if isEditor() || ownsArtistResource(artistId) ||
+      allow update: if isEditor() ||
+        // Artist chỉ được sửa hồ sơ nghệ sĩ thuộc quyền sở hữu của mình (tiểu sử, avatar, ảnh bìa)
+        (ownsArtistResource(artistId) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bio', 'avatarUrl', 'coverUrl', 'updatedAt'])) ||
         // Cho phép user đang hoạt động tăng/giảm followerCount khi follow/unfollow nghệ sĩ
         (isActiveAccount() &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount']));
@@ -171,15 +174,25 @@ service cloud.firestore {
 
     match /albums/{albumId} {
       allow read: if true;
-      allow create: if isEditor() || ownsArtistResource(request.resource.data.get('artistId', ''));
-      allow update, delete: if isEditor() || ownsArtistResource(resource.data.get('artistId', ''));
+      // Artist gửi album mới lên ở trạng thái pending_review/draft; Editor/Admin duyệt bất kỳ trạng thái nào
+      allow create: if isEditor() ||
+        (ownsArtistResource(request.resource.data.get('artistId', '')) &&
+         request.resource.data.get('moderationStatus', 'pending_review') in ['draft', 'pending_review']);
+      allow update: if isEditor() ||
+        (ownsArtistResource(resource.data.get('artistId', '')) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderationStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'removalReason']));
+      allow delete: if isEditor() || ownsArtistResource(resource.data.get('artistId', ''));
     }
 
     match /songs/{songId} {
       allow read: if true;
-      allow create: if isEditor() || ownsArtistResource(request.resource.data.get('artistId', ''));
+      // Artist gửi bài hát lên bắt buộc ở trạng thái pending_review/draft để Editor/Admin duyệt
+      allow create: if isEditor() ||
+        (ownsArtistResource(request.resource.data.get('artistId', '')) &&
+         request.resource.data.get('moderationStatus', 'pending_review') in ['draft', 'pending_review']);
       allow update: if isEditor() ||
-        ownsArtistResource(resource.data.get('artistId', '')) ||
+        (ownsArtistResource(resource.data.get('artistId', '')) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderationStatus', 'reviewNote', 'reviewedBy', 'reviewedAt', 'playCount', 'removalReason'])) ||
         // User thường chỉ được cập nhật playCount hoặc playlistIds hợp lệ khi thêm vào playlist cá nhân
         (isActiveAccount() &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playCount', 'playlistIds']));
@@ -240,7 +253,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // 6. Phòng nghe chung (`listening_rooms/{roomId}`)
+    // 6. Banner trang chủ (`home_banners/{bannerId}`) - Editor & Admin quản lý
+    match /home_banners/{bannerId} {
+      allow read: if true;
+      allow write: if isEditor();
+    }
+
+    // 7. Báo cáo vi phạm từ người dùng (`content_reports/{reportId}`)
+    match /content_reports/{reportId} {
+      allow read: if isEditor() ||
+        (isSignedIn() && resource.data.get('reporterUid', '') == request.auth.uid);
+      allow create: if isActiveAccount() &&
+        request.resource.data.get('reporterUid', '') == request.auth.uid &&
+        request.resource.data.get('status', 'open') == 'open';
+      allow update, delete: if isEditor();
+    }
+
+    // 8. Phòng nghe chung (`listening_rooms/{roomId}`)
     // Chỉ Premium (hoặc Admin) được tạo phòng Live Jam; Free & Premium đang hoạt động được tham gia
     match /listening_rooms/{roomId} {
       allow read: if isSignedIn();
