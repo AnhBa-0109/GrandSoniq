@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
@@ -37,13 +38,13 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -69,11 +70,13 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeUiState
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
@@ -101,6 +104,8 @@ internal fun HomeScreen(
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0
+    onOpenOffline: () -> Unit = {},
+    onOfflineSongBlocked: ((Song) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -145,18 +150,26 @@ internal fun HomeScreen(
                     }
                 }
             }
-            if (state.errorCodes.isNotEmpty()) {
+            if (state.isOfflineEmpty) {
                 item {
-                    Column(Modifier.padding(horizontal = SidePadding)) {
-                        Text("Không tải được dữ liệu Firestore", color = Foreground)
-                        Text(state.errorCodes.joinToString(), color = Muted, fontSize = 13.sp)
-                        TextButton(onClick = onRetry) { Text("Thử lại", color = Accent) }
-                    }
+                    OfflineEmptyState(
+                        onOpenDownloads = onOpenOffline,
+                        onRetry = onRetry,
+                        title = "Bạn đang ngoại tuyến",
+                        subtitle = "Kết nối mạng để tải Trang chủ, hoặc mở ngay các bài hát bạn đã tải về máy."
+                    )
+                }
+            } else if (state.errorMessage != null && !state.hasAnyContent) {
+                item {
+                    ErrorStateView(
+                        message = state.errorMessage,
+                        onRetry = onRetry,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
-            if (!state.isLoading && state.errorCodes.isEmpty() &&
-                state.songs.isEmpty() && state.albums.isEmpty() &&
-                state.artists.isEmpty() && state.playlists.isEmpty()
+            if (!state.isLoading && !state.isOfflineEmpty &&
+                state.errorMessage == null && !state.hasAnyContent
             ) {
                 item {
                     Text(
@@ -172,11 +185,16 @@ internal fun HomeScreen(
                         items(latestSongs.chunked(3)) { songs ->
                             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 songs.forEach { song ->
+                                    val downloaded = song.id in state.downloadedSongIds
+                                    val playable = !state.isOfflineMode || downloaded
                                     SongTile(
                                         song = song,
                                         current = currentSongId == song.id,
                                         isPlaying = isPlaying,
+                                        isDownloaded = downloaded,
+                                        isPlayable = playable,
                                         onPlaySong = onPlaySong,
+                                        onOfflineSongBlocked = onOfflineSongBlocked,
                                         onMoreClick = onMoreClick
                                     )
                                 }
@@ -237,12 +255,21 @@ internal fun HomeScreen(
                 item {
                     HomeSection("Khám phá các thể loại") {
                         items(featuredGenres, key = { it.genre.trim() }) { song ->
+                            val downloaded = song.id in state.downloadedSongIds
+                            val playable = !state.isOfflineMode || downloaded
                             ArtworkCard(
                                 title = song.genre.trim(),
                                 subtitle = "",
                                 url = song.coverUrl,
                                 fallbackIcon = Icons.Rounded.MusicNote,
-                                onClick = { onPlaySong?.invoke(song) }
+                                isPlayable = playable,
+                                onClick = {
+                                    if (!playable && onOfflineSongBlocked != null) {
+                                        onOfflineSongBlocked(song)
+                                    } else {
+                                        onPlaySong?.invoke(song)
+                                    }
+                                }
                             )
                         }
                     }
@@ -344,13 +371,21 @@ private fun SongTile(
     song: Song,
     current: Boolean,
     isPlaying: Boolean,
+    isDownloaded: Boolean = false,
+    isPlayable: Boolean = true,
     onPlaySong: ((Song) -> Unit)?,
+    onOfflineSongBlocked: ((Song) -> Unit)? = null,
     onMoreClick: ((Song) -> Unit)? = null
 ) {
     val playing = current && isPlaying
     val titleColor by animateColorAsState(if (current) Accent else Color.White, label = "Song title")
     val playbackDescription = stringResource(if (playing) R.string.home_now_playing else R.string.home_paused)
-    val clickModifier = if (onPlaySong != null) Modifier.clickable { onPlaySong(song) } else Modifier
+    val effectivePlayHandler = if (!isPlayable && onOfflineSongBlocked != null) {
+        onOfflineSongBlocked
+    } else {
+        onPlaySong
+    }
+    val clickModifier = if (effectivePlayHandler != null) Modifier.clickable { effectivePlayHandler(song) } else Modifier
     val moreModifier = if (onMoreClick != null) {
         Modifier
             .clip(CircleShape)
@@ -368,9 +403,14 @@ private fun SongTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Artwork(song.coverUrl, Modifier.size(48.dp), RoundedCornerShape(7.dp), Icons.Rounded.MusicNote)
-        Box(Modifier.weight(1f)) {
-            MediaText(song.title, song.artistName, titleColor)
+        Artwork(
+            url = song.coverUrl,
+            modifier = Modifier.size(48.dp).alpha(if (isPlayable) 1f else 0.45f),
+            shape = RoundedCornerShape(7.dp),
+            fallbackIcon = Icons.Rounded.MusicNote
+        )
+        Box(Modifier.weight(1f).alpha(if (isPlayable) 1f else 0.45f)) {
+            MediaText(song.title, song.artistName, titleColor, isDownloaded = isDownloaded)
         }
         Box(modifier = moreModifier) {
             PlaybackIndicator(playing)
@@ -492,6 +532,7 @@ private fun ArtworkCard(
     url: String,
     round: Boolean = false,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    isPlayable: Boolean = true,
     onClick: () -> Unit = {}
 ) {
     val size = if (round) 128.dp else 148.dp
@@ -499,7 +540,8 @@ private fun ArtworkCard(
         Modifier
             .width(size)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .alpha(if (isPlayable) 1f else 0.45f),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start
     ) {
         Artwork(
@@ -551,7 +593,8 @@ private fun MediaText(
     title: String,
     subtitle: String,
     titleColor: Color = Foreground,
-    horizontalAlignment: Alignment.Horizontal = Alignment.Start
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    isDownloaded: Boolean = false
 ) {
     Column(horizontalAlignment = horizontalAlignment) {
         Text(
@@ -562,14 +605,37 @@ private fun MediaText(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (subtitle.isNotBlank()) {
-            Text(
-                subtitle,
-                color = Muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (subtitle.isNotBlank() || isDownloaded) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (isDownloaded) {
+                    Box(
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(Accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = "Đã tải",
+                            tint = Background,
+                            modifier = Modifier.size(9.dp)
+                        )
+                    }
+                }
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        color = Muted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

@@ -8,11 +8,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
@@ -27,13 +31,15 @@ class LibraryViewModel @Inject constructor(
     private val localMusicScanner: LocalMusicScanner,
     private val userPreferences: UserPreferences,
     private val playbackController: PlaybackController,
-    private val offlineRepository: OfflineRepository
+    private val offlineRepository: OfflineRepository,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         LibraryUiState(
             hasLocalAudioPermission = localMusicScanner.hasPermission(),
-            isSignedIn = authRepository.currentUserUid != null
+            isSignedIn = authRepository.currentUserUid != null,
+            isOfflineMode = !networkMonitor.currentStatus().isOnline
         )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -42,6 +48,7 @@ class LibraryViewModel @Inject constructor(
         observeAuthUser()
         observeLocalPermissionPrefs()
         observeOfflineDownloads()
+        observeNetworkChanges()
         refresh()
     }
 
@@ -71,16 +78,33 @@ class LibraryViewModel @Inject constructor(
                 offlineRepository.downloadingSongIds,
                 offlineRepository.observeTotalSizeBytes().catch { emit(0L) }
             ) { downloaded, downloadingIds, totalBytes ->
-                Triple(downloaded.size, downloadingIds.size, totalBytes)
-            }.collect { (downloadedCount, downloadingCount, totalBytes) ->
+                Triple(downloaded, downloadingIds.size, totalBytes)
+            }.collect { (downloaded, downloadingCount, totalBytes) ->
                 _uiState.update {
                     it.copy(
-                        downloadedCount = downloadedCount,
+                        downloadedCount = downloaded.size,
                         downloadingCount = downloadingCount,
-                        downloadedBytes = totalBytes
+                        downloadedBytes = totalBytes,
+                        downloadedSongIds = downloaded.mapTo(mutableSetOf()) { item -> item.songId }
                     )
                 }
             }
+        }
+    }
+
+    private fun observeNetworkChanges() {
+        viewModelScope.launch {
+            var wasOffline = !networkMonitor.currentStatus().isOnline
+            networkMonitor.status
+                .map { it.isOnline }
+                .distinctUntilChanged()
+                .collect { online ->
+                    _uiState.update { it.copy(isOfflineMode = !online) }
+                    if (wasOffline && online && _uiState.value.errorMessage != null) {
+                        refresh()
+                    }
+                    wasOffline = !online
+                }
         }
     }
 
@@ -139,6 +163,7 @@ class LibraryViewModel @Inject constructor(
                         }
                         state.copy(
                             isLoading = false,
+                            isOfflineError = false,
                             user = data.user.copy(avatarUrl = resolvedAvatar),
                             playlists = data.playlists,
                             favoriteSongs = data.favoriteSongs,
@@ -149,10 +174,14 @@ class LibraryViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
+                    val onlineNow = networkMonitor.currentStatus().isOnline
+                    val offlineErr = !onlineNow || NetworkErrorMapper.isNetworkUnavailable(err)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải thư viện từ Firestore"
+                            isOfflineMode = !onlineNow,
+                            isOfflineError = offlineErr,
+                            errorMessage = NetworkErrorMapper.toFriendlyMessage(err, onlineNow)
                         )
                     }
                 }

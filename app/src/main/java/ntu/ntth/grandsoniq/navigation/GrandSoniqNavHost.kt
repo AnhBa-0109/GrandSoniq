@@ -42,6 +42,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
@@ -185,8 +186,7 @@ internal fun GrandSoniqNavHost(
     var homeResetTrigger by remember { mutableIntStateOf(0) }
     var discoverResetTrigger by remember { mutableIntStateOf(0) }
     var libraryResetTrigger by remember { mutableIntStateOf(0) }
-    var friendsResetTrigger by remember { mutableIntStateOf(0) }
-
+    var friendsResetTrigger by remember { mutableIntStateOf(0) }   
     val selectedTab = when {
         currentRoute == AppDestination.Home.route -> MainTab.Home
         currentRoute == AppDestination.Discover.route -> MainTab.Discover
@@ -197,6 +197,27 @@ internal fun GrandSoniqNavHost(
             currentRoute?.startsWith("album/") == true ||
             currentRoute?.startsWith("artist/") == true -> MainTab.Library
         else -> MainTab.Home
+    }
+
+    val openOfflineScreen = {
+        navController.navigate(AppDestination.Offline.route) {
+            launchSingleTop = true
+        }
+    }
+    val notifyOfflineSongBlocked: (Song) -> Unit = { blockedSong ->
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(
+                "\"${blockedSong.title}\" chưa được tải xuống. Bật mạng hoặc mở Nhạc đã tải xuống."
+            )
+        }
+    }
+    
+     LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
+        val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
+        if (!isFullScreenPlayerRoute) {
+            snackbarHostState.showSnackbar(errorMsg)
+            playbackController.clearError()
+        }
     }
 
     ModalNavigationDrawer(
@@ -232,6 +253,12 @@ internal fun GrandSoniqNavHost(
             Modifier.fillMaxSize().background(Color(0xFF101311)).safeDrawingPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+        if (!isFullScreenPlayerRoute) {
+            SpotifyOfflineBanner(
+                isOnline = playerUiState.isOnline,
+                onOpenDownloads = openOfflineScreen
+            )
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             NavHost(
                 navController = navController,
@@ -266,6 +293,8 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
                         resetTrigger = homeResetTrigger
+                        onOpenOffline = openOfflineScreen,
+                        onOfflineSongBlocked = notifyOfflineSongBlocked
                     )
                 }
 
@@ -287,6 +316,8 @@ internal fun GrandSoniqNavHost(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         resetTrigger = discoverResetTrigger
+                        onOpenOffline = openOfflineScreen,
+                        onOfflineSongBlocked = notifyOfflineSongBlocked
                     )
                 }
 

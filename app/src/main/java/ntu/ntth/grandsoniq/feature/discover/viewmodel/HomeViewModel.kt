@@ -4,55 +4,131 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.Tasks
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.QuerySnapshot
-import ntu.ntth.grandsoniq.core.network.toAlbumSafe
-import ntu.ntth.grandsoniq.core.network.toArtistSafe
-import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
-import ntu.ntth.grandsoniq.core.network.toSongSafe
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import javax.inject.Inject
 
-internal class HomeViewModel : ViewModel() {
-    private val repository = DiscoverRepository()
+@HiltViewModel
+internal class HomeViewModel @Inject constructor(
+    private val repository: DiscoverRepository,
+    private val networkMonitor: NetworkMonitor,
+    private val offlineRepository: OfflineRepository
+) : ViewModel() {
     var state by mutableStateOf(HomeUiState())
         private set
-    private var cleared = false
+
+    private var loadJob: Job? = null
 
     init {
+        observeDownloads()
+        observeNetworkChanges()
         reload()
     }
 
-    fun reload() {
-        state = state.copy(isLoading = true, errorCodes = emptyList())
-        val songs = repository.songs()
-        val albums = repository.albums()
-        val artists = repository.artists()
-        val playlists = repository.playlists()
-
-        Tasks.whenAllComplete(songs, albums, artists, playlists).addOnSuccessListener {
-            if (cleared) return@addOnSuccessListener
-            state = HomeUiState(
-                isLoading = false,
-                songs = songs.documents().mapNotNull { it.toSongSafe() }
-                    .sortedByDescending { it.createdAt },
-                albums = albums.documents().mapNotNull { it.toAlbumSafe() },
-                artists = artists.documents().mapNotNull { it.toArtistSafe() },
-                playlists = playlists.documents().mapNotNull { it.toPlaylistSafe() }
-                    .filter { it.isPublic },
-                errorCodes = listOf(songs, albums, artists, playlists)
-                    .filterNot { it.isSuccessful }
-                    .map { (it.exception as? FirebaseFirestoreException)?.code?.name ?: "UNKNOWN" }
-                    .distinct()
-            )
+    private fun observeDownloads() {
+        viewModelScope.launch {
+            offlineRepository.observeDownloadedSongIds()
+                .catch { emit(emptySet()) }
+                .collect { ids ->
+                    state = state.copy(downloadedSongIds = ids)
+                }
         }
     }
 
-    override fun onCleared() {
-        cleared = true
+    private fun observeNetworkChanges() {
+        viewModelScope.launch {
+            var wasOffline = !networkMonitor.currentStatus().isOnline
+            networkMonitor.status
+                .map { it.isOnline }
+                .distinctUntilChanged()
+                .collect { online ->
+                    state = state.copy(isOfflineMode = !online)
+                    if (wasOffline && online && (state.isOfflineEmpty || state.isShowingCachedData || state.errorMessage != null)) {
+                        reload(silent = state.hasAnyContent)
+                    }
+                    wasOffline = !online
+                }
+        }
     }
 
-    private fun Task<QuerySnapshot>.documents() =
-        if (isSuccessful) result.toList() else emptyList()
+    fun reload(silent: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val cached = repository.loadCachedHome()
+            if (cached != null && !cached.isEmpty && !state.hasAnyContent) {
+                val onlineNow = networkMonitor.currentStatus().isOnline
+                state = state.copy(
+                    isLoading = false,
+                    songs = cached.songs,
+                    albums = cached.albums,
+                    artists = cached.artists,
+                    playlists = cached.playlists,
+                    errorCodes = emptyList(),
+                    errorMessage = null,
+                    isOfflineEmpty = false,
+                    isShowingCachedData = !onlineNow
+                )
+            } else if (!silent && !state.hasAnyContent) {
+                state = state.copy(
+                    isLoading = true,
+                    errorCodes = emptyList(),
+                    errorMessage = null,
+                    isOfflineEmpty = false
+                )
+            }
+
+            val onlineNow = networkMonitor.currentStatus().isOnline
+            if (!onlineNow) {
+                val hasContent = state.hasAnyContent
+                state = state.copy(
+                    isLoading = false,
+                    isOfflineMode = true,
+                    isOfflineEmpty = !hasContent,
+                    isShowingCachedData = hasContent,
+                    errorMessage = if (hasContent) null else NetworkErrorMapper.OFFLINE_ERROR_MESSAGE
+                )
+                return@launch
+            }
+
+            repository.refreshHome()
+                .onSuccess { fresh ->
+                    state = state.copy(
+                        isLoading = false,
+                        songs = fresh.songs,
+                        albums = fresh.albums,
+                        artists = fresh.artists,
+                        playlists = fresh.playlists,
+                        errorCodes = emptyList(),
+                        errorMessage = null,
+                        isOfflineEmpty = false,
+                        isShowingCachedData = false
+                    )
+                }
+                .onFailure { error ->
+                    val hasContent = state.hasAnyContent
+                    val offlineError = NetworkErrorMapper.isNetworkUnavailable(error) ||
+                        !networkMonitor.currentStatus().isOnline
+                    state = state.copy(
+                        isLoading = false,
+                        errorCodes = emptyList(),
+                        isOfflineEmpty = !hasContent && offlineError,
+                        isShowingCachedData = hasContent,
+                        errorMessage = if (hasContent) {
+                            null
+                        } else {
+                            NetworkErrorMapper.toFriendlyMessage(error, networkMonitor.currentStatus().isOnline)
+                        }
+                    )
+                }
+        }
+    }
 }

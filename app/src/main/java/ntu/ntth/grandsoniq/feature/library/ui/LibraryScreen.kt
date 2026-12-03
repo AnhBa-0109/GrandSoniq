@@ -93,6 +93,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
+import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
@@ -477,18 +478,37 @@ internal fun LibraryContent(
             return@LazyColumn
         }
 
-        if (state.errorMessage != null) {
+        val showAll = state.selectedFilter == LibraryFilter.ALL
+
+        if (state.errorMessage != null && state.selectedFilter != LibraryFilter.LOCAL) {
+            if (showAll) {
+                item {
+                    DownloadsSummaryCard(
+                        downloadedCount = state.downloadedCount,
+                        downloadingCount = state.downloadingCount,
+                        downloadedBytes = state.downloadedBytes,
+                        onClick = onOpenOffline
+                    )
+                }
+            }
             item {
-                ErrorStateView(
-                    message = state.errorMessage,
-                    onRetry = onRetry,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (state.isOfflineError) {
+                    OfflineEmptyState(
+                        onOpenDownloads = onOpenOffline,
+                        onRetry = onRetry,
+                        title = "Thư viện trực tuyến đang ngoại tuyến",
+                        subtitle = "Bạn vẫn có thể nghe nhạc đã tải xuống hoặc chuyển sang mục Trên máy."
+                    )
+                } else {
+                    ErrorStateView(
+                        message = state.errorMessage,
+                        onRetry = onRetry,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
             return@LazyColumn
         }
-
-        val showAll = state.selectedFilter == LibraryFilter.ALL
 
         if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
             item {
@@ -556,9 +576,12 @@ internal fun LibraryContent(
                 }
             } else {
                 items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
+                    val downloaded = song.id in state.downloadedSongIds
                     SongListItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSongId,
+                        isDownloaded = downloaded,
+                        isPlayable = !state.isOfflineMode || downloaded,
                         onClick = { onPlaySong(song, filteredFavorites) },
                         onMoreClick = { onToggleFavoriteSong(song) }
                     )
@@ -590,9 +613,12 @@ internal fun LibraryContent(
                 }
             }
             items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
+                val downloaded = song.id in state.downloadedSongIds
                 SongListItem(
                     song = song,
                     isPlaying = song.id == currentPlayingSongId,
+                    isDownloaded = downloaded,
+                    isPlayable = !state.isOfflineMode || downloaded,
                     onClick = { onPlaySong(song, filteredRecent) },
                     onMoreClick = { onToggleFavoriteSong(song) }
                 )

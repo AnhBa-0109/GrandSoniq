@@ -5,27 +5,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.android.gms.tasks.Task
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.QueryDocumentSnapshot
-import com.google.firebase.firestore.QuerySnapshot
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.network.toSongSafe
+import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import javax.inject.Inject
 
 internal data class DiscoverGenre(val id: String, val name: String)
 
 internal data class DiscoverList<T>(
     val items: List<T> = emptyList(),
     val isLoading: Boolean = true,
-    val hasError: Boolean = false
+    val hasError: Boolean = false,
+    val errorMessage: String? = null,
+    val isOfflineError: Boolean = false
 )
 
-internal class DiscoverViewModel : ViewModel() {
-    private val repository = DiscoverRepository()
+@HiltViewModel
+internal class DiscoverViewModel @Inject constructor(
+    private val repository: DiscoverRepository,
+    private val networkMonitor: NetworkMonitor,
+    private val offlineRepository: OfflineRepository
+) : ViewModel() {
     private var genreLoad: Job? = null
 
     var chart by mutableStateOf(DiscoverList<Song>())
@@ -38,49 +46,174 @@ internal class DiscoverViewModel : ViewModel() {
         private set
     var genreSongsId by mutableStateOf<String?>(null)
         private set
+    var isOfflineMode by mutableStateOf(false)
+        private set
+    var downloadedSongIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    val isOfflineOverviewEmpty: Boolean
+        get() = !chart.isLoading && !releases.isLoading && !genres.isLoading &&
+            chart.items.isEmpty() && releases.items.isEmpty() && genres.items.isEmpty() &&
+            (isOfflineMode || chart.isOfflineError || releases.isOfflineError || genres.isOfflineError) &&
+            (chart.hasError || releases.hasError || genres.hasError)
 
     init {
+        observeDownloads()
+        observeNetworkChanges()
+        retryAll()
+    }
+
+    private fun observeDownloads() {
+        viewModelScope.launch {
+            offlineRepository.observeDownloadedSongIds()
+                .catch { emit(emptySet()) }
+                .collect { ids -> downloadedSongIds = ids }
+        }
+    }
+
+    private fun observeNetworkChanges() {
+        viewModelScope.launch {
+            var wasOffline = !networkMonitor.currentStatus().isOnline
+            networkMonitor.status
+                .map { it.isOnline }
+                .distinctUntilChanged()
+                .collect { online ->
+                    isOfflineMode = !online
+                    if (wasOffline && online) {
+                        val needsRefresh = chart.hasError || releases.hasError || genres.hasError ||
+                            chart.items.isEmpty() || releases.items.isEmpty() || genres.items.isEmpty()
+                        if (needsRefresh || wasOffline) {
+                            retryAll()
+                            genreSongsId?.let { activeGenreId ->
+                                if (genreSongs.hasError || genreSongs.items.isEmpty()) {
+                                    loadGenre(activeGenreId)
+                                }
+                            }
+                        }
+                    }
+                    wasOffline = !online
+                }
+        }
+    }
+
+    fun retryAll() {
         loadChart()
         loadReleases()
         loadGenres()
     }
 
     fun loadChart() {
-        chart = DiscoverList()
-        viewModelScope.launch { chart = loadList(repository.chartSongs()) { it.toSongSafe() } }
+        viewModelScope.launch {
+            loadSectionWithCache(
+                readCache = { repository.readCachedChart() },
+                refresh = { repository.refreshChart() },
+                currentState = { chart },
+                updateState = { chart = it }
+            )
+        }
     }
 
     fun loadReleases() {
-        releases = DiscoverList()
-        viewModelScope.launch { releases = loadList(repository.newReleases()) { it.toSongSafe() } }
+        viewModelScope.launch {
+            loadSectionWithCache(
+                readCache = { repository.readCachedReleases() },
+                refresh = { repository.refreshReleases() },
+                currentState = { releases },
+                updateState = { releases = it }
+            )
+        }
     }
 
     fun loadGenres() {
-        genres = DiscoverList()
         viewModelScope.launch {
-            genres = loadList(repository.genres()) { document ->
-                val name = (document.data["name"] as? String)?.trim().orEmpty()
-                if (name.isBlank()) null else DiscoverGenre(document.id, name)
-            }
+            loadSectionWithCache(
+                readCache = {
+                    repository.readCachedGenres().map { (id, name) -> DiscoverGenre(id, name) }
+                },
+                refresh = {
+                    repository.refreshGenres().map { pairs ->
+                        pairs.map { (id, name) -> DiscoverGenre(id, name) }
+                    }
+                },
+                currentState = { genres },
+                updateState = { genres = it }
+            )
         }
     }
 
     fun loadGenre(genreId: String) {
         genreLoad?.cancel()
-        genreSongs = DiscoverList()
         genreSongsId = genreId
         genreLoad = viewModelScope.launch {
-            genreSongs = loadList(repository.songsByGenre(genreId)) { it.toSongSafe() }
+            loadSectionWithCache(
+                readCache = { repository.readCachedGenreSongs(genreId) },
+                refresh = { repository.refreshGenreSongs(genreId) },
+                currentState = { genreSongs },
+                updateState = { genreSongs = it }
+            )
         }
     }
 
-    private suspend fun <T : Any> loadList(
-        request: Task<QuerySnapshot>,
-        map: (QueryDocumentSnapshot) -> T?
-    ): DiscoverList<T> =
-        try {
-            DiscoverList(items = request.await().mapNotNull(map), isLoading = false)
-        } catch (_: FirebaseFirestoreException) {
-            DiscoverList(isLoading = false, hasError = true)
+    private suspend fun <T : Any> loadSectionWithCache(
+        readCache: suspend () -> List<T>,
+        refresh: suspend () -> Result<List<T>>,
+        currentState: () -> DiscoverList<T>,
+        updateState: (DiscoverList<T>) -> Unit
+    ) {
+        val cached = readCache()
+        val onlineNow = networkMonitor.currentStatus().isOnline
+        if (cached.isNotEmpty()) {
+            updateState(DiscoverList(items = cached, isLoading = false, hasError = false))
+        } else {
+            val currentItems = currentState().items
+            updateState(
+                DiscoverList(
+                    items = currentItems,
+                    isLoading = onlineNow && currentItems.isEmpty(),
+                    hasError = false
+                )
+            )
         }
+
+        if (!onlineNow) {
+            val existing = currentState().items.ifEmpty { cached }
+            updateState(
+                if (existing.isNotEmpty()) {
+                    DiscoverList(items = existing, isLoading = false, hasError = false)
+                } else {
+                    DiscoverList(
+                        items = emptyList(),
+                        isLoading = false,
+                        hasError = true,
+                        errorMessage = NetworkErrorMapper.OFFLINE_ERROR_MESSAGE,
+                        isOfflineError = true
+                    )
+                }
+            )
+            return
+        }
+
+        refresh()
+            .onSuccess { fresh ->
+                updateState(DiscoverList(items = fresh, isLoading = false, hasError = false))
+            }
+            .onFailure { error ->
+                val fallbackItems = currentState().items.ifEmpty { cached }
+                if (fallbackItems.isNotEmpty()) {
+                    updateState(DiscoverList(items = fallbackItems, isLoading = false, hasError = false))
+                } else {
+                    val onlineAfter = networkMonitor.currentStatus().isOnline
+                    val isOfflineErr = !onlineAfter || NetworkErrorMapper.isNetworkUnavailable(error)
+                    updateState(
+                        DiscoverList(
+                            items = emptyList(),
+                            isLoading = false,
+                            hasError = true,
+                            errorMessage = NetworkErrorMapper.toFriendlyMessage(error, onlineAfter),
+                            isOfflineError = isOfflineErr
+                        )
+                    )
+                }
+            }
+    }
 }
