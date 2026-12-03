@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,8 +75,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CancellationException
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccounts
@@ -112,6 +122,41 @@ fun AuthRoute(
         onError = viewModel::onFacebookError
     )
 
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val coroutineScope = rememberCoroutineScope()
+    val launchGoogleLogin: () -> Unit = {
+        if (!state.isLoading) {
+            val resourceId = resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (resourceId == 0) {
+                viewModel.onGoogleLoginFinished("Bản cài đặt này chưa được cấu hình đăng nhập Google.")
+            } else {
+                viewModel.onGoogleLoginStarted()
+                coroutineScope.launch {
+                    try {
+                        val option = GetSignInWithGoogleOption.Builder(resources.getString(resourceId)).build()
+                        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                        val result = CredentialManager.create(context).getCredential(context, request).credential
+                        if (result is CustomCredential &&
+                            result.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            viewModel.onGoogleTokenReceived(GoogleIdTokenCredential.createFrom(result.data).idToken)
+                        } else {
+                            viewModel.onGoogleLoginFinished("Không nhận được thông tin đăng nhập Google.")
+                        }
+                    } catch (_: GetCredentialCancellationException) {
+                        viewModel.onGoogleLoginFinished()
+                    } catch (cancelled: CancellationException) {
+                        viewModel.onGoogleLoginFinished()
+                        throw cancelled
+                    } catch (_: Exception) {
+                        viewModel.onGoogleLoginFinished("Không mở được đăng nhập Google. Hãy thử lại.")
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -147,7 +192,7 @@ fun AuthRoute(
             onForgotPasswordClick = viewModel::openForgotPasswordDialog,
             onSubmitLogin = viewModel::submitLogin,
             onSubmitRegister = viewModel::submitRegister,
-            onGoogleClick = viewModel::onGoogleUnsupportedClick,
+            onGoogleClick = launchGoogleLogin,
             onFacebookClick = launchFacebookLogin,
             onDemoAccountClick = viewModel::loginWithDemoAccount,
             onContinueAsGuest = viewModel::continueAsGuest

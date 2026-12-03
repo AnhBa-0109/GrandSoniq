@@ -12,26 +12,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.Nightlight
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.SignalCellularAlt
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,8 +39,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,9 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,8 +57,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
-import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
-import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsUiEvent
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsUiState
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsViewModel
@@ -72,7 +64,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
@@ -82,13 +74,11 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsRoute(
     onBack: () -> Unit,
-    onOpenOfflineManager: () -> Unit,
     onOpenAuth: () -> Unit,
     onOpenPersonalData: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -114,20 +104,9 @@ fun SettingsRoute(
             onDismissEqDialog = { viewModel.setEqPresetDialogVisible(false) },
             onSelectEqPreset = viewModel::selectEqPreset,
             onCrossfadeChange = viewModel::setCrossfadeSeconds,
-            onToggleWifiOnly = viewModel::setWifiOnlyDownload,
-            onToggleDataSaver = viewModel::setDataSaver,
-            onOpenOfflineManager = onOpenOfflineManager,
-            onToggleDarkMode = viewModel::setDarkMode,
-            onTogglePrivateListening = viewModel::setPrivateListening,
-            onToggleHideFriendsOnLockScreen = viewModel::setHideFriendsWidgetOnLockScreen,
-            onOpenDevicePermissions = {
-                LocalAudioPermissionHelper.openAppPermissionSettings(context)
-            },
-            onOpenClearCacheDialog = { viewModel.setClearCacheDialogVisible(true) },
-            onDismissClearCacheDialog = { viewModel.setClearCacheDialogVisible(false) },
-            onConfirmClearCache = viewModel::clearPlaybackCache,
             onOpenAuth = onOpenAuth,
-            onOpenPersonalData = onOpenPersonalData
+            onOpenPersonalData = onOpenPersonalData,
+            onSignOut = viewModel::signOut
         )
 
         SnackbarHost(
@@ -140,7 +119,7 @@ fun SettingsRoute(
 }
 
 /**
- * Giao diện Cài đặt hệ thống & cá nhân hóa thuần UI (stateless).
+ * Giao diện Cài đặt thuần UI (stateless).
  */
 @Composable
 fun SettingsScreen(
@@ -153,19 +132,10 @@ fun SettingsScreen(
     onDismissEqDialog: () -> Unit,
     onSelectEqPreset: (String) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
-    onToggleWifiOnly: (Boolean) -> Unit,
-    onToggleDataSaver: (Boolean) -> Unit,
-    onOpenOfflineManager: () -> Unit,
-    onToggleDarkMode: (Boolean) -> Unit,
-    onOpenDevicePermissions: () -> Unit,
-    onOpenClearCacheDialog: () -> Unit,
-    onDismissClearCacheDialog: () -> Unit,
-    onConfirmClearCache: () -> Unit,
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier,
-    onTogglePrivateListening: (Boolean) -> Unit = {},
-    onToggleHideFriendsOnLockScreen: (Boolean) -> Unit = {},
-    onOpenPersonalData: () -> Unit = {}
+    onOpenPersonalData: () -> Unit = {},
+    onSignOut: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -255,84 +225,6 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSection(title = "Tải xuống & Dữ liệu mạng") {
-                    SettingsToggleRow(
-                        icon = Icons.Outlined.Wifi,
-                        title = "Chỉ tải qua Wi-Fi",
-                        subtitle = "Tiết kiệm dữ liệu di động khi tải nhạc offline",
-                        checked = state.wifiOnlyDownload,
-                        onCheckedChange = onToggleWifiOnly
-                    )
-                    SectionDivider()
-                    SettingsToggleRow(
-                        icon = Icons.Outlined.SignalCellularAlt,
-                        title = "Tiết kiệm dữ liệu",
-                        subtitle = "Hạn chế băng thông khi phát trực tuyến",
-                        checked = state.dataSaver,
-                        onCheckedChange = onToggleDataSaver
-                    )
-                    SectionDivider()
-                    val downloadSummary = if (state.downloadedCount == 0) {
-                        "Chưa có bài hát tải xuống"
-                    } else {
-                        "${state.downloadedCount} bài · Đã dùng ${StorageManager.formatSize(state.downloadedBytes)}"
-                    }
-                    SettingsActionRow(
-                        icon = Icons.Outlined.CloudDownload,
-                        title = "Quản lý tải xuống",
-                        subtitle = downloadSummary,
-                        onClick = onOpenOfflineManager
-                    )
-                }
-            }
-
-            item {
-                SettingsSection(title = "Hệ thống & Thiết bị") {
-                    SettingsToggleRow(
-                        icon = Icons.Outlined.Nightlight,
-                        title = "Giao diện tối",
-                        subtitle = "Lưu tùy chọn giao diện nền tối GrandSoniq",
-                        checked = state.darkModeEnabled,
-                        onCheckedChange = onToggleDarkMode
-                    )
-                    SectionDivider()
-                    SettingsToggleRow(
-                        icon = Icons.Outlined.VisibilityOff,
-                        title = "Chế độ nghe riêng tư",
-                        subtitle = "Không lưu lịch sử nghe gần đây và ẩn hoạt động nghe với bạn bè",
-                        checked = state.privateListeningEnabled,
-                        onCheckedChange = onTogglePrivateListening
-                    )
-                    SectionDivider()
-                    SettingsToggleRow(
-                        icon = Icons.Outlined.Lock,
-                        title = "Ẩn widget Bạn bè khi khóa màn hình",
-                        subtitle = "Che hoạt động của bạn bè trên widget khi thiết bị đang khóa",
-                        checked = state.hideFriendsWidgetOnLockScreen,
-                        onCheckedChange = onToggleHideFriendsOnLockScreen
-                    )
-                    SectionDivider()
-                    SettingsActionRow(
-                        icon = Icons.Outlined.Lock,
-                        title = "Quyền ứng dụng trên thiết bị",
-                        subtitle = "Mở cài đặt quyền đọc nhạc và thông báo",
-                        onClick = onOpenDevicePermissions
-                    )
-                    SectionDivider()
-                    SettingsActionRow(
-                        icon = Icons.Outlined.DeleteSweep,
-                        title = "Xóa bộ nhớ đệm phiên phát",
-                        subtitle = if (state.hasPlaybackCache) {
-                            "Đang lưu vị trí bài nghe dở & hàng đợi"
-                        } else {
-                            "Bộ nhớ đệm đang trống"
-                        },
-                        onClick = onOpenClearCacheDialog
-                    )
-                }
-            }
-
-            item {
                 SettingsSection(title = "Tài khoản & Thông tin") {
                     SettingsActionRow(
                         icon = Icons.Outlined.Person,
@@ -386,6 +278,28 @@ fun SettingsScreen(
                 }
             }
 
+            if (state.isSignedIn) {
+                item {
+                    Button(
+                        onClick = onSignOut,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GrandSoniqError,
+                            contentColor = GrandSoniqBackground
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Đăng xuất", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
@@ -407,29 +321,6 @@ fun SettingsScreen(
             selectedKey = state.eqPreset,
             onSelect = onSelectEqPreset,
             onDismiss = onDismissEqDialog
-        )
-    }
-
-    if (state.showClearCacheDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissClearCacheDialog,
-            containerColor = GrandSoniqPanel,
-            titleContentColor = GrandSoniqTextPrimary,
-            textContentColor = GrandSoniqTextMuted,
-            title = { Text("Xóa bộ nhớ đệm phiên phát?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Thao tác này chỉ xóa cache bài nghe dở và hàng đợi lưu cục bộ, không xóa bài hát bạn đã tải xuống.")
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirmClearCache) {
-                    Text("Xóa cache", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissClearCacheDialog) {
-                    Text("Hủy", color = GrandSoniqTextMuted)
-                }
-            }
         )
     }
 }
@@ -514,55 +405,6 @@ private fun SettingsActionRow(
 }
 
 @Composable
-private fun SettingsToggleRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = GrandSoniqTextPrimary,
-            modifier = Modifier.size(22.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = GrandSoniqTextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = subtitle,
-                color = GrandSoniqTextMuted,
-                fontSize = 12.sp
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = GrandSoniqOnAccent,
-                checkedTrackColor = GrandSoniqAccent,
-                uncheckedThumbColor = GrandSoniqTextMuted,
-                uncheckedTrackColor = GrandSoniqElevated,
-                uncheckedBorderColor = Color.Transparent
-            )
-        )
-    }
-}
-
-@Composable
 private fun OptionChooserDialog(
     title: String,
     options: List<Pair<String, String>>,
@@ -618,8 +460,6 @@ private fun SettingsScreenPreview() {
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
         SettingsScreen(
             state = SettingsUiState(
-                downloadedCount = 4,
-                downloadedBytes = 24_500_000L,
                 isSignedIn = true,
                 userName = "Minh Anh",
                 userEmail = "minhanh@grandsoniq.app"
@@ -632,14 +472,6 @@ private fun SettingsScreenPreview() {
             onDismissEqDialog = {},
             onSelectEqPreset = {},
             onCrossfadeChange = {},
-            onToggleWifiOnly = {},
-            onToggleDataSaver = {},
-            onOpenOfflineManager = {},
-            onToggleDarkMode = {},
-            onOpenDevicePermissions = {},
-            onOpenClearCacheDialog = {},
-            onDismissClearCacheDialog = {},
-            onConfirmClearCache = {},
             onOpenAuth = {}
         )
     }

@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.AndroidEntryPoint
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
+import ntu.ntth.grandsoniq.feature.auth.ui.AccountGate
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -49,7 +51,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        val home = ViewModelProvider(this)[HomeViewModel::class.java]
+        val home by lazy { ViewModelProvider(this)[HomeViewModel::class.java] }
         val discover by lazy { ViewModelProvider(this)[DiscoverViewModel::class.java] }
         setContent {
             var showSplash by rememberSaveable {
@@ -57,13 +59,18 @@ class MainActivity : ComponentActivity() {
             }
             GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    GrandSoniqNavHost(
-                        home = home,
-                        discover = { discover },
-                        playbackController = playbackController,
-                        openPlayerTrigger = openPlayerTrigger,
-                        widgetNavigationRequest = widgetNavigationRequest
-                    )
+                    AccountGate { uid ->
+                        key(uid) {
+                            GrandSoniqNavHost(
+                                home = home,
+                                discover = { discover },
+                                playbackController = playbackController,
+                                accountUid = uid,
+                                openPlayerTrigger = openPlayerTrigger,
+                                widgetNavigationRequest = widgetNavigationRequest
+                            )
+                        }
+                    }
                     GrandSoniqSplashOverlay(
                         visible = showSplash,
                         onFinished = { showSplash = false }

@@ -18,6 +18,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -51,6 +52,7 @@ interface AuthRepository {
     suspend fun signInWithEmail(email: String, password: String): Result<User>
     suspend fun registerWithEmail(displayName: String, email: String, password: String): Result<User>
     suspend fun signInWithFacebookToken(accessToken: String): Result<User>
+    suspend fun signInWithGoogle(idToken: String): Result<User>
     suspend fun sendPasswordResetEmail(email: String): Result<Unit>
     suspend fun updateDisplayName(displayName: String): Result<User>
     fun signOut()
@@ -234,6 +236,16 @@ class AuthRepositoryImpl @Inject constructor(
                     )
                 }
             }.recoverCatching { throw mapAuthException(it) }
+        }
+
+    override suspend fun signInWithGoogle(idToken: String): Result<User> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val credential = GoogleAuthProvider.getCredential(idToken, null)
+                val result = auth.signInWithCredential(credential).await()
+                val user = result.user ?: error("Không tìm thấy tài khoản Firebase")
+                syncUserDocument(user)
+            }
         }
 
     override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =

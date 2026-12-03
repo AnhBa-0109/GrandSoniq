@@ -39,6 +39,7 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
@@ -80,6 +81,7 @@ internal fun GrandSoniqNavHost(
     home: HomeViewModel,
     discover: () -> DiscoverViewModel,
     playbackController: PlaybackController,
+    accountUid: String?,
     openPlayerTrigger: Int = 0,
     widgetNavigationRequest: WidgetNavigationRequest? = null,
     playerViewModel: PlayerViewModel = hiltViewModel(),
@@ -90,7 +92,8 @@ internal fun GrandSoniqNavHost(
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
-    val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val dailyUsage by authViewModel.dailyUsage.collectAsStateWithLifecycle()
     val openPremium = {
@@ -110,6 +113,13 @@ internal fun GrandSoniqNavHost(
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
+
+    val askGuestToSignIn: (String) -> Unit = { message ->
+        activePermissionDenial = PermissionCheckResult.Denied(
+            reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+            message = message
+        )
+    }
 
     LaunchedEffect(authViewModel) {
         authViewModel.denialEvents.collect { denial ->
@@ -148,11 +158,16 @@ internal fun GrandSoniqNavHost(
             WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
             WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
             WidgetDeepLinks.DEST_DISCOVER -> AppDestination.Discover.route
-            WidgetDeepLinks.DEST_FRIENDS -> AppDestination.Friends.route
+            WidgetDeepLinks.DEST_FRIENDS -> if (accountUid != null) {
+                AppDestination.Friends.route
+            } else {
+                askGuestToSignIn("Đăng nhập để sử dụng tính năng Bạn bè.")
+                null
+            }
             WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
             WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
             WidgetDeepLinks.DEST_AUTH -> AppDestination.Auth.route
-            WidgetDeepLinks.DEST_PROFILE -> if (sessionUser != null) {
+            WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) {
                 AppDestination.Profile.route
             } else {
                 AppDestination.Auth.route
@@ -201,7 +216,7 @@ internal fun GrandSoniqNavHost(
     var homeResetTrigger by remember { mutableIntStateOf(0) }
     var discoverResetTrigger by remember { mutableIntStateOf(0) }
     var libraryResetTrigger by remember { mutableIntStateOf(0) }
-    var friendsResetTrigger by remember { mutableIntStateOf(0) }   
+    var friendsResetTrigger by remember { mutableIntStateOf(0) }
     val selectedTab = when {
         currentRoute == AppDestination.Home.route -> MainTab.Home
         currentRoute == AppDestination.Discover.route -> MainTab.Discover
@@ -226,7 +241,7 @@ internal fun GrandSoniqNavHost(
             )
         }
     }
-    
+
      LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
         val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
         if (!isFullScreenPlayerRoute) {
@@ -254,6 +269,10 @@ internal fun GrandSoniqNavHost(
                             launchSingleTop = true
                         }
                     }
+                },
+                onUpgradeClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    openPremium()
                 },
                 onSettingsClick = {
                     coroutineScope.launch { drawerState.close() }
@@ -448,7 +467,7 @@ internal fun GrandSoniqNavHost(
 
                 composable(AppDestination.Premium.route) {
                     SubscriptionScreen(
-                        accountId = sessionUser?.uid,
+                        accountId = accountUid,
                         onBack = { navController.popBackStack() },
                         onSignIn = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
@@ -506,19 +525,14 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Settings.route) {
                     SettingsRoute(
                         onBack = { navController.popBackStack() },
-                        onOpenOfflineManager = {
-                            navController.navigate(AppDestination.Offline.route) {
-                                launchSingleTop = true
-                            }
-                        },
                         onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
+                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
                         },
                         onOpenPersonalData = {
-                            navController.navigate(AppDestination.PersonalData.route) {
-                                launchSingleTop = true
+                            if (accountUid == null) {
+                                askGuestToSignIn("Đăng nhập để quản lý dữ liệu cá nhân.")
+                            } else {
+                                navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
                             }
                         }
                     )
@@ -574,6 +588,10 @@ internal fun GrandSoniqNavHost(
                 selectedTab = selectedTab,
                 enabledTabs = AvailableTabs,
                 onTabSelected = { tab ->
+                    if (tab == MainTab.Friends && accountUid == null) {
+                        askGuestToSignIn("Đăng nhập để sử dụng tính năng Bạn bè.")
+                        return@GrandSoniqBottomBar
+                    }
                     val targetRoute = when (tab) {
                         MainTab.Home -> AppDestination.Home.route
                         MainTab.Discover -> AppDestination.Discover.route
