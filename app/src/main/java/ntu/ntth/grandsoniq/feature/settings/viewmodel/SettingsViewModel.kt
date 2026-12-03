@@ -39,12 +39,21 @@ class SettingsViewModel @Inject constructor(
     val events: SharedFlow<SettingsUiEvent> = _events.asSharedFlow()
 
     private val dataStoreFlow = combine(
-        settingsRepository.audioQuality,
-        settingsRepository.wifiOnlyDownload,
-        settingsRepository.dataSaver,
-        settingsRepository.darkModeEnabled
-    ) { quality, wifiOnly, dataSaver, darkMode ->
-        DataStoreBundle(quality, wifiOnly, dataSaver, darkMode)
+        combine(
+            settingsRepository.audioQuality,
+            settingsRepository.wifiOnlyDownload,
+            settingsRepository.dataSaver,
+            settingsRepository.darkModeEnabled
+        ) { quality, wifiOnly, dataSaver, darkMode ->
+            DataStoreBundle(quality, wifiOnly, dataSaver, darkMode)
+        },
+        settingsRepository.privateListeningEnabled,
+        settingsRepository.hideFriendsWidgetOnLockScreen
+    ) { base, privateListening, hideFriendsOnLock ->
+        base.copy(
+            privateListeningEnabled = privateListening,
+            hideFriendsWidgetOnLockScreen = hideFriendsOnLock
+        )
     }
 
     private val localRoomFlow = combine(
@@ -75,6 +84,8 @@ class SettingsViewModel @Inject constructor(
             wifiOnlyDownload = ds.wifiOnly,
             dataSaver = ds.dataSaver,
             darkModeEnabled = ds.darkMode,
+            privateListeningEnabled = ds.privateListeningEnabled,
+            hideFriendsWidgetOnLockScreen = ds.hideFriendsWidgetOnLockScreen,
             eqPreset = room.eqPreset,
             crossfadeSeconds = room.crossfadeSeconds,
             downloadedCount = room.downloadedCount,
@@ -125,6 +136,23 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setPrivateListening(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setPrivateListening(enabled)
+            _events.tryEmit(
+                SettingsUiEvent.ShowMessage(
+                    if (enabled) "Đã bật chế độ nghe riêng tư" else "Đã tắt chế độ nghe riêng tư"
+                )
+            )
+        }
+    }
+
+    fun setHideFriendsWidgetOnLockScreen(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setHideFriendsWidgetOnLockScreen(enabled)
+        }
+    }
+
     fun selectEqPreset(preset: String) {
         viewModelScope.launch {
             val current = settingsRepository.observePlayerPreferences().first()
@@ -166,7 +194,9 @@ class SettingsViewModel @Inject constructor(
         val quality: AudioQuality,
         val wifiOnly: Boolean,
         val dataSaver: Boolean,
-        val darkMode: Boolean
+        val darkMode: Boolean,
+        val privateListeningEnabled: Boolean = false,
+        val hideFriendsWidgetOnLockScreen: Boolean = true
     )
 
     private data class LocalRoomBundle(

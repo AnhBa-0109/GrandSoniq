@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">GrandSoniq</string>
-    <!-- Thay bằng App ID và Client Token từ Meta for Developers -->
     <string name="facebook_app_id">1130818186627490</string>
     <string name="facebook_client_token">945e4ad4e291ee6c4a973eb7f5397368</string>
     <string name="fb_login_protocol_scheme">fb1130818186627490</string>
@@ -33,6 +32,73 @@
     <string name="widget_prev_desc">Bài trước</string>
     <string name="widget_play_pause_desc">Phát hoặc tạm dừng</string>
     <string name="widget_next_desc">Bài tiếp theo</string>
+    <string name="widget_favorite_desc">Yêu thích bài hát</string>
+    <string name="widget_up_next">Tiếp theo</string>
+    <string name="widget_up_next_empty">Chưa có bài kế tiếp trong hàng đợi</string>
+    <string name="widget_developing_badge">Đang phát triển</string>
+    <string name="widget_login_button">Đăng nhập</string>
+    <string name="widget_login_prompt_music">Đăng nhập để đồng bộ nhạc và yêu thích</string>
+    <string name="widget_login_prompt_quick">Đăng nhập để mở nhanh Yêu thích, Phát gần đây &amp; Playlist</string>
+    <string name="widget_login_prompt_friends">Đăng nhập để xem hoạt động của bạn bè</string>
+    <string name="widget_login_prompt_lyrics">Đăng nhập để xem lời bài hát đồng bộ</string>
+    <string name="widget_login_prompt_dna">Đăng nhập để xem Music DNA tuần</string>
+    <string name="widget_friends_lock_hidden_title">Đã ẩn khi khóa màn hình</string>
+    <string name="widget_friends_lock_hidden_subtitle">Mở khóa thiết bị để xem hoạt động bạn bè</string>
+    <string name="widget_friends_private_title">Chế độ nghe riêng tư đang bật</string>
+    <string name="widget_friends_private_subtitle">Tạm ẩn chia sẻ hoạt động nghe · Nghe cùng đang phát triển</string>
+    <string name="widget_now_playing_label">Đang phát</string>
+
+    <string name="widget_recognize_label">Nhận diện bài hát</string>
+    <string name="widget_recognize_description">Mở nhanh nhận diện bài hát xung quanh</string>
+    <string name="widget_recognize_title">Nhận diện bài hát</string>
+    <string name="widget_recognize_last_developing">Gần nhất: Đang phát triển</string>
+    <string name="widget_recognize_developing_notice">Tính năng Nhận diện bài hát đang phát triển</string>
+
+    <string name="widget_quick_label">Truy cập nhanh</string>
+    <string name="widget_quick_description">Phát nhanh Yêu thích, Phát gần đây và Playlist</string>
+    <string name="widget_quick_title">Truy cập nhanh</string>
+    <string name="widget_quick_favorites">Yêu thích</string>
+    <string name="widget_quick_recents">Phát gần đây</string>
+    <string name="widget_quick_daily_mix">Mix hằng ngày</string>
+    <string name="widget_quick_pinned_playlist">Playlist ghim</string>
+    <string name="widget_quick_empty">Chạm để mở</string>
+    <string name="widget_song_count_format">%1$d bài</string>
+    <string name="widget_quick_daily_mix_notice">Tính năng Mix hằng ngày đang phát triển</string>
+    <string name="widget_quick_pinned_notice">Tính năng Ghim playlist đang phát triển</string>
+
+    <string name="widget_friends_label">Bạn bè đang nghe</string>
+    <string name="widget_friends_description">Xem hoạt động nghe nhạc của bạn bè</string>
+    <string name="widget_friends_title">Bạn bè đang nghe</string>
+    <string name="widget_friends_listen_together_badge">Nghe cùng · Đang phát triển</string>
+    <string name="widget_friends_song_developing">Bài đang nghe · Đang phát triển</string>
+    <string name="widget_friends_jam_developing_notice">Tính năng Nghe cùng &amp; Phòng Jam đang phát triển</string>
+
+    <string name="widget_lyrics_label">Lời bài hát</string>
+    <string name="widget_lyrics_description">Hiển thị lời bài hát đang phát theo thời gian thực</string>
+    <string name="widget_lyrics_badge">Lời bài hát</string>
+    <string name="widget_lyrics_title">GrandSoniq Lyrics</string>
+    <string name="widget_lyrics_idle_line">Chưa có bài hát đang phát</string>
+    <string name="widget_lyrics_missing">Chưa có lời đồng bộ cho bài hát này</string>
+    <string name="widget_lyrics_tap_hint">Chạm để mở lời bài hát đầy đủ</string>
+
+    <string name="widget_dna_label">Music DNA tuần</string>
+    <string name="widget_dna_description">Thống kê gu nghe nhạc hàng tuần của bạn</string>
+    <string name="widget_dna_title">Music DNA tuần</string>
+    <string name="widget_dna_share_button">Chia sẻ</string>
+    <string name="widget_dna_top_artist">Nghệ sĩ top</string>
+    <string name="widget_dna_minutes">Số phút nghe</string>
+    <string name="widget_dna_top_genre">Thể loại nổi bật</string>
+    <string name="widget_dna_developing_notice">Tính năng Music DNA tuần đang phát triển</string>
+    <string name="widget_dna_share_developing_notice">Chia sẻ Music DNA tuần đang phát triển</string>
+
+    <string name="widget_live_jam_channel_name">Live Jam GrandSoniq</string>
+    <string name="widget_live_jam_room_developing">Phòng Live Jam · Đang phát triển</string>
+    <string name="widget_live_jam_summary_developing">Phòng nghe chung đang phát triển</string>
+    <string name="widget_live_jam_expanded_body">Bài đang phát: %1$s\nSố người tham gia: %2$s\nTính năng Live Jam đang phát triển.</string>
+    <string name="widget_live_jam_action_reaction">Gửi reaction (Đang phát triển)</string>
+    <string name="widget_live_jam_action_leave">Rời phòng</string>
+    <string name="widget_live_jam_developing_notice">Tính năng phòng Live Jam đang phát triển</string>
+    <string name="widget_live_jam_reaction_developing_notice">Gửi reaction Live Jam đang phát triển</string>
     <string name="friends_add">Thêm bạn</string>
     <string name="friends_search_list">Tìm trong danh sách bạn bè</string>
     <string name="friends_search_people">Nhập tên hiển thị</string>

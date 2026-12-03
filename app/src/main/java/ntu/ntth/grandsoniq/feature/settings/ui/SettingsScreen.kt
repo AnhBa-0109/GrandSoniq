@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Nightlight
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SignalCellularAlt
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -77,9 +78,6 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import kotlin.math.roundToInt
 
-/**
- * Route kết nối [SettingsViewModel] với [SettingsScreen] theo chuẩn UDF.
- */
 @Composable
 fun SettingsRoute(
     onBack: () -> Unit,
@@ -118,6 +116,8 @@ fun SettingsRoute(
             onToggleDataSaver = viewModel::setDataSaver,
             onOpenOfflineManager = onOpenOfflineManager,
             onToggleDarkMode = viewModel::setDarkMode,
+            onTogglePrivateListening = viewModel::setPrivateListening,
+            onToggleHideFriendsOnLockScreen = viewModel::setHideFriendsWidgetOnLockScreen,
             onOpenDevicePermissions = {
                 LocalAudioPermissionHelper.openAppPermissionSettings(context)
             },
@@ -159,7 +159,9 @@ fun SettingsScreen(
     onDismissClearCacheDialog: () -> Unit,
     onConfirmClearCache: () -> Unit,
     onOpenAuth: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onTogglePrivateListening: (Boolean) -> Unit = {},
+    onToggleHideFriendsOnLockScreen: (Boolean) -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -288,6 +290,22 @@ fun SettingsScreen(
                         subtitle = "Lưu tùy chọn giao diện nền tối GrandSoniq",
                         checked = state.darkModeEnabled,
                         onCheckedChange = onToggleDarkMode
+                    )
+                    SectionDivider()
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.VisibilityOff,
+                        title = "Chế độ nghe riêng tư",
+                        subtitle = "Không lưu lịch sử nghe gần đây và ẩn hoạt động nghe với bạn bè",
+                        checked = state.privateListeningEnabled,
+                        onCheckedChange = onTogglePrivateListening
+                    )
+                    SectionDivider()
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.Lock,
+                        title = "Ẩn widget Bạn bè khi khóa màn hình",
+                        subtitle = "Che hoạt động của bạn bè trên widget khi thiết bị đang khóa",
+                        checked = state.hideFriendsWidgetOnLockScreen,
+                        onCheckedChange = onToggleHideFriendsOnLockScreen
                     )
                     SectionDivider()
                     SettingsActionRow(

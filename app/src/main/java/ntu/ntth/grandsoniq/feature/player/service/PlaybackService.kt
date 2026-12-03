@@ -16,8 +16,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
+import ntu.ntth.grandsoniq.integration.widget.MusicAppWidget
 import ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache
 import javax.inject.Inject
 
@@ -34,6 +42,13 @@ class PlaybackService : MediaSessionService() {
     @Inject
     lateinit var widgetPlaybackCache: WidgetPlaybackCache
 
+    @Inject
+    lateinit var playerRepository: PlayerRepository
+
+    @Inject
+    lateinit var libraryRepository: LibraryRepository
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
@@ -139,6 +154,42 @@ class PlaybackService : MediaSessionService() {
                     restoreAndPlayCachedSong()
                 }
             }
+            ACTION_WIDGET_TOGGLE_FAVORITE -> {
+                val songId = playbackController.snapshot.value.currentSong?.id
+                    ?: widgetPlaybackCache.read().song?.id
+                if (!songId.isNullOrBlank()) {
+                    serviceScope.launch {
+                        playerRepository.toggleFavoriteSong(songId)
+                            .onSuccess { nowFav ->
+                                widgetPlaybackCache.updateFavorite(nowFav)
+                                MusicAppWidget.updateAllWidgets(applicationContext)
+                            }
+                    }
+                }
+            }
+            ACTION_WIDGET_PLAY_QUEUE_INDEX -> {
+                val targetIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1)
+                if (targetIndex >= 0) {
+                    ensureForegroundIfIdle()
+                    val queue = playbackController.snapshot.value.queue
+                    if (targetIndex in queue.indices) {
+                        playbackController.playQueueAt(targetIndex)
+                    } else {
+                        val cached = widgetPlaybackCache.read()
+                        if (targetIndex in cached.queue.indices) {
+                            playbackController.playSong(cached.queue[targetIndex], cached.queue)
+                        }
+                    }
+                }
+            }
+            ACTION_WIDGET_PLAY_QUICK_COLLECTION -> {
+                val kind = intent.getStringExtra(EXTRA_QUICK_KIND).orEmpty()
+                val playlistId = intent.getStringExtra(EXTRA_PLAYLIST_ID).orEmpty()
+                ensureForegroundIfIdle()
+                serviceScope.launch {
+                    playQuickCollection(kind, playlistId)
+                }
+            }
         }
         return result
     }
@@ -156,12 +207,47 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()
             mediaSession = null
         }
         super.onDestroy()
+    }
+
+    private suspend fun playQuickCollection(kind: String, playlistId: String) {
+        val cached = widgetPlaybackCache.read()
+        when (kind) {
+            QUICK_KIND_FAVORITES -> {
+                val songs = cached.favoriteSongs.ifEmpty {
+                    runCatching { libraryRepository.loadLibraryOverview().favoriteSongs }.getOrDefault(emptyList())
+                }
+                if (songs.isNotEmpty()) {
+                    playbackController.playList(songs, sourceTitle = "Yêu thích")
+                }
+            }
+            QUICK_KIND_RECENTS -> {
+                val songs = cached.recentSongs.ifEmpty {
+                    runCatching { libraryRepository.loadLibraryOverview().recentSongs }.getOrDefault(emptyList())
+                }
+                if (songs.isNotEmpty()) {
+                    playbackController.playList(songs, sourceTitle = "Phát gần đây")
+                }
+            }
+            QUICK_KIND_PLAYLIST -> {
+                if (playlistId.isBlank()) return
+                val cachedPlaylist = cached.libraryPlaylists.firstOrNull { it.id == playlistId }
+                val songs = cachedPlaylist?.songs?.takeIf { it.isNotEmpty() }
+                    ?: runCatching { libraryRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
+                if (songs.isNotEmpty()) {
+                    playbackController.playList(
+                        songs = songs,
+                        sourceTitle = cachedPlaylist?.name ?: "Playlist"
+                    )
+                }
+            }
+        }
     }
 
     private fun restoreAndPlayCachedSong() {
@@ -200,8 +286,19 @@ class PlaybackService : MediaSessionService() {
         private const val FALLBACK_CHANNEL_ID = "grandsoniq_playback_fallback"
         private const val FALLBACK_NOTIFICATION_ID = 2001
         const val EXTRA_OPEN_PLAYER = "extra_open_player"
+        const val EXTRA_WIDGET_DESTINATION = "extra_widget_destination"
+        const val EXTRA_WIDGET_NOTICE = "extra_widget_notice"
+        const val EXTRA_QUEUE_INDEX = "extra_queue_index"
+        const val EXTRA_QUICK_KIND = "extra_quick_kind"
+        const val EXTRA_PLAYLIST_ID = "extra_playlist_id"
+        const val QUICK_KIND_FAVORITES = "favorites"
+        const val QUICK_KIND_RECENTS = "recents"
+        const val QUICK_KIND_PLAYLIST = "playlist"
         const val ACTION_WIDGET_PLAY_PAUSE = "ntu.ntth.grandsoniq.action.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "ntu.ntth.grandsoniq.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "ntu.ntth.grandsoniq.action.WIDGET_PREV"
+        const val ACTION_WIDGET_TOGGLE_FAVORITE = "ntu.ntth.grandsoniq.action.WIDGET_TOGGLE_FAVORITE"
+        const val ACTION_WIDGET_PLAY_QUEUE_INDEX = "ntu.ntth.grandsoniq.action.WIDGET_PLAY_QUEUE_INDEX"
+        const val ACTION_WIDGET_PLAY_QUICK_COLLECTION = "ntu.ntth.grandsoniq.action.WIDGET_PLAY_QUICK_COLLECTION"
     }
 }
