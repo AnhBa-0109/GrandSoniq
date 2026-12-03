@@ -551,6 +551,19 @@ class AuthRepositoryImpl @Inject constructor(
             )
         )
 
+        val isNewDoc = existingSnap == null || !existingSnap.exists()
+        val isLockedAccount = existingUser?.accountStatus?.equals("locked", ignoreCase = true) == true ||
+            existingUser?.accountStatus?.equals("suspended", ignoreCase = true) == true
+
+        if (isLockedAccount) {
+            return existingUser!!.copy(
+                uid = firebaseUser.uid,
+                displayName = resolvedName,
+                email = resolvedEmail,
+                avatarUrl = resolvedAvatar
+            )
+        }
+
         val payload = hashMapOf<String, Any>(
             "uid" to firebaseUser.uid,
             "displayName" to resolvedName,
@@ -558,13 +571,18 @@ class AuthRepositoryImpl @Inject constructor(
             "avatarUrl" to resolvedAvatar
         )
 
-        if (existingSnap == null || !existingSnap.exists()) {
+        if (isNewDoc) {
             payload["favoriteSongIds"] = emptyList<String>()
             payload["recentSongIds"] = emptyList<String>()
             payload["followingArtistIds"] = emptyList<String>()
             payload["followingUserIds"] = emptyList<String>()
             payload["savedAlbumIds"] = emptyList<String>()
             payload["savedPlaylistIds"] = emptyList<String>()
+            payload["listeningTier"] = "free"
+            payload["isPremium"] = false
+            payload["adminRoles"] = emptyList<String>()
+            payload["managedArtistIds"] = emptyList<String>()
+            payload["accountStatus"] = "active"
             payload["settings"] = mapOf(
                 "audioQuality" to "high",
                 "wifiOnlyDownload" to true,

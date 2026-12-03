@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
@@ -30,7 +31,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 
@@ -46,13 +50,27 @@ internal fun UserSideDrawerSheet(
     user: User?,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onOpenRoleAccess: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val summary = PermissionChecker.summarize(user)
     val displayName = when {
         user != null -> user.displayName.ifBlank { "Tài khoản GrandSoniq" }
-        else -> "Đăng nhập"
+        else -> "Đăng nhập (Khách / Demo)"
     }
     val email = user?.email?.trim().orEmpty()
+    val roleLine = buildList {
+        add(
+            when {
+                summary.isLocked -> "Bị khóa"
+                summary.isPremiumExpired -> "Premium (Hết hạn → Free)"
+                else -> "Gói ${summary.effectiveTier.displayName}"
+            }
+        )
+        if (summary.adminRoles.isNotEmpty()) {
+            add(summary.adminRoles.joinToString(", ") { it.displayName })
+        }
+    }.joinToString(" · ")
 
     ModalDrawerSheet(
         drawerShape = RectangleShape,
@@ -104,6 +122,18 @@ internal fun UserSideDrawerSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Text(
+                        text = roleLine,
+                        color = if (summary.isLocked || summary.isPremiumExpired) {
+                            GrandSoniqError
+                        } else {
+                            GrandSoniqAccent
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Icon(
@@ -140,6 +170,30 @@ internal fun UserSideDrawerSheet(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+
+            if (onOpenRoleAccess != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenRoleAccess)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Security,
+                        contentDescription = "Kiểm tra phân quyền",
+                        tint = GrandSoniqAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "Phân quyền & Gói nghe",
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

@@ -11,6 +11,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AccountStatus
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -70,21 +74,30 @@ data class ProfileOverviewData(
 @Singleton
 class LibraryRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    private val accessControlManager: AccessControlManager
 ) {
-    fun currentUid(): String = auth.currentUser?.uid ?: DEMO_UID
+    fun currentUid(): String = auth.currentUser?.uid.orEmpty()
+
+    private fun guestUserFallback(): User = User(
+        uid = "",
+        displayName = "Khách",
+        listeningTier = "guest"
+    )
 
     suspend fun loadLibraryOverview(): LibraryOverviewData = coroutineScope {
         val uid = currentUid()
-        val userDocDeferred = async {
-            firestore.collection("users").document(uid).get().await()
+        val userDocDeferred = if (uid.isNotBlank()) {
+            async { firestore.collection("users").document(uid).get().await() }
+        } else {
+            null
         }
         val allPlaylistsDeferred = async {
             firestore.collection("playlists").limit(50).get().await()
         }
 
-        val userDoc = userDocDeferred.await()
-        val parsedUser = userDoc.toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val userDoc = userDocDeferred?.await()
+        val parsedUser = userDoc?.toUserSafe() ?: if (uid.isBlank()) guestUserFallback() else User(uid = uid, displayName = "Người dùng")
         val firebaseUser = auth.currentUser
         val user = if (firebaseUser != null && firebaseUser.uid == uid) {
             val firestoreAvatar = parsedUser.avatarUrl.trim()
@@ -102,17 +115,16 @@ class LibraryRepository @Inject constructor(
             parsedUser
         }
         @Suppress("UNCHECKED_CAST")
-        val savedPlaylistIds = ((userDoc.get("savedPlaylistIds") as? List<*>)
+        val savedPlaylistIds = ((userDoc?.get("savedPlaylistIds") as? List<*>)
             ?.mapNotNull { it as? String } ?: emptyList()).toSet()
 
         val allPlaylists = allPlaylistsDeferred.await().documents.mapNotNull { it.toPlaylistSafe() }
         val userPlaylists = allPlaylists.filter { playlist ->
-            playlist.ownerId == uid ||
-                playlist.collaboratorIds.contains(uid) ||
+            (uid.isNotBlank() && (playlist.ownerId == uid || playlist.collaboratorIds.contains(uid))) ||
                 savedPlaylistIds.contains(playlist.id) ||
                 playlist.isPublic
         }.sortedWith(
-            compareByDescending<Playlist> { it.ownerId == uid || it.collaboratorIds.contains(uid) }
+            compareByDescending<Playlist> { uid.isNotBlank() && (it.ownerId == uid || it.collaboratorIds.contains(uid)) }
                 .thenByDescending { it.createdAt }
         )
 
@@ -137,8 +149,10 @@ class LibraryRepository @Inject constructor(
         val playlistDeferred = async {
             firestore.collection("playlists").document(playlistId).get().await().toPlaylistSafe()
         }
-        val userDeferred = async {
-            firestore.collection("users").document(uid).get().await()
+        val userDeferred = if (uid.isNotBlank()) {
+            async { firestore.collection("users").document(uid).get().await() }
+        } else {
+            null
         }
         val catalogDeferred = async {
             firestore.collection("songs").limit(50).get().await().documents.mapNotNull { it.toSongSafe() }
@@ -146,10 +160,10 @@ class LibraryRepository @Inject constructor(
 
         val playlist = playlistDeferred.await()
             ?: throw IllegalStateException("Không tìm thấy playlist")
-        val userDoc = userDeferred.await()
-        val user = userDoc.toUserSafe() ?: User(uid = uid)
+        val userDoc = userDeferred?.await()
+        val user = userDoc?.toUserSafe() ?: if (uid.isBlank()) guestUserFallback() else User(uid = uid)
         @Suppress("UNCHECKED_CAST")
-        val savedPlaylistIds = ((userDoc.get("savedPlaylistIds") as? List<*>)
+        val savedPlaylistIds = ((userDoc?.get("savedPlaylistIds") as? List<*>)
             ?.mapNotNull { it as? String } ?: emptyList()).toSet()
 
         val songsByListDeferred = async {
@@ -196,6 +210,7 @@ class LibraryRepository @Inject constructor(
 
     suspend fun loadOwnedPlaylists(): List<Playlist> {
         val uid = currentUid()
+        if (uid.isBlank()) return emptyList()
         return firestore.collection("playlists")
             .whereEqualTo("ownerId", uid)
             .get()
@@ -207,6 +222,14 @@ class LibraryRepository @Inject constructor(
 
     suspend fun loadProfileOverview(): ProfileOverviewData = coroutineScope {
         val uid = currentUid()
+        if (uid.isBlank()) {
+            return@coroutineScope ProfileOverviewData(
+                user = guestUserFallback(),
+                myPlaylists = emptyList(),
+                recentSongs = emptyList(),
+                recentArtists = emptyList()
+            )
+        }
         val userDocDeferred = async {
             firestore.collection("users").document(uid).get().await()
         }
@@ -258,13 +281,15 @@ class LibraryRepository @Inject constructor(
         val albumDeferred = async {
             firestore.collection("albums").document(albumId).get().await().toAlbumSafe()
         }
-        val userDeferred = async {
-            firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid)
+        val userDeferred = if (uid.isNotBlank()) {
+            async { firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid) }
+        } else {
+            null
         }
 
         val album = albumDeferred.await()
             ?: throw IllegalStateException("Không tìm thấy album")
-        val user = userDeferred.await()
+        val user = userDeferred?.await() ?: guestUserFallback()
 
         val artistDeferred = async {
             if (album.artistId.isNotBlank()) {
@@ -300,8 +325,10 @@ class LibraryRepository @Inject constructor(
         val artistDeferred = async {
             firestore.collection("artists").document(artistId).get().await().toArtistSafe()
         }
-        val userDeferred = async {
-            firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid)
+        val userDeferred = if (uid.isNotBlank()) {
+            async { firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid) }
+        } else {
+            null
         }
         val songsByArrayDeferred = async {
             firestore.collection("songs")
@@ -340,7 +367,7 @@ class LibraryRepository @Inject constructor(
 
         val artist = artistDeferred.await()
             ?: throw IllegalStateException("Không tìm thấy nghệ sĩ")
-        val user = userDeferred.await()
+        val user = userDeferred?.await() ?: guestUserFallback()
         val songs = (songsByArrayDeferred.await() + songsByPrimaryDeferred.await())
             .distinctBy { it.id }
             .sortedByDescending { it.playCount }
@@ -368,8 +395,8 @@ class LibraryRepository @Inject constructor(
         isPublic: Boolean,
         isCollaborative: Boolean
     ): Playlist {
-        val uid = currentUid()
-        val user = firestore.collection("users").document(uid).get().await().toUserSafe()
+        val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+        val uid = currentUid().takeIf { it.isNotBlank() } ?: error("Bạn cần đăng nhập để tạo playlist")
         val ownerName = user?.displayName?.takeIf { it.isNotBlank() }
             ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
             ?: "Bạn"
@@ -414,6 +441,14 @@ class LibraryRepository @Inject constructor(
         isPublic: Boolean,
         isCollaborative: Boolean
     ) {
+        val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+        val uid = currentUid()
+        val existing = firestore.collection("playlists").document(playlistId).get().await().toPlaylistSafe()
+            ?: error("Không tìm thấy playlist")
+        val isOwnerOrCollab = existing.ownerId == uid || uid in existing.collaboratorIds
+        if (!isOwnerOrCollab && !PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed) {
+            accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
+        }
         firestore.collection("playlists").document(playlistId).update(
             mapOf(
                 "name" to name.trim(),
@@ -425,8 +460,16 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun deletePlaylist(playlistId: String) {
+        val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+        val uid = currentUid()
         val playlistRef = firestore.collection("playlists").document(playlistId)
-        val playlistSongIds = playlistRef.get().await().toPlaylistSafe()?.songIds.orEmpty()
+        val playlist = playlistRef.get().await().toPlaylistSafe()
+        if (playlist != null && playlist.ownerId != uid &&
+            !PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
+        ) {
+            accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
+        }
+        val playlistSongIds = playlist?.songIds.orEmpty()
         val taggedSongIds = firestore.collection("songs")
             .whereArrayContains("playlistIds", playlistId)
             .get()
@@ -450,8 +493,17 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun addSongToPlaylist(playlistId: String, song: Song) {
+        val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+        val uid = currentUid()
         val docRef = firestore.collection("playlists").document(playlistId)
         val existing = docRef.get().await().toPlaylistSafe()
+        if (existing != null &&
+            existing.ownerId != uid &&
+            uid !in existing.collaboratorIds &&
+            !PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
+        ) {
+            accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
+        }
         val updates = mutableMapOf<String, Any>(
             "songIds" to FieldValue.arrayUnion(song.id)
         )
@@ -470,7 +522,17 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun removeSongFromPlaylist(playlistId: String, songId: String) {
+        val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+        val uid = currentUid()
         val docRef = firestore.collection("playlists").document(playlistId)
+        val existing = docRef.get().await().toPlaylistSafe()
+        if (existing != null &&
+            existing.ownerId != uid &&
+            uid !in existing.collaboratorIds &&
+            !PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
+        ) {
+            accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
+        }
         val batch = firestore.batch()
         batch.update(docRef, "songIds", FieldValue.arrayRemove(songId))
         if (songId.isNotBlank() && !songId.startsWith("local_")) {
@@ -483,6 +545,7 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun inviteCollaborator(playlistId: String, emailOrUid: String): String {
+        accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val trimmed = emailOrUid.trim()
         require(trimmed.isNotEmpty()) { "Vui lòng nhập email hoặc UID bạn bè" }
 
@@ -516,6 +579,7 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun toggleSavePlaylist(playlistId: String, currentlySaved: Boolean): Boolean {
+        accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val userRef = firestore.collection("users").document(uid)
         val op = if (currentlySaved) {
@@ -528,6 +592,7 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun toggleSaveAlbum(albumId: String, currentlySaved: Boolean): Boolean {
+        accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val userRef = firestore.collection("users").document(uid)
         val op = if (currentlySaved) {
@@ -540,6 +605,7 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun toggleFavoriteSong(songId: String, currentlyFavorite: Boolean): Boolean {
+        accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val userRef = firestore.collection("users").document(uid)
         val op = if (currentlyFavorite) {
@@ -552,6 +618,7 @@ class LibraryRepository @Inject constructor(
     }
 
     suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Boolean {
+        accessControlManager.requireFresh(AppPermission.SOCIAL_INTERACT)
         val uid = currentUid()
         val userRef = firestore.collection("users").document(uid)
         val artistRef = firestore.collection("artists").document(artistId)
@@ -570,6 +637,7 @@ class LibraryRepository @Inject constructor(
     suspend fun recordSongPlayed(songId: String) {
         if (songId.isBlank() || songId.startsWith("local_")) return
         val uid = currentUid()
+        if (uid.isBlank() || accessControlManager.currentAccessSummary().accountStatus == AccountStatus.LOCKED) return
         runCatching {
             firestore.collection("songs").document(songId)
                 .update("playCount", FieldValue.increment(1L))

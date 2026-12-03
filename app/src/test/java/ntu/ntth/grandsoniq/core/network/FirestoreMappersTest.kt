@@ -88,4 +88,25 @@ class FirestoreMappersTest {
         assertEquals(false, user.settings.dataSaver)
         assertEquals(1_732_600_000_250L, user.createdAt)
     }
+
+    @Test
+    fun `mapToUser parses listeningTier, adminRoles, managedArtistIds, and accountStatus safely`() {
+        val raw = mapOf(
+            "displayName" to "Artist Demo",
+            "listeningTier" to "premium",
+            "isPremium" to true,
+            "adminRoles" to listOf("artist", "editor"),
+            "managedArtistIds" to listOf("art_son_tung_m_tp"),
+            "accountStatus" to "locked",
+            "lockReason" to "Vi phạm"
+        )
+
+        val user = mapToUser(docId = "u_role_01", data = raw)
+
+        assertEquals("premium", user.listeningTier)
+        assertEquals(listOf("artist", "editor"), user.adminRoles)
+        assertEquals(listOf("art_son_tung_m_tp"), user.managedArtistIds)
+        assertEquals("locked", user.accountStatus)
+        assertEquals("Vi phạm", user.lockReason)
+    }
 }

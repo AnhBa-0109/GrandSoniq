@@ -38,6 +38,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
@@ -45,7 +46,9 @@ import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.RoleAccessDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
@@ -87,6 +90,8 @@ internal fun GrandSoniqNavHost(
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val sessionUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
+    val dailyUsage by authViewModel.dailyUsage.collectAsStateWithLifecycle()
     val openPremium = {
         navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
     }
@@ -102,6 +107,14 @@ internal fun GrandSoniqNavHost(
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
+    var showRoleAccessDialog by remember { mutableStateOf(false) }
+    var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
+
+    LaunchedEffect(authViewModel) {
+        authViewModel.denialEvents.collect { denial ->
+            activePermissionDenial = denial
+        }
+    }
 
     BackHandler(enabled = drawerState.isOpen) {
         coroutineScope.launch { drawerState.close() }
@@ -245,6 +258,10 @@ internal fun GrandSoniqNavHost(
                     navController.navigate(AppDestination.Settings.route) {
                         launchSingleTop = true
                     }
+                },
+                onOpenRoleAccess = {
+                    coroutineScope.launch { drawerState.close() }
+                    showRoleAccessDialog = true
                 }
             )
         }
@@ -464,8 +481,12 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Auth.route) {
                     AuthRoute(
                         onBack = { navController.popBackStack() },
-                        onAuthSuccess = { displayName, _ ->
-                            pendingAuthMessage = "Đã đăng nhập với tài khoản $displayName"
+                        onAuthSuccess = { displayName, email ->
+                            pendingAuthMessage = if (email.isBlank()) {
+                                "Đang sử dụng chế độ $displayName"
+                            } else {
+                                "Đã đăng nhập: $displayName ($email)"
+                            }
                             if (navController.currentDestination?.route == AppDestination.Auth.route) {
                                 navController.popBackStack()
                             }
@@ -644,6 +665,38 @@ internal fun GrandSoniqNavHost(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
             onDismiss = { songForInfoDialog = null }
+        )
+    }
+
+    if (showRoleAccessDialog) {
+        RoleAccessDialog(
+            user = sessionUser,
+            tierConfig = tierConfig,
+            dailyUsage = dailyUsage,
+            onDismiss = { showRoleAccessDialog = false },
+            onSwitchAccount = {
+                navController.navigate(AppDestination.Auth.route) {
+                    launchSingleTop = true
+                }
+            },
+            onSignOut = authViewModel::signOut,
+            onTestSkip = authViewModel::tryConsumeSkipTest,
+            onTestAiPlaylist = authViewModel::tryConsumeAiPlaylistTest,
+            onAttemptSelfEscalation = authViewModel::attemptSelfPrivilegeEscalationTest,
+            onAttemptQuotaResetTamper = authViewModel::attemptQuotaResetTamperTest
+        )
+    }
+
+    activePermissionDenial?.let { denial ->
+        PermissionDeniedDialog(
+            denial = denial,
+            onDismiss = { activePermissionDenial = null },
+            onOpenAuth = {
+                navController.navigate(AppDestination.Auth.route) {
+                    launchSingleTop = true
+                }
+            },
+            onOpenPremium = openPremium
         )
     }
 }

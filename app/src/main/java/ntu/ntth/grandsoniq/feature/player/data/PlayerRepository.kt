@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AccountStatus
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
@@ -35,11 +39,12 @@ interface PlayerRepository {
 @Singleton
 class PlayerRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    private val accessControlManager: AccessControlManager
 ) : PlayerRepository {
 
-    private val activeUid: String
-        get() = auth.currentUser?.uid ?: DEMO_UID
+    private val activeUid: String?
+        get() = auth.currentUser?.uid
 
     override suspend fun getSongById(songId: String): Result<Song> = withContext(Dispatchers.IO) {
         runCatching {
@@ -53,6 +58,11 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override fun observeFavoriteSongIds(): Flow<Set<String>> = callbackFlow {
         val uid = activeUid
+        if (uid.isNullOrBlank()) {
+            trySend(emptySet())
+            awaitClose { }
+            return@callbackFlow
+        }
         val registration = firestore.collection(COLLECTION_USERS)
             .document(uid)
             .addSnapshotListener { snapshot, error ->
@@ -66,7 +76,9 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun toggleFavoriteSong(songId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val userRef = firestore.collection(COLLECTION_USERS).document(activeUid)
+                accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+                val uid = activeUid ?: error("Chưa đăng nhập")
+                val userRef = firestore.collection(COLLECTION_USERS).document(uid)
                 val snapshot = userRef.get().await()
                 val currentFavorites = snapshot.toUserSafe()?.favoriteSongIds ?: emptyList()
                 val shouldFavorite = songId !in currentFavorites
@@ -77,7 +89,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 }
                 userRef.set(
                     mapOf(
-                        "uid" to activeUid,
+                        "uid" to uid,
                         "favoriteSongIds" to fieldUpdate
                     ),
                     SetOptions.merge()
@@ -100,14 +112,17 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun recordRecentSong(songId: String) {
         withContext(Dispatchers.IO) {
             runCatching {
-                val userRef = firestore.collection(COLLECTION_USERS).document(activeUid)
+                val uid = activeUid ?: return@withContext
+                val summary = accessControlManager.currentAccessSummary()
+                if (summary.accountStatus == AccountStatus.LOCKED) return@withContext
+                val userRef = firestore.collection(COLLECTION_USERS).document(uid)
                 val snapshot = userRef.get().await()
                 val existing = snapshot.toUserSafe()?.recentSongIds ?: emptyList()
                 val updated = (listOf(songId) + existing.filterNot { it == songId })
                     .take(MAX_RECENT_SONGS)
                 userRef.set(
                     mapOf(
-                        "uid" to activeUid,
+                        "uid" to uid,
                         "recentSongIds" to updated
                     ),
                     SetOptions.merge()
@@ -119,7 +134,7 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun loadEditablePlaylists(): Result<List<Playlist>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val uid = activeUid
+                val uid = activeUid ?: return@runCatching emptyList()
                 val ownedQuery = firestore.collection(COLLECTION_PLAYLISTS)
                     .whereEqualTo("ownerId", uid)
                     .get()
@@ -144,9 +159,17 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+                val uid = activeUid ?: error("Chưa đăng nhập")
                 val playlistRef = firestore.collection(COLLECTION_PLAYLISTS).document(playlistId)
                 val snapshot = playlistRef.get().await()
                 val playlist = snapshot.toPlaylistSafe() ?: error("Không tìm thấy playlist")
+                val isOwnerOrCollab = playlist.ownerId == uid || uid in playlist.collaboratorIds
+                if (!isOwnerOrCollab &&
+                    PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed.not()
+                ) {
+                    accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
+                }
                 if (songId in playlist.songIds) {
                     return@runCatching false
                 }

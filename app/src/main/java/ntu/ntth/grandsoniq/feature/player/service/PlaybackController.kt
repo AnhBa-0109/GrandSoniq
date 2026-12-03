@@ -12,6 +12,8 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
@@ -75,6 +77,12 @@ class PlaybackController internal constructor(
     private var pendingSeekDeadlineMs: Long = 0L
     private var trackRequestId: Long = 0L
     private var trackLoadJob: Job? = null
+
+    /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
+    internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
+    internal var skipPermissionGate: (() -> PermissionCheckResult)? = null
+    internal var previewLimitMsProvider: (() -> Long?)? = null
+    internal var onPreviewLimitReached: ((Long) -> Unit)? = null
 
     init {
         mediaBridge.setListener(this)
@@ -180,6 +188,11 @@ class PlaybackController internal constructor(
             pause()
             return
         }
+        val gateResult = songPermissionGate?.invoke(song)
+        if (gateResult is PermissionCheckResult.Denied) {
+            _snapshot.update { it.copy(isPlaying = false, isBuffering = false, errorMessage = gateResult.message) }
+            return
+        }
         val url = song.resolveAudioUrl(current.audioQuality)
         if (url.isBlank()) {
             _snapshot.update {
@@ -193,15 +206,22 @@ class PlaybackController internal constructor(
         if (current.errorMessage != null) {
             val idx = current.currentIndex.takeIf { it in current.queue.indices } ?: 0
             val activeQueue = current.queue.ifEmpty { listOf(song) }
+            val startPos = previewLimitMsProvider?.invoke()?.let { limit ->
+                if (current.currentPositionMs >= limit) 0L else current.currentPositionMs
+            } ?: current.currentPositionMs
             loadResolvedTrack(
                 song = song,
                 queue = activeQueue,
                 index = idx,
                 sourceTitle = current.sourceTitle,
-                startPositionMs = current.currentPositionMs,
+                startPositionMs = startPos,
                 playWhenReady = true
             )
         } else {
+            val previewLimit = previewLimitMsProvider?.invoke()
+            if (previewLimit != null && current.currentPositionMs >= previewLimit) {
+                seekTo(0L)
+            }
             _snapshot.update { it.copy(errorMessage = null) }
             mediaBridge.play()
         }
@@ -219,7 +239,15 @@ class PlaybackController internal constructor(
         } else {
             (current.currentSong?.duration ?: 0L).coerceAtLeast(0L)
         }
-        val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        val previewLimit = previewLimitMsProvider?.invoke()
+        val hitPreviewCeiling = previewLimit != null && positionMs >= previewLimit
+        val maxAllowed = previewLimit?.let { (it - 500L).coerceAtLeast(0L) } ?: duration
+        val effectiveCeiling = if (duration > 0L) minOf(duration, maxAllowed) else maxAllowed
+        val clamped = if (effectiveCeiling > 0L || previewLimit != null) {
+            positionMs.coerceIn(0L, effectiveCeiling)
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
         pendingSeekTargetMs = clamped
         pendingSeekDeadlineMs = System.currentTimeMillis() + SEEK_SETTLE_WINDOW_MS
         _snapshot.update {
@@ -230,6 +258,9 @@ class PlaybackController internal constructor(
             )
         }
         mediaBridge.seekTo(clamped)
+        if (hitPreviewCeiling && previewLimit != null) {
+            onPreviewLimitReached?.invoke(previewLimit)
+        }
     }
 
     fun toggleShuffle() {
@@ -267,6 +298,11 @@ class PlaybackController internal constructor(
         val current = _snapshot.value
         val q = current.queue
         if (q.isEmpty()) return
+        val skipGate = skipPermissionGate?.invoke()
+        if (skipGate is PermissionCheckResult.Denied) {
+            _snapshot.update { it.copy(errorMessage = skipGate.message) }
+            return
+        }
         val nextIdx = if (current.isShuffle && q.size > 1) {
             q.indices.filter { it != current.currentIndex }.random()
         } else {
@@ -281,6 +317,11 @@ class PlaybackController internal constructor(
         if (q.isEmpty()) return
         if (current.currentPositionMs > RESTART_THRESHOLD_MS) {
             seekTo(0L)
+            return
+        }
+        val skipGate = skipPermissionGate?.invoke()
+        if (skipGate is PermissionCheckResult.Denied) {
+            _snapshot.update { it.copy(errorMessage = skipGate.message) }
             return
         }
         val prevIdx = if (current.currentIndex - 1 < 0) q.lastIndex else current.currentIndex - 1
@@ -311,6 +352,25 @@ class PlaybackController internal constructor(
     }
 
     override fun onPositionTick(currentPositionMs: Long, durationMs: Long) {
+        val previewLimit = previewLimitMsProvider?.invoke()
+        val shouldCapPreview = previewLimit != null &&
+            currentPositionMs >= previewLimit &&
+            _snapshot.value.isPlaying
+        if (shouldCapPreview && previewLimit != null) {
+            mediaBridge.pause()
+            _snapshot.update { current ->
+                val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
+                current.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    currentPositionMs = previewLimit,
+                    durationMs = effectiveDuration,
+                    progress = computeProgress(previewLimit, effectiveDuration)
+                )
+            }
+            onPreviewLimitReached?.invoke(previewLimit)
+            return
+        }
         _snapshot.update { current ->
             val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
             val effectivePosition = resolveEffectivePosition(currentPositionMs, current.currentPositionMs)
@@ -400,6 +460,21 @@ class PlaybackController internal constructor(
         startPositionMs: Long,
         playWhenReady: Boolean
     ) {
+        if (playWhenReady) {
+            val gateResult = songPermissionGate?.invoke(song)
+            if (gateResult is PermissionCheckResult.Denied) {
+                trackLoadJob?.cancel()
+                mediaBridge.stop()
+                _snapshot.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        errorMessage = gateResult.message
+                    )
+                }
+                return
+            }
+        }
         val requestId = ++trackRequestId
         val duration = song.duration.coerceAtLeast(0L)
         val fallbackUrl = song.resolveAudioUrl(_snapshot.value.audioQuality)

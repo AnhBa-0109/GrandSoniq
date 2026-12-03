@@ -63,6 +63,21 @@ fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubs
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")
+    val isPremiumFlag = data.bool("isPremium")
+    val rawTier = data.str("listeningTier")
+        .ifBlank { data.str("plan") }
+        .ifBlank { if (isPremiumFlag) "premium" else "free" }
+    val explicitRoles = data.strList("adminRoles")
+    val singularRole = data.str("adminRole").ifBlank { data.str("role") }
+    val mergedRoles = (explicitRoles + listOfNotNull(
+        singularRole.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !it.equals("user", ignoreCase = true) }
+    ))
+        .map { it.trim().lowercase() }
+        .filter { it.isNotBlank() }
+        .distinct()
+    val rawStatus = data.str("accountStatus")
+        .ifBlank { if (data.bool("isLocked") || data.bool("disabled")) "locked" else "active" }
+
     return User(
         uid = data.str("uid", docId),
         displayName = data.str("displayName"),
@@ -73,8 +88,14 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         followingArtistIds = data.strList("followingArtistIds"),
         followingUserIds = data.strList("followingUserIds"),
         savedAlbumIds = data.strList("savedAlbumIds"),
-        isPremium = data.bool("isPremium"),
+        isPremium = isPremiumFlag || rawTier.equals("premium", ignoreCase = true),
         premiumUntil = data["premiumUntil"].toEpochMillisOrNull(),
+        listeningTier = rawTier.lowercase(),
+        adminRoles = mergedRoles,
+        managedArtistIds = data.strList("managedArtistIds"),
+        accountStatus = rawStatus.lowercase(),
+        lockReason = data.str("lockReason"),
+        lockedAt = data["lockedAt"].toEpochMillisOrNull(),
         settings = UserSettings(
             audioQuality = rawSettings.str("audioQuality", "high"),
             wifiOnlyDownload = rawSettings.bool("wifiOnlyDownload", true),
