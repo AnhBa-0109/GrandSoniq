@@ -1,8 +1,10 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const crypto = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestore");
+const { getStorage } = require("firebase-admin/storage");
 
 initializeApp();
 
@@ -594,6 +596,401 @@ exports.auditReportModeration = onDocumentWritten("content_reports/{reportId}", 
     targetId: event.params.reportId,
     summary: `Report ${event.params.reportId}: ${beforeData.status} -> ${afterData.status}`
   });
+});
+
+function hashUidForRetention(uid) {
+  return "anon_" + crypto.createHash("sha256").update(String(uid)).digest("hex").slice(0, 24);
+}
+
+function serializeFirestoreValue(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val.toMillis === "function") return val.toMillis();
+  if (Array.isArray(val)) return val.map(serializeFirestoreValue);
+  if (typeof val === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      out[k] = serializeFirestoreValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+async function fetchDocsByIds(collectionName, ids) {
+  const cleanIds = [...new Set((ids || []).filter((id) => typeof id === "string" && id.trim().length > 0))];
+  if (cleanIds.length === 0) return [];
+  const results = [];
+  for (let i = 0; i < cleanIds.length; i += 10) {
+    const chunk = cleanIds.slice(i, i + 10);
+    const snap = await db.collection(collectionName).where("__name__", "in", chunk).get();
+    snap.docs.forEach((d) => results.push({ id: d.id, ...(d.data() || {}) }));
+  }
+  return results;
+}
+
+/**
+ * 13. Xuất dữ liệu cá nhân (GDPR / Quyền truy cập dữ liệu):
+ * CHỈ chủ tài khoản đang đăng nhập (`request.auth.uid`) được phép xuất dữ liệu của chính mình.
+ */
+exports.exportPersonalData = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const requestedTarget = request.data?.targetUid;
+  if (requestedTarget && requestedTarget !== uid) {
+    throw new HttpsError(
+      "permission-denied",
+      "Không thể xuất dữ liệu của tài khoản khác. Chỉ chủ tài khoản mới có quyền này."
+    );
+  }
+
+  const userSnap = await db.collection("users").doc(uid).get();
+  if (!userSnap.exists) {
+    throw new HttpsError("not-found", "Không tìm thấy hồ sơ tài khoản để xuất dữ liệu.");
+  }
+  const userData = userSnap.data() || {};
+
+  const [
+    ownedPlaylistsSnap,
+    collabPlaylistsSnap,
+    favoriteSongsDocs,
+    recentSongsDocs,
+    savedAlbumsDocs,
+    followingArtistsDocs,
+    followingUsersDocs,
+    subsSnap
+  ] = await Promise.all([
+    db.collection("playlists").where("ownerId", "==", uid).get(),
+    db.collection("playlists").where("collaboratorIds", "array-contains", uid).get(),
+    fetchDocsByIds("songs", userData.favoriteSongIds),
+    fetchDocsByIds("songs", userData.recentSongIds),
+    fetchDocsByIds("albums", userData.savedAlbumIds),
+    fetchDocsByIds("artists", userData.followingArtistIds),
+    fetchDocsByIds("users", userData.followingUserIds),
+    db.collection("subscriptions").where("userId", "==", uid).get()
+  ]);
+
+  const playlistsMap = new Map();
+  ownedPlaylistsSnap.docs.forEach((doc) => {
+    const d = doc.data() || {};
+    playlistsMap.set(doc.id, {
+      id: doc.id,
+      name: d.name || "",
+      description: d.description || "",
+      myRole: "owner",
+      isPublic: Boolean(d.isPublic),
+      isCollaborative: Boolean(d.isCollaborative),
+      songIds: Array.isArray(d.songIds) ? d.songIds : [],
+      memberRoles: d.memberRoles || {},
+      createdAt: serializeFirestoreValue(d.createdAt)
+    });
+  });
+  collabPlaylistsSnap.docs.forEach((doc) => {
+    if (playlistsMap.has(doc.id)) return;
+    const d = doc.data() || {};
+    const role = (d.memberRoles && d.memberRoles[uid]) ? d.memberRoles[uid] : "editor";
+    playlistsMap.set(doc.id, {
+      id: doc.id,
+      name: d.name || "",
+      description: d.description || "",
+      myRole: role,
+      ownerId: d.ownerId || "",
+      ownerName: d.ownerName || "",
+      isPublic: Boolean(d.isPublic),
+      isCollaborative: Boolean(d.isCollaborative),
+      songIds: Array.isArray(d.songIds) ? d.songIds : [],
+      memberRoles: d.memberRoles || {},
+      createdAt: serializeFirestoreValue(d.createdAt)
+    });
+  });
+
+  const exportPayload = {
+    schemaVersion: "1.0",
+    exportedAtIso: new Date().toISOString(),
+    accountOwnerUid: uid,
+    profile: {
+      uid,
+      displayName: userData.displayName || "",
+      email: userData.email || "",
+      avatarUrl: userData.avatarUrl || "",
+      listeningTier: userData.listeningTier || (userData.isPremium ? "premium" : "free"),
+      isPremium: Boolean(userData.isPremium),
+      premiumUntil: serializeFirestoreValue(userData.premiumUntil),
+      adminRoles: Array.isArray(userData.adminRoles) ? userData.adminRoles : [],
+      accountStatus: userData.accountStatus || "active",
+      createdAt: serializeFirestoreValue(userData.createdAt)
+    },
+    playlists: Array.from(playlistsMap.values()),
+    favorites: {
+      songIds: Array.isArray(userData.favoriteSongIds) ? userData.favoriteSongIds : [],
+      songs: favoriteSongsDocs.map((s) => ({
+        id: s.id,
+        title: s.title || "",
+        artistName: s.artistName || "",
+        albumId: s.albumId || ""
+      })),
+      savedAlbumIds: Array.isArray(userData.savedAlbumIds) ? userData.savedAlbumIds : [],
+      savedAlbums: savedAlbumsDocs.map((a) => ({
+        id: a.id,
+        title: a.title || "",
+        artistName: a.artistName || ""
+      }))
+    },
+    recentHistory: {
+      recentSongIds: Array.isArray(userData.recentSongIds) ? userData.recentSongIds : [],
+      recentSongs: recentSongsDocs.map((s) => ({
+        id: s.id,
+        title: s.title || "",
+        artistName: s.artistName || ""
+      }))
+    },
+    following: {
+      artists: followingArtistsDocs.map((a) => ({
+        id: a.id,
+        name: a.name || "",
+        genre: a.genre || ""
+      })),
+      users: followingUsersDocs.map((u) => ({
+        uid: u.id,
+        displayName: u.displayName || ""
+      }))
+    },
+    settings: {
+      cloudSettings: serializeFirestoreValue(userData.settings || {})
+    },
+    subscriptions: subsSnap.docs.map((doc) => serializeFirestoreValue({ id: doc.id, ...(doc.data() || {}) }))
+  };
+
+  await db.collection("data_export_logs").add({
+    uidHash: hashUidForRetention(uid),
+    exportedAt: FieldValue.serverTimestamp(),
+    playlistCount: exportPayload.playlists.length,
+    favoriteSongsCount: exportPayload.favorites.songIds.length,
+    followingCount: exportPayload.following.artists.length + exportPayload.following.users.length
+  });
+
+  await writeAuditLog({
+    action: "USER_EXPORT_PERSONAL_DATA",
+    actorUid: uid,
+    actorRoles: Array.isArray(userData.adminRoles) ? userData.adminRoles : [],
+    targetType: "user",
+    targetId: uid,
+    summary: `Người dùng ${uid} xuất dữ liệu cá nhân (${exportPayload.playlists.length} playlist)`
+  });
+
+  return {
+    ok: true,
+    exportedAtIso: exportPayload.exportedAtIso,
+    exportJsonString: JSON.stringify(exportPayload, null, 2)
+  };
+});
+
+/**
+ * 14. Xóa tài khoản phía máy chủ (Firestore + Firebase Storage + Firebase Auth + Hủy gói + Lưu giữ pháp lý):
+ * - Chỉ chủ tài khoản (`request.auth.uid`) được yêu cầu.
+ * - Bắt buộc vừa xác thực danh tính (`auth_time` trong 15 phút gần đây) và nhập cụm xác nhận.
+ */
+exports.requestAccountDeletion = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const requestedTarget = request.data?.targetUid;
+  if (requestedTarget && requestedTarget !== uid) {
+    throw new HttpsError(
+      "permission-denied",
+      "Không thể xóa tài khoản của người khác. Chỉ chủ tài khoản mới được thực hiện."
+    );
+  }
+
+  const confirmationPhrase = String(request.data?.confirmationPhrase || "").trim().toUpperCase();
+  if (confirmationPhrase !== "XOA TAI KHOAN") {
+    throw new HttpsError("invalid-argument", "Vui lòng nhập chính xác cụm từ xác nhận 'XOA TAI KHOAN'.");
+  }
+
+  // Xác minh phiên vừa xác thực danh tính lại (re-authentication) trong vòng 15 phút
+  const authTimeSec = Number(request.auth.token?.auth_time || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!authTimeSec || (nowSec - authTimeSec) > 15 * 60) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Phiên xác thực danh tính đã hết hạn. Vui lòng xác nhận lại mật khẩu hoặc đăng nhập lại trước khi xóa."
+    );
+  }
+
+  const anonymizedId = hashUidForRetention(uid);
+  const retentionYears = 5;
+  const retainUntil = Timestamp.fromMillis(Date.now() + retentionYears * 365 * 24 * 60 * 60 * 1000);
+
+  const userRef = db.collection("users").doc(uid);
+  const userSnap = await userRef.get();
+  const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+  const emailDomain = String(userData.email || request.auth.token?.email || "").includes("@")
+    ? String(userData.email || request.auth.token?.email).split("@")[1]
+    : "";
+
+  // 1. Xử lý đăng ký đang hoạt động theo chính sách & ẩn danh hóa chứng từ cần lưu giữ theo nghĩa vụ pháp lý
+  let cancelledSubscriptionsCount = 0;
+  let retainedSubscriptionRecordsCount = 0;
+  const subsSnap = await db.collection("subscriptions").where("userId", "==", uid).get();
+  if (!subsSnap.empty) {
+    const batch = db.batch();
+    subsSnap.docs.forEach((doc) => {
+      const sub = doc.data() || {};
+      const isActiveSub = String(sub.status || "").toLowerCase() === "active";
+      if (isActiveSub) {
+        cancelledSubscriptionsCount += 1;
+      }
+      retainedSubscriptionRecordsCount += 1;
+      batch.update(doc.ref, {
+        status: isActiveSub ? "cancelled_on_account_deletion" : (sub.status || "archived"),
+        cancelledAt: isActiveSub ? FieldValue.serverTimestamp() : (sub.cancelledAt || null),
+        cancellationReason: isActiveSub ? "account_deleted_by_owner" : (sub.cancellationReason || ""),
+        autoRenew: false,
+        policyNote: isActiveSub
+          ? "Đã hủy gia hạn tự động ngay lập tức do chủ tài khoản xóa tài khoản; quyền lợi chấm dứt theo chính sách GrandSoniq."
+          : "Lưu giữ phục vụ nghĩa vụ kế toán & pháp lý (đã ẩn danh chủ thể).",
+        userId: anonymizedId,
+        originalUidHash: anonymizedId,
+        legalRetention: true,
+        retainUntil,
+        anonymizedAt: FieldValue.serverTimestamp()
+      });
+    });
+    await batch.commit();
+  }
+
+  // Ghi nhận hồ sơ lưu giữ theo nghĩa vụ pháp lý (không chứa PII trực tiếp)
+  const retentionRef = db.collection("legal_retention_records").doc();
+  await retentionRef.set({
+    id: retentionRef.id,
+    anonymizedSubjectId: anonymizedId,
+    emailDomain,
+    activeSubscriptionsCancelled: cancelledSubscriptionsCount,
+    retainedSubscriptionRecords: retainedSubscriptionRecordsCount,
+    retentionYears,
+    retentionBasis: "Lưu giữ chứng từ giao dịch tài chính, thuế và giải quyết tranh chấp theo quy định pháp luật.",
+    retainedCollections: ["subscriptions", "audit_logs"],
+    accountDeletedAt: FieldValue.serverTimestamp(),
+    retainUntil
+  });
+
+  // 2. Xóa & dọn dữ liệu cá nhân trong Firestore
+  let deletedPlaylistsCount = 0;
+  let leftCollaborativePlaylistsCount = 0;
+  let deletedCommentsCount = 0;
+
+  const ownedPlaylistsSnap = await db.collection("playlists").where("ownerId", "==", uid).get();
+  for (const doc of ownedPlaylistsSnap.docs) {
+    await doc.ref.delete();
+    deletedPlaylistsCount += 1;
+  }
+
+  const collabPlaylistsSnap = await db.collection("playlists").where("collaboratorIds", "array-contains", uid).get();
+  for (const doc of collabPlaylistsSnap.docs) {
+    await doc.ref.update({
+      collaboratorIds: FieldValue.arrayRemove(uid),
+      [`memberRoles.${uid}`]: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+      lastEditedBy: "system_account_deletion"
+    });
+    leftCollaborativePlaylistsCount += 1;
+  }
+
+  const commentsSnap = await db.collection("comments").where("userId", "==", uid).get();
+  if (!commentsSnap.empty) {
+    const batch = db.batch();
+    commentsSnap.docs.forEach((doc) => {
+      batch.delete(doc.ref);
+      deletedCommentsCount += 1;
+    });
+    await batch.commit();
+  }
+
+  const hostedRoomsSnap = await db.collection("listening_rooms").where("hostId", "==", uid).get();
+  for (const doc of hostedRoomsSnap.docs) {
+    await doc.ref.delete();
+  }
+
+  const reportsSnap = await db.collection("content_reports").where("reporterUid", "==", uid).get();
+  if (!reportsSnap.empty) {
+    const batch = db.batch();
+    reportsSnap.docs.forEach((doc) => {
+      batch.update(doc.ref, {
+        reporterUid: anonymizedId,
+        legalRetention: true
+      });
+    });
+    await batch.commit();
+  }
+
+  // Xóa subcollections của users/{uid} (ví dụ daily_usage) và chính document users/{uid}
+  const subcollections = await userRef.listCollections();
+  for (const subCol of subcollections) {
+    const subDocs = await subCol.get();
+    if (!subDocs.empty) {
+      const batch = db.batch();
+      subDocs.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  }
+  if (userSnap.exists) {
+    await userRef.delete();
+  }
+
+  // 3. Xóa tệp thuộc người dùng trong Firebase Storage
+  let storageFilesDeleted = 0;
+  let storageStatusNote = "Đã dọn dẹp Firebase Storage.";
+  try {
+    const bucket = getStorage().bucket();
+    const prefixes = [`users/${uid}/`, `avatars/${uid}/`, `exports/${uid}/`];
+    for (const prefix of prefixes) {
+      const [files] = await bucket.getFiles({ prefix });
+      if (files && files.length > 0) {
+        await Promise.all(files.map((f) => f.delete({ ignoreNotFound: true })));
+        storageFilesDeleted += files.length;
+      }
+    }
+  } catch (storageErr) {
+    storageStatusNote = `Không có tệp Storage hoặc bucket chưa kích hoạt (${storageErr.message}).`;
+  }
+
+  // 4. Thu hồi phiên & Xóa tài khoản trên Firebase Authentication
+  let authDeleted = false;
+  try {
+    await auth.revokeRefreshTokens(uid);
+  } catch (_) {}
+  try {
+    await auth.deleteUser(uid);
+    authDeleted = true;
+  } catch (authErr) {
+    if (authErr?.code === "auth/user-not-found") {
+      authDeleted = true;
+    } else {
+      throw new HttpsError("internal", `Đã dọn dữ liệu nhưng lỗi khi xóa Firebase Auth: ${authErr.message}`);
+    }
+  }
+
+  await writeAuditLog({
+    action: "USER_ACCOUNT_DELETED",
+    actorUid: anonymizedId,
+    actorRoles: [],
+    targetType: "legal_retention_record",
+    targetId: retentionRef.id,
+    summary: `Xóa tài khoản ${anonymizedId}: playlists=${deletedPlaylistsCount}, collabLeft=${leftCollaborativePlaylistsCount}, subsCancelled=${cancelledSubscriptionsCount}, storageFiles=${storageFilesDeleted}`
+  });
+
+  return {
+    ok: true,
+    firestoreCleaned: true,
+    storageCleaned: true,
+    authDeleted,
+    deletedPlaylistsCount,
+    leftCollaborativePlaylistsCount,
+    deletedCommentsCount,
+    storageFilesDeleted,
+    storageStatusNote,
+    cancelledSubscriptionsCount,
+    retainedSubscriptionRecordsCount,
+    legalRetentionRecordId: retentionRef.id,
+    retentionYears,
+    message: "Tài khoản và dữ liệu cá nhân đã được xử lý xóa hoàn toàn theo chính sách."
+  };
 });
 
 

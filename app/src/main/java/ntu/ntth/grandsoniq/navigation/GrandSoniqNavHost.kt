@@ -69,6 +69,7 @@ import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
@@ -126,7 +127,8 @@ internal fun GrandSoniqNavHost(
         currentRoute == AppDestination.Player.route ||
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
-            currentRoute == AppDestination.Settings.route
+            currentRoute == AppDestination.Settings.route ||
+            currentRoute == AppDestination.PersonalData.route
 
     LaunchedEffect(pendingAuthMessage) {
         val message = pendingAuthMessage ?: return@LaunchedEffect
@@ -393,6 +395,11 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Auth.route) {
                                 launchSingleTop = true
                             }
+                        },
+                        onOpenPersonalData = {
+                            navController.navigate(AppDestination.PersonalData.route) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -512,6 +519,30 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenAuth = {
                             navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenPersonalData = {
+                            navController.navigate(AppDestination.PersonalData.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(AppDestination.PersonalData.route) {
+                    PersonalDataRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onAccountDeletedDone = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                popUpTo(navController.graph.startDestinationId) {
+                                    inclusive = false
+                                }
                                 launchSingleTop = true
                             }
                         }

@@ -104,7 +104,9 @@ service cloud.firestore {
         isAdmin()
       );
 
-      allow delete: if isAdmin();
+      // CẤM client tự xóa document users/{uid} trực tiếp: bắt buộc đi qua Cloud Function `requestAccountDeletion`
+      // để đảm bảo xác thực danh tính, dọn Storage + Auth, hủy gói và xử lý nghĩa vụ lưu giữ pháp lý.
+      allow delete: if false;
 
       // Bộ đếm sử dụng theo ngày (`users/{uid}/daily_usage/{dateKey}`) - chỉ tăng đơn điệu, chống reset
       match /daily_usage/{dateKey} {
@@ -144,7 +146,9 @@ service cloud.firestore {
           request.resource.data.get('skipsUsed', 0) <= callerSkipLimit() &&
           request.resource.data.get('aiPlaylistsUsed', 0) <= callerAiLimit();
 
-        allow delete: if isAdmin();
+        // CẤM client tự xóa document users/{uid} trực tiếp: bắt buộc đi qua Cloud Function `requestAccountDeletion`
+      // để đảm bảo xác thực danh tính, dọn Storage + Auth, hủy gói và xử lý nghĩa vụ lưu giữ pháp lý.
+      allow delete: if false;
       }
     }
 
@@ -281,6 +285,15 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // Dữ liệu lưu giữ theo nghĩa vụ pháp lý & nhật ký xuất dữ liệu: CHỈ server (Admin SDK) truy cập
+    match /legal_retention_records/{recordId} {
+      allow read, write: if false;
+    }
+
+    match /data_export_logs/{logId} {
+      allow read, write: if false;
     }
 
     // 6. Banner trang chủ (`home_banners/{bannerId}`) - Editor & Admin quản lý
