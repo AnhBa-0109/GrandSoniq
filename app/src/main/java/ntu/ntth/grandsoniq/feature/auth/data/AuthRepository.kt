@@ -13,6 +13,7 @@ import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
@@ -35,6 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toUserSafe
@@ -55,8 +58,13 @@ interface AuthRepository {
     suspend fun signInWithGoogle(idToken: String): Result<User>
     suspend fun sendPasswordResetEmail(email: String): Result<Unit>
     suspend fun updateDisplayName(displayName: String): Result<User>
+    suspend fun resendVerificationEmail(): Result<Unit>
+    suspend fun checkEmailVerifiedSilently(): User?
+    suspend fun deleteUnverifiedCurrentUser()
     fun signOut()
 }
+
+class EmailNotVerifiedException : IllegalStateException("Email chưa được xác thực.")
 
 @Singleton
 class AuthRepositoryImpl @Inject constructor(
@@ -66,6 +74,7 @@ class AuthRepositoryImpl @Inject constructor(
 ) : AuthRepository {
 
     private val repairingUids = ConcurrentHashMap.newKeySet<String>()
+    private val userRefreshTrigger = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     private data class FacebookProfileInfo(
         val fbUserId: String = "",
@@ -77,75 +86,85 @@ class AuthRepositoryImpl @Inject constructor(
     override val currentUserUid: String?
         get() = auth.currentUser?.uid
 
-    override fun observeCurrentUser(): Flow<User?> = callbackFlow {
-        ensureFacebookSdkInitialized()
-        var userDocListener: ListenerRegistration? = null
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeCurrentUser(): Flow<User?> =
+        userRefreshTrigger.flatMapLatest {
+            callbackFlow {
+                ensureFacebookSdkInitialized()
+                var userDocListener: ListenerRegistration? = null
 
-        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            userDocListener?.remove()
-            userDocListener = null
+                val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                    userDocListener?.remove()
+                    userDocListener = null
 
-            val firebaseUser = firebaseAuth.currentUser
-            if (firebaseUser == null) {
-                trySend(null)
-            } else {
-                val initialUser = firebaseUser.toFallbackUser()
-                trySend(initialUser)
+                    val firebaseUser = firebaseAuth.currentUser
+                    val isUnverifiedEmailUser = firebaseUser != null &&
+                        firebaseUser.providerData.any { it.providerId == "password" } &&
+                        !firebaseUser.isEmailVerified
+                    if (firebaseUser == null || isUnverifiedEmailUser) {
+                        trySend(null)
+                    } else {
+                        val initialUser = firebaseUser.toFallbackUser()
+                        trySend(initialUser)
 
-                userDocListener = firestore.collection(COLLECTION_USERS)
-                    .document(firebaseUser.uid)
-                    .addSnapshotListener { snapshot, _ ->
-                        val synced = snapshot?.toUserSafe()
-                        if (synced != null) {
-                            val mergedAvatar = choosePreferredAvatar(
-                                primary = synced.avatarUrl,
-                                fallback = initialUser.avatarUrl
-                            )
-                            val mergedUser = synced.copy(avatarUrl = mergedAvatar)
-                            trySend(mergedUser)
-                            if (needsFacebookAvatarRepair(firebaseUser, mergedAvatar) &&
-                                repairingUids.add(firebaseUser.uid)
-                            ) {
-                                launch {
-                                    try {
-                                        val repaired = repairFacebookAvatarIfPossible(firebaseUser)
-                                        if (!repaired.isNullOrBlank()) {
-                                            trySend(mergedUser.copy(avatarUrl = repaired))
+                        userDocListener = firestore.collection(COLLECTION_USERS)
+                            .document(firebaseUser.uid)
+                            .addSnapshotListener { snapshot, _ ->
+                                val synced = snapshot?.toUserSafe()
+                                if (synced != null) {
+                                    val mergedAvatar = choosePreferredAvatar(
+                                        primary = synced.avatarUrl,
+                                        fallback = initialUser.avatarUrl
+                                    )
+                                    val mergedUser = synced.copy(avatarUrl = mergedAvatar)
+                                    trySend(mergedUser)
+                                    if (needsFacebookAvatarRepair(firebaseUser, mergedAvatar) &&
+                                        repairingUids.add(firebaseUser.uid)
+                                    ) {
+                                        launch {
+                                            try {
+                                                val repaired = repairFacebookAvatarIfPossible(firebaseUser)
+                                                if (!repaired.isNullOrBlank()) {
+                                                    trySend(mergedUser.copy(avatarUrl = repaired))
+                                                }
+                                            } finally {
+                                                repairingUids.remove(firebaseUser.uid)
+                                            }
                                         }
-                                    } finally {
-                                        repairingUids.remove(firebaseUser.uid)
+                                    }
+                                } else if (needsFacebookAvatarRepair(firebaseUser, initialUser.avatarUrl) &&
+                                    repairingUids.add(firebaseUser.uid)
+                                ) {
+                                    launch {
+                                        try {
+                                            val repaired = repairFacebookAvatarIfPossible(firebaseUser)
+                                            if (!repaired.isNullOrBlank()) {
+                                                trySend(initialUser.copy(avatarUrl = repaired))
+                                            }
+                                        } finally {
+                                            repairingUids.remove(firebaseUser.uid)
+                                        }
                                     }
                                 }
                             }
-                        } else if (needsFacebookAvatarRepair(firebaseUser, initialUser.avatarUrl) &&
-                            repairingUids.add(firebaseUser.uid)
-                        ) {
-                            launch {
-                                try {
-                                    val repaired = repairFacebookAvatarIfPossible(firebaseUser)
-                                    if (!repaired.isNullOrBlank()) {
-                                        trySend(initialUser.copy(avatarUrl = repaired))
-                                    }
-                                } finally {
-                                    repairingUids.remove(firebaseUser.uid)
-                                }
-                            }
-                        }
                     }
+                }
+                auth.addAuthStateListener(authListener)
+                awaitClose {
+                    userDocListener?.remove()
+                    auth.removeAuthStateListener(authListener)
+                }
             }
-        }
-        auth.addAuthStateListener(authListener)
-        awaitClose {
-            userDocListener?.remove()
-            auth.removeAuthStateListener(authListener)
-        }
-    }.flowOn(Dispatchers.IO)
+        }.flowOn(Dispatchers.IO)
 
     override suspend fun signInWithEmail(email: String, password: String): Result<User> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val result = auth.signInWithEmailAndPassword(email.trim(), password).await()
                 val firebaseUser = result.user ?: error("Không lấy được thông tin tài khoản Firebase")
+                if (!firebaseUser.isEmailVerified) {
+                    throw EmailNotVerifiedException()
+                }
                 syncUserDocument(firebaseUser)
             }.recoverCatching { throw mapAuthException(it) }
         }
@@ -159,6 +178,7 @@ class AuthRepositoryImpl @Inject constructor(
             val cleanName = displayName.trim()
             val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
             val firebaseUser = result.user ?: error("Không tạo được tài khoản Firebase")
+            firebaseUser.sendEmailVerification().await()
             if (cleanName.isNotBlank()) {
                 val profileUpdates = UserProfileChangeRequest.Builder()
                     .setDisplayName(cleanName)
@@ -167,6 +187,28 @@ class AuthRepositoryImpl @Inject constructor(
             }
             syncUserDocument(firebaseUser, explicitDisplayName = cleanName)
         }.recoverCatching { throw mapAuthException(it) }
+    }
+
+    override suspend fun resendVerificationEmail(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.")
+            user.sendEmailVerification().await()
+            Unit
+        }.recoverCatching { throw mapAuthException(it) }
+    }
+
+    override suspend fun checkEmailVerifiedSilently(): User? = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = auth.currentUser ?: return@runCatching null
+            user.reload().await()
+            if (user.isEmailVerified) {
+                runCatching { user.getIdToken(true).await() }
+                val synced = syncUserDocument(user)
+                userRefreshTrigger.value += 1
+                synced
+            } else null
+        }.getOrNull()
     }
 
     override suspend fun signInWithFacebookToken(accessToken: String): Result<User> =
@@ -279,6 +321,26 @@ class AuthRepositoryImpl @Inject constructor(
             if (ensureFacebookSdkInitialized() || FacebookSdk.isInitialized()) {
                 LoginManager.getInstance().logOut()
             }
+        }
+    }
+
+    override suspend fun deleteUnverifiedCurrentUser(): Unit = withContext(Dispatchers.IO) {
+        val user = auth.currentUser
+        if (user != null && !user.isEmailVerified) {
+            val uid = user.uid
+            // 1. Xóa document user rác trên Firestore
+            runCatching {
+                firestore.collection(COLLECTION_USERS).document(uid).delete().await()
+            }
+            // 2. Xóa hẳn tài khoản trên Firebase Authentication
+            runCatching {
+                user.delete().await()
+            }.onFailure {
+                // Nếu xóa thất bại do mạng yếu thì vẫn đăng xuất phiên cục bộ
+                auth.signOut()
+            }
+        } else {
+            auth.signOut()
         }
     }
 
@@ -523,6 +585,7 @@ class AuthRepositoryImpl @Inject constructor(
                 val data = pic["data"] as? Map<*, *>
                 (data?.get("url") as? String) ?: (pic["url"] as? String).orEmpty()
             }
+
             else -> ""
         }.trim()
         return FacebookProfileInfo(
@@ -654,17 +717,30 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     private fun mapAuthException(error: Throwable): IllegalStateException {
+        if (error is EmailNotVerifiedException) return error
         val message = when (error) {
             is FirebaseAuthUserCollisionException ->
                 "Email tài khoản Facebook này đã được đăng ký bằng phương thức khác. Hãy đăng nhập bằng email hoặc phương thức trước đó."
+
             is FirebaseAuthWeakPasswordException ->
                 "Mật khẩu quá yếu. Vui lòng chọn mật khẩu tối thiểu 6 ký tự."
+
             is FirebaseAuthInvalidCredentialsException ->
                 "Thông tin đăng nhập không hợp lệ hoặc phiên Facebook đã hết hạn."
+
             is FirebaseAuthInvalidUserException ->
                 "Tài khoản không tồn tại hoặc đã bị vô hiệu hóa."
+
             is FirebaseNetworkException ->
                 "Không có kết nối mạng. Vui lòng kiểm tra Internet và thử lại."
+
+            is FirebaseAuthException -> when (error.errorCode) {
+                "ERROR_OPERATION_NOT_ALLOWED" ->
+                    "Phương thức đăng nhập này chưa được kích hoạt trên hệ thống."
+
+                else -> error.localizedMessage ?: "Lỗi xác thực (${error.errorCode})."
+            }
+
             else -> error.localizedMessage ?: "Xác thực thất bại. Vui lòng thử lại."
         }
         return IllegalStateException(message, error)
