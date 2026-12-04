@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -246,9 +247,30 @@ class AuthViewModel @Inject constructor(
         _uiState.update { it.copy(isLoading = false, errorMessage = message) }
     }
 
-    fun onGoogleUnsupportedClick() {
-        val actionLabel = if (_uiState.value.mode == AuthMode.LOGIN) "Đăng nhập" else "Đăng ký"
-        emitMessage("$actionLabel bằng Google sẽ được tích hợp ở bước tiếp theo")
+    fun onGoogleLoginStarted() {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+    }
+
+    fun onGoogleTokenReceived(idToken: String) {
+        viewModelScope.launch {
+            authRepository.signInWithGoogle(idToken)
+                .onSuccess { user ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
+                }
+                .onFailure { error ->
+                    val message = if (error is FirebaseAuthUserCollisionException) {
+                        "Email này đã được đăng ký bằng phương thức khác. Hãy dùng phương thức đăng nhập trước đây."
+                    } else {
+                        "Không đăng nhập được bằng Google. Hãy thử lại."
+                    }
+                    onGoogleLoginFinished(message)
+                }
+        }
+    }
+
+    fun onGoogleLoginFinished(message: String? = null) {
+        _uiState.update { it.copy(isLoading = false, errorMessage = message) }
     }
 
     fun signOut() {

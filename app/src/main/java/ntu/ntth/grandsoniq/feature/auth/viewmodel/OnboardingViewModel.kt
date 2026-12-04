@@ -1,0 +1,284 @@
+package ntu.ntth.grandsoniq.feature.auth.viewmodel
+
+import android.os.SystemClock
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.auth.data.EmailVerificationApi
+import ntu.ntth.grandsoniq.feature.auth.data.EmailVerificationFailure
+import java.io.IOException
+import javax.inject.Inject
+
+@HiltViewModel
+internal class OnboardingViewModel @Inject constructor(
+    private val auth: FirebaseAuth,
+    private val firestore: FirebaseFirestore,
+    private val authRepository: AuthRepository,
+    private val emailApi: EmailVerificationApi
+) : ViewModel() {
+    private val _access = MutableStateFlow<AccountAccess>(AccountAccess.Checking)
+    val access = _access.asStateFlow()
+    private val _state = MutableStateFlow(OnboardingUiState())
+    val state = _state.asStateFlow()
+
+    private var observedUid: String? = null
+    private var profileListener: ListenerRegistration? = null
+    private var checkTimeout: Job? = null
+    private var action: Job? = null
+    private var countdown: Job? = null
+    private var artistLoad: Job? = null
+    private var automaticSendAttempted = false
+    private val authListener = FirebaseAuth.AuthStateListener { observeAccount() }
+
+    init {
+        auth.addAuthStateListener(authListener)
+    }
+
+    fun retryAccess() = observeAccount(retry = true)
+
+    private fun observeAccount(retry: Boolean = false) {
+        val user = auth.currentUser
+        if (user != null && observedUid == user.uid && !retry) return
+
+        profileListener?.remove()
+        profileListener = null
+        checkTimeout?.cancel()
+
+        if (observedUid != user?.uid) {
+            action?.cancel()
+            countdown?.cancel()
+            artistLoad?.cancel()
+            _state.value = OnboardingUiState()
+            automaticSendAttempted = false
+        }
+        observedUid = user?.uid
+
+        if (user == null) {
+            _access.value = AccountAccess.SignedOut
+            return
+        }
+
+        val uid = user.uid
+        _access.value = AccountAccess.Checking
+        checkTimeout = viewModelScope.launch {
+            delay(10_000)
+            if (auth.currentUser?.uid == uid && _access.value == AccountAccess.Checking) {
+                _access.value = AccountAccess.Unavailable
+            }
+        }
+
+        profileListener = userDocument(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (auth.currentUser?.uid != uid) return@addSnapshotListener
+            if (error != null || snapshot == null) {
+                checkTimeout?.cancel()
+                _access.value = AccountAccess.Unavailable
+            } else if (!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
+                checkTimeout?.cancel()
+                applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), snapshot)
+            }
+        }
+    }
+
+    private fun applyProfile(uid: String, email: String, name: String, profile: DocumentSnapshot) {
+        val step = readStep(profile)
+        val previous = _access.value as? AccountAccess.SignedIn
+        if (previous != null && previous.step != step) {
+            _state.update { it.copy(error = null, notice = null) }
+        }
+        _access.value = AccountAccess.SignedIn(uid, email, profile.getString("displayName") ?: name, step)
+    }
+
+    fun sendCode(uid: String, automatic: Boolean = false) {
+        if (!isAtStep(uid, AccountStep.EmailCode) || _state.value.resendSeconds > 0) return
+        if (automatic && automaticSendAttempted) return
+        if (automatic) automaticSendAttempted = true
+
+        runAction(uid, OnboardingRequest.Sending) {
+            val result = emailApi.sendCode(uid)
+            startCountdown(uid, result.optInt("resendAfterSeconds", 60).coerceIn(1, 3_600))
+            _state.update { it.copy(notice = "Đã gửi mã. Kiểm tra hộp thư đến hoặc thư rác.") }
+        }
+    }
+
+    fun verifyCode(uid: String, code: String) {
+        if (!isAtStep(uid, AccountStep.EmailCode) || !code.matches(Regex("[0-9]{6}"))) return
+        runAction(uid, OnboardingRequest.Verifying) {
+            emailApi.verifyCode(uid, code)
+            _state.update { it.copy(notice = "Đã nhận kết quả. Đang kiểm tra trạng thái xác nhận…") }
+            refreshProfile(uid, AccountStep.EmailCode)
+        }
+    }
+
+    fun savePersonalDetails(uid: String, name: String?, birthDate: String?, gender: String?) {
+        if (!isAtStep(uid, AccountStep.PersonalDetails)) return
+        val fields = mutableMapOf<String, Any>("profileDetailsCompleted" to true)
+        name?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["displayName"] = it }
+        birthDate?.let { fields["birthDate"] = it }
+        gender?.let { fields["gender"] = it }
+        runAction(uid, OnboardingRequest.Saving) {
+            saveProgress(uid, AccountStep.PersonalDetails, fields)
+        }
+    }
+
+    fun loadArtists(uid: String) {
+        if (!isAtStep(uid, AccountStep.FavoriteArtists) || artistLoad?.isActive == true || _state.value.artists.isNotEmpty()) return
+        artistLoad = viewModelScope.launch {
+            _state.update { it.copy(loadingArtists = true, artistLoadFailed = false) }
+            try {
+                val artists = firestore.collection("artists").limit(48).get().await()
+                    .documents.mapNotNull { it.toArtistSafe() }
+                    .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                    .sortedBy { it.name }
+                if (auth.currentUser?.uid == uid) {
+                    _state.update { it.copy(artists = artists, loadingArtists = false) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (auth.currentUser?.uid == uid) {
+                    _state.update { it.copy(loadingArtists = false, artistLoadFailed = true) }
+                }
+            }
+        }
+    }
+
+    fun completeSetup(uid: String, artistIds: Set<String>) {
+        if (!isAtStep(uid, AccountStep.FavoriteArtists)) return
+        val fields = mutableMapOf<String, Any>("profileSetupCompleted" to true)
+        val availableIds = _state.value.artists.map { it.id }.toSet()
+        val selected = artistIds.intersect(availableIds)
+        if (selected.isNotEmpty()) fields["favoriteArtistIds"] = FieldValue.arrayUnion(*selected.toTypedArray())
+        runAction(uid, OnboardingRequest.Saving) {
+            saveProgress(uid, AccountStep.FavoriteArtists, fields)
+        }
+    }
+
+    fun signOut() = authRepository.signOut()
+
+    private fun runAction(uid: String, request: OnboardingRequest, operation: suspend () -> Unit) {
+        if (_state.value.request != null) return
+        _state.update { it.copy(request = request, error = null, notice = null) }
+        action = viewModelScope.launch {
+            try {
+                operation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (auth.currentUser?.uid == uid) {
+                    if (error is EmailVerificationFailure) {
+                        error.retryAfterSeconds?.let { startCountdown(uid, it.coerceIn(1, 3_600)) }
+                        if (error.code == "ALREADY_VERIFIED") {
+                            refreshProfile(uid, AccountStep.EmailCode)
+                        } else {
+                            _state.update { it.copy(error = emailError(error)) }
+                        }
+                    } else {
+                        val message = when (error) {
+                            is FirebaseAuthInvalidUserException -> "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."
+                            is IOException, is FirebaseNetworkException -> "Không kết nối được. Hãy thử lại."
+                            else -> "Không hoàn tất được yêu cầu. Hãy thử lại."
+                        }
+                        _state.update { it.copy(error = message) }
+                    }
+                }
+            } finally {
+                if (auth.currentUser?.uid == uid) _state.update { it.copy(request = null) }
+            }
+        }
+    }
+
+    private suspend fun saveProgress(uid: String, fromStep: AccountStep, fields: Map<String, Any>) {
+        val document = userDocument(uid)
+        firestore.runTransaction { transaction ->
+            check(auth.currentUser?.uid == uid)
+            val profile = transaction.get(document)
+            if (readStep(profile) == fromStep) transaction.set(document, fields, SetOptions.merge())
+            Unit
+        }.await()
+        refreshProfile(uid, fromStep)
+    }
+
+    private suspend fun refreshProfile(uid: String, expectedProgressFrom: AccountStep) {
+        try {
+            val profile = userDocument(uid).get(Source.SERVER).await()
+            val user = auth.currentUser?.takeIf { it.uid == uid } ?: return
+            if (!profile.metadata.hasPendingWrites()) {
+                applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), profile)
+            }
+            if (isAtStep(uid, expectedProgressFrom)) {
+                _state.update { it.copy(error = "Chưa đồng bộ được tiến độ. Hãy thử lại.") }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (auth.currentUser?.uid == uid) _access.value = AccountAccess.Unavailable
+        }
+    }
+
+    private fun startCountdown(uid: String, seconds: Int) {
+        countdown?.cancel()
+        val endsAt = SystemClock.elapsedRealtime() + seconds * 1_000L
+        countdown = viewModelScope.launch {
+            while (auth.currentUser?.uid == uid) {
+                val left = ((endsAt - SystemClock.elapsedRealtime() + 999) / 1_000).coerceAtLeast(0).toInt()
+                _state.update { it.copy(resendSeconds = left) }
+                if (left == 0) break
+                delay(250)
+            }
+        }
+    }
+
+    private fun isAtStep(uid: String, step: AccountStep): Boolean {
+        val current = _access.value as? AccountAccess.SignedIn
+        return auth.currentUser?.uid == uid && current?.uid == uid && current.step == step
+    }
+
+    private fun userDocument(uid: String) = firestore.collection("users").document(uid)
+
+    private fun readStep(profile: DocumentSnapshot): AccountStep = accountStep(
+        emailVerified = profile.get("emailVerified") as? Boolean,
+        profileDetailsCompleted = profile.get("profileDetailsCompleted") as? Boolean,
+        profileSetupCompleted = profile.get("profileSetupCompleted") as? Boolean
+    )
+
+    private fun emailError(error: EmailVerificationFailure): String = when (error.code) {
+        "INVALID_FORMAT" -> "Mã xác nhận phải gồm đúng 6 chữ số."
+        "INVALID_CODE" -> when (val left = error.attemptsLeft) {
+            null -> "Mã xác nhận không đúng."
+            0 -> "Mã không đúng. Hãy yêu cầu mã mới."
+            else -> "Mã không đúng. Bạn còn $left lần thử."
+        }
+        "CODE_NOT_FOUND", "CODE_EXPIRED" -> "Mã chưa có hoặc đã hết hạn. Hãy yêu cầu mã mới."
+        "TOO_MANY_ATTEMPTS" -> "Bạn đã nhập sai quá nhiều lần. Hãy yêu cầu mã mới."
+        "RATE_LIMITED" -> "Bạn vừa yêu cầu gửi mã. Hãy chờ trước khi thử lại."
+        "UNAUTHENTICATED" -> "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại bằng tài khoản có email."
+        "EMAIL_SEND_FAILED" -> "Chưa gửi được email xác nhận. Hãy thử lại."
+        else -> "Hệ thống đang gặp sự cố. Hãy thử lại sau."
+    }
+
+    override fun onCleared() {
+        profileListener?.remove()
+        auth.removeAuthStateListener(authListener)
+        super.onCleared()
+    }
+}

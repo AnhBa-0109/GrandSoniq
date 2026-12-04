@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -31,8 +31,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -151,10 +149,7 @@ fun ProfileRoute(
             onSelectRecentTab = viewModel::selectRecentTab,
             onToggleShowAllRecent = viewModel::toggleShowAllRecent,
             onArtistClick = onOpenArtist,
-            onPlayRecentSong = viewModel::playRecentSong,
-            onSwitchAccountClick = onOpenAuth,
-            onSignOutClick = viewModel::signOut,
-            onPersonalDataClick = onOpenPersonalData
+            onPlayRecentSong = viewModel::playRecentSong
         )
 
         SnackbarHost(
@@ -199,15 +194,11 @@ internal fun ProfileScreenContent(
     onToggleShowAllRecent: () -> Unit,
     onArtistClick: (String) -> Unit,
     onPlayRecentSong: (Song) -> Unit,
-    onSwitchAccountClick: () -> Unit,
-    onSignOutClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onPersonalDataClick: () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     val user = state.user
     val displayName = user?.displayName?.ifBlank { "Tài khoản GrandSoniq" } ?: "Tài khoản GrandSoniq"
     val followingCount = (user?.followingArtistIds?.size ?: 0) + (user?.followingUserIds?.size ?: 0)
-    var showOverflowMenu by remember { mutableStateOf(false) }
 
     val visibleArtists = if (state.showAllRecent) {
         state.recentArtists
@@ -278,26 +269,13 @@ internal fun ProfileScreenContent(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)) {
-                                append("0")
-                            }
-                            withStyle(SpanStyle(color = GrandSoniqTextMuted)) {
-                                append(" người theo dõi  •  ")
-                            }
-                            withStyle(SpanStyle(color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)) {
-                                append(formatCountVi(followingCount.toLong()))
-                            }
-                            withStyle(SpanStyle(color = GrandSoniqTextMuted)) {
-                                append(" Đang theo dõi")
-                            }
-                        },
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        ProfileFollowCount(count = 0, label = "người theo dõi")
+                        ProfileFollowCount(count = followingCount.toLong(), label = "đang theo dõi")
+                    }
                 }
             }
 
@@ -329,51 +307,6 @@ internal fun ProfileScreenContent(
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
                     )
-                }
-
-                Box {
-                    IconButton(onClick = { showOverflowMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "Tùy chọn tài khoản",
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showOverflowMenu,
-                        onDismissRequest = { showOverflowMenu = false },
-                        containerColor = GrandSoniqPanel
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Tạo danh sách phát", color = GrandSoniqTextPrimary) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onCreatePlaylistClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Quản lý dữ liệu cá nhân", color = GrandSoniqTextPrimary) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onPersonalDataClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Chuyển tài khoản", color = GrandSoniqTextPrimary) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onSwitchAccountClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Đăng xuất", color = Color(0xFFFF7A7A)) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onSignOutClick()
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -804,10 +737,34 @@ private fun EditProfileDialog(
     )
 }
 
+@Composable
+private fun ProfileFollowCount(count: Long, label: String) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)) {
+                append(formatCountVi(count))
+            }
+            append(" ")
+            append(label)
+        },
+        color = GrandSoniqTextMuted,
+        fontSize = 13.sp,
+        lineHeight = 18.sp
+    )
+}
+
 private fun formatCountVi(count: Long): String =
     NumberFormat.getIntegerInstance(Locale.Builder().setLanguage("vi").setRegion("VN").build()).format(count)
 
 @Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 820)
+@Preview(
+    name = "Màn hình nhỏ, chữ lớn",
+    showBackground = true,
+    backgroundColor = 0xFF101311,
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f
+)
 @Composable
 private fun ProfileScreenPreview() {
     val sampleState = ProfileUiState(
@@ -834,9 +791,7 @@ private fun ProfileScreenPreview() {
             onSelectRecentTab = {},
             onToggleShowAllRecent = {},
             onArtistClick = {},
-            onPlayRecentSong = {},
-            onSwitchAccountClick = {},
-            onSignOutClick = {}
+            onPlayRecentSong = {}
         )
     }
 }

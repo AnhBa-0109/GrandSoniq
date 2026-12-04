@@ -1,0 +1,566 @@
+package ntu.ntth.grandsoniq.feature.auth.ui
+
+import android.app.DatePickerDialog
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AccountAccess
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AccountStep
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingRequest
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingUiState
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingViewModel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import java.util.Calendar
+import java.util.Locale
+
+private val OnboardingShape = RoundedCornerShape(12.dp)
+
+@Composable
+internal fun AccountGate(
+    viewModel: OnboardingViewModel = hiltViewModel(),
+    content: @Composable (uid: String?) -> Unit
+) {
+    val access by viewModel.access.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    when (val account = access) {
+        AccountAccess.SignedOut -> content(null)
+        AccountAccess.Checking -> AccountStatus()
+        AccountAccess.Unavailable -> AccountStatus(onRetry = viewModel::retryAccess, onSignOut = viewModel::signOut)
+        is AccountAccess.SignedIn -> {
+            if (account.step == AccountStep.Home) {
+                content(account.uid)
+            } else {
+                key(account.uid) {
+                    var showExit by rememberSaveable { mutableStateOf(false) }
+                    val onBack = { showExit = true }
+                    BackHandler(onBack = onBack)
+                    when (account.step) {
+                        AccountStep.EmailCode -> {
+                            LaunchedEffect(account.uid, account.email) {
+                                if (account.email.isNotBlank()) viewModel.sendCode(account.uid, automatic = true)
+                            }
+                            EmailCodeScreen(
+                                email = account.email,
+                                state = state,
+                                onBack = onBack,
+                                onResend = { viewModel.sendCode(account.uid) },
+                                onVerify = { viewModel.verifyCode(account.uid, it) }
+                            )
+                        }
+                        AccountStep.PersonalDetails -> PersonalDetailsScreen(
+                            initialName = account.displayName,
+                            state = state,
+                            onBack = onBack,
+                            onSave = { name, birthday, gender ->
+                                viewModel.savePersonalDetails(account.uid, name, birthday, gender)
+                            },
+                            onSkip = { viewModel.savePersonalDetails(account.uid, null, null, null) }
+                        )
+                        AccountStep.FavoriteArtists -> {
+                            LaunchedEffect(account.uid) { viewModel.loadArtists(account.uid) }
+                            FavoriteArtistsScreen(
+                                state = state,
+                                onBack = onBack,
+                                onRetry = { viewModel.loadArtists(account.uid) },
+                                onConfirm = { viewModel.completeSetup(account.uid, it) },
+                                onSkip = { viewModel.completeSetup(account.uid, emptySet()) }
+                            )
+                        }
+                        AccountStep.Home -> Unit
+                    }
+                    if (showExit) {
+                        AlertDialog(
+                            onDismissRequest = { showExit = false },
+                            title = { Text("Quay về đăng nhập?") },
+                            text = { Text("Bạn có thể tiếp tục thiết lập khi đăng nhập lại.") },
+                            confirmButton = { TextButton(onClick = viewModel::signOut) { Text("Đăng xuất") } },
+                            dismissButton = { TextButton(onClick = { showExit = false }) { Text("Ở lại") } }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountStatus(onRetry: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null) {
+    Box(Modifier.fillMaxSize().background(GrandSoniqBackground).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (onRetry == null) {
+                CircularProgressIndicator(color = GrandSoniqAccent)
+                Text("Đang kiểm tra tài khoản…", color = GrandSoniqTextMuted, textAlign = TextAlign.Center)
+            } else {
+                Text("Chưa tải được trạng thái tài khoản.", color = GrandSoniqTextPrimary, textAlign = TextAlign.Center)
+                TextButton(onClick = onRetry) { Text("Thử lại", color = GrandSoniqAccent) }
+                if (onSignOut != null) TextButton(onClick = onSignOut) { Text("Đăng xuất", color = GrandSoniqTextMuted) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingPage(
+    step: Int,
+    onBack: () -> Unit,
+    footer: @Composable () -> Unit,
+    body: @Composable (Modifier) -> Unit
+) {
+    Box(Modifier.fillMaxSize().background(GrandSoniqBackground).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 520.dp).fillMaxSize().padding(horizontal = 24.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = GrandSoniqTextPrimary)
+                }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(3) { index ->
+                        Box(
+                            Modifier.weight(1f).height(5.dp).background(
+                                if (index < step) GrandSoniqAccent else GrandSoniqDivider,
+                                CircleShape
+                            )
+                        )
+                    }
+                }
+                Text("Bước $step/3", color = GrandSoniqTextMuted, style = MaterialTheme.typography.bodyMedium)
+            }
+            body(Modifier.weight(1f).fillMaxWidth())
+            footer()
+        }
+    }
+}
+
+@Composable
+private fun PageTitle(title: String) {
+    Text(
+        title,
+        modifier = Modifier.semantics { heading() },
+        color = GrandSoniqTextPrimary,
+        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.headlineMedium
+    )
+}
+
+@Composable
+private fun StepFooter(
+    label: String,
+    enabled: Boolean,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onSkip: (() -> Unit)? = null
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (onSkip != null) {
+            TextButton(onClick = onSkip, enabled = !busy) {
+                Text("Bỏ qua", color = GrandSoniqTextMuted, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Button(
+            onClick = onConfirm,
+            enabled = enabled && !busy,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = OnboardingShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = GrandSoniqAccent,
+                contentColor = GrandSoniqOnAccent,
+                disabledContainerColor = GrandSoniqElevated,
+                disabledContentColor = GrandSoniqTextMuted
+            )
+        ) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = GrandSoniqAccent, strokeWidth = 2.dp)
+            else Text(label, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun EmailCodeScreen(
+    email: String,
+    state: OnboardingUiState,
+    onBack: () -> Unit,
+    onResend: () -> Unit,
+    onVerify: (String) -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    val idle = state.request == null
+    val canVerify = code.length == 6 && email.isNotBlank() && idle
+    OnboardingPage(
+        step = 1,
+        onBack = onBack,
+        footer = { StepFooter("Xác nhận", canVerify, state.request == OnboardingRequest.Verifying, { onVerify(code) }) }
+    ) { modifier ->
+        Column(
+            modifier = modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(56.dp), tint = GrandSoniqAccent)
+            PageTitle("Xác nhận email")
+            if (email.isBlank()) {
+                Text("Tài khoản này chưa có email. Hãy quay lại và đăng nhập bằng tài khoản có email.", color = GrandSoniqError)
+            } else {
+                Text("Nhập mã 6 số được gửi đến\n$email", color = GrandSoniqTextMuted)
+                CodeInput(code, enabled = idle, onChange = { code = it }, onConfirm = { if (canVerify) onVerify(code) })
+                TextButton(onClick = onResend, enabled = idle && state.resendSeconds == 0) {
+                    Text(
+                        when {
+                            state.request == OnboardingRequest.Sending -> "Đang gửi mã…"
+                            state.resendSeconds > 0 -> "Gửi lại mã sau ${state.resendSeconds} giây"
+                            else -> "Gửi lại mã"
+                        },
+                        color = if (idle && state.resendSeconds == 0) GrandSoniqAccent else GrandSoniqTextMuted
+                    )
+                }
+                if (state.request == OnboardingRequest.Sending) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = GrandSoniqAccent, strokeWidth = 2.dp)
+                }
+                state.notice?.let { Text(it, color = GrandSoniqTextMuted) }
+            }
+            state.error?.let { Text(it, color = GrandSoniqError) }
+        }
+    }
+}
+
+@Composable
+private fun CodeInput(code: String, enabled: Boolean, onChange: (String) -> Unit, onConfirm: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    BasicTextField(
+        value = code,
+        onValueChange = { onChange(it.filter { digit -> digit in '0'..'9' }.take(6)) },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = "Mã xác nhận 6 số" },
+        textStyle = TextStyle(color = Color.Transparent),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onConfirm() }),
+        decorationBox = { innerField ->
+            Box {
+                Box(Modifier.size(1.dp)) { innerField() }
+                Row(
+                    modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    repeat(6) { index ->
+                        val active = focused && index == code.length.coerceAtMost(5)
+                        Box(
+                            modifier = Modifier.weight(1f).height(55.dp)
+                                .border(if (active) 2.dp else 1.dp, if (active) GrandSoniqAccent else GrandSoniqDivider, OnboardingShape)
+                                .background(GrandSoniqPanel, OnboardingShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(code.getOrNull(index)?.toString().orEmpty(), color = GrandSoniqTextPrimary, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
+private val GenderLabels = mapOf("female" to "Nữ", "male" to "Nam", "other" to "Khác", "undisclosed" to "Không muốn trả lời")
+
+@Composable
+private fun PersonalDetailsScreen(
+    initialName: String,
+    state: OnboardingUiState,
+    onBack: () -> Unit,
+    onSave: (String, String?, String?) -> Unit,
+    onSkip: () -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var birthday by rememberSaveable { mutableStateOf<String?>(null) }
+    var gender by rememberSaveable { mutableStateOf<String?>(null) }
+    var showGenders by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val saving = state.request == OnboardingRequest.Saving
+    OnboardingPage(
+        step = 2,
+        onBack = onBack,
+        footer = { StepFooter("Tiếp tục", name.isNotBlank(), saving, { onSave(name, birthday, gender) }, onSkip) }
+    ) { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            PageTitle("Thông tin cá nhân")
+            OnboardingField(value = name, onChange = { name = it.take(80) }, label = "Họ và tên", enabled = !saving)
+            val displayedDate = birthday?.split("-")?.reversed()?.joinToString("/")
+            PickerField(
+                label = "Ngày sinh",
+                value = displayedDate ?: "Chọn ngày sinh",
+                enabled = !saving,
+                onClick = {
+                    val parts = birthday?.split("-")?.mapNotNull { it.toIntOrNull() }
+                    val today = Calendar.getInstance()
+                    DatePickerDialog(
+                        context,
+                        { _, year, month, day -> birthday = String.format(Locale.ROOT, "%04d-%02d-%02d", year, month + 1, day) },
+                        parts?.getOrNull(0) ?: today.get(Calendar.YEAR),
+                        parts?.getOrNull(1)?.minus(1) ?: today.get(Calendar.MONTH),
+                        parts?.getOrNull(2) ?: today.get(Calendar.DAY_OF_MONTH)
+                    ).apply { datePicker.maxDate = today.timeInMillis }.show()
+                }
+            ) { Icon(Icons.Outlined.DateRange, contentDescription = null, tint = GrandSoniqTextMuted) }
+            Box {
+                PickerField("Giới tính", GenderLabels[gender] ?: "Chọn giới tính", !saving, { showGenders = true }) {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = GrandSoniqTextMuted)
+                }
+                DropdownMenu(expanded = showGenders, onDismissRequest = { showGenders = false }) {
+                    GenderLabels.forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                gender = value
+                                showGenders = false
+                            }
+                        )
+                    }
+                }
+            }
+            state.error?.let { Text(it, color = GrandSoniqError) }
+        }
+    }
+}
+
+@Composable
+private fun PickerField(label: String, value: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable RowScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = GrandSoniqTextMuted, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth().clip(OnboardingShape).border(1.dp, GrandSoniqDivider, OnboardingShape)
+                .background(GrandSoniqPanel).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(value, Modifier.weight(1f), color = GrandSoniqTextPrimary)
+            icon()
+        }
+    }
+}
+
+@Composable
+private fun OnboardingField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    enabled: Boolean,
+    leadingIcon: (@Composable () -> Unit)? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        leadingIcon = leadingIcon,
+        enabled = enabled,
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = OnboardingShape,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = GrandSoniqAccent,
+            unfocusedBorderColor = GrandSoniqDivider,
+            focusedContainerColor = GrandSoniqPanel,
+            unfocusedContainerColor = GrandSoniqPanel,
+            unfocusedTextColor = GrandSoniqTextPrimary
+        )
+    )
+}
+
+@Composable
+private fun FavoriteArtistsScreen(
+    state: OnboardingUiState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onConfirm: (Set<String>) -> Unit,
+    onSkip: () -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val saving = state.request == OnboardingRequest.Saving
+    val filtered = remember(state.artists, query) {
+        state.artists.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    }
+    OnboardingPage(
+        step = 3,
+        onBack = onBack,
+        footer = { StepFooter("Hoàn tất", selected.isNotEmpty(), saving, { onConfirm(selected.toSet()) }, onSkip) }
+    ) { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PageTitle("Chọn nghệ sĩ yêu thích")
+            Text("Chọn nghệ sĩ bạn muốn nghe nhiều hơn", color = GrandSoniqTextMuted)
+            OnboardingField(query, { query = it }, "Tìm nghệ sĩ", !saving) {
+                Icon(Icons.Outlined.Search, contentDescription = null)
+            }
+            when {
+                state.loadingArtists -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = GrandSoniqAccent)
+                state.artistLoadFailed -> {
+                    Text("Không tải được danh sách nghệ sĩ.", color = GrandSoniqError)
+                    TextButton(onClick = onRetry) { Text("Thử lại", color = GrandSoniqAccent) }
+                }
+                filtered.isEmpty() -> Text(
+                    if (query.isBlank()) "Chưa có nghệ sĩ để chọn." else "Không tìm thấy nghệ sĩ.",
+                    color = GrandSoniqTextMuted
+                )
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(filtered, key = { it.id }) { artist ->
+                        val checked = artist.id in selected
+                        Column(
+                            modifier = Modifier.toggleable(checked, enabled = !saving, role = Role.Checkbox) { select ->
+                                selected = if (select) selected + artist.id else selected - artist.id
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                                GrandSoniqArtwork(
+                                    url = artist.avatarUrl.ifBlank { artist.coverUrl },
+                                    shape = CircleShape,
+                                    fallbackIcon = Icons.Rounded.Person,
+                                    modifier = Modifier.fillMaxSize().border(
+                                        if (checked) 2.dp else 0.dp,
+                                        if (checked) GrandSoniqAccent else Color.Transparent,
+                                        CircleShape
+                                    )
+                                )
+                                if (checked) {
+                                    Box(
+                                        modifier = Modifier.align(Alignment.BottomEnd).size(26.dp).background(GrandSoniqAccent, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, tint = GrandSoniqOnAccent, modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                            }
+                            Text(
+                                artist.name, textAlign = TextAlign.Center, color = GrandSoniqTextPrimary, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            }
+            state.error?.let { Text(it, color = GrandSoniqError) }
+        }
+    }
+}
+
+@Preview(name = "Xác nhận email", widthDp = 360, heightDp = 780)
+@Composable
+private fun EmailCodePreview() = GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+    EmailCodeScreen("minhanh@example.com", OnboardingUiState(resendSeconds = 42), {}, {}, {})
+}
+
+@Preview(name = "Thông tin cá nhân", widthDp = 360, heightDp = 780)
+@Composable
+private fun PersonalDetailsPreview() = GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+    PersonalDetailsScreen("Minh Anh", OnboardingUiState(), {}, { _, _, _ -> }, {})
+}
+
+@Preview(name = "Nghệ sĩ yêu thích", widthDp = 360, heightDp = 780)
+@Composable
+private fun FavoriteArtistsPreview() = GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+    val samples = listOf("An Nhiên", "Minh Khang", "Hạ Miên", "Bảo Lam", "Gia Huy", "Hải An")
+    FavoriteArtistsScreen(
+        OnboardingUiState(artists = samples.map { Artist(id = it, name = it) }),
+        {}, {}, {}, {}
+    )
+}

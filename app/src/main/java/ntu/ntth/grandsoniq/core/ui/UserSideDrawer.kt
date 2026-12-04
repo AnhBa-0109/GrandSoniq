@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,7 @@ internal fun UserSideDrawerSheet(
     user: User?,
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val summary = PermissionChecker.summarize(user)
@@ -148,27 +151,23 @@ internal fun UserSideDrawerSheet(
                 thickness = 1.dp
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onSettingsClick)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Cài đặt",
-                    tint = GrandSoniqTextPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = "Cài đặt",
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            DrawerAction(Icons.Outlined.Settings, "Cài đặt", onSettingsClick)
+            DrawerAction(Icons.Outlined.WorkspacePremium, "Nâng cấp gói", onUpgradeClick, GrandSoniqAccent)
         }
+    }
+}
+
+@Composable
+private fun DrawerAction(icon: ImageVector, title: String, onClick: () -> Unit, tint: Color = GrandSoniqTextPrimary) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(title, color = tint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
