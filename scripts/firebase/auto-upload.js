@@ -694,14 +694,15 @@ async function run() {
           upsertArtistJsonPreserveExisting(localData.artists, entry);
         }
         if (albumDoc) {
+          const prevAlbumJson = (localData.albums || []).find((a) => a.id === albumId);
+          const mergedSongIds = Array.from(new Set([...(prevAlbumJson?.songIds || []), songId]));
           upsertJsonEntry(localData.albums, "id", {
             ...albumDoc.data,
+            artistName: prevAlbumJson?.artistName || albumDoc.data.artistName,
+            coverUrl: matchedAlbumImg ? albumCoverUrl : (prevAlbumJson?.coverUrl || albumCoverUrl),
+            songIds: mergedSongIds,
             releaseDate: undefined
           });
-          const existingAlbumJson = localData.albums.find((a) => a.id === albumId);
-          if (existingAlbumJson) {
-            existingAlbumJson.songIds = Array.from(new Set([...(existingAlbumJson.songIds || []), songId]));
-          }
         }
         upsertJsonEntry(localData.songs, "id", {
           id: songId,

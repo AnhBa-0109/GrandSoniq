@@ -157,13 +157,33 @@
       "name": "Pháo",
       "nameLowercase": "pháo",
       "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796373063/grandsoniq/artists/art_phao_avatar.webp",
-      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796373061/grandsoniq/covers/cover_song_vu_tru_co_anh_phuong_my_chi_dtap_phao.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796374926/grandsoniq/artists/art_phao_cover.webp",
       "bio": "Hồ sơ nghệ sĩ Pháo.",
       "followerCount": 1000,
       "isVerified": true
     }
   ],
-  "albums": [],
+  "albums": [
+    {
+      "id": "alb_vu_tru_co_bay_phuong_my_chi",
+      "title": "Vũ Trụ Cò Bay",
+      "titleLowercase": "vũ trụ cò bay",
+      "artistId": "art_phuong_my_chi",
+      "artistName": "Phương Mỹ Chi, DTAP",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796375395/grandsoniq/covers/cover_alb_vu_tru_co_bay_phuong_my_chi.webp",
+      "songIds": [
+        "song_bong_phu_hoa_phuong_my_chi_dtap",
+        "song_chiec_luoc_nga_feat_kim_tu_long_phuong_my_chi_dtap",
+        "song_chiec_thuyen_ngoai_sa_feat_trung_quan_phuong_my_chi_dtap",
+        "song_goi_gam_phuong_my_chi_dtap",
+        "song_hai_dua_tre_feat_suboi_phuong_my_chi_dtap",
+        "song_nguoi_con_gai_nam_nghe_bien_hat_phuong_my_chi_dtap",
+        "song_nhung_ngoi_sao_xa_xoi_phuong_my_chi_dtap",
+        "song_vu_tru_co_bay_phuong_my_chi_dtap",
+        "song_vu_tru_co_anh_phuong_my_chi_dtap_phao"
+      ]
+    }
+  ],
   "songs": [
     {
       "id": "song_bua_yeu_bich_phuong",
@@ -443,7 +463,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -467,7 +487,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -491,7 +511,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -515,7 +535,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -539,7 +559,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -563,7 +583,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -587,7 +607,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -611,7 +631,7 @@
         "DTAP"
       ],
       "artistName": "Phương Mỹ Chi, DTAP",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
@@ -637,7 +657,7 @@
         "Pháo"
       ],
       "artistName": "Phương Mỹ Chi, DTAP, Pháo",
-      "albumId": "",
+      "albumId": "alb_vu_tru_co_bay_phuong_my_chi",
       "playlistIds": [],
       "genre": "V-Pop",
       "genreId": "vpop",
