@@ -28,7 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -177,10 +180,28 @@ internal fun DiscoverScreen(
                     viewModel.genreSongsId == selectedGenre.id -> viewModel.genreSongs
                     else -> DiscoverList<Song>()
                 }
+                val sortedItems = remember(state.items, selectedGenre?.id) {
+                    if (selectedGenre != null) {
+                        state.items
+                            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
+                            .take(50)
+                    } else {
+                        state.items
+                    }
+                }
                 SongListDetail(
-                    title = selectedGenre?.name ?: stringResource(R.string.discover_chart),
-                    state = state,
-                    ranked = showChart,
+                    title = if (selectedGenre != null) {
+                        "Top 50 ${selectedGenre.name}"
+                    } else {
+                        stringResource(R.string.discover_chart)
+                    },
+                    subtitle = if (selectedGenre != null) {
+                        "${sortedItems.size} bài hát tiêu biểu"
+                    } else {
+                        null
+                    },
+                    state = state.copy(items = sortedItems),
+                    ranked = showChart || selectedGenre != null,
                     isOfflineMode = viewModel.isOfflineMode,
                     downloadedSongIds = viewModel.downloadedSongIds,
                     onBack = closeDetail,
@@ -189,7 +210,7 @@ internal fun DiscoverScreen(
                         else viewModel.loadGenre(selectedGenre.id)
                     },
                     onOpenOffline = onOpenOffline,
-                    onSongClick = { song -> handleSongTap(song, state.items) },
+                    onSongClick = { song -> handleSongTap(song, sortedItems) },
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -418,6 +439,7 @@ private fun NewReleases(
 @Composable
 private fun SongListDetail(
     title: String,
+    subtitle: String? = null,
     state: DiscoverList<Song>,
     ranked: Boolean,
     isOfflineMode: Boolean,
@@ -439,7 +461,35 @@ private fun SongListDetail(
                     contentDescription = stringResource(R.string.discover_back), tint = Foreground
                 )
             }
-            DiscoverHeading(title)
+            Column(modifier = Modifier.weight(1f)) {
+                DiscoverHeading(title)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+            if (ranked && state.items.isNotEmpty()) {
+                Button(
+                    onClick = {
+                        val firstPlayable = state.items.firstOrNull { !isOfflineMode || it.id in downloadedSongIds }
+                            ?: state.items.first()
+                        onSongClick(firstPlayable)
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Accent,
+                        contentColor = Background
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Nghe", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
         LazyColumn(contentPadding = PaddingValues(horizontal = SidePadding)) {
             if (state.items.isEmpty()) {

@@ -301,6 +301,91 @@ class PlaylistDetailViewModel @Inject constructor(
         _uiState.update { it.copy(showEditDialog = visible) }
     }
 
+    fun setMenuSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showMenuSheet = visible) }
+    }
+
+    fun setShareSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showShareSheet = visible) }
+    }
+
+    fun setDeleteConfirmVisible(visible: Boolean) {
+        if (visible && !_uiState.value.canDelete) {
+            _uiState.update {
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền xóa playlist")
+            }
+            return
+        }
+        _uiState.update { it.copy(showDeleteConfirmDialog = visible) }
+    }
+
+    fun togglePlaylistPublic() {
+        val state = _uiState.value
+        val pl = state.playlist
+        if (pl.id.isBlank()) return
+        if (!state.canEditMetadata) {
+            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền thay đổi chế độ hiển thị") }
+            return
+        }
+        val nextPublic = !pl.isPublic
+        viewModelScope.launch {
+            runCatching {
+                repository.updatePlaylist(
+                    playlistId = pl.id,
+                    name = pl.name,
+                    description = pl.description,
+                    isPublic = nextPublic,
+                    isCollaborative = pl.isCollaborative
+                )
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = if (nextPublic) "Đã đặt thành danh sách phát công khai" else "Đã đặt thành riêng tư"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể cập nhật trạng thái") }
+            }
+        }
+    }
+
+    fun setCollaborativeEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        val pl = state.playlist
+        if (pl.id.isBlank()) return
+        if (!state.canEditMetadata) {
+            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền bật/tắt cộng tác") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.updatePlaylist(
+                    playlistId = pl.id,
+                    name = pl.name,
+                    description = pl.description,
+                    isPublic = pl.isPublic,
+                    isCollaborative = enabled
+                )
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = if (enabled) {
+                            "Đã bật chế độ cộng tác cho playlist"
+                        } else {
+                            "Đã tắt chế độ mời cộng sự"
+                        }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể cập nhật") }
+            }
+        }
+    }
+
+    fun notifyMessage(message: String) {
+        _uiState.update { it.copy(feedbackMessage = message) }
+    }
+
     fun updatePlaylist(name: String, description: String, isPublic: Boolean, isCollaborative: Boolean) {
         val state = _uiState.value
         val id = state.playlist.id
@@ -439,7 +524,7 @@ class PlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { repository.deletePlaylist(id) }
                 .onSuccess {
-                    _uiState.update { it.copy(isDeleted = true) }
+                    _uiState.update { it.copy(showDeleteConfirmDialog = false, isDeleted = true) }
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể xóa playlist") }

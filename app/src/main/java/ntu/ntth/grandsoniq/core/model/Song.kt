@@ -16,6 +16,7 @@ data class Song(
     val albumId: String = "",
     val playlistIds: List<String> = emptyList(),
     val genre: String = "",
+    val genreID: String = "",
     val mood: String = "",
     val audioUrl: String = "",
     val audioUrls: AudioUrls = AudioUrls(),
@@ -32,7 +33,7 @@ data class Song(
         artistIds.filter { it.isNotBlank() }
             .distinct()
             .ifEmpty { listOfNotNull(artistId.takeIf { it.isNotBlank() }) }
-    
+
     fun resolvedArtistNames(): List<String> =
         artistNames.filter { it.isNotBlank() }
             .distinct()

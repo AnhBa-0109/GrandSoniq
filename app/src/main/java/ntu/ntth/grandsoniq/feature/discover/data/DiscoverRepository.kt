@@ -27,7 +27,7 @@ internal class DiscoverRepository @Inject constructor(
     suspend fun refreshHome(): Result<HomeCatalogSnapshot> = coroutineScope {
         val songsDeferred = async {
             runCatching {
-                firestore.collection("songs").limit(24).get(Source.SERVER).await()
+                firestore.collection("songs").limit(50).get(Source.SERVER).await()
                     .mapNotNull { it.toSongSafe() }
                     .sortedByDescending { it.createdAt }
             }
@@ -121,16 +121,63 @@ internal class DiscoverRepository @Inject constructor(
 
     suspend fun readCachedGenreSongs(genreId: String): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.genreSongsKey(genreId))
+            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
+            .take(50)
 
     suspend fun refreshGenreSongs(genreId: String): Result<List<Song>> = fetchAndCache(
         save = { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(genreId), it) }
     ) {
         firestore.collection("songs")
             .whereEqualTo("genreId", genreId)
-            .limit(24)
+            .limit(50)
             .get(Source.SERVER)
             .await()
             .mapNotNull { it.toSongSafe() }
+            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
+            .take(50)
+    }
+
+    suspend fun loadTopGenreSongs(genreId: String, genreName: String): Result<List<Song>> = runCatching {
+        val cleanId = genreId.trim().lowercase()
+        val cleanName = genreName.trim()
+        val cacheKey = cleanId.ifBlank { cleanName.lowercase() }
+
+        val byId = if (cleanId.isNotBlank()) {
+            firestore.collection("songs")
+                .whereEqualTo("genreId", cleanId)
+                .limit(50)
+                .get(Source.SERVER)
+                .await()
+                .mapNotNull { it.toSongSafe() }
+        } else {
+            emptyList()
+        }
+
+        val rawSongs = if (byId.isNotEmpty() || cleanName.isBlank()) {
+            byId
+        } else {
+            firestore.collection("songs")
+                .whereEqualTo("genre", cleanName)
+                .limit(50)
+                .get(Source.SERVER)
+                .await()
+                .mapNotNull { it.toSongSafe() }
+        }
+
+        val sorted = rawSongs
+            .distinctBy { it.id }
+            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
+            .take(50)
+
+        if (cacheKey.isNotBlank() && sorted.isNotEmpty()) {
+            runCatching { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(cacheKey), sorted) }
+        }
+        sorted
+    }.recoverCatching { err ->
+        val cleanId = genreId.trim().lowercase()
+        val cacheKey = cleanId.ifBlank { genreName.trim().lowercase() }
+        val cached = if (cacheKey.isNotBlank()) readCachedGenreSongs(cacheKey) else emptyList()
+        if (cached.isNotEmpty()) cached else throw err
     }
 
     private suspend fun <T> fetchAndCache(

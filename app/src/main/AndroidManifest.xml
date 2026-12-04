@@ -40,6 +40,33 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="grandsoniq.app"
+                    android:pathPrefix="/playlist" />
+                <data
+                    android:scheme="https"
+                    android:host="grandsoniq.app"
+                    android:pathPrefix="/album" />
+                <data
+                    android:scheme="https"
+                    android:host="grandsoniq.app"
+                    android:pathPrefix="/artist" />
+                <data
+                    android:scheme="https"
+                    android:host="grandsoniq.app"
+                    android:pathPrefix="/song" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="grandsoniq" />
+            </intent-filter>
         </activity>
 
         <meta-data

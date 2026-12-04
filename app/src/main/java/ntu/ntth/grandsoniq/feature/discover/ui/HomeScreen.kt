@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,16 +36,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,12 +79,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -86,9 +107,11 @@ private val ArtworkBackground = Color(0xFF191919)
 private val Foreground = Color(0xFFF3F5EF)
 private val Muted = Color(0xFFB2BBB4)
 private val Accent = Color(0xFFD5F47A)
+private val Divider = Color(0xFF282E2A)
 private val SidePadding = 20.dp
 private const val MAX_LATEST_SONGS = 9
 private const val MAX_FEATURED_ITEMS = 5
+private const val MAX_FEATURED_ALBUMS = 10
 
 @Composable
 internal fun HomeScreen(
@@ -105,7 +128,10 @@ internal fun HomeScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
-    onOfflineSongBlocked: ((Song) -> Unit)? = null
+    onOfflineSongBlocked: ((Song) -> Unit)? = null,
+    onOpenGenreTop50: (genreId: String, genreName: String) -> Unit = { _, _ -> },
+    onDismissGenreTop50: () -> Unit = {},
+    onPlayGenreQueue: ((Song, List<Song>) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -115,11 +141,13 @@ internal fun HomeScreen(
     }
     val latestSongs = remember(state.songs) { selectLatestSongs(state.songs) }
     val featuredPlaylists = remember(state.playlists) { selectFeaturedPlaylists(state.playlists) }
-    val featuredAlbums = remember(state.albums) { selectFeaturedAlbums(state.albums) }
+    val featuredAlbums = remember(state.albums) { selectFeaturedAlbums(state.albums, limit = MAX_FEATURED_ALBUMS) }
+    val allAlbumsSorted = remember(state.albums) { selectFeaturedAlbums(state.albums, limit = state.albums.size.coerceAtLeast(1)) }
     val featuredArtists = remember(state.artists, state.songs) {
         selectFeaturedArtists(state.artists, state.songs)
     }
     val featuredGenres = remember(state.songs) { selectFeaturedGenreSongs(state.songs) }
+    var showAllAlbumsSheet by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Background)) {
         GrandSoniqHeader(
@@ -221,14 +249,14 @@ internal fun HomeScreen(
             }
             if (featuredAlbums.isNotEmpty()) {
                 item {
-                    HomeSection("Dành cho bạn") {
+                    HomeSection(
+                        title = "Album nổi bật",
+                        actionLabel = if (state.albums.size > 3) "Xem tất cả" else null,
+                        onActionClick = { showAllAlbumsSheet = true }
+                    ) {
                         items(featuredAlbums, key = { it.id }) { album ->
-                            ArtworkCard(
-                                title = album.title,
-                                subtitle = listOf(album.artistName, "Album")
-                                    .filter(String::isNotBlank).joinToString(" · "),
-                                url = album.coverUrl,
-                                fallbackIcon = Icons.Rounded.Album,
+                            HomeAlbumCard(
+                                album = album,
                                 onClick = { onAlbumClick(album.id) }
                             )
                         }
@@ -255,20 +283,13 @@ internal fun HomeScreen(
                 item {
                     HomeSection("Khám phá các thể loại") {
                         items(featuredGenres, key = { it.genre.trim() }) { song ->
-                            val downloaded = song.id in state.downloadedSongIds
-                            val playable = !state.isOfflineMode || downloaded
                             ArtworkCard(
                                 title = song.genre.trim(),
-                                subtitle = "",
+                                subtitle = "Top 50 tiêu biểu",
                                 url = song.coverUrl,
                                 fallbackIcon = Icons.Rounded.MusicNote,
-                                isPlayable = playable,
                                 onClick = {
-                                    if (!playable && onOfflineSongBlocked != null) {
-                                        onOfflineSongBlocked(song)
-                                    } else {
-                                        onPlaySong?.invoke(song)
-                                    }
+                                    onOpenGenreTop50(song.genreID, song.genre.trim())
                                 }
                             )
                         }
@@ -276,6 +297,57 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showAllAlbumsSheet && allAlbumsSorted.isNotEmpty()) {
+        AllAlbumsBottomSheet(
+            albums = allAlbumsSorted,
+            onDismiss = { showAllAlbumsSheet = false },
+            onAlbumClick = { albumId ->
+                showAllAlbumsSheet = false
+                onAlbumClick(albumId)
+            }
+        )
+    }
+
+    state.selectedGenreTitle?.let { genreTitle ->
+        TopGenreSongsBottomSheet(
+            genreTitle = genreTitle,
+            songs = state.selectedGenreSongs,
+            isLoading = state.isLoadingGenreSongs,
+            currentSongId = currentSongId,
+            isPlaying = isPlaying,
+            isOfflineMode = state.isOfflineMode,
+            downloadedSongIds = state.downloadedSongIds,
+            onDismiss = onDismissGenreTop50,
+            onSongClick = { song ->
+                val playable = !state.isOfflineMode || song.id in state.downloadedSongIds
+                if (!playable && onOfflineSongBlocked != null) {
+                    onOfflineSongBlocked(song)
+                } else {
+                    if (onPlayGenreQueue != null) {
+                        onPlayGenreQueue(song, state.selectedGenreSongs)
+                    } else {
+                        onPlaySong?.invoke(song)
+                    }
+                }
+            },
+            onPlayAll = { shuffle ->
+                val songs = state.selectedGenreSongs
+                if (songs.isNotEmpty()) {
+                    val queue = if (shuffle) songs.shuffled() else songs
+                    val playableFirst = queue.firstOrNull { !state.isOfflineMode || it.id in state.downloadedSongIds }
+                    if (playableFirst == null) {
+                        onOfflineSongBlocked?.invoke(queue.first())
+                    } else if (onPlayGenreQueue != null) {
+                        onPlayGenreQueue(playableFirst, queue)
+                    } else {
+                        onPlaySong?.invoke(playableFirst)
+                    }
+                }
+            },
+            onMoreClick = onMoreClick
+        )
     }
 }
 
@@ -349,20 +421,355 @@ internal fun selectFeaturedGenreSongs(
         }
 
 @Composable
-private fun HomeSection(title: String, content: LazyListScope.() -> Unit) {
+private fun HomeSection(
+    title: String,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+    content: LazyListScope.() -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            title,
-            Modifier.padding(horizontal = SidePadding).semantics { heading() },
-            color = Foreground,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = SidePadding),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                Modifier.semantics { heading() },
+                color = Foreground,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+                TextButton(
+                    onClick = onActionClick,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = actionLabel,
+                        color = Accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = SidePadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             content = content
         )
+    }
+}
+
+@Composable
+private fun HomeAlbumCard(
+    album: Album,
+    onClick: () -> Unit
+) {
+    val year = remember(album.releaseDate) { DateTimeUtils.formatYear(album.releaseDate) }
+    val trackCountText = if (album.songIds.isNotEmpty()) "${album.songIds.size} bài hát" else "Album"
+    val subtitle = listOf(album.artistName, trackCountText, year)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+
+    Column(
+        modifier = Modifier
+            .width(156.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(156.dp)
+                .clip(RoundedCornerShape(10.dp))
+        ) {
+            Artwork(
+                url = album.coverUrl,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(10.dp),
+                fallbackIcon = Icons.Rounded.Album
+            )
+            if (year.isNotBlank()) {
+                Surface(
+                    color = Background.copy(alpha = 0.78f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = year,
+                        color = Accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+        Column(modifier = Modifier.padding(top = 7.dp)) {
+            MediaText(
+                title = album.title,
+                subtitle = subtitle
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllAlbumsBottomSheet(
+    albums: List<Album>,
+    onDismiss: () -> Unit,
+    onAlbumClick: (String) -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Panel,
+        contentColor = Foreground
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = "Tất cả Album (${albums.size})",
+                color = Foreground,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            )
+            HorizontalDivider(
+                color = Divider,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(albums, key = { it.id }) { album ->
+                    val year = DateTimeUtils.formatYear(album.releaseDate)
+                    val trackLabel = if (album.songIds.isNotEmpty()) "${album.songIds.size} bài hát" else "Album"
+                    val meta = listOf(album.artistName, trackLabel, year)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onAlbumClick(album.id) }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Artwork(
+                            url = album.coverUrl,
+                            modifier = Modifier.size(54.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            fallbackIcon = Icons.Rounded.Album
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = album.title,
+                                color = Foreground,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = meta,
+                                color = Muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = Muted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TopGenreSongsBottomSheet(
+    genreTitle: String,
+    songs: List<Song>,
+    isLoading: Boolean,
+    currentSongId: String?,
+    isPlaying: Boolean,
+    isOfflineMode: Boolean,
+    downloadedSongIds: Set<String>,
+    onDismiss: () -> Unit,
+    onSongClick: (Song) -> Unit,
+    onPlayAll: (shuffle: Boolean) -> Unit,
+    onMoreClick: ((Song) -> Unit)? = null
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Panel,
+        contentColor = Foreground
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Top 50 $genreTitle",
+                    color = Foreground,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${songs.size} bài hát tiêu biểu",
+                    color = Muted,
+                    fontSize = 13.sp
+                )
+            }
+
+            if (songs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { onPlayAll(false) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Accent,
+                            contentColor = Background
+                        )
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Nghe tất cả", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onPlayAll(true) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Divider),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Foreground)
+                    ) {
+                        Icon(Icons.Filled.Shuffle, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ngẫu nhiên", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+            }
+
+            if (isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    color = Accent,
+                    trackColor = Divider
+                )
+            }
+
+            HorizontalDivider(
+                color = Divider,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+            )
+
+            if (songs.isEmpty() && !isLoading) {
+                Text(
+                    text = "Chưa có bài hát nào thuộc thể loại $genreTitle.",
+                    color = Muted,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+                        val downloaded = song.id in downloadedSongIds
+                        val playable = !isOfflineMode || downloaded
+                        val current = currentSongId == song.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSongClick(song) }
+                                .alpha(if (playable) 1f else 0.45f)
+                                .padding(horizontal = 20.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                color = if (index < 3) Accent else Muted,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(24.dp)
+                            )
+                            Artwork(
+                                url = song.coverUrl,
+                                modifier = Modifier.size(48.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                fallbackIcon = Icons.Rounded.MusicNote
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                MediaText(
+                                    title = song.title,
+                                    subtitle = listOf(
+                                        song.artistName,
+                                        if (song.playCount > 0) "${DateTimeUtils.formatFollowerCount(song.playCount)} lượt nghe" else ""
+                                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                                    titleColor = if (current) Accent else Foreground,
+                                    isDownloaded = downloaded
+                                )
+                            }
+                            if (current && isPlaying) {
+                                PlaybackIndicator(playing = true)
+                            } else if (onMoreClick != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onMoreClick(song) }
+                                        .padding(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreHoriz,
+                                        contentDescription = "Tùy chọn bài hát",
+                                        tint = Muted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -655,7 +1062,20 @@ private fun HomeScreenPreview() {
             Playlist(id = "pl_1", name = "Đường về nhà", ownerName = "Minh Anh", songIds = List(14) { "s$it" })
         ),
         albums = listOf(
-            Album(id = "alb_1", title = "Sau Cơn Mưa", artistName = "An Nhiên")
+            Album(
+                id = "alb_1",
+                title = "Sau Cơn Mưa",
+                artistName = "An Nhiên",
+                songIds = listOf("s1", "s2", "s3"),
+                releaseDate = 1_715_000_000_000L
+            ),
+            Album(
+                id = "alb_2",
+                title = "Sky Tour",
+                artistName = "Sơn Tùng M-TP",
+                songIds = listOf("s1", "s2", "s3", "s4", "s5"),
+                releaseDate = 1_685_000_000_000L
+            )
         ),
         artists = listOf(
             Artist(id = "art_1", name = "An Nhiên", isVerified = true)

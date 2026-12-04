@@ -47,6 +47,7 @@ fun SongListItem(
     isPlayable: Boolean = true,
     trackNumber: Int? = null,
     subtitleOverride: String? = null,
+    showArtwork: Boolean = trackNumber == null,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -67,9 +68,10 @@ fun SongListItem(
                 fontSize = 14.sp,
                 fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(24.dp)
+                modifier = Modifier.width(if (showArtwork) 20.dp else 24.dp)
             )
-        } else {
+        }
+        if (showArtwork || trackNumber == null) {
             GrandSoniqArtwork(
                 url = song.coverUrl,
                 modifier = Modifier.size(48.dp),
