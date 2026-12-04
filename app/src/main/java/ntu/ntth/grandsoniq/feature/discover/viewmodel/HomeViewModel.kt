@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
@@ -27,6 +28,7 @@ internal class HomeViewModel @Inject constructor(
         private set
 
     private var loadJob: Job? = null
+    private var genreLoadJob: Job? = null
 
     init {
         observeDownloads()
@@ -130,5 +132,53 @@ internal class HomeViewModel @Inject constructor(
                     )
                 }
         }
+    }
+
+    fun openGenreTop50(genreId: String, genreName: String) {
+        val displayGenre = genreName.ifBlank { genreId }.trim()
+        if (displayGenre.isBlank()) return
+        genreLoadJob?.cancel()
+
+        val cleanId = genreId.trim()
+        val localTop = state.songs
+            .filter { song ->
+                (cleanId.isNotBlank() && song.genreID.equals(cleanId, ignoreCase = true)) ||
+                    song.genre.trim().equals(displayGenre, ignoreCase = true)
+            }
+            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
+            .take(50)
+
+        state = state.copy(
+            selectedGenreTitle = displayGenre,
+            selectedGenreSongs = localTop,
+            isLoadingGenreSongs = networkMonitor.currentStatus().isOnline
+        )
+
+        genreLoadJob = viewModelScope.launch {
+            repository.loadTopGenreSongs(genreId = cleanId, genreName = displayGenre)
+                .onSuccess { remoteTop ->
+                    if (state.selectedGenreTitle == displayGenre) {
+                        val merged = remoteTop.ifEmpty { localTop }
+                        state = state.copy(
+                            selectedGenreSongs = merged,
+                            isLoadingGenreSongs = false
+                        )
+                    }
+                }
+                .onFailure {
+                    if (state.selectedGenreTitle == displayGenre) {
+                        state = state.copy(isLoadingGenreSongs = false)
+                    }
+                }
+        }
+    }
+
+    fun closeGenreTop50() {
+        genreLoadJob?.cancel()
+        state = state.copy(
+            selectedGenreTitle = null,
+            selectedGenreSongs = emptyList(),
+            isLoadingGenreSongs = false
+        )
     }
 }

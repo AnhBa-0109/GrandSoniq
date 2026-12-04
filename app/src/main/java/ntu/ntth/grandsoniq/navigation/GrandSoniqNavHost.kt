@@ -358,7 +358,16 @@ internal fun GrandSoniqNavHost(
                         },
                         resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOfflineSongBlocked = notifyOfflineSongBlocked
+                        onOfflineSongBlocked = notifyOfflineSongBlocked,
+                        onOpenGenreTop50 = home::openGenreTop50,
+                        onDismissGenreTop50 = home::closeGenreTop50,
+                        onPlayGenreQueue = { song, queue ->
+                            playerViewModel.playQueue(
+                                songs = queue,
+                                startSong = song,
+                                sourceTitle = home.state.selectedGenreTitle?.let { "Top 50 $it" } ?: "Thể loại"
+                            )
+                        }
                     )
                 }
 

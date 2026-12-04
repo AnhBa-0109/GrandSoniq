@@ -499,6 +499,7 @@ internal fun AlbumDetailContent(
                     isDownloaded = song.id in state.downloadedSongIds,
                     trackNumber = index + 1,
                     subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
+                    showArtwork = true,
                     onClick = { onSongClick(song) },
                     onMoreClick = { onSongMoreClick(song) }
                 )

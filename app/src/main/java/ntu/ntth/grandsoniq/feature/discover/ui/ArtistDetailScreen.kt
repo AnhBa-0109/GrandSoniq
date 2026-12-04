@@ -532,6 +532,7 @@ internal fun ArtistDetailContent(
                     isDownloaded = song.id in state.downloadedSongIds,
                     trackNumber = index + 1,
                     subtitleOverride = "${DateTimeUtils.formatFollowerCount(song.playCount)} lượt nghe",
+                    showArtwork = true,
                     onClick = { onSongClick(song) },
                     onMoreClick = { onSongMoreClick(song) }
                 )

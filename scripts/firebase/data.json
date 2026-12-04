@@ -235,7 +235,7 @@
     },
     {
       "id": "song_co_ai_thuong_em_nhu_anh_feat_touliver_toc_tien_touliver",
-      "title": "Có Ai Thương Em Như Anh",
+      "title": "Có Ai Thương Em Như Anh (Feat. Touliver)",
       "artistIds": [
         "art_toc_tien",
         "art_touliver"
@@ -667,6 +667,72 @@
       "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796373059/grandsoniq/songs/song_vu_tru_co_anh_phuong_my_chi_dtap_phao.mp3",
       "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796373061/grandsoniq/covers/cover_song_vu_tru_co_anh_phuong_my_chi_dtap_phao.webp",
       "lyricsFile": "lyrics/song_vu_tru_co_anh_phuong_my_chi_dtap_phao.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_em_cua_ngay_hom_qua_son_tung_m_tp",
+      "title": "Em Của Ngày Hôm Qua",
+      "artistIds": [
+        "art_son_tung_m_tp"
+      ],
+      "artistNames": [
+        "Sơn Tùng M-TP"
+      ],
+      "artistName": "Sơn Tùng M-TP",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 263993,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796377623/grandsoniq/songs/song_em_cua_ngay_hom_qua_son_tung_m_tp.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796377624/grandsoniq/covers/cover_song_em_cua_ngay_hom_qua_son_tung_m_tp.webp",
+      "lyricsFile": "lyrics/song_em_cua_ngay_hom_qua_son_tung_m_tp.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_la_lung_vu",
+      "title": "Lạ Lùng",
+      "artistIds": [
+        "art_vu"
+      ],
+      "artistNames": [
+        "Vũ"
+      ],
+      "artistName": "Vũ",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 261590,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796377625/grandsoniq/songs/song_la_lung_vu.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796377626/grandsoniq/covers/cover_song_la_lung_vu.webp",
+      "lyricsFile": "lyrics/song_la_lung_vu.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_noi_nay_co_anh_son_tung_m_tp",
+      "title": "Nơi Này Có Anh",
+      "artistIds": [
+        "art_son_tung_m_tp"
+      ],
+      "artistNames": [
+        "Sơn Tùng M-TP"
+      ],
+      "artistName": "Sơn Tùng M-TP",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 260153,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796377631/grandsoniq/songs/song_noi_nay_co_anh_son_tung_m_tp.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796377632/grandsoniq/covers/cover_song_noi_nay_co_anh_son_tung_m_tp.webp",
+      "lyricsFile": "lyrics/song_noi_nay_co_anh_son_tung_m_tp.lrc",
       "isPremium": false
     }
   ],

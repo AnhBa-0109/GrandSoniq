@@ -16,7 +16,10 @@ internal data class HomeUiState(
     val isOfflineMode: Boolean = false,
     val isOfflineEmpty: Boolean = false,
     val isShowingCachedData: Boolean = false,
-    val downloadedSongIds: Set<String> = emptySet()
+    val downloadedSongIds: Set<String> = emptySet(),
+    val selectedGenreTitle: String? = null,
+    val selectedGenreSongs: List<Song> = emptyList(),
+    val isLoadingGenreSongs: Boolean = false
 ) {
     val hasAnyContent: Boolean
         get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() || playlists.isNotEmpty()
