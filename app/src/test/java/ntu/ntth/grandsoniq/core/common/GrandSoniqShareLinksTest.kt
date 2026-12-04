@@ -1,0 +1,46 @@
+package ntu.ntth.grandsoniq.core.common
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GrandSoniqShareLinksTest {
+
+    @Test
+    fun `share texts always contain real clickable https links`() {
+        val plText = GrandSoniqShareLinks.playlistShareText("Nhạc iu", "pl_123", "Thanh Hương", isCollabInvite = false)
+        assertTrue(plText.contains("https://grandsoniq.app/playlist/pl_123"))
+
+        val plCollabText = GrandSoniqShareLinks.playlistShareText("Nhạc iu", "pl_123", "Thanh Hương", isCollabInvite = true)
+        assertTrue(plCollabText.contains("https://grandsoniq.app/playlist/pl_123?collab=1"))
+
+        val albumText = GrandSoniqShareLinks.albumShareText("Sky Tour", "Sơn Tùng M-TP", "alb_99")
+        assertTrue(albumText.contains("https://grandsoniq.app/album/alb_99"))
+
+        val artistText = GrandSoniqShareLinks.artistShareText("Sơn Tùng M-TP", "art_01")
+        assertTrue(artistText.contains("https://grandsoniq.app/artist/art_01"))
+
+        val songText = GrandSoniqShareLinks.songShareText("Có Chắc Yêu Là Đây", "Sơn Tùng M-TP", "song_77")
+        assertTrue(songText.contains("https://grandsoniq.app/song/song_77"))
+    }
+
+    @Test
+    fun `parseDeepLink resolves https and custom scheme links properly`() {
+        assertEquals(
+            ParsedShareLink.Playlist("pl_123", isCollabInvite = true),
+            GrandSoniqShareLinks.parseDeepLink("https://grandsoniq.app/playlist/pl_123?collab=1")
+        )
+        assertEquals(
+            ParsedShareLink.Album("alb_99"),
+            GrandSoniqShareLinks.parseDeepLink("https://grandsoniq.app/album/alb_99")
+        )
+        assertEquals(
+            ParsedShareLink.Artist("art_01"),
+            GrandSoniqShareLinks.parseDeepLink("grandsoniq://artist/art_01")
+        )
+        assertEquals(
+            ParsedShareLink.Song("song_77"),
+            GrandSoniqShareLinks.parseDeepLink("grandsoniq://song/song_77")
+        )
+    }
+}

@@ -71,6 +71,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -131,14 +132,16 @@ fun ArtistDetailScreen(
             onBack = onBack,
             onRetry = { viewModel.load() },
             onShare = {
+                val shareText = GrandSoniqShareLinks.artistShareText(
+                    artistName = state.artist.name,
+                    artistId = state.artist.id
+                )
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(
-                        Intent.EXTRA_TEXT,
-                        "Nghe nhạc của ${state.artist.name} trên GrandSoniq!"
-                    )
+                    putExtra(Intent.EXTRA_SUBJECT, state.artist.name)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ nghệ sĩ"))
+                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ liên kết nghệ sĩ"))
             },
             onToggleFollow = viewModel::toggleFollow,
             onToggleShuffle = viewModel::toggleShuffle,

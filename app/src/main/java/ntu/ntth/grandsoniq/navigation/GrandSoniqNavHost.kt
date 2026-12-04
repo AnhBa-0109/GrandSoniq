@@ -37,7 +37,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
+import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
@@ -84,6 +86,7 @@ internal fun GrandSoniqNavHost(
     accountUid: String?,
     openPlayerTrigger: Int = 0,
     widgetNavigationRequest: WidgetNavigationRequest? = null,
+    shareDeepLinkRequest: ShareDeepLinkRequest? = null,
     playerViewModel: PlayerViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
 ) {
@@ -193,6 +196,33 @@ internal fun GrandSoniqNavHost(
         }
         if (!req.noticeMessage.isNullOrBlank()) {
             snackbarHostState.showSnackbar(req.noticeMessage)
+        }
+    }
+
+    LaunchedEffect(shareDeepLinkRequest?.seq) {
+        val req = shareDeepLinkRequest ?: return@LaunchedEffect
+        when (val link = req.target) {
+            is ParsedShareLink.Playlist -> {
+                navController.navigate(AppDestination.PlaylistDetail.createRoute(link.playlistId)) {
+                    launchSingleTop = true
+                }
+            }
+            is ParsedShareLink.Album -> {
+                navController.navigate(AppDestination.AlbumDetail.createRoute(link.albumId)) {
+                    launchSingleTop = true
+                }
+            }
+            is ParsedShareLink.Artist -> {
+                navController.navigate(AppDestination.ArtistDetail.createRoute(link.artistId)) {
+                    launchSingleTop = true
+                }
+            }
+            is ParsedShareLink.Song -> {
+                playerViewModel.playSongById(link.songId)
+                navController.navigate(AppDestination.Player.route) {
+                    launchSingleTop = true
+                }
+            }
         }
     }
 

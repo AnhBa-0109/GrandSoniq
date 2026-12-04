@@ -17,6 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.AndroidEntryPoint
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
+import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
 import ntu.ntth.grandsoniq.feature.auth.ui.AccountGate
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
@@ -34,6 +36,11 @@ internal data class WidgetNavigationRequest(
     val noticeMessage: String? = null
 )
 
+internal data class ShareDeepLinkRequest(
+    val seq: Long,
+    val target: ParsedShareLink
+)
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
@@ -43,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var openPlayerTrigger by mutableIntStateOf(0)
     private var widgetNavigationRequest by mutableStateOf<WidgetNavigationRequest?>(null)
     private var widgetRequestSeq = 0L
+    private var shareDeepLinkRequest by mutableStateOf<ShareDeepLinkRequest?>(null)
+    private var shareDeepLinkSeq = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +64,12 @@ class MainActivity : ComponentActivity() {
         val discover by lazy { ViewModelProvider(this)[DiscoverViewModel::class.java] }
         setContent {
             var showSplash by rememberSaveable {
-                mutableStateOf(savedInstanceState == null && openPlayerTrigger == 0 && widgetNavigationRequest == null)
+                mutableStateOf(
+                    savedInstanceState == null &&
+                        openPlayerTrigger == 0 &&
+                        widgetNavigationRequest == null &&
+                        shareDeepLinkRequest == null
+                )
             }
             GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -67,7 +81,8 @@ class MainActivity : ComponentActivity() {
                                 playbackController = playbackController,
                                 accountUid = uid,
                                 openPlayerTrigger = openPlayerTrigger,
-                                widgetNavigationRequest = widgetNavigationRequest
+                                widgetNavigationRequest = widgetNavigationRequest,
+                                shareDeepLinkRequest = shareDeepLinkRequest
                             )
                         }
                     }
@@ -87,6 +102,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val dataString = intent?.dataString
+        val parsedLink = GrandSoniqShareLinks.parseDeepLink(dataString)
+        if (parsedLink != null) {
+            intent?.data = null
+            shareDeepLinkSeq += 1L
+            shareDeepLinkRequest = ShareDeepLinkRequest(
+                seq = shareDeepLinkSeq,
+                target = parsedLink
+            )
+            return
+        }
         val widgetDest = intent?.getStringExtra(PlaybackService.EXTRA_WIDGET_DESTINATION)
         val widgetNotice = intent?.getStringExtra(PlaybackService.EXTRA_WIDGET_NOTICE)
         if (!widgetDest.isNullOrBlank()) {

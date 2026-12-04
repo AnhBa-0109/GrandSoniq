@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -125,14 +126,17 @@ fun AlbumDetailScreen(
             onToggleSave = viewModel::toggleSaveAlbum,
             onToggleDownload = { viewModel.toggleDownloadAlbum(onPremiumRequired) },
             onShare = {
+                val shareText = GrandSoniqShareLinks.albumShareText(
+                    title = state.album.title,
+                    artistName = state.album.artistName,
+                    albumId = state.album.id
+                )
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(
-                        Intent.EXTRA_TEXT,
-                        "Nghe album \"${state.album.title}\" của ${state.album.artistName} trên GrandSoniq!"
-                    )
+                    putExtra(Intent.EXTRA_SUBJECT, state.album.title)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ album"))
+                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ liên kết album"))
             },
             onToggleShuffle = viewModel::toggleShuffle,
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },

@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.library.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,10 +45,12 @@ import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.MusicNote
@@ -58,6 +63,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -68,8 +74,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,9 +98,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistMember
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
@@ -163,22 +174,15 @@ fun PlaylistDetailScreen(
             onMoveSongDown = { idx -> viewModel.moveSong(idx, +1) },
             onToggleSave = viewModel::toggleSavePlaylist,
             onToggleDownload = { viewModel.toggleDownloadPlaylist(onPremiumRequired) },
-            onShare = {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(
-                        Intent.EXTRA_TEXT,
-                        "Nghe playlist \"${state.playlist.name}\" cùng mình trên GrandSoniq!"
-                    )
-                }
-                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ playlist"))
-            },
+            onShare = { viewModel.setShareSheetVisible(true) },
+            onOpenMoreMenu = { viewModel.setMenuSheetVisible(true) },
+            onTogglePublic = viewModel::togglePlaylistPublic,
             onToggleShuffle = viewModel::toggleShuffle,
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
             onOpenAddSongs = { viewModel.setAddSongsSheetVisible(true) },
             onQuickAddSong = viewModel::addSongToPlaylist,
             onOpenEdit = { viewModel.setEditDialogVisible(true) },
-            onDeletePlaylist = viewModel::deletePlaylist,
+            onDeletePlaylist = { viewModel.setDeleteConfirmVisible(true) },
             onSongClick = viewModel::playSong,
             onSongMoreClick = { selectedSongForSheet = it }
         )
@@ -188,6 +192,87 @@ fun PlaylistDetailScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
+        )
+    }
+
+    if (state.showMenuSheet) {
+        PlaylistMenuBottomSheet(
+            state = state,
+            onDismiss = { viewModel.setMenuSheetVisible(false) },
+            onShare = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.setShareSheetVisible(true)
+            },
+            onEditDetails = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.setEditDialogVisible(true)
+            },
+            onDelete = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.setDeleteConfirmVisible(true)
+            },
+            onInvite = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.setInviteDialogVisible(true)
+            },
+            onOpenMembers = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.setMembersSheetVisible(true)
+            },
+            onAddSongs = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.setAddSongsSheetVisible(true)
+            },
+            onToggleReorder = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.toggleReorderingMode()
+            },
+            onToggleSave = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.toggleSavePlaylist()
+            },
+            onTogglePublic = {
+                viewModel.setMenuSheetVisible(false)
+                viewModel.togglePlaylistPublic()
+            }
+        )
+    }
+
+    if (state.showShareSheet) {
+        PlaylistShareBottomSheet(
+            state = state,
+            onDismiss = { viewModel.setShareSheetVisible(false) },
+            onToggleCollaborative = viewModel::setCollaborativeEnabled,
+            onCopyLink = { url ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("GrandSoniq Playlist Link", url))
+                viewModel.setShareSheetVisible(false)
+                viewModel.notifyMessage("Đã sao chép liên kết: $url")
+            },
+            onShareSms = { shareText ->
+                viewModel.setShareSheetVisible(false)
+                val smsIntent = Intent(Intent.ACTION_SENDTO, "smsto:".toUri()).apply {
+                    putExtra("sms_body", shareText)
+                }
+                runCatching {
+                    context.startActivity(smsIntent)
+                }.onFailure {
+                    val fallback = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    context.startActivity(Intent.createChooser(fallback, "Gửi liên kết qua tin nhắn"))
+                }
+            },
+            onShareSystem = { shareText ->
+                viewModel.setShareSheetVisible(false)
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, state.playlist.name)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ liên kết playlist"))
+            }
         )
     }
 
@@ -216,14 +301,55 @@ fun PlaylistDetailScreen(
     }
 
     if (state.showEditDialog) {
-        CreatePlaylistDialog(
-            initialName = state.playlist.name,
-            initialDescription = state.playlist.description,
-            initialIsPublic = state.playlist.isPublic,
-            initialIsCollaborative = state.playlist.isCollaborative,
-            isEditing = true,
+        PlaylistEditDetailsSheet(
+            playlist = state.playlist,
+            coverUrl = state.playlist.coverUrl.ifBlank {
+                state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+            },
+            canDelete = state.canDelete,
             onDismiss = { viewModel.setEditDialogVisible(false) },
-            onConfirm = viewModel::updatePlaylist
+            onSave = { name, desc, isPublic ->
+                viewModel.updatePlaylist(
+                    name = name,
+                    description = desc,
+                    isPublic = isPublic,
+                    isCollaborative = state.playlist.isCollaborative
+                )
+            },
+            onRequestDelete = {
+                viewModel.setEditDialogVisible(false)
+                viewModel.setDeleteConfirmVisible(true)
+            }
+        )
+    }
+
+    if (state.showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { viewModel.setDeleteConfirmVisible(false) },
+            containerColor = GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted,
+            title = { Text("Xoá danh sách phát?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Bạn có chắc muốn xoá playlist \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = viewModel::deletePlaylist,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF6B6B),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Xoá", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.setDeleteConfirmVisible(false) }) {
+                    Text("Hủy", color = GrandSoniqTextMuted)
+                }
+            }
         )
     }
 
@@ -385,10 +511,10 @@ internal fun PlaylistDetailContent(
     onToggleReorder: () -> Unit = {},
     onMoveSongUp: (Int) -> Unit = {},
     onMoveSongDown: (Int) -> Unit = {},
-    onQuickAddSong: (Song) -> Unit = {}
+    onQuickAddSong: (Song) -> Unit = {},
+    onOpenMoreMenu: () -> Unit = {},
+    onTogglePublic: () -> Unit = {}
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-
     if (state.isLoading) {
         LoadingStateView(modifier.fillMaxSize())
         return
@@ -398,9 +524,7 @@ internal fun PlaylistDetailContent(
             PlaylistTopBar(
                 onBack = onBack,
                 showMore = false,
-                menuExpanded = false,
-                onToggleMenu = {},
-                menuContent = {}
+                onMoreClick = {}
             )
             ErrorStateView(
                 message = state.errorMessage,
@@ -438,62 +562,7 @@ internal fun PlaylistDetailContent(
                     PlaylistTopBar(
                         onBack = onBack,
                         showMore = true,
-                        menuExpanded = showMenu,
-                        onToggleMenu = { showMenu = it },
-                        menuContent = {
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false },
-                                containerColor = GrandSoniqPanel
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Thêm bài hát", color = GrandSoniqTextPrimary) },
-                                    leadingIcon = { Icon(Icons.Filled.Add, null, tint = GrandSoniqAccent) },
-                                    onClick = {
-                                        showMenu = false
-                                        onOpenAddSongs()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Thành viên & vai trò (${state.members.size})", color = GrandSoniqTextPrimary) },
-                                    leadingIcon = { Icon(Icons.Outlined.Group, null, tint = GrandSoniqTextPrimary) },
-                                    onClick = {
-                                        showMenu = false
-                                        onOpenMembers()
-                                    }
-                                )
-                                if (state.canManageMembers) {
-                                    DropdownMenuItem(
-                                        text = { Text("Mời bạn cộng tác", color = GrandSoniqTextPrimary) },
-                                        leadingIcon = { Icon(Icons.Outlined.PersonAdd, null, tint = GrandSoniqAccent) },
-                                        onClick = {
-                                            showMenu = false
-                                            onOpenInvite()
-                                        }
-                                    )
-                                }
-                                if (state.canEditMetadata) {
-                                    DropdownMenuItem(
-                                        text = { Text("Chỉnh sửa playlist", color = GrandSoniqTextPrimary) },
-                                        leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = GrandSoniqTextPrimary) },
-                                        onClick = {
-                                            showMenu = false
-                                            onOpenEdit()
-                                        }
-                                    )
-                                }
-                                if (state.canDelete) {
-                                    DropdownMenuItem(
-                                        text = { Text("Xóa playlist", color = Color(0xFFFF7A7A)) },
-                                        leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Color(0xFFFF7A7A)) },
-                                        onClick = {
-                                            showMenu = false
-                                            onDeletePlaylist()
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        onMoreClick = onOpenMoreMenu
                     )
 
                     Row(
@@ -559,6 +628,16 @@ internal fun PlaylistDetailContent(
                                 }
                             }
 
+                            if (playlist.description.isNotBlank()) {
+                                Text(
+                                    text = playlist.description,
+                                    color = GrandSoniqTextMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -616,14 +695,15 @@ internal fun PlaylistDetailContent(
                         }
                     }
 
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .padding(horizontal = 14.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (state.canEditMetadata) {
-                            IconButton(onClick = onOpenEdit) {
+                            IconButton(onClick = onTogglePublic) {
                                 Icon(
                                     imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
                                     contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
@@ -635,11 +715,16 @@ internal fun PlaylistDetailContent(
                         IconButton(onClick = onShare) {
                             Icon(
                                 imageVector = Icons.Outlined.Share,
-                                contentDescription = "Chia sẻ",
+                                contentDescription = "Chia sẻ liên kết",
                                 tint = GrandSoniqTextMuted,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
+                        Text(
+                            text = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 12.sp
+                        )
                     }
 
                     Box(
@@ -747,99 +832,7 @@ internal fun PlaylistDetailContent(
                     PlaylistTopBar(
                         onBack = onBack,
                         showMore = true,
-                        menuExpanded = showMenu,
-                        onToggleMenu = { showMenu = it },
-                        menuContent = {
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false },
-                                containerColor = GrandSoniqPanel
-                            ) {
-                                if (state.canEdit) {
-                                    DropdownMenuItem(
-                                        text = { Text("Thêm bài hát", color = GrandSoniqTextPrimary) },
-                                        leadingIcon = {
-                                            Icon(Icons.Filled.Add, null, tint = GrandSoniqAccent)
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            onOpenAddSongs()
-                                        }
-                                    )
-                                    if (state.songs.size > 1) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = if (state.isReorderingSongs) "Hoàn tất sắp xếp" else "Sắp xếp bài hát",
-                                                    color = GrandSoniqTextPrimary
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (state.isReorderingSongs) Icons.Filled.Check else Icons.Outlined.SwapVert,
-                                                    null,
-                                                    tint = GrandSoniqAccent
-                                                )
-                                            },
-                                            onClick = {
-                                                showMenu = false
-                                                onToggleReorder()
-                                            }
-                                        )
-                                    }
-                                }
-                                if (state.canManageMembers) {
-                                    DropdownMenuItem(
-                                        text = { Text("Mời bạn cộng tác", color = GrandSoniqTextPrimary) },
-                                        leadingIcon = {
-                                            Icon(Icons.Outlined.PersonAdd, null, tint = GrandSoniqAccent)
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            onOpenInvite()
-                                        }
-                                    )
-                                }
-                                if (state.members.isNotEmpty()) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text("Thành viên & vai trò (${state.members.size})", color = GrandSoniqTextPrimary)
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Outlined.Group, null, tint = GrandSoniqTextPrimary)
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            onOpenMembers()
-                                        }
-                                    )
-                                }
-                                if (state.canEditMetadata) {
-                                    DropdownMenuItem(
-                                        text = { Text("Chỉnh sửa playlist", color = GrandSoniqTextPrimary) },
-                                        leadingIcon = {
-                                            Icon(Icons.Outlined.Edit, null, tint = GrandSoniqTextPrimary)
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            onOpenEdit()
-                                        }
-                                    )
-                                }
-                                if (state.canDelete) {
-                                    DropdownMenuItem(
-                                        text = { Text("Xóa playlist", color = Color(0xFFFF7A7A)) },
-                                        leadingIcon = {
-                                            Icon(Icons.Outlined.Delete, null, tint = Color(0xFFFF7A7A))
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            onDeletePlaylist()
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        onMoreClick = onOpenMoreMenu
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -1113,18 +1106,22 @@ internal fun PlaylistDetailContent(
 private fun PlaylistTopBar(
     onBack: () -> Unit,
     showMore: Boolean,
-    menuExpanded: Boolean,
-    onToggleMenu: (Boolean) -> Unit,
-    menuContent: @Composable () -> Unit
+    onMoreClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(GrandSoniqElevated.copy(alpha = 0.72f))
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Quay lại",
@@ -1132,17 +1129,507 @@ private fun PlaylistTopBar(
             )
         }
         if (showMore) {
-            Box {
-                IconButton(onClick = { onToggleMenu(!menuExpanded) }) {
-                    Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = "Menu",
-                        tint = GrandSoniqTextPrimary
-                    )
-                }
-                menuContent()
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(GrandSoniqElevated.copy(alpha = 0.72f))
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "Tùy chọn playlist",
+                    tint = GrandSoniqTextPrimary
+                )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaylistEditDetailsSheet(
+    playlist: Playlist,
+    coverUrl: String,
+    canDelete: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, description: String, isPublic: Boolean) -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
+    var description by remember(playlist.id, playlist.description) { mutableStateOf(playlist.description) }
+    var isPublic by remember(playlist.id, playlist.isPublic) { mutableStateOf(playlist.isPublic) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = GrandSoniqElevated,
+        unfocusedContainerColor = GrandSoniqElevated,
+        focusedBorderColor = GrandSoniqDivider,
+        unfocusedBorderColor = Color.Transparent,
+        focusedTextColor = GrandSoniqTextPrimary,
+        unfocusedTextColor = GrandSoniqTextPrimary,
+        cursorColor = GrandSoniqAccent
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = GrandSoniqPanel,
+        contentColor = GrandSoniqTextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text("Hủy", color = GrandSoniqTextPrimary, fontSize = 15.sp)
+                }
+                Text(
+                    text = "Tên và thông tin chi tiết",
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(
+                    onClick = { onSave(name, description, isPublic) },
+                    enabled = name.isNotBlank()
+                ) {
+                    Text(
+                        text = "Lưu",
+                        color = if (name.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GrandSoniqElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (coverUrl.isNotBlank()) {
+                        GrandSoniqArtwork(
+                            url = coverUrl,
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        placeholder = { Text("Tên danh sách phát", color = GrandSoniqTextMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        placeholder = { Text("Thêm phần mô tả", color = GrandSoniqTextMuted) },
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            HorizontalDivider(color = GrandSoniqDivider)
+
+            SheetActionRow(
+                icon = if (isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
+                label = if (isPublic) "Đặt thành riêng tư" else "Đặt thành công khai",
+                onClick = { isPublic = !isPublic }
+            )
+
+            if (canDelete) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Delete,
+                    label = "Xoá danh sách phát",
+                    onClick = onRequestDelete
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaylistMenuBottomSheet(
+    state: PlaylistDetailUiState,
+    onDismiss: () -> Unit,
+    onShare: () -> Unit,
+    onEditDetails: () -> Unit,
+    onDelete: () -> Unit,
+    onInvite: () -> Unit,
+    onOpenMembers: () -> Unit,
+    onAddSongs: () -> Unit,
+    onToggleReorder: () -> Unit,
+    onToggleSave: () -> Unit,
+    onTogglePublic: () -> Unit
+) {
+    val playlist = state.playlist
+    val coverUrl = playlist.coverUrl.ifBlank {
+        state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = GrandSoniqPanel,
+        contentColor = GrandSoniqTextPrimary
+    ) {
+        Column(modifier = Modifier.padding(bottom = 24.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = coverUrl,
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = playlist.name,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildString {
+                            append("của ${playlist.ownerName.ifBlank { "GrandSoniq" }}")
+                            append(" · ")
+                            append(if (playlist.isPublic) "Danh sách phát công khai" else "Danh sách phát riêng tư")
+                        },
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                color = GrandSoniqDivider,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+
+            SheetActionRow(
+                icon = Icons.Outlined.Share,
+                label = "Chia sẻ",
+                onClick = onShare
+            )
+            if (state.canEditMetadata) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Edit,
+                    label = "Tên và thông tin chi tiết",
+                    onClick = onEditDetails
+                )
+            }
+            if (state.canDelete) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Delete,
+                    label = "Xoá danh sách phát",
+                    onClick = onDelete
+                )
+            }
+            if (state.canManageMembers) {
+                SheetActionRow(
+                    icon = Icons.Outlined.PersonAdd,
+                    label = "Mời cộng sự",
+                    onClick = onInvite
+                )
+            }
+            if (state.members.isNotEmpty()) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Group,
+                    label = "Thành viên & vai trò (${state.members.size})",
+                    onClick = onOpenMembers
+                )
+            }
+            if (state.canEdit) {
+                SheetActionRow(
+                    icon = Icons.Filled.Add,
+                    label = "Thêm bài hát",
+                    onClick = onAddSongs
+                )
+                if (state.songs.size > 1) {
+                    SheetActionRow(
+                        icon = if (state.isReorderingSongs) Icons.Filled.Check else Icons.Outlined.SwapVert,
+                        label = if (state.isReorderingSongs) "Hoàn tất sắp xếp" else "Sắp xếp bài hát",
+                        onClick = onToggleReorder
+                    )
+                }
+            }
+            if (!state.isOwner) {
+                SheetActionRow(
+                    icon = if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                    label = if (state.isSaved) "Xoá khỏi thư viện" else "Thêm vào thư viện",
+                    onClick = onToggleSave
+                )
+            }
+            if (state.canEditMetadata) {
+                SheetActionRow(
+                    icon = if (playlist.isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
+                    label = if (playlist.isPublic) "Đặt thành riêng tư" else "Đặt thành công khai",
+                    onClick = onTogglePublic
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaylistShareBottomSheet(
+    state: PlaylistDetailUiState,
+    onDismiss: () -> Unit,
+    onToggleCollaborative: (Boolean) -> Unit,
+    onCopyLink: (String) -> Unit,
+    onShareSms: (String) -> Unit,
+    onShareSystem: (String) -> Unit
+) {
+    val playlist = state.playlist
+    val coverUrl = playlist.coverUrl.ifBlank {
+        state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+    }
+    val shareUrl = remember(playlist.id, playlist.isCollaborative) {
+        GrandSoniqShareLinks.playlistUrl(
+            playlistId = playlist.id,
+            isCollabInvite = playlist.isCollaborative
+        )
+    }
+    val shareText = remember(playlist.id, playlist.name, playlist.ownerName, playlist.isCollaborative) {
+        GrandSoniqShareLinks.playlistShareText(
+            playlistName = playlist.name,
+            playlistId = playlist.id,
+            ownerName = playlist.ownerName,
+            isCollabInvite = playlist.isCollaborative
+        )
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = GrandSoniqPanel,
+        contentColor = GrandSoniqTextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Thẻ xem trước chia sẻ giống mẫu ảnh 3
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF424744), Color(0xFF212422))
+                        )
+                    )
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(18.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = coverUrl,
+                    modifier = Modifier.size(92.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    fallbackIcon = Icons.Rounded.MusicNote,
+                    iconSizeFraction = 0.45f
+                )
+                Text(
+                    text = playlist.name,
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GrandSoniqArtwork(
+                        url = state.ownerAvatarUrl,
+                        modifier = Modifier.size(20.dp),
+                        shape = CircleShape,
+                        fallbackIcon = Icons.Rounded.Person,
+                        iconSizeFraction = 0.6f
+                    )
+                    Text(
+                        text = "Danh sách phát của ${playlist.ownerName.ifBlank { "GrandSoniq" }}",
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = shareUrl,
+                        color = GrandSoniqAccent,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "GrandSoniq",
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (state.canEditMetadata || playlist.isCollaborative) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Mời dưới dạng cộng sự",
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Người cộng tác sẽ có thể thêm bài hát",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = playlist.isCollaborative,
+                        enabled = state.canEditMetadata,
+                        onCheckedChange = onToggleCollaborative,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = GrandSoniqOnAccent,
+                            checkedTrackColor = GrandSoniqAccent,
+                            uncheckedTrackColor = GrandSoniqElevated
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Top
+            ) {
+                ShareCircleOption(
+                    icon = Icons.Outlined.Link,
+                    label = "Sao chép\nliên kết",
+                    onClick = { onCopyLink(shareUrl) }
+                )
+                ShareCircleOption(
+                    icon = Icons.Outlined.Sms,
+                    label = "SMS",
+                    onClick = { onShareSms(shareText) }
+                )
+                ShareCircleOption(
+                    icon = Icons.Outlined.Share,
+                    label = "Chia sẻ\nliên kết",
+                    onClick = { onShareSystem(shareText) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareCircleOption(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(GrandSoniqElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = GrandSoniqTextPrimary,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Text(
+            text = label,
+            color = GrandSoniqTextPrimary,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 15.sp
+        )
     }
 }
 

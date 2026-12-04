@@ -25,6 +25,7 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -390,8 +391,23 @@ class PlayerViewModel @Inject constructor(
 
     fun shareSong(song: Song? = null) {
         val target = song ?: uiState.value.currentSong ?: return
-        val shareText = "Nghe \"${target.title}\" - ${target.artistName} trên GrandSoniq!"
+        val shareText = GrandSoniqShareLinks.songShareText(
+            title = target.title,
+            artistName = target.artistName,
+            songId = target.id
+        )
         _events.tryEmit(PlayerUiEvent.ShareSong(shareText))
+    }
+
+    fun playSongById(songId: String) {
+        if (songId.isBlank()) return
+        viewModelScope.launch {
+            playerRepository.getSongById(songId)
+                .onSuccess { song -> playSong(song) }
+                .onFailure { err ->
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(err.localizedMessage ?: "Không tìm thấy bài hát"))
+                }
+        }
     }
 
     fun refreshCurrentSongDetails(songId: String) {
