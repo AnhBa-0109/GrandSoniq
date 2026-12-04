@@ -9,4 +9,18 @@
     <color name="white">#FFFFFFFF</color>
     <color name="splash_background">#FF101311</color>
     <color name="splash_icon_background">#FF0C0E0D</color>
+
+    <!-- Light theme colors for Home Screen Widgets -->
+    <color name="widget_surface">#FFF5F7F4</color>
+    <color name="widget_surface_stroke">#FFD5DDD6</color>
+    <color name="widget_tile_surface">#FFE7EDE8</color>
+    <color name="widget_art_surface">#FFDBE3DC</color>
+    <color name="widget_control_surface">#FFE2E9E3</color>
+    <color name="widget_accent">#FF567310</color>
+    <color name="widget_accent_fill">#FFD5F47A</color>
+    <color name="widget_on_accent">#FF111514</color>
+    <color name="widget_divider">#FFD0D8D1</color>
+    <color name="widget_text_primary">#FF121714</color>
+    <color name="widget_text_muted">#FF526056</color>
+    <color name="widget_icon_tint">#FF121714</color>
 </resources>

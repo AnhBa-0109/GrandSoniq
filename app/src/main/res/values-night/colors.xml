@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark theme colors for Home Screen Widgets -->
+    <color name="widget_surface">#FF1B211E</color>
+    <color name="widget_surface_stroke">#FF2A322E</color>
+    <color name="widget_tile_surface">#FF232A26</color>
+    <color name="widget_art_surface">#FF303B32</color>
+    <color name="widget_control_surface">#FF232A26</color>
+    <color name="widget_accent">#FFD5F47A</color>
+    <color name="widget_accent_fill">#FFDFFF73</color>
+    <color name="widget_on_accent">#FF111514</color>
+    <color name="widget_divider">#FF2E3833</color>
+    <color name="widget_text_primary">#FFF3F5EF</color>
+    <color name="widget_text_muted">#FFB2BBB4</color>
+    <color name="widget_icon_tint">#FFF4F5F1</color>
+</resources>

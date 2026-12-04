@@ -3,6 +3,11 @@ package ntu.ntth.grandsoniq.integration.widget
 import android.content.Context
 import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Song
 import org.json.JSONArray
@@ -10,25 +15,59 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class WidgetQuickPlaylist(
+    val id: String,
+    val name: String,
+    val songs: List<Song>
+)
+
 data class WidgetPlaybackState(
     val song: Song? = null,
     val queue: List<Song> = emptyList(),
-    val isPlaying: Boolean = false
+    val currentIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val isFavorite: Boolean = false,
+    val isLoggedIn: Boolean = false,
+    val privateListeningEnabled: Boolean = false,
+    val hideFriendsOnLockScreen: Boolean = true,
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val progress: Float = 0f,
+    val currentLyricLine: String = "",
+    val nextLyricLine: String = "",
+    val favoriteSongs: List<Song> = emptyList(),
+    val recentSongs: List<Song> = emptyList(),
+    val libraryPlaylists: List<WidgetQuickPlaylist> = emptyList()
 )
 
-/**
- * Lưu nhanh trạng thái bài hát + hàng đợi gần nhất vào SharedPreferences
- * để Widget hiển thị tức thì và khôi phục phát nhạc ngầm khi app bị đóng.
- */
 @Singleton
 class WidgetPlaybackCache @Inject constructor(
     @ApplicationContext context: Context
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun save(song: Song?, queue: List<Song>, isPlaying: Boolean) {
+    fun save(
+        song: Song?,
+        queue: List<Song>,
+        isPlaying: Boolean,
+        currentIndex: Int = -1,
+        isFavorite: Boolean = false,
+        currentPositionMs: Long = 0L,
+        durationMs: Long = 0L,
+        progress: Float = 0f,
+        currentLyricLine: String = "",
+        nextLyricLine: String = ""
+    ) {
         prefs.edit {
             putBoolean(KEY_IS_PLAYING, isPlaying)
+            putBoolean(KEY_IS_FAVORITE, isFavorite)
+            putInt(KEY_CURRENT_INDEX, currentIndex)
+            putLong(KEY_POSITION_MS, currentPositionMs.coerceAtLeast(0L))
+            putLong(KEY_DURATION_MS, durationMs.coerceAtLeast(0L))
+            putFloat(KEY_PROGRESS, progress.coerceIn(0f, 1f))
+            putString(KEY_CURRENT_LYRIC, currentLyricLine)
+            putString(KEY_NEXT_LYRIC, nextLyricLine)
+
             if (song == null) {
                 remove(KEY_CURRENT_SONG)
             } else {
@@ -37,32 +76,109 @@ class WidgetPlaybackCache @Inject constructor(
             if (queue.isEmpty()) {
                 remove(KEY_QUEUE)
             } else {
-                val arr = JSONArray()
-                queue.take(30).forEach { arr.put(it.toJson()) }
-                putString(KEY_QUEUE, arr.toString())
+                putString(KEY_QUEUE, queue.take(30).toJsonArray().toString())
             }
         }
+        publishSnapshot()
+    }
+
+    fun setPlaying(isPlaying: Boolean) {
+        prefs.edit {
+            putBoolean(KEY_IS_PLAYING, isPlaying)
+        }
+        publishSnapshot()
+    }
+
+    fun updateFavorite(isFavorite: Boolean) {
+        prefs.edit {
+            putBoolean(KEY_IS_FAVORITE, isFavorite)
+        }
+        publishSnapshot()
+    }
+
+    fun saveAccountAndPrivacy(
+        isLoggedIn: Boolean,
+        privateListeningEnabled: Boolean,
+        hideFriendsOnLockScreen: Boolean
+    ) {
+        prefs.edit {
+            putBoolean(KEY_IS_LOGGED_IN, isLoggedIn)
+            putBoolean(KEY_PRIVATE_LISTENING, privateListeningEnabled)
+            putBoolean(KEY_HIDE_FRIENDS_LOCK_SCREEN, hideFriendsOnLockScreen)
+            if (!isLoggedIn) {
+                remove(KEY_FAVORITE_SONGS)
+                remove(KEY_RECENT_SONGS)
+                remove(KEY_LIBRARY_PLAYLISTS)
+                putBoolean(KEY_IS_FAVORITE, false)
+            }
+        }
+        publishSnapshot()
+    }
+
+    fun saveQuickAccess(
+        favoriteSongs: List<Song>,
+        recentSongs: List<Song>,
+        playlists: List<WidgetQuickPlaylist>
+    ) {
+        prefs.edit {
+            putString(KEY_FAVORITE_SONGS, favoriteSongs.take(20).toJsonArray().toString())
+            putString(KEY_RECENT_SONGS, recentSongs.take(20).toJsonArray().toString())
+            val playlistArray = JSONArray()
+            playlists.take(4).forEach { playlist ->
+                playlistArray.put(
+                    JSONObject().apply {
+                        put("id", playlist.id)
+                        put("name", playlist.name)
+                        put("songs", playlist.songs.take(20).toJsonArray())
+                    }
+                )
+            }
+            putString(KEY_LIBRARY_PLAYLISTS, playlistArray.toString())
+        }
+        publishSnapshot()
+    }
+
+    private fun publishSnapshot() {
+        liveState.value = read()
     }
 
     fun read(): WidgetPlaybackState {
         val song = prefs.getString(KEY_CURRENT_SONG, null)?.let(::parseSong)
-        val queueJson = prefs.getString(KEY_QUEUE, null)
-        val queue = buildList {
-            if (!queueJson.isNullOrBlank()) {
-                runCatching {
-                    val arr = JSONArray(queueJson)
-                    for (i in 0 until arr.length()) {
-                        parseSongObj(arr.optJSONObject(i))?.let(::add)
-                    }
-                }
-            }
+        val queue = parseSongArray(prefs.getString(KEY_QUEUE, null))
+        val effectiveQueue = if (queue.isNotEmpty()) queue else listOfNotNull(song)
+        val rawIndex = prefs.getInt(KEY_CURRENT_INDEX, -1)
+        val resolvedIndex = when {
+            rawIndex in effectiveQueue.indices -> rawIndex
+            song != null -> effectiveQueue.indexOfFirst { it.id == song.id }
+            else -> -1
         }
-        val isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
+        val durationMs = prefs.getLong(KEY_DURATION_MS, 0L)
+            .takeIf { it > 0L } ?: (song?.duration ?: 0L)
+        val positionMs = prefs.getLong(KEY_POSITION_MS, 0L).coerceAtLeast(0L)
+        val progress = prefs.getFloat(KEY_PROGRESS, 0f).coerceIn(0f, 1f)
+
         return WidgetPlaybackState(
             song = song,
-            queue = if (queue.isNotEmpty()) queue else listOfNotNull(song),
-            isPlaying = isPlaying
+            queue = effectiveQueue,
+            currentIndex = resolvedIndex,
+            isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false),
+            isFavorite = prefs.getBoolean(KEY_IS_FAVORITE, false),
+            isLoggedIn = prefs.getBoolean(KEY_IS_LOGGED_IN, false),
+            privateListeningEnabled = prefs.getBoolean(KEY_PRIVATE_LISTENING, false),
+            hideFriendsOnLockScreen = prefs.getBoolean(KEY_HIDE_FRIENDS_LOCK_SCREEN, true),
+            currentPositionMs = positionMs,
+            durationMs = durationMs,
+            progress = progress,
+            currentLyricLine = prefs.getString(KEY_CURRENT_LYRIC, "").orEmpty(),
+            nextLyricLine = prefs.getString(KEY_NEXT_LYRIC, "").orEmpty(),
+            favoriteSongs = parseSongArray(prefs.getString(KEY_FAVORITE_SONGS, null)),
+            recentSongs = parseSongArray(prefs.getString(KEY_RECENT_SONGS, null)),
+            libraryPlaylists = parseQuickPlaylists(prefs.getString(KEY_LIBRARY_PLAYLISTS, null))
         )
+    }
+
+    private fun List<Song>.toJsonArray(): JSONArray = JSONArray().apply {
+        forEach { put(it.toJson()) }
     }
 
     private fun Song.toJson(): JSONObject = JSONObject().apply {
@@ -79,10 +195,47 @@ class WidgetPlaybackCache @Inject constructor(
         put("losslessUrl", audioUrls.lossless)
         put("coverUrl", coverUrl)
         put("duration", duration)
+        put("lyrics", lyrics)
     }
 
     private fun parseSong(raw: String): Song? =
         runCatching { parseSongObj(JSONObject(raw)) }.getOrNull()
+
+    private fun parseSongArray(raw: String?): List<Song> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return buildList {
+            runCatching {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    parseSongObj(arr.optJSONObject(i))?.let(::add)
+                }
+            }
+        }
+    }
+
+    private fun parseQuickPlaylists(raw: String?): List<WidgetQuickPlaylist> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return buildList {
+            runCatching {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    if (id.isBlank() || name.isBlank()) continue
+                    val songs = buildList {
+                        val songsArr = obj.optJSONArray("songs")
+                        if (songsArr != null) {
+                            for (j in 0 until songsArr.length()) {
+                                parseSongObj(songsArr.optJSONObject(j))?.let(::add)
+                            }
+                        }
+                    }
+                    add(WidgetQuickPlaylist(id = id, name = name, songs = songs))
+                }
+            }
+        }
+    }
 
     private fun parseSongObj(obj: JSONObject?): Song? {
         obj ?: return null
@@ -105,7 +258,8 @@ class WidgetPlaybackCache @Inject constructor(
                 lossless = obj.optString("losslessUrl")
             ),
             coverUrl = obj.optString("coverUrl"),
-            duration = obj.optLong("duration", 0L)
+            duration = obj.optLong("duration", 0L),
+            lyrics = obj.optString("lyrics")
         )
     }
 
@@ -121,7 +275,40 @@ class WidgetPlaybackCache @Inject constructor(
     companion object {
         private const val PREFS_NAME = "grandsoniq_widget_cache"
         private const val KEY_CURRENT_SONG = "current_song"
-        private val KEY_QUEUE = "queue"
+        private const val KEY_QUEUE = "queue"
+        private const val KEY_CURRENT_INDEX = "current_index"
         private const val KEY_IS_PLAYING = "is_playing"
+        private const val KEY_IS_FAVORITE = "is_favorite"
+        private const val KEY_IS_LOGGED_IN = "is_logged_in"
+        private const val KEY_PRIVATE_LISTENING = "private_listening_enabled"
+        private const val KEY_HIDE_FRIENDS_LOCK_SCREEN = "hide_friends_lock_screen"
+        private const val KEY_POSITION_MS = "position_ms"
+        private const val KEY_DURATION_MS = "duration_ms"
+        private const val KEY_PROGRESS = "progress"
+        private const val KEY_CURRENT_LYRIC = "current_lyric"
+        private const val KEY_NEXT_LYRIC = "next_lyric"
+        private const val KEY_FAVORITE_SONGS = "favorite_songs"
+        private const val KEY_RECENT_SONGS = "recent_songs"
+        private const val KEY_LIBRARY_PLAYLISTS = "library_playlists"
+
+        private val liveStateLock = Any()
+        private val liveState = MutableStateFlow<WidgetPlaybackState?>(null)
+        private val lockStateTick = MutableStateFlow(0L)
+
+        fun observe(context: Context): Flow<WidgetPlaybackState> {
+            val cache = WidgetPlaybackCache(context.applicationContext)
+            synchronized(liveStateLock) {
+                if (liveState.value == null) {
+                    liveState.value = cache.read()
+                }
+            }
+            return liveState.filterNotNull()
+        }
+
+        fun observeLockTick(): StateFlow<Long> = lockStateTick.asStateFlow()
+
+        fun notifyLockStateChanged() {
+            lockStateTick.value += 1L
+        }
     }
 }

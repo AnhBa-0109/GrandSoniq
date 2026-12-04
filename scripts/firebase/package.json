@@ -6,6 +6,8 @@
   "scripts": {
     "seed": "node seed.js",
     "seed:dry": "node seed.js --dry-run",
+    "seed:roles": "node seed_roles_demo.js",
+    "seed:roles:dry": "node seed_roles_demo.js --dry-run",
     "upload": "node auto-upload.js",
     "upload:dry": "node auto-upload.js --dry-run",
     "test": "node --test test/helpers.test.js"

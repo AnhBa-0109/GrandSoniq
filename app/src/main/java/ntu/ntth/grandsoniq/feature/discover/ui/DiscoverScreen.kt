@@ -88,6 +88,7 @@ internal fun DiscoverScreen(
     onPlaylistClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
+    resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     onOfflineSongBlocked: ((Song) -> Unit)? = null
 ) {
@@ -101,6 +102,13 @@ internal fun DiscoverScreen(
     val closeDetail = {
         showChart = false
         genreId = null
+    }
+    LaunchedEffect(resetTrigger) {
+        if (resetTrigger > 0) {
+            showSearch = false
+            closeDetail()
+            overviewScroll.animateScrollToItem(0)
+        }
     }
     val discoverVoice = rememberVoiceSearchController(
         onTextLiveUpdate = { partial ->

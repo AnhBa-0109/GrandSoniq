@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +50,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,7 +109,8 @@ private enum class FriendsPage { Overview, Add, Profile }
 internal fun FriendsScreen(
     viewModel: SocialViewModel = viewModel(),
     userAvatarUrl: String = "",
-    onAvatarClick: (() -> Unit)? = null
+    onAvatarClick: (() -> Unit)? = null,
+    resetTrigger: Int = 0
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(FriendsPage.Overview) }
@@ -114,6 +118,15 @@ internal fun FriendsScreen(
     var listQuery by rememberSaveable { mutableStateOf("") }
     var peopleQuery by rememberSaveable { mutableStateOf("") }
     var showRequests by rememberSaveable { mutableStateOf(false) }
+    val overviewScroll = rememberLazyListState()
+
+    LaunchedEffect(resetTrigger) {
+        if (resetTrigger > 0) {
+            page = FriendsPage.Overview
+            showRequests = false
+            overviewScroll.animateScrollToItem(0)
+        }
+    }
 
     val back = { page = FriendsPage.Overview }
     val navigation = updateTransition(page to friendId.takeIf { page == FriendsPage.Profile }, label = "Friends navigation")
@@ -146,6 +159,7 @@ internal fun FriendsScreen(
                         connections = connections,
                         userAvatarUrl = userAvatarUrl,
                         onAvatarClick = onAvatarClick,
+                        scrollState = overviewScroll,
                         query = listQuery,
                         onQuery = { listQuery = it },
                         onAdd = {
@@ -185,6 +199,7 @@ private fun FriendsOverview(
     connections: FriendConnections,
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
+    scrollState: LazyListState = rememberLazyListState(),
     query: String,
     onQuery: (String) -> Unit,
     onAdd: () -> Unit,
@@ -224,7 +239,7 @@ private fun FriendsOverview(
         it.mutualFriends > 0 && it.id !in connections.friends && it.id !in connections.sent
     }
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(state = scrollState, contentPadding = PaddingValues(bottom = 16.dp)) {
         if (keyword.isEmpty() && suggestions.isNotEmpty()) {
             item {
                 FriendSectionTitle(

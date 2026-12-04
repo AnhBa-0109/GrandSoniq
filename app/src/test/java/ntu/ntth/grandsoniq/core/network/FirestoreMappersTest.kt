@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.network
 
 import com.google.firebase.Timestamp
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -87,5 +88,56 @@ class FirestoreMappersTest {
         assertEquals(false, user.settings.wifiOnlyDownload)
         assertEquals(false, user.settings.dataSaver)
         assertEquals(1_732_600_000_250L, user.createdAt)
+    }
+
+    @Test
+    fun `mapToUser parses listeningTier, adminRoles, managedArtistIds, and accountStatus safely`() {
+        val raw = mapOf(
+            "displayName" to "Artist Demo",
+            "listeningTier" to "premium",
+            "isPremium" to true,
+            "adminRoles" to listOf("artist", "editor"),
+            "managedArtistIds" to listOf("art_son_tung_m_tp"),
+            "accountStatus" to "locked",
+            "lockReason" to "Vi phạm"
+        )
+
+        val user = mapToUser(docId = "u_role_01", data = raw)
+
+        assertEquals("premium", user.listeningTier)
+        assertEquals(listOf(AdminRole.ARTIST, AdminRole.EDITOR), user.adminRoles)
+        assertEquals(listOf("art_son_tung_m_tp"), user.managedArtistIds)
+        assertEquals("locked", user.accountStatus)
+        assertEquals("Vi phạm", user.lockReason)
+    }
+
+    @Test
+    fun `mapToPlaylist parses memberRoles version updatedAt and lastEditedBy safely`() {
+        val updatedTs = Timestamp(1_732_700_000L, 0)
+        val raw = mapOf(
+            "name" to "Nhạc cùng bạn bè",
+            "ownerId" to "owner_1",
+            "ownerName" to "Minh Anh",
+            "songIds" to listOf("s1", "s2"),
+            "isPublic" to false,
+            "isCollaborative" to true,
+            "collaboratorIds" to listOf("editor_1", "viewer_1"),
+            "memberRoles" to mapOf(
+                "editor_1" to "editor",
+                "viewer_1" to "viewer"
+            ),
+            "version" to 4L,
+            "updatedAt" to updatedTs,
+            "lastEditedBy" to "editor_1"
+        )
+
+        val playlist = mapToPlaylist(docId = "pl_collab", data = raw)
+
+        assertEquals("pl_collab", playlist.id)
+        assertEquals(mapOf("editor_1" to "editor", "viewer_1" to "viewer"), playlist.memberRoles)
+        assertEquals(4L, playlist.version)
+        assertEquals(1_732_700_000_000L, playlist.updatedAt)
+        assertEquals("editor_1", playlist.lastEditedBy)
+        assertEquals(listOf("s1", "s2"), playlist.songIds)
     }
 }

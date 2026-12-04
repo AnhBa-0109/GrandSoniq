@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,9 +75,18 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CancellationException
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
+import ntu.ntth.grandsoniq.core.auth.DemoRoleAccounts
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthMode
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthUiEvent
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthUiState
@@ -120,6 +132,41 @@ fun AuthRoute(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val coroutineScope = rememberCoroutineScope()
+    val launchGoogleLogin: () -> Unit = {
+        if (!state.isLoading) {
+            val resourceId = resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (resourceId == 0) {
+                viewModel.onGoogleLoginFinished("Bản cài đặt này chưa được cấu hình đăng nhập Google.")
+            } else {
+                viewModel.onGoogleLoginStarted()
+                coroutineScope.launch {
+                    try {
+                        val option = GetSignInWithGoogleOption.Builder(resources.getString(resourceId)).build()
+                        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                        val result = CredentialManager.create(context).getCredential(context, request).credential
+                        if (result is CustomCredential &&
+                            result.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            viewModel.onGoogleTokenReceived(GoogleIdTokenCredential.createFrom(result.data).idToken)
+                        } else {
+                            viewModel.onGoogleLoginFinished("Không nhận được thông tin đăng nhập Google.")
+                        }
+                    } catch (_: GetCredentialCancellationException) {
+                        viewModel.onGoogleLoginFinished()
+                    } catch (cancelled: CancellationException) {
+                        viewModel.onGoogleLoginFinished()
+                        throw cancelled
+                    } catch (_: Exception) {
+                        viewModel.onGoogleLoginFinished("Không mở được đăng nhập Google. Hãy thử lại.")
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -162,8 +209,11 @@ fun AuthRoute(
             onSubmitRegister = viewModel::submitRegister,
             onResendVerificationEmail = viewModel::submitResendVerificationEmail,
             onCancelVerification = viewModel::cancelVerificationAndBackToRegister,
-            onGoogleClick = viewModel::onGoogleUnsupportedClick,
-            onFacebookClick = launchFacebookLogin
+           
+            onGoogleClick = launchGoogleLogin,
+            onFacebookClick = launchFacebookLogin,
+            onDemoAccountClick = viewModel::loginWithDemoAccount,
+            onContinueAsGuest = viewModel::continueAsGuest
         )
     }
 
@@ -198,7 +248,9 @@ fun AuthScreenContent(
     onResendVerificationEmail: () -> Unit,
     onCancelVerification: () -> Unit,
     onGoogleClick: () -> Unit,
-    onFacebookClick: () -> Unit
+    onFacebookClick: () -> Unit,
+    onDemoAccountClick: (DemoRoleAccount) -> Unit = {},
+    onContinueAsGuest: () -> Unit = {}
 ) {
     AnimatedContent(
         targetState = state.mode,
@@ -223,7 +275,9 @@ fun AuthScreenContent(
                 onLoginClick = onSubmitLogin,
                 onGoogleClick = onGoogleClick,
                 onFacebookClick = onFacebookClick,
-                onSwitchToRegister = { onSwitchMode(AuthMode.REGISTER) }
+                onSwitchToRegister = { onSwitchMode(AuthMode.REGISTER) },
+                onDemoAccountClick = onDemoAccountClick,
+                onContinueAsGuest = onContinueAsGuest
             )
 
             AuthMode.REGISTER -> RegisterScreenContent(
@@ -274,7 +328,9 @@ fun LoginScreenContent(
     onGoogleClick: () -> Unit,
     onFacebookClick: () -> Unit,
     onSwitchToRegister: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDemoAccountClick: (DemoRoleAccount) -> Unit = {},
+    onContinueAsGuest: () -> Unit = {}
 ) {
     AuthPageContainer(
         footerPromptText = "Chưa có tài khoản?",
@@ -378,6 +434,137 @@ fun LoginScreenContent(
             enabled = !isLoading,
             onClick = onFacebookClick,
             leadingIcon = { FacebookBrandIcon(modifier = Modifier.size(20.dp)) }
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedButton(
+            onClick = onContinueAsGuest,
+            enabled = !isLoading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
+            shape = AuthButtonShape,
+            border = BorderStroke(1.dp, GrandSoniqDivider)
+        ) {
+            Text(
+                text = "Tiếp tục với tư cách Khách (Guest)",
+                color = GrandSoniqTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        DemoRoleLoginSection(
+            isLoading = isLoading,
+            onDemoClick = onDemoAccountClick
+        )
+    }
+}
+
+@Composable
+private fun DemoRoleLoginSection(
+    isLoading: Boolean,
+    onDemoClick: (DemoRoleAccount) -> Unit
+) {
+    val accounts = remember { DemoRoleAccounts.presets.filterNot { it.isGuestMode } }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(GrandSoniqPanel)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Tài khoản demo test phân quyền",
+            color = GrandSoniqAccent,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "Chạm 1 lần để đăng nhập nhanh (mật khẩu chung: ${DemoRoleAccounts.DEMO_PASSWORD})",
+            color = GrandSoniqTextMuted,
+            fontSize = 11.sp
+        )
+        accounts.forEach { preset ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AuthFieldContainerColor)
+                    .clickable(enabled = !isLoading) { onDemoClick(preset) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = preset.label,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DemoTagPill(
+                        text = preset.tierBadge,
+                        highlighted = preset.tierBadge == "Premium",
+                        warning = preset.isRestricted
+                    )
+                    preset.roleBadge?.let { role ->
+                        DemoTagPill(text = role, highlighted = true, warning = false)
+                    }
+                    preset.statusBadge?.let { st ->
+                        DemoTagPill(text = st, highlighted = false, warning = true)
+                    }
+                }
+                Text(
+                    text = preset.email,
+                    color = GrandSoniqAccent.copy(alpha = 0.85f),
+                    fontSize = 11.sp
+                )
+                Text(
+                    text = preset.description,
+                    color = GrandSoniqTextMuted,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoTagPill(
+    text: String,
+    highlighted: Boolean,
+    warning: Boolean
+) {
+    val bg = when {
+        warning -> GrandSoniqError.copy(alpha = 0.18f)
+        highlighted -> GrandSoniqAccent.copy(alpha = 0.2f)
+        else -> Color(0xFF28302A)
+    }
+    val fg = when {
+        warning -> GrandSoniqError
+        highlighted -> GrandSoniqAccent
+        else -> GrandSoniqTextMuted
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }

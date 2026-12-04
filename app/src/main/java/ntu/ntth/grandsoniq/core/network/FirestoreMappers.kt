@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.core.network
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
@@ -40,6 +41,16 @@ private fun Map<String, Any?>.bool(key: String, default: Boolean = false): Boole
 private fun Map<String, Any?>.strList(key: String): List<String> =
     (this[key] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
 
+private fun Map<String, Any?>.strMap(key: String): Map<String, String> =
+    (this[key] as? Map<*, *>)?.entries
+        ?.mapNotNull { (k, v) ->
+            val keyStr = k as? String ?: return@mapNotNull null
+            val valStr = v as? String ?: return@mapNotNull null
+            keyStr to valStr
+        }
+        ?.toMap()
+        ?: emptyMap()
+
 @Suppress("UNCHECKED_CAST")
 private fun Map<String, Any?>.subMap(key: String): Map<String, Any?> =
     (this[key] as? Map<String, Any?>) ?: emptyMap()
@@ -63,6 +74,21 @@ fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubs
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")
+    val isPremiumFlag = data.bool("isPremium")
+    val rawTier = data.str("listeningTier")
+        .ifBlank { data.str("plan") }
+        .ifBlank { if (isPremiumFlag) "premium" else "free" }
+    val explicitRoles = data.strList("adminRoles")
+    val singularRole = data.str("adminRole").ifBlank { data.str("role") }
+    val mergedRoles = (explicitRoles + listOfNotNull(
+        singularRole.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !it.equals("user", ignoreCase = true) }
+    ))
+        .map { it.trim().lowercase() }
+        .filter { it.isNotBlank() }
+        .distinct()
+    val rawStatus = data.str("accountStatus")
+        .ifBlank { if (data.bool("isLocked") || data.bool("disabled")) "locked" else "active" }
+
     return User(
         uid = data.str("uid", docId),
         displayName = data.str("displayName"),
@@ -73,8 +99,14 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         followingArtistIds = data.strList("followingArtistIds"),
         followingUserIds = data.strList("followingUserIds"),
         savedAlbumIds = data.strList("savedAlbumIds"),
-        isPremium = data.bool("isPremium"),
+        isPremium = isPremiumFlag || rawTier.equals("premium", ignoreCase = true),
         premiumUntil = data["premiumUntil"].toEpochMillisOrNull(),
+        listeningTier = rawTier.lowercase(),
+        adminRoles = mergedRoles.mapNotNull(AdminRole::fromKey),
+        managedArtistIds = data.strList("managedArtistIds"),
+        accountStatus = rawStatus.lowercase(),
+        lockReason = data.str("lockReason"),
+        lockedAt = data["lockedAt"].toEpochMillisOrNull(),
         settings = UserSettings(
             audioQuality = rawSettings.str("audioQuality", "high"),
             wifiOnlyDownload = rawSettings.bool("wifiOnlyDownload", true),
@@ -143,6 +175,10 @@ internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist = P
     isPublic = data.bool("isPublic", true),
     isCollaborative = data.bool("isCollaborative", false),
     collaboratorIds = data.strList("collaboratorIds"),
+    memberRoles = data.strMap("memberRoles"),
+    version = data.numLong("version", 0L),
+    updatedAt = data["updatedAt"].toEpochMillis(),
+    lastEditedBy = data.str("lastEditedBy"),
     createdAt = data["createdAt"].toEpochMillis()
 )
 

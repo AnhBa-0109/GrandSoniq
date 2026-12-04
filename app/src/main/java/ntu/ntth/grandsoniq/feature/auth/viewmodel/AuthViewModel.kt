@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,9 +16,17 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage
+import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.auth.data.EmailNotVerifiedException
+import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import javax.inject.Inject
 
 sealed interface AuthUiEvent {
@@ -30,11 +39,17 @@ sealed interface AuthUiEvent {
  */
 @HiltViewModel
 class AuthViewModel @Inject constructor(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val accessControlManager: AccessControlManager,
+    val governanceService: AdminGovernanceService
 ) : ViewModel() {
 
     val currentUser: StateFlow<User?> = authRepository.observeCurrentUser()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+
+    val tierConfig: StateFlow<TierQuotaConfig> = accessControlManager.tierConfig
+    val dailyUsage: StateFlow<DailyQuotaUsage> = accessControlManager.dailyUsage
+    val denialEvents: SharedFlow<PermissionCheckResult.Denied> = accessControlManager.denialEvents
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -134,6 +149,20 @@ class AuthViewModel @Inject constructor(
             authRepository.signInWithEmail(email, state.password)
                 .onSuccess { user ->
                     _uiState.update { it.copy(isLoading = false) }
+                    when {
+                        PermissionChecker.isLocked(user) -> {
+                            _events.emit(
+                                AuthUiEvent.ShowMessage(
+                                    "Tài khoản đang bị khóa (${user.lockReason.ifBlank { "liên hệ Admin" }}). Thao tác sẽ bị chặn."
+                                )
+                            )
+                        }
+                        PermissionChecker.isPremiumExpired(user) -> {
+                            _events.emit(
+                                AuthUiEvent.ShowMessage("Gói Premium đã hết hạn — quyền nghe tạm hạ về Free.")
+                            )
+                        }
+                    }
                     _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
                 }
                 .onFailure { err ->
@@ -286,15 +315,75 @@ class AuthViewModel @Inject constructor(
         _uiState.update { it.copy(isLoading = false, errorMessage = message) }
     }
 
-    fun onGoogleUnsupportedClick() {
-        val actionLabel = if (_uiState.value.mode == AuthMode.LOGIN) "Đăng nhập" else "Đăng ký"
-        emitMessage("$actionLabel bằng Google sẽ được tích hợp ở bước tiếp theo")
+    fun onGoogleLoginStarted() {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+    }
+
+    fun onGoogleTokenReceived(idToken: String) {
+        viewModelScope.launch {
+            authRepository.signInWithGoogle(idToken)
+                .onSuccess { user ->
+                    _uiState.update { it.copy(isLoading = false) }
+                    _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
+                }
+                .onFailure { error ->
+                    val message = if (error is FirebaseAuthUserCollisionException) {
+                        "Email này đã được đăng ký bằng phương thức khác. Hãy dùng phương thức đăng nhập trước đây."
+                    } else {
+                        "Không đăng nhập được bằng Google. Hãy thử lại."
+                    }
+                    onGoogleLoginFinished(message)
+                }
+        }
+    }
+
+    fun onGoogleLoginFinished(message: String? = null) {
+        _uiState.update { it.copy(isLoading = false, errorMessage = message) }
     }
 
     fun signOut() {
         authRepository.signOut()
         emitMessage("Đã đăng xuất tài khoản")
     }
+
+    fun continueAsGuest() {
+        authRepository.signOut()
+        viewModelScope.launch {
+            _events.emit(AuthUiEvent.ShowMessage("Đang dùng chế độ Khách (Guest)"))
+            _events.emit(AuthUiEvent.AuthSuccess("Khách (Guest)", ""))
+        }
+    }
+
+    fun loginWithDemoAccount(preset: DemoRoleAccount) {
+        if (preset.isGuestMode) {
+            continueAsGuest()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                mode = AuthMode.LOGIN,
+                email = preset.email,
+                password = preset.password,
+                errorMessage = null
+            )
+        }
+        submitLogin()
+    }
+
+    suspend fun attemptSelfPrivilegeEscalationTest(): Result<String> =
+        accessControlManager.attemptSelfPrivilegeEscalationTest()
+
+    suspend fun attemptQuotaResetTamperTest(): Result<String> =
+        accessControlManager.attemptQuotaResetTamperTest()
+
+    fun tryConsumeSkipTest(): PermissionCheckResult =
+        accessControlManager.tryConsumeSkip(emitDenialEvent = false)
+
+    suspend fun tryConsumeAiPlaylistTest(): PermissionCheckResult =
+        accessControlManager.tryConsumeAiPlaylist(emitDenialEvent = false)
+
+    fun checkPermissionTest(permission: AppPermission): PermissionCheckResult =
+        accessControlManager.check(permission, emitDenialEvent = false)
 
     private fun emitMessage(message: String) {
         viewModelScope.launch {

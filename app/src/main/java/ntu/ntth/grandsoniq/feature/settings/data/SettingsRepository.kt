@@ -14,14 +14,13 @@ import ntu.ntth.grandsoniq.core.model.PlayerPreferences
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Contract đồng bộ cài đặt ứng dụng (DataStore) và cấu hình trình phát cục bộ (Room).
- */
 interface SettingsRepository {
     val audioQuality: Flow<AudioQuality>
     val wifiOnlyDownload: Flow<Boolean>
     val dataSaver: Flow<Boolean>
     val darkModeEnabled: Flow<Boolean>
+    val privateListeningEnabled: Flow<Boolean>
+    val hideFriendsWidgetOnLockScreen: Flow<Boolean>
 
     fun observePlayerPreferences(): Flow<PlayerPreferences>
     fun observeHasPlaybackCache(): Flow<Boolean>
@@ -29,6 +28,8 @@ interface SettingsRepository {
     suspend fun setWifiOnlyDownload(enabled: Boolean)
     suspend fun setDataSaver(enabled: Boolean)
     suspend fun setDarkMode(enabled: Boolean)
+    suspend fun setPrivateListening(enabled: Boolean)
+    suspend fun setHideFriendsWidgetOnLockScreen(enabled: Boolean)
     suspend fun savePlayerPreferences(preferences: PlayerPreferences)
     suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean)
     suspend fun clearPlaybackCache()
@@ -47,6 +48,8 @@ class SettingsRepositoryImpl @Inject constructor(
     override val wifiOnlyDownload: Flow<Boolean> = userPreferences.wifiOnlyDownload
     override val dataSaver: Flow<Boolean> = userPreferences.dataSaver
     override val darkModeEnabled: Flow<Boolean> = userPreferences.darkModeEnabled
+    override val privateListeningEnabled: Flow<Boolean> = userPreferences.privateListeningEnabled
+    override val hideFriendsWidgetOnLockScreen: Flow<Boolean> = userPreferences.hideFriendsWidgetOnLockScreen
 
     override fun observePlayerPreferences(): Flow<PlayerPreferences> =
         playerPreferencesDao.observePreferences().map { it?.toDomain() ?: PlayerPreferences() }
@@ -68,6 +71,14 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setDarkMode(enabled: Boolean) {
         userPreferences.updatePlaybackSettings(darkMode = enabled)
+    }
+
+    override suspend fun setPrivateListening(enabled: Boolean) {
+        userPreferences.updatePlaybackSettings(privateListening = enabled)
+    }
+
+    override suspend fun setHideFriendsWidgetOnLockScreen(enabled: Boolean) {
+        userPreferences.updatePlaybackSettings(hideFriendsWidgetOnLockScreen = enabled)
     }
 
     override suspend fun savePlayerPreferences(preferences: PlayerPreferences) {

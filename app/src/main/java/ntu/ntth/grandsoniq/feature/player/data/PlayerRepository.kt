@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.player.data
 
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -11,7 +12,13 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AccountStatus
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.PlaylistAction
+import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
@@ -35,11 +42,12 @@ interface PlayerRepository {
 @Singleton
 class PlayerRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth
+    private val auth: FirebaseAuth,
+    private val accessControlManager: AccessControlManager
 ) : PlayerRepository {
 
-    private val activeUid: String
-        get() = auth.currentUser?.uid ?: DEMO_UID
+    private val activeUid: String?
+        get() = auth.currentUser?.uid
 
     override suspend fun getSongById(songId: String): Result<Song> = withContext(Dispatchers.IO) {
         runCatching {
@@ -53,6 +61,11 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override fun observeFavoriteSongIds(): Flow<Set<String>> = callbackFlow {
         val uid = activeUid
+        if (uid.isNullOrBlank()) {
+            trySend(emptySet())
+            awaitClose { }
+            return@callbackFlow
+        }
         val registration = firestore.collection(COLLECTION_USERS)
             .document(uid)
             .addSnapshotListener { snapshot, error ->
@@ -66,7 +79,9 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun toggleFavoriteSong(songId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val userRef = firestore.collection(COLLECTION_USERS).document(activeUid)
+                accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+                val uid = activeUid ?: error("Chưa đăng nhập")
+                val userRef = firestore.collection(COLLECTION_USERS).document(uid)
                 val snapshot = userRef.get().await()
                 val currentFavorites = snapshot.toUserSafe()?.favoriteSongIds ?: emptyList()
                 val shouldFavorite = songId !in currentFavorites
@@ -77,7 +92,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 }
                 userRef.set(
                     mapOf(
-                        "uid" to activeUid,
+                        "uid" to uid,
                         "favoriteSongIds" to fieldUpdate
                     ),
                     SetOptions.merge()
@@ -100,14 +115,17 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun recordRecentSong(songId: String) {
         withContext(Dispatchers.IO) {
             runCatching {
-                val userRef = firestore.collection(COLLECTION_USERS).document(activeUid)
+                val uid = activeUid ?: return@withContext
+                val summary = accessControlManager.currentAccessSummary()
+                if (summary.accountStatus == AccountStatus.LOCKED) return@withContext
+                val userRef = firestore.collection(COLLECTION_USERS).document(uid)
                 val snapshot = userRef.get().await()
                 val existing = snapshot.toUserSafe()?.recentSongIds ?: emptyList()
                 val updated = (listOf(songId) + existing.filterNot { it == songId })
                     .take(MAX_RECENT_SONGS)
                 userRef.set(
                     mapOf(
-                        "uid" to activeUid,
+                        "uid" to uid,
                         "recentSongIds" to updated
                     ),
                     SetOptions.merge()
@@ -119,7 +137,7 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun loadEditablePlaylists(): Result<List<Playlist>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val uid = activeUid
+                val uid = activeUid ?: return@runCatching emptyList()
                 val ownedQuery = firestore.collection(COLLECTION_PLAYLISTS)
                     .whereEqualTo("ownerId", uid)
                     .get()
@@ -132,7 +150,9 @@ class PlayerRepositoryImpl @Inject constructor(
                 val merged = linkedMapOf<String, Playlist>()
                 (ownedQuery.documents + collabQuery.documents).forEach { doc ->
                     doc.toPlaylistSafe()?.let { playlist ->
-                        if (playlist.id.isNotBlank()) {
+                        if (playlist.id.isNotBlank() &&
+                            PlaylistPermissionChecker.canPerform(playlist, uid, PlaylistAction.EDIT_SONGS)
+                        ) {
                             merged[playlist.id] = playlist
                         }
                     }
@@ -144,22 +164,41 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+                val uid = activeUid ?: error("Chưa đăng nhập")
+                val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
                 val playlistRef = firestore.collection(COLLECTION_PLAYLISTS).document(playlistId)
-                val snapshot = playlistRef.get().await()
-                val playlist = snapshot.toPlaylistSafe() ?: error("Không tìm thấy playlist")
-                if (songId in playlist.songIds) {
-                    return@runCatching false
-                }
-                val batch = firestore.batch()
-                batch.update(playlistRef, "songIds", FieldValue.arrayUnion(songId))
-                if (songId.isNotBlank() && !songId.startsWith("local_")) {
-                    val songRef = firestore.collection(COLLECTION_SONGS).document(songId)
-                    if (songRef.get().await().exists()) {
-                        batch.update(songRef, "playlistIds", FieldValue.arrayUnion(playlistId))
+                val now = Timestamp.now()
+
+                val added = firestore.runTransaction { tx ->
+                    val playlist = tx.get(playlistRef).toPlaylistSafe() ?: error("Không tìm thấy playlist")
+                    if (!canPlatformModerate) {
+                        PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.EDIT_SONGS)
+                    }
+                    if (songId in playlist.songIds) {
+                        return@runTransaction false
+                    }
+                    tx.update(
+                        playlistRef,
+                        mapOf(
+                            "songIds" to (playlist.songIds + songId),
+                            "version" to (playlist.version + 1L),
+                            "updatedAt" to now,
+                            "lastEditedBy" to uid
+                        )
+                    )
+                    true
+                }.await()
+
+                if (added && songId.isNotBlank() && !songId.startsWith("local_")) {
+                    runCatching {
+                        val songRef = firestore.collection(COLLECTION_SONGS).document(songId)
+                        if (songRef.get().await().exists()) {
+                            songRef.update("playlistIds", FieldValue.arrayUnion(playlistId)).await()
+                        }
                     }
                 }
-                batch.commit().await()
-                true
+                added
             }
         }
 

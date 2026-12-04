@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -118,6 +120,7 @@ fun LibraryScreen(
     onOpenOffline: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     onAvatarClick: (() -> Unit)? = null,
+    resetTrigger: Int = 0,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -173,6 +176,15 @@ fun LibraryScreen(
             .fillMaxSize()
             .background(GrandSoniqBackground)
     ) {
+        val listState = rememberLazyListState()
+        androidx.compose.runtime.LaunchedEffect(resetTrigger) {
+            if (resetTrigger > 0) {
+                if (state.isSearchActive) {
+                    viewModel.toggleSearch()
+                }
+                listState.animateScrollToItem(0)
+            }
+        }
         LibraryContent(
             state = state,
             currentPlayingSongId = playbackSnapshot.currentSong?.id,
@@ -192,6 +204,7 @@ fun LibraryScreen(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onOpenOffline = onOpenOffline,
+            listState = listState,
             onAvatarClick = {
                 if (onAvatarClick != null) {
                     onAvatarClick()
@@ -311,6 +324,7 @@ internal fun LibraryContent(
     onArtistClick: (String) -> Unit,
     onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val query = state.searchQuery.trim().lowercase()
@@ -386,6 +400,7 @@ internal fun LibraryContent(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

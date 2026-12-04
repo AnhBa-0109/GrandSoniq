@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
 import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
@@ -28,12 +32,17 @@ class DownloadManager @Inject constructor(
     private val downloadedSongDao: DownloadedSongDao,
     private val storageManager: StorageManager,
     private val userPreferences: UserPreferences,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val accessControlManager: AccessControlManager
 ) {
     private val _downloadingIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingIds: StateFlow<Set<String>> = _downloadingIds.asStateFlow()
 
     suspend fun downloadSong(song: Song): Result<DownloadedSongEntity> = withContext(Dispatchers.IO) {
+        val permission = accessControlManager.check(AppPermission.DOWNLOAD_OFFLINE, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) {
+            return@withContext Result.failure(PermissionDeniedException(permission))
+        }
         if (song.id.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Thiếu mã bài hát"))
         }
