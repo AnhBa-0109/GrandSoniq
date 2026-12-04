@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
@@ -25,7 +24,6 @@ import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
-import ntu.ntth.grandsoniq.feature.auth.data.EmailNotVerifiedException
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import javax.inject.Inject
 
@@ -166,21 +164,8 @@ class AuthViewModel @Inject constructor(
                     _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
                 }
                 .onFailure { err ->
-                    if(err is EmailNotVerifiedException){
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                mode = AuthMode.VERIFY_EMAIL,
-                                errorMessage = "Tài khoản chưa được xác thực. Vui lòng kiểm tra hộp thư."
-                            )
-                        }
-                    }else{
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                errorMessage = err.localizedMessage ?: "Đăng nhập thất bại"
-                            )
-                        }
+                    _uiState.update {
+                        it.copy(isLoading = false, errorMessage = err.localizedMessage ?: "Đăng nhập thất bại")
                     }
                 }
         }
@@ -212,15 +197,17 @@ class AuthViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             authRepository.registerWithEmail(name, email, state.password)
-                .onSuccess {
+                .onSuccess { user ->
                     _uiState.update {
                         it.copy(
+                            mode = AuthMode.LOGIN,
                             isLoading = false,
-                            mode = AuthMode.VERIFY_EMAIL,
+                            password = "",
+                            confirmPassword = "",
                             errorMessage = null
                         )
                     }
-                    _events.emit(AuthUiEvent.ShowMessage("Đã gửi liên kết xác thực tới $email"))
+                    _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -230,56 +217,6 @@ class AuthViewModel @Inject constructor(
                         )
                     }
                 }
-        }
-    }
-    suspend fun pollEmailVerification() {
-        while (kotlinx.coroutines.currentCoroutineContext().isActive && _uiState.value.mode == AuthMode.VERIFY_EMAIL) {
-            val verifiedUser = authRepository.checkEmailVerifiedSilently()
-            if (verifiedUser != null) {
-                _events.emit(AuthUiEvent.AuthSuccess(verifiedUser.displayName, verifiedUser.email))
-                break
-            }
-            kotlinx.coroutines.delay(3_000L)
-        }
-    }
-
-    fun checkVerificationOnce() {
-        if (_uiState.value.mode != AuthMode.VERIFY_EMAIL) return
-        viewModelScope.launch {
-            val verifiedUser = authRepository.checkEmailVerifiedSilently()
-            if (verifiedUser != null) {
-                _events.emit(AuthUiEvent.AuthSuccess(verifiedUser.displayName, verifiedUser.email))
-            }
-        }
-    }
-
-    fun submitResendVerificationEmail() {
-        if (_uiState.value.isLoading) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            authRepository.resendVerificationEmail()
-                .onSuccess {
-                    _uiState.update { it.copy(isLoading = false) }
-                    _events.emit(AuthUiEvent.ShowMessage("Đã gửi lại email xác thực."))
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(isLoading = false, errorMessage = err.localizedMessage ?: "Gửi lại email thất bại")
-                    }
-                }
-        }
-    }
-    fun cancelVerificationAndBackToRegister() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            authRepository.deleteUnverifiedCurrentUser()
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    mode = AuthMode.REGISTER,
-                    errorMessage = null
-                )
-            }
         }
     }
 
