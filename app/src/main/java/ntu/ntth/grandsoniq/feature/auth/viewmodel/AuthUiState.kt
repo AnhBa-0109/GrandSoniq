@@ -2,7 +2,8 @@ package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
 enum class AuthMode {
     LOGIN,
-    REGISTER
+    REGISTER,
+    VERIFY_EMAIL
 }
 
 data class AuthUiState(
