@@ -7,37 +7,56 @@ import android.content.Intent
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.audio.CrossfadeCurve
+import ntu.ntth.grandsoniq.core.audio.ReplayGainCalculator
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
+import ntu.ntth.grandsoniq.integration.auto.AutoMediaLibraryManager
+import ntu.ntth.grandsoniq.integration.auto.AutoMediaTree
 import ntu.ntth.grandsoniq.integration.widget.MusicAppWidget
 import ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache
 import javax.inject.Inject
 
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
     @Inject
     lateinit var audioAttributes: AudioAttributes
 
     @Inject
     lateinit var playbackController: PlaybackController
+
+    @Inject
+    lateinit var audioEngineHost: AudioEngineHost
 
     @Inject
     lateinit var widgetPlaybackCache: WidgetPlaybackCache
@@ -48,18 +67,246 @@ class PlaybackService : MediaSessionService() {
     @Inject
     lateinit var libraryRepository: LibraryRepository
 
+    @Inject
+    lateinit var autoMediaLibraryManager: AutoMediaLibraryManager
+
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var mediaSession: MediaSession? = null
+
+    private var mediaSession: MediaLibrarySession? = null
+    private var activePlayer: ExoPlayer? = null
+    private var standbyPlayer: ExoPlayer? = null
+    private var crossfadeJob: Job? = null
+
+    private val activePlayerListener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            audioEngineHost.onAudioSessionIdReady(audioSessionId)
+        }
+
+        override fun onMetadata(metadata: Metadata) {
+            audioEngineHost.onTrackMetadata(metadata)
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val player = activePlayer ?: return
+            if (isPlaying) {
+                if (player.audioSessionId > 0) {
+                    audioEngineHost.onAudioSessionIdReady(player.audioSessionId)
+                }
+                if (!audioEngineHost.crossfadeController.config.value.isCrossfading) {
+                    player.volume = audioEngineHost.replayGainController.currentVolumeScale()
+                }
+            }
+        }
+    }
+
+    private val engineCallbacks = object : AudioEngineHost.ServiceCallbacks {
+        override fun onApplyVolumeScale(volumeScale: Float) {
+            mainScope.launch {
+                if (!audioEngineHost.crossfadeController.config.value.isCrossfading) {
+                    activePlayer?.volume = volumeScale.coerceIn(0f, 1f)
+                }
+            }
+        }
+
+        override fun onStartCrossfade(prepared: PreparedCrossfadeTrack) {
+            mainScope.launch {
+                startCrossfadeSequence(prepared)
+            }
+        }
+
+        override fun onCancelCrossfade() {
+            mainScope.launch {
+                cancelCrossfadeSequence()
+            }
+        }
+    }
+
+    private val librarySessionCallback = object : MediaLibrarySession.Callback {
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(AutoMediaTree.rootMediaItem(), params))
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val future = SettableFuture.create<LibraryResult<MediaItem>>()
+            serviceScope.launch {
+                val res = runCatching { autoMediaLibraryManager.getItem(mediaId) }
+                    .getOrElse { LibraryResult.ofError(SessionError.ERROR_UNKNOWN) }
+                future.set(res)
+            }
+            return future
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val res = runCatching { autoMediaLibraryManager.getChildren(parentId, page, pageSize) }
+                    .getOrElse { LibraryResult.ofError(SessionError.ERROR_IO) }
+                future.set(res)
+            }
+            return future
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> {
+            val future = SettableFuture.create<LibraryResult<Void>>()
+            serviceScope.launch {
+                val count = runCatching { autoMediaLibraryManager.performSearch(query) }.getOrDefault(0)
+                mainScope.launch {
+                    mediaSession?.notifySearchResultChanged(browser, query, count, params)
+                }
+                future.set(LibraryResult.ofVoid(params))
+            }
+            return future
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val items = runCatching { autoMediaLibraryManager.getSearchResult(query, page, pageSize) }
+                    .getOrDefault(emptyList())
+                future.set(LibraryResult.ofItemList(items, params))
+            }
+            return future
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>
+        ): ListenableFuture<List<MediaItem>> {
+            val isInternal = mediaItems.all {
+                it.localConfiguration != null && it.requestMetadata.searchQuery.isNullOrBlank()
+            }
+            if (isInternal) {
+                return super.onAddMediaItems(mediaSession, controller, mediaItems)
+            }
+            val future = SettableFuture.create<List<MediaItem>>()
+            serviceScope.launch {
+                val resolved = runCatching {
+                    autoMediaLibraryManager.resolveForSessionPlayback(mediaItems, 0, 0L)?.mediaItems
+                }.getOrNull()
+                future.set(resolved ?: mediaItems)
+            }
+            return future
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val isInternal = mediaItems.all {
+                it.localConfiguration != null && it.requestMetadata.searchQuery.isNullOrBlank()
+            }
+            if (isInternal) {
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                val resolved = runCatching {
+                    autoMediaLibraryManager.resolveForSessionPlayback(
+                        requestedItems = mediaItems,
+                        startIndex = startIndex,
+                        startPositionMs = startPositionMs
+                    )
+                }.getOrNull()
+                if (resolved != null) {
+                    future.set(resolved)
+                } else {
+                    future.setException(IllegalArgumentException("Không tìm thấy nội dung phù hợp để phát"))
+                }
+            }
+            return future
+        }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlay: Boolean
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                val resumed = runCatching { autoMediaLibraryManager.buildPlaybackResumptionItems() }.getOrNull()
+                if (resumed != null) {
+                    future.set(resumed)
+                } else {
+                    future.setException(IllegalStateException("Chưa có bài hát gần đây để tiếp tục phát"))
+                }
+            }
+            return future
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            .setHandleAudioBecomingNoisy(true)
+        val initialPlayer = buildExoPlayer(handleAudioFocus = true).also {
+            it.addListener(activePlayerListener)
+        }
+        activePlayer = initialPlayer
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_PLAYER, true)
+        }
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        mediaSession = MediaLibrarySession.Builder(
+            this,
+            createForwardingPlayer(initialPlayer),
+            librarySessionCallback
+        )
+            .setId(SESSION_ID)
+            .setSessionActivity(sessionActivity)
+            .build()
+
+        audioEngineHost.attachService(engineCallbacks)
+        if (initialPlayer.audioSessionId > 0) {
+            audioEngineHost.onAudioSessionIdReady(initialPlayer.audioSessionId)
+        }
+    }
+
+    private fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer =
+        ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, handleAudioFocus)
+            .setHandleAudioBecomingNoisy(handleAudioFocus)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        val forwardingPlayer = object : ForwardingPlayer(player) {
+    private fun createForwardingPlayer(targetPlayer: ExoPlayer): ForwardingPlayer =
+        object : ForwardingPlayer(targetPlayer) {
             override fun getAvailableCommands(): Player.Commands {
                 val base = super.getAvailableCommands()
                 return if (playbackController.snapshot.value.queue.isNotEmpty()) {
@@ -94,6 +341,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun pause() {
+                cancelCrossfadeSequence()
                 super.pause()
                 if (playbackController.snapshot.value.isPlaying) {
                     playbackController.pause()
@@ -101,6 +349,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun stop() {
+                cancelCrossfadeSequence()
                 super.stop()
                 if (playbackController.snapshot.value.isPlaying) {
                     playbackController.pause()
@@ -110,37 +359,127 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun seekToNext() {
+                cancelCrossfadeSequence()
                 playbackController.skipNext()
             }
 
             override fun seekToNextMediaItem() {
+                cancelCrossfadeSequence()
                 playbackController.skipNext()
             }
 
             override fun seekToPrevious() {
+                cancelCrossfadeSequence()
                 playbackController.skipPrevious()
             }
 
             override fun seekToPreviousMediaItem() {
+                cancelCrossfadeSequence()
                 playbackController.skipPrevious()
             }
         }
 
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_OPEN_PLAYER, true)
-        }
-        val sessionActivity = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun startCrossfadeSequence(prepared: PreparedCrossfadeTrack) {
+        val outgoing = activePlayer ?: return
+        val crossfadeSec = audioEngineHost.crossfadeController.config.value.crossfadeSeconds
+        if (crossfadeSec <= 0 || !outgoing.isPlaying) return
 
-        mediaSession = MediaSession.Builder(this, forwardingPlayer)
-            .setId(SESSION_ID)
-            .setSessionActivity(sessionActivity)
+        crossfadeJob?.cancel()
+        audioEngineHost.crossfadeController.setCrossfading(true)
+
+        val incoming = standbyPlayer ?: buildExoPlayer(handleAudioFocus = false).also {
+            standbyPlayer = it
+        }
+        incoming.stop()
+        incoming.clearMediaItems()
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(prepared.song.title.ifBlank { prepared.song.id })
+            .setArtist(prepared.song.artistName)
+            .apply {
+                if (prepared.song.coverUrl.isNotBlank()) {
+                    setArtworkUri(prepared.song.coverUrl.toUri())
+                }
+            }
             .build()
+        val mediaItem = MediaItem.Builder()
+            .setMediaId(prepared.song.id)
+            .setUri(prepared.audioUrl)
+            .setMediaMetadata(metadata)
+            .build()
+
+        val outgoingBaseScale = audioEngineHost.replayGainController.currentVolumeScale()
+        val incomingRgEnabled = audioEngineHost.replayGainController.state.value.enabled
+        val incomingBaseScale = ReplayGainCalculator.computeAdjustment(
+            trackGainDb = prepared.song.replayGainDb,
+            enabled = incomingRgEnabled
+        ).volumeScale
+
+        incoming.volume = 0f
+        incoming.setMediaItem(mediaItem)
+        incoming.prepare()
+        incoming.playWhenReady = true
+        incoming.play()
+
+        val totalFadeMs = (crossfadeSec * 1_000L).coerceAtLeast(500L)
+        crossfadeJob = mainScope.launch {
+            val startAtMs = System.currentTimeMillis()
+            while (true) {
+                val elapsed = System.currentTimeMillis() - startAtMs
+                val progress = (elapsed.toFloat() / totalFadeMs.toFloat()).coerceIn(0f, 1f)
+                val gains = CrossfadeCurve.gainsAt(progress)
+                outgoing.volume = gains.outgoingVolume * outgoingBaseScale
+                incoming.volume = gains.incomingVolume * incomingBaseScale
+
+                if (progress >= 1f || outgoing.playbackState == Player.STATE_ENDED || outgoing.playbackState == Player.STATE_IDLE) {
+                    break
+                }
+                delay(CROSSFADE_STEP_MS)
+            }
+
+            // Hoàn tất crossfade: chuyển MediaSession & AudioFocus sang incoming trước khi dừng outgoing
+            outgoing.removeListener(activePlayerListener)
+            incoming.addListener(activePlayerListener)
+            incoming.setAudioAttributes(audioAttributes, true)
+            incoming.setHandleAudioBecomingNoisy(true)
+            outgoing.setAudioAttributes(audioAttributes, false)
+            outgoing.setHandleAudioBecomingNoisy(false)
+
+            mediaSession?.setPlayer(createForwardingPlayer(incoming))
+            activePlayer = incoming
+            standbyPlayer = outgoing
+
+            outgoing.stop()
+            outgoing.clearMediaItems()
+            outgoing.volume = 1f
+
+            audioEngineHost.onTrackStarted(prepared.song)
+            if (incoming.audioSessionId > 0) {
+                audioEngineHost.onAudioSessionIdReady(incoming.audioSessionId)
+            }
+            incoming.volume = audioEngineHost.replayGainController.currentVolumeScale()
+            audioEngineHost.crossfadeController.setCrossfading(false)
+
+            val pos = incoming.currentPosition.coerceAtLeast(0L)
+            val dur = incoming.duration.takeIf { it > 0L } ?: prepared.song.duration
+            audioEngineHost.notifyCrossfadeCompleted(prepared.song.id, pos, dur)
+        }
+    }
+
+    private fun cancelCrossfadeSequence() {
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+        standbyPlayer?.let { standby ->
+            if (standby !== activePlayer) {
+                runCatching {
+                    standby.stop()
+                    standby.clearMediaItems()
+                    standby.volume = 1f
+                }
+            }
+        }
+        audioEngineHost.crossfadeController.setCrossfading(false)
+        activePlayer?.volume = audioEngineHost.replayGainController.currentVolumeScale()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -210,7 +549,7 @@ class PlaybackService : MediaSessionService() {
         return result
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -225,12 +564,19 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         markPlaybackStoppedForWidget()
+        crossfadeJob?.cancel()
+        audioEngineHost.detachService()
+        audioEngineHost.equalizerController.release()
+        audioEngineHost.replayGainController.release()
+        mainScope.cancel()
         serviceScope.cancel()
-        mediaSession?.run {
-            player.release()
-            release()
-            mediaSession = null
-        }
+        activePlayer?.removeListener(activePlayerListener)
+        mediaSession?.release()
+        mediaSession = null
+        runCatching { activePlayer?.release() }
+        runCatching { standbyPlayer?.release() }
+        activePlayer = null
+        standbyPlayer = null
         super.onDestroy()
     }
 
@@ -313,6 +659,7 @@ class PlaybackService : MediaSessionService() {
         private const val SESSION_ID = "grandsoniq_media_session"
         private const val FALLBACK_CHANNEL_ID = "grandsoniq_playback_fallback"
         private const val FALLBACK_NOTIFICATION_ID = 2001
+        private const val CROSSFADE_STEP_MS = 50L
         const val EXTRA_OPEN_PLAYER = "extra_open_player"
         const val EXTRA_WIDGET_DESTINATION = "extra_widget_destination"
         const val EXTRA_WIDGET_NOTICE = "extra_widget_notice"
