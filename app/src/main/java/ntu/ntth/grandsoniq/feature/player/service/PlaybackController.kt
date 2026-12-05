@@ -13,7 +13,6 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
-import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
@@ -25,7 +24,18 @@ import kotlin.math.abs
 enum class RepeatMode {
     OFF,
     ALL,
-    ONE
+    ONE;
+
+    val key: String
+        get() = name.lowercase()
+
+    companion object {
+        fun fromKey(raw: String?): RepeatMode = when (raw?.trim()?.lowercase()) {
+            "all" -> ALL
+            "one" -> ONE
+            else -> OFF
+        }
+    }
 }
 
 data class PlaybackUiSnapshot(
@@ -34,6 +44,7 @@ data class PlaybackUiSnapshot(
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
     val isShuffle: Boolean = false,
+    val autoplayEnabled: Boolean = true,
     val progress: Float = 0f,
     val sourceTitle: String = "",
     val isBuffering: Boolean = false,
@@ -41,8 +52,12 @@ data class PlaybackUiSnapshot(
     val durationMs: Long = 0L,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val dataSaverEnabled: Boolean = false,
     val errorMessage: String? = null
-)
+) {
+    val effectiveStreamQuality: AudioQuality
+        get() = AudioQuality.effectiveStreamQuality(audioQuality, dataSaverEnabled)
+}
 
 /**
  * Bộ điều phối phát nhạc toàn ứng dụng: quản lý hàng đợi, trộn bài, lặp lại, tua và đồng bộ Media3.
@@ -77,12 +92,17 @@ class PlaybackController internal constructor(
     private var pendingSeekDeadlineMs: Long = 0L
     private var trackRequestId: Long = 0L
     private var trackLoadJob: Job? = null
+    private var preloadNextJob: Job? = null
+    private var autoplayJob: Job? = null
 
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
     internal var skipPermissionGate: (() -> PermissionCheckResult)? = null
     internal var previewLimitMsProvider: (() -> Long?)? = null
     internal var onPreviewLimitReached: ((Long) -> Unit)? = null
+    internal var onPlaybackModesChanged: ((RepeatMode, Boolean) -> Unit)? = null
+    internal var onAutoplayChanged: ((Boolean) -> Unit)? = null
+    internal var autoplayResolver: (suspend (seedSong: Song, excludeIds: Set<String>) -> List<Song>)? = null
 
     init {
         mediaBridge.setListener(this)
@@ -115,6 +135,7 @@ class PlaybackController internal constructor(
         if (songs.isEmpty()) return
         val playQueue = if (shuffle) songs.shuffled() else songs
         _snapshot.update { it.copy(isShuffle = shuffle) }
+        onPlaybackModesChanged?.invoke(_snapshot.value.repeatMode, shuffle)
         startTrackAt(
             queue = playQueue,
             index = 0,
@@ -140,6 +161,7 @@ class PlaybackController internal constructor(
         }
         val updatedQueue = current.queue + song
         _snapshot.update { it.copy(queue = updatedQueue) }
+        refreshPreparedNextTrack()
     }
 
     fun playNextInQueue(song: Song) {
@@ -152,6 +174,7 @@ class PlaybackController internal constructor(
         val insertIndex = (current.currentIndex + 1).coerceAtMost(updatedQueue.size)
         updatedQueue.add(insertIndex, song)
         _snapshot.update { it.copy(queue = updatedQueue) }
+        refreshPreparedNextTrack()
     }
 
     fun removeFromQueue(index: Int) {
@@ -159,12 +182,16 @@ class PlaybackController internal constructor(
         if (index !in current.queue.indices) return
         val updatedQueue = current.queue.toMutableList().apply { removeAt(index) }
         if (updatedQueue.isEmpty()) {
+            autoplayJob?.cancel()
+            trackLoadJob?.cancel()
             pendingSeekTargetMs = null
             mediaBridge.stop()
             _snapshot.value = PlaybackUiSnapshot(
                 isShuffle = current.isShuffle,
+                autoplayEnabled = current.autoplayEnabled,
                 repeatMode = current.repeatMode,
-                audioQuality = current.audioQuality
+                audioQuality = current.audioQuality,
+                dataSaverEnabled = current.dataSaverEnabled
             )
             return
         }
@@ -178,7 +205,89 @@ class PlaybackController internal constructor(
                 current.currentIndex
             }
             _snapshot.update { it.copy(queue = updatedQueue, currentIndex = adjustedIndex) }
+            refreshPreparedNextTrack()
         }
+    }
+
+    /**
+     * Kéo thả đổi thứ tự bài hát trong hàng đợi và tự cập nhật lại [PlaybackUiSnapshot.currentIndex].
+     */
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val current = _snapshot.value
+        val q = current.queue
+        if (fromIndex !in q.indices || toIndex !in q.indices || fromIndex == toIndex) return
+
+        val updated = q.toMutableList()
+        val moved = updated.removeAt(fromIndex)
+        updated.add(toIndex, moved)
+
+        val nextCurrentIndex = when {
+            current.currentIndex == fromIndex -> toIndex
+            fromIndex < current.currentIndex && toIndex >= current.currentIndex -> current.currentIndex - 1
+            fromIndex > current.currentIndex && toIndex <= current.currentIndex -> current.currentIndex + 1
+            else -> current.currentIndex
+        }
+        _snapshot.update { it.copy(queue = updated, currentIndex = nextCurrentIndex) }
+        refreshPreparedNextTrack()
+    }
+
+    fun restorePlaybackPreferences(
+        repeatModeKey: String,
+        isShuffle: Boolean,
+        autoplayEnabled: Boolean,
+        audioQuality: AudioQuality,
+        dataSaverEnabled: Boolean = false
+    ) {
+        val mode = RepeatMode.fromKey(repeatModeKey)
+        _snapshot.update { current ->
+            current.copy(
+                repeatMode = mode,
+                isShuffle = isShuffle,
+                autoplayEnabled = autoplayEnabled,
+                audioQuality = audioQuality,
+                dataSaverEnabled = dataSaverEnabled
+            )
+        }
+    }
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        if (_snapshot.value.autoplayEnabled == enabled) return
+        _snapshot.update { it.copy(autoplayEnabled = enabled) }
+        onAutoplayChanged?.invoke(enabled)
+    }
+
+    fun syncExternalSessionPlayback(
+        songs: List<Song>,
+        index: Int,
+        sourceTitle: String,
+        startPositionMs: Long = 0L
+    ) {
+        val activeSong = songs.getOrNull(index) ?: return
+        val duration = activeSong.duration.coerceAtLeast(0L)
+        trackLoadJob?.cancel()
+        preloadNextJob?.cancel()
+        autoplayJob?.cancel()
+        val requestId = ++trackRequestId
+        _snapshot.update {
+            it.copy(
+                currentSong = activeSong,
+                queue = songs,
+                currentIndex = index,
+                sourceTitle = sourceTitle,
+                isPlaying = true,
+                isBuffering = false,
+                currentPositionMs = startPositionMs.coerceAtLeast(0L),
+                durationMs = duration,
+                progress = computeProgress(startPositionMs, duration),
+                errorMessage = null
+            )
+        }
+        mediaBridge.ensureConnected()
+        schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
+    }
+
+    fun toggleAutoplay() {
+        setAutoplayEnabled(!_snapshot.value.autoplayEnabled)
     }
 
     fun togglePlayPause() {
@@ -193,7 +302,7 @@ class PlaybackController internal constructor(
             _snapshot.update { it.copy(isPlaying = false, isBuffering = false, errorMessage = gateResult.message) }
             return
         }
-        val url = song.resolveAudioUrl(current.audioQuality)
+        val url = song.resolveAudioUrl(current.effectiveStreamQuality)
         if (url.isBlank()) {
             _snapshot.update {
                 it.copy(
@@ -264,24 +373,47 @@ class PlaybackController internal constructor(
     }
 
     fun toggleShuffle() {
-        _snapshot.update { it.copy(isShuffle = !it.isShuffle) }
+        val nextShuffle = !_snapshot.value.isShuffle
+        _snapshot.update { it.copy(isShuffle = nextShuffle) }
+        onPlaybackModesChanged?.invoke(_snapshot.value.repeatMode, nextShuffle)
+        refreshPreparedNextTrack()
     }
 
     fun cycleRepeatMode() {
-        _snapshot.update { current ->
-            val nextMode = when (current.repeatMode) {
-                RepeatMode.OFF -> RepeatMode.ALL
-                RepeatMode.ALL -> RepeatMode.ONE
-                RepeatMode.ONE -> RepeatMode.OFF
-            }
-            current.copy(repeatMode = nextMode)
+        val nextMode = when (_snapshot.value.repeatMode) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
         }
+        _snapshot.update { it.copy(repeatMode = nextMode) }
+        onPlaybackModesChanged?.invoke(nextMode, _snapshot.value.isShuffle)
+        refreshPreparedNextTrack()
     }
 
     fun setAudioQuality(quality: AudioQuality) {
         val current = _snapshot.value
         if (current.audioQuality == quality) return
+        val prevEffective = current.effectiveStreamQuality
         _snapshot.update { it.copy(audioQuality = quality) }
+        val nextEffective = _snapshot.value.effectiveStreamQuality
+        if (prevEffective != nextEffective) {
+            reloadActiveTrackAtCurrentPosition()
+        }
+    }
+
+    fun setDataSaverEnabled(enabled: Boolean) {
+        val current = _snapshot.value
+        if (current.dataSaverEnabled == enabled) return
+        val prevEffective = current.effectiveStreamQuality
+        _snapshot.update { it.copy(dataSaverEnabled = enabled) }
+        val nextEffective = _snapshot.value.effectiveStreamQuality
+        if (prevEffective != nextEffective) {
+            reloadActiveTrackAtCurrentPosition()
+        }
+    }
+
+    private fun reloadActiveTrackAtCurrentPosition() {
+        val current = _snapshot.value
         val activeSong = current.currentSong ?: return
         val idx = current.currentIndex.takeIf { it in current.queue.indices } ?: 0
         loadResolvedTrack(
@@ -382,6 +514,79 @@ class PlaybackController internal constructor(
         }
     }
 
+    override fun onAutoTransitionToPreparedNext(songId: String, currentPositionMs: Long, durationMs: Long) {
+        val current = _snapshot.value
+        val q = current.queue
+        if (q.isEmpty()) return
+
+        val nextIdx = resolveSequentialNextIndex(current) ?: return
+        val nextSong = q.getOrNull(nextIdx) ?: return
+        if (nextSong.id != songId) return
+
+        pendingSeekTargetMs = null
+        val effectiveDur = if (durationMs > 0L) durationMs else nextSong.duration.coerceAtLeast(0L)
+        val effectivePos = currentPositionMs.coerceAtLeast(0L)
+        _snapshot.update {
+            it.copy(
+                currentSong = nextSong,
+                currentIndex = nextIdx,
+                isPlaying = true,
+                isBuffering = false,
+                currentPositionMs = effectivePos,
+                durationMs = effectiveDur,
+                progress = computeProgress(effectivePos, effectiveDur),
+                errorMessage = null
+            )
+        }
+        refreshPreparedNextTrack()
+    }
+
+    fun refreshPreparedNextTrack() {
+        val current = _snapshot.value
+        if (!current.isPlaying || current.currentSong == null) return
+        schedulePreloadNextTrack(requestId = trackRequestId, snapshot = current)
+    }
+
+    private fun resolveSequentialNextIndex(snapshot: PlaybackUiSnapshot): Int? {
+        if (sleepTimerManager.state.value.stopAfterCurrentSong) return null
+        if (snapshot.isShuffle || snapshot.repeatMode == RepeatMode.ONE) return null
+        val q = snapshot.queue
+        if (q.size <= 1 || snapshot.currentIndex !in q.indices) return null
+        return when {
+            snapshot.currentIndex < q.lastIndex -> snapshot.currentIndex + 1
+            snapshot.repeatMode == RepeatMode.ALL -> 0
+            else -> null
+        }
+    }
+
+    private fun schedulePreloadNextTrack(requestId: Long, snapshot: PlaybackUiSnapshot) {
+        preloadNextJob?.cancel()
+        val nextIdx = resolveSequentialNextIndex(snapshot) ?: run {
+            mediaBridge.clearPreparedNext()
+            return
+        }
+        val nextSong = snapshot.queue.getOrNull(nextIdx) ?: run {
+            mediaBridge.clearPreparedNext()
+            return
+        }
+        if (songPermissionGate?.invoke(nextSong) is PermissionCheckResult.Denied) {
+            mediaBridge.clearPreparedNext()
+            return
+        }
+        val fallbackUrl = nextSong.resolveAudioUrl(snapshot.effectiveStreamQuality)
+        val alreadyLocal = isLocalPlayableUri(fallbackUrl)
+        preloadNextJob = scope.launch {
+            val localPath = if (alreadyLocal) null else runCatching { localAudioPathResolver(nextSong.id) }.getOrNull()
+            if (requestId != trackRequestId) return@launch
+            val resolvedUrl = resolveLocalUri(localPath) ?: fallbackUrl
+            if (resolvedUrl.isNotBlank() && (isLocalPlayableUri(resolvedUrl) || isNetworkOnline())) {
+                mediaBridge.prepareNext(nextSong, resolvedUrl)
+            } else {
+                mediaBridge.clearPreparedNext()
+            }
+        }
+    }
+
     override fun onTrackEnded() {
         pendingSeekTargetMs = null
         val wasStoppedBySleepTimer = sleepTimerManager.state.value.stopAfterCurrentSong
@@ -410,17 +615,63 @@ class PlaybackController internal constructor(
                         current.currentIndex + 1
                     }
                     startTrackAt(q, nextIdx, current.sourceTitle)
+                } else if (current.autoplayEnabled && autoplayResolver != null) {
+                    triggerAutoplayFromQueueEnd(current)
                 } else {
-                    _snapshot.update {
-                        it.copy(
-                            isPlaying = false,
-                            isBuffering = false,
-                            currentPositionMs = 0L,
-                            progress = 0f
-                        )
-                    }
+                    stopAtQueueEnd()
                 }
             }
+        }
+    }
+
+    private fun triggerAutoplayFromQueueEnd(snapshotAtEnd: PlaybackUiSnapshot) {
+        val resolver = autoplayResolver ?: run {
+            stopAtQueueEnd()
+            return
+        }
+        val seedSong = snapshotAtEnd.currentSong ?: snapshotAtEnd.queue.lastOrNull() ?: run {
+            stopAtQueueEnd()
+            return
+        }
+        val requestId = ++trackRequestId
+        val excludeIds = snapshotAtEnd.queue.map { it.id }.toSet()
+        _snapshot.update { it.copy(isBuffering = true) }
+
+        autoplayJob?.cancel()
+        autoplayJob = scope.launch {
+            val rawCandidates = runCatching { resolver(seedSong, excludeIds) }.getOrDefault(emptyList())
+            if (requestId != trackRequestId) return@launch
+
+            val playableCandidates = rawCandidates.filter { candidate ->
+                candidate.id.isNotBlank() &&
+                    candidate.id !in excludeIds &&
+                    candidate.resolveAudioUrl(_snapshot.value.effectiveStreamQuality).isNotBlank() &&
+                    songPermissionGate?.invoke(candidate) !is PermissionCheckResult.Denied
+            }
+            if (playableCandidates.isEmpty()) {
+                stopAtQueueEnd()
+                return@launch
+            }
+
+            val latestQueue = _snapshot.value.queue
+            val appendedQueue = latestQueue + playableCandidates
+            val nextIdx = latestQueue.size
+            startTrackAt(
+                queue = appendedQueue,
+                index = nextIdx,
+                sourceTitle = "Autoplay · Tương tự ${seedSong.title}"
+            )
+        }
+    }
+
+    private fun stopAtQueueEnd() {
+        _snapshot.update {
+            it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                currentPositionMs = 0L,
+                progress = 0f
+            )
         }
     }
 
@@ -441,6 +692,7 @@ class PlaybackController internal constructor(
 
     private fun startTrackAt(queue: List<Song>, index: Int, sourceTitle: String) {
         if (index !in queue.indices) return
+        autoplayJob?.cancel()
         pendingSeekTargetMs = null
         loadResolvedTrack(
             song = queue[index],
@@ -477,7 +729,7 @@ class PlaybackController internal constructor(
         }
         val requestId = ++trackRequestId
         val duration = song.duration.coerceAtLeast(0L)
-        val fallbackUrl = song.resolveAudioUrl(_snapshot.value.audioQuality)
+        val fallbackUrl = song.resolveAudioUrl(_snapshot.value.effectiveStreamQuality)
         val alreadyLocal = isLocalPlayableUri(fallbackUrl)
 
         _snapshot.update {
@@ -496,6 +748,7 @@ class PlaybackController internal constructor(
         }
 
         trackLoadJob?.cancel()
+        preloadNextJob?.cancel()
         trackLoadJob = scope.launch {
             val localPath = if (alreadyLocal) null else runCatching { localAudioPathResolver(song.id) }.getOrNull()
             if (requestId != trackRequestId) return@launch
@@ -529,6 +782,11 @@ class PlaybackController internal constructor(
                 startPositionMs = startPositionMs,
                 playWhenReady = playWhenReady
             )
+            if (playWhenReady) {
+                schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
+            } else {
+                mediaBridge.clearPreparedNext()
+            }
         }
     }
 
