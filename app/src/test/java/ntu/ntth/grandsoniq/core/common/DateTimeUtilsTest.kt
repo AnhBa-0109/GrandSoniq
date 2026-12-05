@@ -32,4 +32,13 @@ class DateTimeUtilsTest {
         assertEquals("1.5 N", DateTimeUtils.formatFollowerCount(1_500L))
         assertEquals("2.3 Tr", DateTimeUtils.formatFollowerCount(2_300_000L))
     }
+
+    @Test
+    fun `formatRelativeTime formats minutes hours and invalid epoch cleanly`() {
+        val now = 1_700_000_000_000L
+        assertEquals("", DateTimeUtils.formatRelativeTime(0L, now))
+        assertEquals("Vừa xong", DateTimeUtils.formatRelativeTime(now - 20_000L, now))
+        assertEquals("5 phút trước", DateTimeUtils.formatRelativeTime(now - 5 * 60_000L, now))
+        assertEquals("3 giờ trước", DateTimeUtils.formatRelativeTime(now - 3 * 3_600_000L, now))
+    }
 }

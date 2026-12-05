@@ -52,4 +52,14 @@ class AudioQualityTest {
         )
         assertEquals(listOf(AudioQuality.NORMAL, AudioQuality.HIGH), song.availableAudioQualities())
     }
+
+    @Test
+    fun `effectiveStreamQuality caps high and lossless to NORMAL when data saver enabled`() {
+        assertEquals(AudioQuality.NORMAL, AudioQuality.effectiveStreamQuality(AudioQuality.NORMAL, dataSaverEnabled = true))
+        assertEquals(AudioQuality.NORMAL, AudioQuality.effectiveStreamQuality(AudioQuality.HIGH, dataSaverEnabled = true))
+        assertEquals(AudioQuality.NORMAL, AudioQuality.effectiveStreamQuality(AudioQuality.LOSSLESS, dataSaverEnabled = true))
+
+        assertEquals(AudioQuality.HIGH, AudioQuality.effectiveStreamQuality(AudioQuality.HIGH, dataSaverEnabled = false))
+        assertEquals(AudioQuality.LOSSLESS, AudioQuality.effectiveStreamQuality(AudioQuality.LOSSLESS, dataSaverEnabled = false))
+    }
 }
