@@ -1,14 +1,16 @@
 package ntu.ntth.grandsoniq.feature.auth.data
 
-import android.content.Context
-import android.content.pm.ApplicationInfo
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.core.auth.AccountAccessSummary
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
@@ -17,16 +19,13 @@ import ntu.ntth.grandsoniq.core.network.toUserSafe
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal data class PremiumAccount(val uid: String, val isPremium: Boolean)
+internal data class PremiumAccount(val uid: String, val isPremium: Boolean, val premiumFlag: Boolean)
 
 @Singleton
 class BillingRepository @Inject constructor(
-    @ApplicationContext context: Context,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore
 ) {
-    val isDemoAvailable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-
     private val _premiumAccount = MutableStateFlow<PremiumAccount?>(null)
     internal val premiumAccount = _premiumAccount.asStateFlow()
 
@@ -64,10 +63,7 @@ class BillingRepository @Inject constructor(
                                 _premiumAccount.value = null
                                 _accessSummary.value = PermissionChecker.summarize(null)
                             } else if (snapshot != null && !snapshot.metadata.hasPendingWrites()) {
-                                val parsedUser = snapshot.toUserSafe()
-                                val summary = PermissionChecker.summarize(parsedUser)
-                                _accessSummary.value = summary
-                                _premiumAccount.value = PremiumAccount(uid, summary.hasEffectivePremium)
+                                updatePremiumAccount(uid, snapshot)
                             }
                         }
                 }
@@ -75,12 +71,26 @@ class BillingRepository @Inject constructor(
         }
     }
 
-    /**
-     * Bảo mật (#6, #10): Client KHÔNG được phép tự ghi `isPremium` / `listeningTier` lên Firestore.
-     * Việc nâng cấp gói bắt buộc phải đi qua Cloud Function xác thực phía máy chủ (`verifyAndActivatePremium`).
-     */
-    internal suspend fun confirmDemoPurchase(uid: String): Boolean {
+    internal suspend fun refreshPremiumFlag(uid: String): Boolean {
         if (uid != auth.currentUser?.uid) return false
-        return false
+        val snapshot = try {
+            withTimeoutOrNull(15_000L) {
+                firestore.collection("users").document(uid).get(Source.SERVER).await()
+            }
+        } catch (_: FirebaseFirestoreException) {
+            null
+        } ?: return false
+        if (uid != auth.currentUser?.uid || snapshot.metadata.hasPendingWrites()) return false
+
+        updatePremiumAccount(uid, snapshot)
+        return snapshot.get("isPremium") == true
+    }
+
+    private fun updatePremiumAccount(uid: String, snapshot: DocumentSnapshot) {
+        val summary = PermissionChecker.summarize(snapshot.toUserSafe())
+        _accessSummary.value = summary
+        _premiumAccount.value = PremiumAccount(
+            uid, summary.hasEffectivePremium, snapshot.get("isPremium") == true
+        )
     }
 }

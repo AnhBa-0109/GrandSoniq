@@ -3,10 +3,14 @@ package ntu.ntth.grandsoniq.feature.auth.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import ntu.ntth.grandsoniq.feature.auth.data.PendingPayment
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentStep
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionPaymentState
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -16,17 +20,24 @@ class SubscriptionScreenTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun demoPaymentCanBeCanceledWithoutSaving() {
-        var confirmations = 0
+    fun leavingCheckoutShowsIndependentActionsAfterLoadingStops() {
+        val order = PendingPayment("order-1", 31_000)
+        var payment by mutableStateOf(SubscriptionPaymentState())
+        var creations = 0
+        var checks = 0
         compose.setContent {
             GrandSoniqTheme(darkTheme = true) {
                 SubscriptionContent(
-                    demoAvailable = true,
                     isPremium = false,
-                    onConfirm = { confirmations++ },
+                    onCreatePayment = {
+                        creations++
+                        payment = payment.copy(step = PaymentStep.CREATING)
+                    },
                     onBack = {},
                     signedIn = true,
-                    onSignIn = {}
+                    onSignIn = {},
+                    state = payment,
+                    onCheckPayment = { checks++ }
                 )
             }
         }
@@ -34,58 +45,59 @@ class SubscriptionScreenTest {
         compose.onNodeWithText("Quyền lợi Premium").assertExists()
         compose.onNodeWithText("Tải nhạc để nghe offline").assertExists()
         compose.onNodeWithText("Tiếp tục thanh toán").performClick()
-        compose.onNodeWithText("Không trừ tiền thật.").assertExists()
-        compose.onNodeWithText("Hủy").performClick()
-        compose.onNodeWithText("Premium đã được kích hoạt").assertDoesNotExist()
-        assertEquals(0, confirmations)
+        compose.onNodeWithText("Đang tạo đơn…").assertIsNotEnabled()
+        compose.runOnIdle {
+            payment = payment.copy(order = order, step = PaymentStep.CHECKING)
+        }
+        compose.onNodeWithText("Đang kiểm tra thanh toán…").assertIsNotEnabled()
+        compose.runOnIdle {
+            payment = payment.copy(step = PaymentStep.UNFINISHED, canRetryOrder = true)
+        }
+        compose.onNodeWithText("31.000 ₫/tháng").assertExists()
+        compose.onNodeWithText("Bạn chưa hoàn tất thanh toán").assertExists()
+        compose.onNodeWithText("Đang kiểm tra thanh toán…").assertDoesNotExist()
+        compose.onNodeWithText("Kiểm tra lại").assertIsEnabled().performClick()
+        assertEquals(1, creations)
+        assertEquals(1, checks)
+        compose.onNodeWithText("Thử lại").assertIsEnabled().performClick()
+        compose.onNodeWithText("Đang tạo đơn…").assertIsNotEnabled()
+        compose.onNodeWithText("Thử lại").assertDoesNotExist()
+        assertEquals(2, creations)
+        assertEquals(1, checks)
     }
 
     @Test
-    fun showsSuccessOnlyAfterConfirmedPremiumAndAllowsRetryOnFailure() {
+    fun showsSuccessOnlyAfterConfirmedPremiumAndCanRetryFailedOrder() {
         var isPremium by mutableStateOf(false)
-        var saving by mutableStateOf(false)
-        var saveFailed by mutableStateOf(false)
-        var confirmations = 0
+        var payment by mutableStateOf(SubscriptionPaymentState(step = PaymentStep.FAILED))
+        var creations = 0
         var backCount = 0
         compose.setContent {
             GrandSoniqTheme(darkTheme = true) {
                 SubscriptionContent(
-                    demoAvailable = true,
                     isPremium = isPremium,
-                    onConfirm = {
-                        confirmations++
-                        saving = true
-                        saveFailed = false
-                    },
+                    onCreatePayment = { creations++ },
                     onBack = { backCount++ },
                     signedIn = true,
                     onSignIn = {},
-                    saving = saving,
-                    saveFailed = saveFailed
+                    state = payment
                 )
             }
         }
 
-        compose.onNodeWithText("Tiếp tục thanh toán").performClick()
-        compose.onNodeWithText("Xác nhận thanh toán thử").performClick()
-        compose.onNodeWithText("Đang kích hoạt…").assertIsNotEnabled()
-        compose.onNodeWithText("Premium đã được kích hoạt").assertDoesNotExist()
-
+        compose.onNodeWithText("Thanh toán không thành công.", substring = true).assertExists()
+        compose.onNodeWithText("Thử lại").performClick()
         compose.runOnIdle {
-            saving = false
-            saveFailed = true
+            payment = SubscriptionPaymentState(
+                order = PendingPayment("order-2", 29_000),
+                step = PaymentStep.SYNCING
+            )
         }
-        compose.onNodeWithText("Chưa thể lưu trạng thái Premium.", substring = true).assertExists()
         compose.onNodeWithText("Premium đã được kích hoạt").assertDoesNotExist()
-        compose.onNodeWithText("Xác nhận thanh toán thử").performClick()
-
-        compose.runOnIdle {
-            saving = false
-            isPremium = true
-        }
+        compose.runOnIdle { isPremium = true }
         compose.onNodeWithText("Premium đã được kích hoạt").assertExists()
         compose.onNodeWithText("Nghe tiếp").performClick()
-        assertEquals(2, confirmations)
+        assertEquals(1, creations)
         assertEquals(1, backCount)
     }
 
@@ -95,9 +107,8 @@ class SubscriptionScreenTest {
         compose.setContent {
             GrandSoniqTheme(darkTheme = true) {
                 SubscriptionContent(
-                    demoAvailable = true,
                     isPremium = false,
-                    onConfirm = { error("Signed-out users cannot confirm an upgrade") },
+                    onCreatePayment = { error("Signed-out users cannot create a payment") },
                     onBack = {},
                     signedIn = false,
                     onSignIn = { signInClicks++ }
@@ -106,7 +117,6 @@ class SubscriptionScreenTest {
         }
 
         compose.onNodeWithText("Đăng nhập để nâng cấp").performClick()
-        compose.onNodeWithText("Xác nhận thanh toán thử").assertDoesNotExist()
         assertEquals(1, signInClicks)
     }
 }

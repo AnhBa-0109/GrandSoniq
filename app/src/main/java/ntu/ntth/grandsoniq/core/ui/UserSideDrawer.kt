@@ -28,10 +28,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -152,7 +154,12 @@ internal fun UserSideDrawerSheet(
             )
 
             DrawerAction(Icons.Outlined.Settings, "Cài đặt", onSettingsClick)
-            DrawerAction(Icons.Outlined.WorkspacePremium, "Nâng cấp gói", onUpgradeClick, GrandSoniqAccent)
+            DrawerAction(
+                Icons.Outlined.WorkspacePremium,
+                stringResource(if (user?.isPremium == true) R.string.premium_already_active else R.string.premium_upgrade),
+                onUpgradeClick,
+                GrandSoniqAccent
+            )
         }
     }
 }

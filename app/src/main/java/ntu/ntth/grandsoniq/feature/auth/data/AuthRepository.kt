@@ -594,7 +594,6 @@ class AuthRepositoryImpl @Inject constructor(
             payload["savedAlbumIds"] = emptyList<String>()
             payload["savedPlaylistIds"] = emptyList<String>()
             payload["listeningTier"] = "free"
-            payload["isPremium"] = false
             payload["adminRoles"] = emptyList<String>()
             payload["managedArtistIds"] = emptyList<String>()
             payload["accountStatus"] = "active"

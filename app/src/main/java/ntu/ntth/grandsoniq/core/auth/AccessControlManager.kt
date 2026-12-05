@@ -236,7 +236,6 @@ class AccessControlManager @Inject constructor(
                 .update(
                     mapOf(
                         "listeningTier" to "premium",
-                        "isPremium" to true,
                         "adminRoles" to listOf("admin")
                     )
                 )
