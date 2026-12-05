@@ -23,11 +23,12 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
+import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Contract dữ liệu cho Luồng 4 (chi tiết bài hát, yêu thích, lịch sử nghe, thêm vào playlist).
+ * Contract dữ liệu cho Luồng 4 (chi tiết bài hát, yêu thích, lịch sử nghe, thêm vào playlist, Autoplay).
  */
 interface PlayerRepository {
     suspend fun getSongById(songId: String): Result<Song>
@@ -37,13 +38,22 @@ interface PlayerRepository {
     suspend fun recordRecentSong(songId: String)
     suspend fun loadEditablePlaylists(): Result<List<Playlist>>
     suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Boolean>
+    suspend fun createPlaylistFromQueue(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        songIds: List<String>,
+        fallbackCoverUrl: String = ""
+    ): Result<Playlist>
+    suspend fun findSimilarSongs(seedSong: Song, excludeIds: Set<String>, limit: Int = 8): List<Song>
 }
 
 @Singleton
 class PlayerRepositoryImpl @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    private val catalogCacheStore: CatalogCacheStore
 ) : PlayerRepository {
 
     private val activeUid: String?
@@ -202,11 +212,170 @@ class PlayerRepositoryImpl @Inject constructor(
             }
         }
 
+    override suspend fun createPlaylistFromQueue(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        songIds: List<String>,
+        fallbackCoverUrl: String
+    ): Result<Playlist> = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+            val uid = activeUid ?: error("Bạn cần đăng nhập để lưu hàng đợi thành playlist")
+            val cleanName = name.trim()
+            require(cleanName.isNotBlank()) { "Vui lòng nhập tên playlist" }
+
+            val remoteSongIds = songIds
+                .filter { it.isNotBlank() && !it.startsWith("local_") }
+                .distinct()
+            if (remoteSongIds.isEmpty()) {
+                error("Hàng đợi hiện chỉ có bài hát trên máy, chưa thể lưu thành playlist trực tuyến")
+            }
+
+            val ownerName = user?.displayName?.takeIf { it.isNotBlank() }
+                ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
+                ?: "Bạn"
+            val docRef = firestore.collection(COLLECTION_PLAYLISTS).document()
+            val now = Timestamp.now()
+
+            val payload = hashMapOf(
+                "id" to docRef.id,
+                "name" to cleanName,
+                "description" to description.trim(),
+                "ownerId" to uid,
+                "ownerName" to ownerName,
+                "coverUrl" to fallbackCoverUrl.trim(),
+                "category" to "user",
+                "songIds" to remoteSongIds,
+                "isPublic" to isPublic,
+                "isCollaborative" to false,
+                "collaboratorIds" to emptyList<String>(),
+                "memberRoles" to emptyMap<String, String>(),
+                "version" to 1L,
+                "updatedAt" to now,
+                "lastEditedBy" to uid,
+                "createdAt" to now
+            )
+            docRef.set(payload).await()
+
+            remoteSongIds.take(MAX_PLAYLIST_SONG_BACKLINKS).forEach { songId ->
+                runCatching {
+                    val songRef = firestore.collection(COLLECTION_SONGS).document(songId)
+                    if (songRef.get().await().exists()) {
+                        songRef.update("playlistIds", FieldValue.arrayUnion(docRef.id)).await()
+                    }
+                }
+            }
+
+            Playlist(
+                id = docRef.id,
+                name = cleanName,
+                description = description.trim(),
+                ownerId = uid,
+                ownerName = ownerName,
+                coverUrl = fallbackCoverUrl.trim(),
+                category = "user",
+                songIds = remoteSongIds,
+                isPublic = isPublic,
+                isCollaborative = false,
+                collaboratorIds = emptyList(),
+                memberRoles = emptyMap(),
+                version = 1L,
+                updatedAt = now.toDate().time,
+                lastEditedBy = uid,
+                createdAt = now.toDate().time
+            )
+        }
+    }
+
+    override suspend fun findSimilarSongs(
+        seedSong: Song,
+        excludeIds: Set<String>,
+        limit: Int
+    ): List<Song> = withContext(Dispatchers.IO) {
+        val remotePool = runCatching {
+            firestore.collection(COLLECTION_SONGS)
+                .limit(AUTOPLAY_CANDIDATE_POOL_LIMIT)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+        }.getOrDefault(emptyList())
+
+        val cachedPool = runCatching {
+            catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS)
+        }.getOrDefault(emptyList())
+
+        val mergedPool = (remotePool + cachedPool)
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+
+        scoreSimilarSongs(
+            seedSong = seedSong,
+            pool = mergedPool,
+            excludeIds = excludeIds,
+            limit = limit
+        )
+    }
+
     companion object {
         private const val COLLECTION_SONGS = "songs"
         private const val COLLECTION_USERS = "users"
         private const val COLLECTION_PLAYLISTS = "playlists"
         private const val DEMO_UID = "user_demo_01"
         private const val MAX_RECENT_SONGS = 20
+        private const val AUTOPLAY_CANDIDATE_POOL_LIMIT = 80L
+        private const val MAX_PLAYLIST_SONG_BACKLINKS = 25
+
+        /**
+         * Xếp hạng bài hát tương tự phục vụ Autoplay (ưu tiên cùng thể loại, nghệ sĩ và tâm trạng).
+         */
+        internal fun scoreSimilarSongs(
+            seedSong: Song,
+            pool: List<Song>,
+            excludeIds: Set<String>,
+            limit: Int = 8
+        ): List<Song> {
+            val seedGenres = setOf(seedSong.genre.trim().lowercase(), seedSong.genreID.trim().lowercase())
+                .filter { it.isNotBlank() }
+                .toSet()
+            val seedMood = seedSong.mood.trim().lowercase()
+            val seedArtists = seedSong.resolvedArtistIds().toSet()
+
+            return pool
+                .asSequence()
+                .filter { candidate ->
+                    candidate.id.isNotBlank() &&
+                        candidate.id != seedSong.id &&
+                        candidate.id !in excludeIds
+                }
+                .map { candidate ->
+                    var score = 0
+                    val candidateGenres = setOf(
+                        candidate.genre.trim().lowercase(),
+                        candidate.genreID.trim().lowercase()
+                    ).filter { it.isNotBlank() }
+                    if (seedGenres.isNotEmpty() && candidateGenres.any { it in seedGenres }) {
+                        score += 5
+                    }
+                    if (seedArtists.isNotEmpty() && candidate.resolvedArtistIds().any { it in seedArtists }) {
+                        score += 4
+                    }
+                    if (seedMood.isNotBlank() && candidate.mood.trim().lowercase() == seedMood) {
+                        score += 3
+                    }
+                    if (candidate.playCount > 0L) {
+                        score += 1
+                    }
+                    candidate to score
+                }
+                .sortedWith(
+                    compareByDescending<Pair<Song, Int>> { it.second }
+                        .thenByDescending { it.first.playCount }
+                )
+                .map { it.first }
+                .take(limit.coerceAtLeast(1))
+                .toList()
+        }
     }
 }

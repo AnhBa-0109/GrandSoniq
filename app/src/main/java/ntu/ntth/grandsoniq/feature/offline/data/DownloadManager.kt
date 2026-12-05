@@ -61,7 +61,9 @@ class DownloadManager @Inject constructor(
             )
         }
 
-        val quality = AudioQuality.fromKey(userPreferences.audioQualityKey.first())
+        val preferredDownloadQuality = AudioQuality.fromKey(userPreferences.downloadAudioQualityKey.first())
+        val qualityPermission = accessControlManager.checkAudioQuality(preferredDownloadQuality, emitDenialEvent = false)
+        val quality = if (qualityPermission.isAllowed) preferredDownloadQuality else AudioQuality.NORMAL
         val audioUrl = song.resolveAudioUrl(quality)
         if (audioUrl.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Bài hát chưa có link audio"))

@@ -7,12 +7,20 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
  */
 data class SettingsUiState(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val downloadAudioQuality: AudioQuality = AudioQuality.HIGH,
+    val dataSaverEnabled: Boolean = false,
+    val wifiOnlyDownload: Boolean = true,
+    val autoplayEnabled: Boolean = true,
+    val gaplessEnabled: Boolean = true,
+    val replayGainEnabled: Boolean = true,
+    val equalizerEnabled: Boolean = false,
     val eqPreset: String = "Flat",
     val crossfadeSeconds: Int = 0,
     val isSignedIn: Boolean = false,
     val userName: String = "",
     val userEmail: String = "",
     val showQualityDialog: Boolean = false,
+    val showDownloadQualityDialog: Boolean = false,
     val showEqPresetDialog: Boolean = false
 )
 

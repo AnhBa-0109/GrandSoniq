@@ -50,7 +50,8 @@ fun SleepTimerSheet(
     currentSong: Song?,
     onSelectPreset: (SleepTimerPreset) -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    dataSaverEnabled: Boolean = false
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -68,7 +69,8 @@ fun SleepTimerSheet(
             onSelectQuality = { quality ->
                 onSelectQuality(quality)
                 onDismiss()
-            }
+            },
+            dataSaverEnabled = dataSaverEnabled
         )
     }
 }
@@ -80,7 +82,8 @@ internal fun SleepTimerSheetContent(
     currentSong: Song?,
     onSelectPreset: (SleepTimerPreset) -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dataSaverEnabled: Boolean = false
 ) {
     val availableQualities = currentSong?.availableAudioQualities()?.toSet()
         ?: AudioQuality.entries.toSet()
@@ -182,6 +185,23 @@ internal fun SleepTimerSheetContent(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (dataSaverEnabled) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = GrandSoniqAccent.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Đang bật Tiết kiệm dữ liệu — phát trực tuyến tạm giới hạn tối đa ${AudioQuality.effectiveStreamQuality(currentQuality, true).description}.",
+                    color = GrandSoniqAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         AudioQuality.entries.forEach { quality ->
             val isSelected = currentQuality == quality
