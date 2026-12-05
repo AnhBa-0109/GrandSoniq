@@ -598,21 +598,26 @@ async function run() {
             : "";
       } else {
         const explicitUrlByTier = {};
+        const explicitMetaByTier = {};
         for (const tier of targetTiers) {
           const explicitFile = track.files[tier];
           if (explicitFile) {
-            explicitUrlByTier[tier] = await uploadFileToCloudinary(explicitFile, {
+            const uploadedRes = await uploadFileToCloudinaryFull(explicitFile, {
               resource_type: "video",
               folder: "grandsoniq/songs",
               public_id: `${songId}_${tier}`,
               overwrite: true
             });
+            explicitUrlByTier[tier] = uploadedRes.secure_url;
+            explicitMetaByTier[tier] = uploadedRes;
             console.log(`  ↑ Upload file gốc [${tier}]: ${path.basename(explicitFile)}`);
           }
         }
 
         const missingTiers = targetTiers.filter((t) => !explicitUrlByTier[t]);
         if (missingTiers.length > 0) {
+          const alreadyUploadedMaster =
+            explicitMetaByTier.lossless || explicitMetaByTier.high || explicitMetaByTier.normal || null;
           const sourceForMissing =
             track.files.lossless || track.files.high || track.files.untyped || track.files.normal;
 
@@ -636,26 +641,37 @@ async function run() {
             }
           } else {
             const eagerSpecs = missingTiers.map((tier) => QUALITY_PROFILES[tier].cloudinaryTransform);
-            let masterRes = null;
+            let masterRes = alreadyUploadedMaster;
             try {
-              masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
-                resource_type: "video",
-                folder: "grandsoniq/songs",
-                public_id: songId,
-                overwrite: true,
-                eager: eagerSpecs,
-                eager_async: false
-              });
+              if (alreadyUploadedMaster?.public_id) {
+                masterRes = await cloudinary.uploader.explicit(alreadyUploadedMaster.public_id, {
+                  type: "upload",
+                  resource_type: "video",
+                  eager: eagerSpecs,
+                  eager_async: false
+                });
+              } else {
+                masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
+                  resource_type: "video",
+                  folder: "grandsoniq/songs",
+                  public_id: songId,
+                  overwrite: true,
+                  eager: eagerSpecs,
+                  eager_async: false
+                });
+              }
             } catch (eagerErr) {
               console.warn(
-                `  ⚠ Cloudinary eager không khả dụng (${eagerErr.message || eagerErr}); upload file gốc & tạo URL dẫn xuất.`
+                `  ⚠ Cloudinary eager không khả dụng (${eagerErr.message || eagerErr}); dùng URL gốc & biến đổi dẫn xuất.`
               );
-              masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
-                resource_type: "video",
-                folder: "grandsoniq/songs",
-                public_id: songId,
-                overwrite: true
-              });
+              if (!masterRes) {
+                masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
+                  resource_type: "video",
+                  folder: "grandsoniq/songs",
+                  public_id: songId,
+                  overwrite: true
+                });
+              }
             }
 
             const eagerOutputs = Array.isArray(masterRes?.eager) ? masterRes.eager : [];
@@ -664,7 +680,7 @@ async function run() {
               const eagerUrl = eagerOutputs[idx]?.secure_url;
               if (eagerUrl) {
                 explicitUrlByTier[tier] = eagerUrl;
-              } else {
+              } else if (masterRes?.public_id) {
                 explicitUrlByTier[tier] = cloudinary.url(masterRes.public_id, {
                   resource_type: "video",
                   version: masterRes.version,
