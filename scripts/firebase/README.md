@@ -2,7 +2,7 @@
 
 Thư mục này chứa bộ script Node.js giúp nhóm đưa nhạc lên **Cloudinary + Firebase Firestore** và quản lý quan hệ nhiều-nhiều (`songs <-> artists`, `songs <-> playlists`) đồng bộ với app Android:
 
-1. **`auto-upload.js`:** Thả file `.mp3` (+ ảnh `.jpg`/`.png`/`.webp`, lời `.lrc`, danh sách `_playlists/*.txt` nếu có) vào `inbox/` rồi chạy `node auto-upload.js` -> tự đọc ID3 tag & `duration`, tự tách nhiều nghệ sĩ (`artistIds`, `artistNames`), tìm bù ảnh/lời karaoke, upload lên Cloudinary, đẩy thẳng lên Firestore (đồng bộ 2 chiều `playlists.songIds <-> songs.playlistIds`) và ghi bản sao lưu cục bộ vào `data.json` & `lyrics/`.
+1. **`auto-upload.js`:** Thả file audio (`.mp3`, `.flac`, `.wav`, `.m4a`, `.ogg`, hỗ trợ **đủ 3 chất lượng `normal`/`high`/`lossless`** tự động hoặc gán hậu tố) (+ ảnh `.jpg`/`.png`/`.webp`, lời `.lrc`, danh sách `_playlists/*.txt` nếu có) vào `inbox/` rồi chạy `node auto-upload.js` -> tự đọc ID3 tag, `duration` & `replayGainDb`, tự tách nhiều nghệ sĩ (`artistIds`, `artistNames`), tìm bù ảnh/lời karaoke, upload đủ 3 mức chất lượng lên Cloudinary, đẩy thẳng lên Firestore (`audioUrl` + `audioUrls.{normal,high,lossless}`, đồng bộ 2 chiều `playlists.songIds <-> songs.playlistIds`) và ghi bản sao lưu cục bộ vào `data.json` & `lyrics/`.
 2. **`seed.js`:** Nạp toàn bộ dữ liệu trong `data.json` + lời `.lrc` trong `lyrics/` lên Firestore (không cần Cloudinary key), tự chuẩn hóa schema `artistIds`/`artistNames` và đồng bộ 2 chiều `playlistIds <-> songIds`.
 3. **`link_song_relations.js`:** Gắn nhanh nhiều nghệ sĩ hoặc nhiều playlist cho một bài hát đã có sẵn trên Firestore (`set-artists`, `add-artists`, `add-playlists`).
 4. **`migrate_many_to_many.js`:** Chuẩn hóa dữ liệu Firestore cũ (`artistId` -> `artistIds`/`artistNames` và đồng bộ 2 chiều `songs.playlistIds <-> playlists.songIds`).
@@ -60,6 +60,13 @@ scripts/firebase/inbox/
   - Thêm ngược `plId` vào `songs/{songId}.playlistIds`
 - Khi không kèm ảnh bìa hay file `.mp3`, bước tạo/cập nhật playlist bằng `.txt` **không cần Cloudinary `.env`**.
 
+**Quy tắc upload đủ 3 chất lượng (`normal` 128k / `high` 320k / `lossless` FLAC):**
+- **Cách đơn giản (thả 1 file duy nhất):** Chỉ cần thả `Nàng Thơ - Hoàng Dũng.mp3` (hoặc `.flac`). Script tự động tạo/chuyển đổi đủ 3 mức `audioUrls.normal` (`128 kbps MP3`), `audioUrls.high` (`320 kbps MP3`) và `audioUrls.lossless` (`FLAC`) rồi lưu hết lên Cloudinary + Firestore (ưu tiên dùng `ffmpeg` nếu máy có sẵn, nếu không có `ffmpeg` sẽ tự dùng Cloudinary `eager` transformations).
+- **Cách chuẩn từng file (khuyên dùng nếu đã có sẵn các bản gốc):** Đặt chung thư mục với hậu tố chất lượng ở cuối tên file, script tự gộp thành **1 bài hát** (chỉ cần 1 ảnh `.jpg` và 1 file `.lrc` chung tên gốc không kèm hậu tố):
+  - `normal` (`128k`): `[128]`, `[128k]`, `[normal]`, `(128k)`, `_128`, `- normal` (VD `Sau Cơn Mưa - An Nhiên [128].mp3`)
+  - `high` (`320k`): `[320]`, `[320k]`, `[high]`, `(320k)`, `_320`, `- high` (VD `Sau Cơn Mưa - An Nhiên [320].mp3`)
+  - `lossless`: `[lossless]`, `[flac]`, `(lossless)`, `_lossless` **hoặc đuôi `.flac` / `.wav`** (VD `Sau Cơn Mưa - An Nhiên.flac`)
+
 **Thứ tự tự động xử lý bài hát:**
 - **Thời lượng (`duration`) & Tag:** Tự đọc từ `.mp3` qua `music-metadata`, tự làm sạch tiêu đề bị lặp tên nghệ sĩ / thiếu dấu nếu tên file đầy đủ hơn, và tách nhiều nghệ sĩ từ tên file nếu tag `.mp3` ghi thiếu.
 - **Album (`albumId`):** Mặc định khi bạn thả bài vào `inbox/<Thể loại>/` (dù để upload lẻ không thuộc album/playlist nào hay đi cùng `_playlists/`), script **không tự tạo album giả** (`albumId = ""`) và tự loại bỏ tag rác như `NhacCuaTui.com`. Album chỉ được tạo/gắn khi bạn đặt bài vào `inbox/_albums/<Tên Album>/`, có ảnh `Album - <Tên Album> - <Nghệ Sĩ>.*`, hoặc chạy kèm cờ `--with-albums`.
@@ -81,6 +88,11 @@ npm run upload                # Hoặc: node auto-upload.js (Cloudinary + Firest
 - `--no-album`: Bỏ qua mọi gắn kết album (`albumId = ""`).
 - `--keep`: Giữ nguyên file trong `inbox/` thay vì chuyển sang `uploaded/`.
 - `--no-sync-data`: Chỉ đẩy trực tiếp lên Cloudinary & Firestore, **không ghi** lại vào `data.json` và `lyrics/` (dùng khi không cần giữ bản sao lưu JSON cục bộ).
+- `--single-url`: Chỉ upload 1 bản duy nhất và gán chung URL cho `normal` & `high` (tiết kiệm credit/dung lượng Cloudinary khi test nhanh).
+- `--no-lossless`: Chỉ upload/tạo 2 mức `normal` (`128k`) và `high` (`320k`), bỏ qua tạo bản `lossless` (`FLAC`).
+- `--no-ffmpeg` / `--cloudinary-eager`: Bỏ qua `ffmpeg` local (dù máy có cài) và dùng Cloudinary `eager` transformations trực tiếp.
+
+*(Biến môi trường tùy chọn `FFMPEG_PATH` trong `.env` nếu `ffmpeg` không nằm trong `PATH` hệ thống.)*
 
 ---
 

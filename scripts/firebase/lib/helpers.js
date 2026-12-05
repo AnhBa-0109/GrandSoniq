@@ -197,6 +197,92 @@ function syncPlaylistLinksInCatalog(songs, playlists) {
   };
 }
 
+const QUALITY_SUFFIX_PATTERNS = [
+  { tier: "normal", re: /(?:\s*[-_.]?\s*(?:\[(?:128k?(?:bps)?|normal)\]|\((?:128k?(?:bps)?|normal)\))|\s+-\s*(?:128k?|normal)|_(?:128k?|normal)|\.(?:128k?|normal))$/i },
+  { tier: "high", re: /(?:\s*[-_.]?\s*(?:\[(?:320k?(?:bps)?|high)\]|\((?:320k?(?:bps)?|high)\))|\s+-\s*(?:320k?|high)|_(?:320k?|high)|\.(?:320k?|high))$/i },
+  { tier: "lossless", re: /(?:\s*[-_.]?\s*(?:\[(?:lossless|flac|hires)\]|\((?:lossless|flac|hires)\))|\s+-\s*(?:lossless|flac)|_(?:lossless|flac)|\.(?:lossless|flac))$/i }
+];
+
+function parseAudioQualityFromFilename(basename, ext = "") {
+  const raw = String(basename || "").trim();
+  const normalizedExt = String(ext || "").toLowerCase();
+
+  for (const rule of QUALITY_SUFFIX_PATTERNS) {
+    if (rule.re.test(raw)) {
+      const cleanBasename = raw.replace(rule.re, "").trim();
+      if (cleanBasename) {
+        return {
+          cleanBasename,
+          explicitTier: rule.tier
+        };
+      }
+    }
+  }
+
+  if (normalizedExt === ".flac" || normalizedExt === ".wav") {
+    return {
+      cleanBasename: raw,
+      explicitTier: "lossless"
+    };
+  }
+
+  return {
+    cleanBasename: raw,
+    explicitTier: null
+  };
+}
+
+function groupAudioFilesByTrack(audioFiles) {
+  const groups = new Map();
+
+  for (const filePath of Array.isArray(audioFiles) ? audioFiles : []) {
+    const ext = path.extname(filePath).toLowerCase();
+    const rawBase = path.basename(filePath, ext);
+    const dirName = path.dirname(filePath);
+    const { cleanBasename, explicitTier } = parseAudioQualityFromFilename(rawBase, ext);
+    const groupKey = `${dirName.toLowerCase()}::${slugify(cleanBasename) || cleanBasename.toLowerCase()}`;
+
+    if (!groups.has(groupKey)) {
+      groups.set(groupKey, {
+        dirName,
+        cleanBasename,
+        files: {
+          normal: null,
+          high: null,
+          lossless: null,
+          untyped: null
+        },
+        allPaths: []
+      });
+    }
+
+    const entry = groups.get(groupKey);
+    entry.allPaths.push(filePath);
+
+    if (explicitTier === "normal") {
+      entry.files.normal = entry.files.normal || filePath;
+    } else if (explicitTier === "high") {
+      entry.files.high = entry.files.high || filePath;
+    } else if (explicitTier === "lossless") {
+      entry.files.lossless = entry.files.lossless || filePath;
+    } else if (!entry.files.untyped) {
+      entry.files.untyped = filePath;
+    } else if (!entry.files.high) {
+      entry.files.high = filePath;
+    }
+  }
+
+  return Array.from(groups.values()).map((entry) => ({
+    ...entry,
+    primaryPath:
+      entry.files.high ||
+      entry.files.untyped ||
+      entry.files.lossless ||
+      entry.files.normal ||
+      entry.allPaths[0]
+  }));
+}
+
 function parseSongFilename(basename) {
   const clean = String(basename || "").trim();
   const parts = clean
@@ -654,9 +740,15 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
   const artistMeta = resolveSongArtists(raw);
   const id = raw.id || `song_${slugify(title)}_${slugify(artistMeta.artistName)}`;
   const genreInfo = normalizeGenre(raw.genre || raw.genreId || "V-Pop");
-  const audioUrl = String(raw.audioUrl || "").trim();
   const rawAudioUrls = raw.audioUrls || {};
+  const audioUrl = String(
+    raw.audioUrl || rawAudioUrls.high || rawAudioUrls.normal || rawAudioUrls.lossless || ""
+  ).trim();
   const lyrics = resolveLyricsContent({ ...raw, id }, baseDir);
+  const replayGainDb =
+    typeof raw.replayGainDb === "number" && Number.isFinite(raw.replayGainDb)
+      ? Number(raw.replayGainDb.toFixed(2))
+      : null;
 
   return {
     id,
@@ -674,9 +766,9 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
       mood: raw.mood || "Chill",
       audioUrl,
       audioUrls: {
-        normal: String(rawAudioUrls.normal || audioUrl),
-        high: String(rawAudioUrls.high || audioUrl),
-        lossless: String(rawAudioUrls.lossless || "")
+        normal: String(rawAudioUrls.normal || audioUrl).trim(),
+        high: String(rawAudioUrls.high || audioUrl).trim(),
+        lossless: String(rawAudioUrls.lossless || "").trim()
       },
       coverUrl: raw.coverUrl || "",
       mvUrl: raw.mvUrl || "",
@@ -684,6 +776,7 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
       duration: typeof raw.duration === "number" ? Math.round(raw.duration) : 0,
       playCount: typeof raw.playCount === "number" ? raw.playCount : 0,
       lyrics,
+      ...(replayGainDb !== null ? { replayGainDb } : {}),
       isPremium: Boolean(raw.isPremium),
       createdAt: toTimestamp(raw.createdAt, fallbackMs)
     }
@@ -798,6 +891,8 @@ module.exports = {
   isJunkAlbumTitle,
   syncPlaylistLinksInCatalog,
   normalizeGenre,
+  parseAudioQualityFromFilename,
+  groupAudioFilesByTrack,
   parseSongFilename,
   parseSidecarAssetName,
   parsePlaylistListContent,

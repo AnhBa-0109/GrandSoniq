@@ -1,5 +1,7 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 const dotenv = require("dotenv");
 const { v2: cloudinary } = require("cloudinary");
 const {
@@ -11,6 +13,7 @@ const {
   cleanUploadedTitle,
   isJunkAlbumTitle,
   normalizeGenre,
+  groupAudioFilesByTrack,
   parseSongFilename,
   parseSidecarAssetName,
   parsePlaylistListContent,
@@ -112,8 +115,78 @@ function findMatchingDefaultCover(genreId) {
   return fallback ? path.join(DEFAULT_COVERS_DIR, fallback) : null;
 }
 
+const QUALITY_PROFILES = {
+  normal: {
+    tier: "normal",
+    ext: ".mp3",
+    format: "mp3",
+    ffmpegArgs: ["-vn", "-c:a", "libmp3lame", "-b:a", "128k"],
+    cloudinaryTransform: { audio_codec: "mp3", bit_rate: "128k", format: "mp3" }
+  },
+  high: {
+    tier: "high",
+    ext: ".mp3",
+    format: "mp3",
+    ffmpegArgs: ["-vn", "-c:a", "libmp3lame", "-b:a", "320k"],
+    cloudinaryTransform: { audio_codec: "mp3", bit_rate: "320k", format: "mp3" }
+  },
+  lossless: {
+    tier: "lossless",
+    ext: ".flac",
+    format: "flac",
+    ffmpegArgs: ["-vn", "-c:a", "flac"],
+    cloudinaryTransform: { audio_codec: "flac", format: "flac" }
+  }
+};
+
+function detectFfmpegBinary() {
+  const candidates = uniqueStrings([process.env.FFMPEG_PATH, "ffmpeg"]);
+  for (const bin of candidates) {
+    try {
+      execFileSync(bin, ["-version"], { stdio: "ignore" });
+      return bin;
+    } catch {
+      // Thử ứng viên tiếp theo
+    }
+  }
+  return null;
+}
+
+function transcodeAudioWithFfmpeg(ffmpegBin, inputPath, outputPath, tier) {
+  const profile = QUALITY_PROFILES[tier];
+  if (!profile) throw new Error(`Chất lượng không hợp lệ: ${tier}`);
+  execFileSync(
+    ffmpegBin,
+    ["-y", "-i", inputPath, ...profile.ffmpegArgs, outputPath],
+    { stdio: "ignore" }
+  );
+}
+
+function extractReplayGainDb(common = {}, nativeTags = {}) {
+  const dB = common?.replaygain_track_gain?.dB;
+  if (typeof dB === "number" && Number.isFinite(dB)) return Number(dB.toFixed(2));
+
+  for (const tagList of Object.values(nativeTags || {})) {
+    if (!Array.isArray(tagList)) continue;
+    for (const tag of tagList) {
+      if (String(tag?.id || "").toUpperCase().includes("REPLAYGAIN_TRACK_GAIN")) {
+        const match = String(tag?.value || "").match(/([+-]?\d+(?:[.,]\d+)?)/);
+        if (match) {
+          const parsed = Number(match[1].replace(",", "."));
+          if (Number.isFinite(parsed)) return Number(parsed.toFixed(2));
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 function uploadFileToCloudinary(filePath, options) {
   return cloudinary.uploader.upload(filePath, options).then((res) => res.secure_url);
+}
+
+function uploadFileToCloudinaryFull(filePath, options) {
+  return cloudinary.uploader.upload(filePath, options);
 }
 
 function uploadBufferToCloudinary(buffer, options) {
@@ -282,7 +355,12 @@ async function run() {
   const skipDataJsonSync = args.includes("--no-sync-data");
   const withAlbumsFlag = args.includes("--with-albums") || args.includes("--albums");
   const noAlbumFlag = args.includes("--no-album");
+  const singleUrlMode = args.includes("--single-url");
+  const noLosslessMode = args.includes("--no-lossless");
+  const noFfmpegMode = args.includes("--no-ffmpeg") || args.includes("--cloudinary-eager");
   const keyArg = args.find((arg) => !arg.startsWith("--"));
+  const targetTiers = noLosslessMode ? ["normal", "high"] : ["normal", "high", "lossless"];
+  const ffmpegBin = !singleUrlMode && !noFfmpegMode ? detectFfmpegBinary() : null;
 
   ensureWorkspaceDirs();
   const allFiles = walkFiles(INBOX_DIR);
@@ -403,16 +481,28 @@ async function run() {
     }
   }
 
-  for (const audioPath of audioFiles) {
+  const trackGroups = groupAudioFilesByTrack(audioFiles);
+  console.log(
+    `Phát hiện ${audioFiles.length} file audio -> gom thành ${trackGroups.length} bài hát ` +
+      `(chế độ chất lượng: ${singleUrlMode ? "1 URL (--single-url)" : targetTiers.join(" / ")}, ` +
+      `transcode: ${ffmpegBin ? "ffmpeg local" : "Cloudinary eager"}).`
+  );
+
+  for (const track of trackGroups) {
+    const audioPath = track.primaryPath;
     const ext = path.extname(audioPath).toLowerCase();
-    const baseName = path.basename(audioPath, ext);
-    const keyBase = path.join(path.dirname(audioPath), baseName).toLowerCase();
+    const baseName = track.cleanBasename;
+    const keyClean = path.join(track.dirName, baseName).toLowerCase();
+    const keyRawPrimary = path
+      .join(path.dirname(audioPath), path.basename(audioPath, ext))
+      .toLowerCase();
     const folderGenre = detectGenreFolder(audioPath);
     const folderAlbum = detectAlbumFolder(audioPath);
     const nameMeta = parseSongFilename(baseName);
 
     const parsed = await parseFile(audioPath, { duration: true });
     const common = parsed.common || {};
+    const replayGainDb = extractReplayGainDb(common, parsed.native);
     const songArtistMeta = resolveUploadedArtists(common, baseName, nameMeta);
     const { artistIds, artistNames, artistName, primaryArtistId } = songArtistMeta;
     const title = cleanUploadedTitle(common.title, nameMeta.title, artistNames);
@@ -429,7 +519,7 @@ async function run() {
     const songId = `song_${songSlug}`;
 
     let lyricsText = "";
-    const matchedLyricPath = pairedLyrics.get(keyBase);
+    const matchedLyricPath = pairedLyrics.get(keyClean) || pairedLyrics.get(keyRawPrimary);
     if (matchedLyricPath) {
       lyricsText = fs.readFileSync(matchedLyricPath, "utf8").replace(/\r\n/g, "\n").trim();
       processedFilesToMove.push(matchedLyricPath);
@@ -438,7 +528,7 @@ async function run() {
     }
 
     let itunesMeta = null;
-    const matchedImagePath = pairedImages.get(keyBase);
+    const matchedImagePath = pairedImages.get(keyClean) || pairedImages.get(keyRawPrimary);
     if (!matchedImagePath && !embeddedPicture) {
       itunesMeta = await fetchItunesMetadata(title, artistNames);
       if (durationMs <= 0 && itunesMeta?.durationMs > 0) durationMs = itunesMeta.durationMs;
@@ -465,9 +555,19 @@ async function run() {
     const albumTitle = shouldAttachAlbum ? candidateAlbumTitle : "";
     const albumId = albumTitle ? `alb_${slugify(albumTitle)}_${primaryArtistSlug}` : "";
 
-    console.log(`\n▶ Đang xử lý: "${title}" - ${artistName} (${durationMs} ms, thể loại: ${genreInfo.name})`);
+    console.log(
+      `\n▶ Đang xử lý: "${title}" - ${artistName} (${durationMs} ms, thể loại: ${genreInfo.name}` +
+        `${replayGainDb !== undefined ? `, ReplayGain: ${replayGainDb} dB` : ""})`
+    );
 
-    let audioUrl = `[DRY-RUN] grandsoniq/songs/${songId}${ext}`;
+    const audioUrls = {
+      normal: singleUrlMode ? `[DRY-RUN] grandsoniq/songs/${songId}${ext}` : `[DRY-RUN] grandsoniq/songs/${songId}_normal.mp3`,
+      high: singleUrlMode ? `[DRY-RUN] grandsoniq/songs/${songId}${ext}` : `[DRY-RUN] grandsoniq/songs/${songId}_high.mp3`,
+      lossless: noLosslessMode || (singleUrlMode && !track.files.lossless)
+        ? ""
+        : `[DRY-RUN] grandsoniq/songs/${songId}_lossless.flac`
+    };
+    let audioUrl = audioUrls.high || audioUrls.normal || audioUrls.lossless;
     let coverUrl = `[DRY-RUN] grandsoniq/covers/cover_${songId}`;
 
     if (matchedImagePath) {
@@ -475,12 +575,117 @@ async function run() {
     }
 
     if (!isDryRun && hasCloudinary) {
-      audioUrl = await uploadFileToCloudinary(audioPath, {
-        resource_type: "video",
-        folder: "grandsoniq/songs",
-        public_id: songId,
-        overwrite: true
-      });
+      if (singleUrlMode) {
+        const uploadedUrl = await uploadFileToCloudinary(audioPath, {
+          resource_type: "video",
+          folder: "grandsoniq/songs",
+          public_id: songId,
+          overwrite: true
+        });
+        audioUrl = uploadedUrl;
+        audioUrls.normal = uploadedUrl;
+        audioUrls.high = uploadedUrl;
+        audioUrls.lossless =
+          track.files.lossless && !noLosslessMode
+            ? track.files.lossless === audioPath
+              ? uploadedUrl
+              : await uploadFileToCloudinary(track.files.lossless, {
+                  resource_type: "video",
+                  folder: "grandsoniq/songs",
+                  public_id: `${songId}_lossless`,
+                  overwrite: true
+                })
+            : "";
+      } else {
+        const explicitUrlByTier = {};
+        for (const tier of targetTiers) {
+          const explicitFile = track.files[tier];
+          if (explicitFile) {
+            explicitUrlByTier[tier] = await uploadFileToCloudinary(explicitFile, {
+              resource_type: "video",
+              folder: "grandsoniq/songs",
+              public_id: `${songId}_${tier}`,
+              overwrite: true
+            });
+            console.log(`  ↑ Upload file gốc [${tier}]: ${path.basename(explicitFile)}`);
+          }
+        }
+
+        const missingTiers = targetTiers.filter((t) => !explicitUrlByTier[t]);
+        if (missingTiers.length > 0) {
+          const sourceForMissing =
+            track.files.lossless || track.files.high || track.files.untyped || track.files.normal;
+
+          if (ffmpegBin) {
+            const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "grandsoniq-3q-"));
+            try {
+              for (const tier of missingTiers) {
+                const profile = QUALITY_PROFILES[tier];
+                const outFile = path.join(tempDir, `${songId}_${tier}${profile.ext}`);
+                transcodeAudioWithFfmpeg(ffmpegBin, sourceForMissing, outFile, tier);
+                explicitUrlByTier[tier] = await uploadFileToCloudinary(outFile, {
+                  resource_type: "video",
+                  folder: "grandsoniq/songs",
+                  public_id: `${songId}_${tier}`,
+                  overwrite: true
+                });
+                console.log(`  ↑ Encode & upload [${tier}] qua ffmpeg.`);
+              }
+            } finally {
+              fs.rmSync(tempDir, { recursive: true, force: true });
+            }
+          } else {
+            const eagerSpecs = missingTiers.map((tier) => QUALITY_PROFILES[tier].cloudinaryTransform);
+            let masterRes = null;
+            try {
+              masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
+                resource_type: "video",
+                folder: "grandsoniq/songs",
+                public_id: songId,
+                overwrite: true,
+                eager: eagerSpecs,
+                eager_async: false
+              });
+            } catch (eagerErr) {
+              console.warn(
+                `  ⚠ Cloudinary eager không khả dụng (${eagerErr.message || eagerErr}); upload file gốc & tạo URL dẫn xuất.`
+              );
+              masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
+                resource_type: "video",
+                folder: "grandsoniq/songs",
+                public_id: songId,
+                overwrite: true
+              });
+            }
+
+            const eagerOutputs = Array.isArray(masterRes?.eager) ? masterRes.eager : [];
+            missingTiers.forEach((tier, idx) => {
+              const profile = QUALITY_PROFILES[tier];
+              const eagerUrl = eagerOutputs[idx]?.secure_url;
+              if (eagerUrl) {
+                explicitUrlByTier[tier] = eagerUrl;
+              } else {
+                explicitUrlByTier[tier] = cloudinary.url(masterRes.public_id, {
+                  resource_type: "video",
+                  version: masterRes.version,
+                  format: profile.format,
+                  transformation: [profile.cloudinaryTransform],
+                  secure: true,
+                  analytics: false
+                });
+              }
+            });
+            console.log(
+              `  ↑ Đã tạo đủ ${targetTiers.length} chất lượng trên Cloudinary (${missingTiers.join(", ")}).`
+            );
+          }
+        }
+
+        audioUrls.normal = explicitUrlByTier.normal || explicitUrlByTier.high || "";
+        audioUrls.high = explicitUrlByTier.high || explicitUrlByTier.normal || "";
+        audioUrls.lossless = noLosslessMode ? "" : (explicitUrlByTier.lossless || "");
+        audioUrl = audioUrls.high || audioUrls.normal || audioUrls.lossless;
+      }
 
       if (matchedImagePath) {
         coverUrl = await uploadFileToCloudinary(matchedImagePath, {
@@ -619,8 +824,10 @@ async function run() {
         genreId: genreInfo.id,
         duration: durationMs,
         audioUrl,
+        audioUrls,
         coverUrl,
-        lyrics: lyricsText
+        lyrics: lyricsText,
+        ...(replayGainDb !== undefined ? { replayGainDb } : {})
       },
       BASE_DIR,
       nowMs
@@ -628,7 +835,9 @@ async function run() {
 
     if (isDryRun) {
       console.log(
-        `  [DRY-RUN] song=${songDoc.id}, artists=[${artistIds.join(", ")}], album=${albumDoc ? albumDoc.id : "none"}, ` +
+        `  [DRY-RUN] song=${songDoc.id}, sourceFiles=${track.allPaths.length}, ` +
+          `qualities=[N:${Boolean(track.files.normal || !singleUrlMode)}, H:${Boolean(track.files.high || !singleUrlMode)}, L:${Boolean(audioUrls.lossless)}], ` +
+          `artists=[${artistIds.join(", ")}], album=${albumDoc ? albumDoc.id : "none"}, ` +
           `lyricsLines=${lyricsText ? lyricsText.split("\n").length : 0}, ` +
           `coverSource=${matchedImagePath ? "file" : embeddedPicture ? "mp3-tag" : itunesMeta?.coverUrl ? "itunes" : "default"}`
       );
@@ -718,7 +927,9 @@ async function run() {
           duration: durationMs,
           playCount: songDoc.data.playCount,
           audioUrl,
+          audioUrls: songDoc.data.audioUrls,
           coverUrl,
+          ...(replayGainDb !== undefined ? { replayGainDb } : {}),
           ...(lyricsFileRel ? { lyricsFile: lyricsFileRel } : { lyrics: "" }),
           isPremium: false
         });
@@ -741,7 +952,9 @@ async function run() {
       filenameArtistName: nameMeta.artistName
     });
 
-    processedFilesToMove.push(audioPath);
+    for (const trackFilePath of track.allPaths) {
+      processedFilesToMove.push(trackFilePath);
+    }
   }
 
   const songCatalog = Array.from(songCatalogMap.values());
