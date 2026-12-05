@@ -161,6 +161,16 @@
       "bio": "Hồ sơ nghệ sĩ Pháo.",
       "followerCount": 1000,
       "isVerified": true
+    },
+    {
+      "id": "art_hoang_dung",
+      "name": "Hoàng Dũng",
+      "nameLowercase": "hoàng dũng",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796508916/grandsoniq/covers/cover_song_nang_tho_hoang_dung.jpg",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796508916/grandsoniq/covers/cover_song_nang_tho_hoang_dung.jpg",
+      "bio": "Hồ sơ nghệ sĩ Hoàng Dũng.",
+      "followerCount": 1000,
+      "isVerified": true
     }
   ],
   "albums": [
@@ -203,11 +213,16 @@
       "genreId": "ballad",
       "mood": "Chill",
       "duration": 241680,
-      "playCount": 0,
-      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185109/grandsoniq/songs/song_bua_yeu_bich_phuong.mp3",
-      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185110/grandsoniq/covers/cover_song_bua_yeu_bich_phuong.webp",
+      "playCount": 4,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508899/grandsoniq/songs/song_bua_yeu_bich_phuong_high.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796508904/grandsoniq/covers/cover_song_bua_yeu_bich_phuong.jpg",
       "lyricsFile": "lyrics/song_bua_yeu_bich_phuong.lrc",
-      "isPremium": false
+      "isPremium": false,
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508897/grandsoniq/songs/song_bua_yeu_bich_phuong_normal.mp3",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508899/grandsoniq/songs/song_bua_yeu_bich_phuong_high.mp3",
+        "lossless": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508903/grandsoniq/songs/song_bua_yeu_bich_phuong_lossless.flac"
+      }
     },
     {
       "id": "song_chung_ta_khong_thuoc_ve_nhau_son_tung_m_tp",
@@ -391,17 +406,23 @@
       "artistName": "Hoàng Thùy Linh",
       "albumId": "",
       "playlistIds": [
-        "pl_nhac_viet_nhung_nam_2010"
+        "pl_nhac_viet_nhung_nam_2010",
+        "xNsKpVmN41AcNnZ2nwcE"
       ],
       "genre": "Ballad",
       "genreId": "ballad",
       "mood": "Chill",
       "duration": 193907,
-      "playCount": 0,
-      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796185150/grandsoniq/songs/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.mp3",
-      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796185152/grandsoniq/covers/cover_song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.webp",
+      "playCount": 1,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508926/grandsoniq/songs/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh_high.mp3",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796508927/grandsoniq/covers/cover_song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.png",
       "lyricsFile": "lyrics/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh.lrc",
-      "isPremium": false
+      "isPremium": false,
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508924/grandsoniq/songs/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh_normal.mp3",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508926/grandsoniq/songs/song_de_mi_noi_cho_ma_nghe_hoang_thuy_linh_high.mp3",
+        "lossless": ""
+      }
     },
     {
       "id": "song_all_i_want_for_christmas_is_you_mariah_carey",
@@ -729,10 +750,47 @@
       "genreId": "ballad",
       "mood": "Chill",
       "duration": 260153,
-      "playCount": 0,
-      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796377631/grandsoniq/songs/song_noi_nay_co_anh_son_tung_m_tp.mp3",
+      "playCount": 5,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508922/grandsoniq/songs/song_noi_nay_co_anh_son_tung_m_tp_high.mp3",
       "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796377632/grandsoniq/covers/cover_song_noi_nay_co_anh_son_tung_m_tp.webp",
       "lyricsFile": "lyrics/song_noi_nay_co_anh_son_tung_m_tp.lrc",
+      "isPremium": false,
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508918/grandsoniq/songs/song_noi_nay_co_anh_son_tung_m_tp_normal.mp3",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508922/grandsoniq/songs/song_noi_nay_co_anh_son_tung_m_tp_high.mp3",
+        "lossless": ""
+      },
+      "replayGainDb": -8.53
+    },
+    {
+      "id": "song_nang_tho_hoang_dung",
+      "title": "Nàng Thơ",
+      "artistIds": [
+        "art_hoang_dung"
+      ],
+      "artistNames": [
+        "Hoàng Dũng"
+      ],
+      "artistName": "Hoàng Dũng",
+      "albumId": "",
+      "playlistIds": [
+        "pl_top_vpop_noi_bat",
+        "pl_top_50_nhac_viet",
+        "0q1qYcqNCJvzHKlKjqND"
+      ],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 254511,
+      "playCount": 185044,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508910/grandsoniq/songs/song_nang_tho_hoang_dung_high.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508908/grandsoniq/songs/song_nang_tho_hoang_dung_normal.mp3",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508910/grandsoniq/songs/song_nang_tho_hoang_dung_high.mp3",
+        "lossless": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796508914/grandsoniq/songs/song_nang_tho_hoang_dung_lossless.flac"
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796508916/grandsoniq/covers/cover_song_nang_tho_hoang_dung.jpg",
+      "lyricsFile": "lyrics/song_nang_tho_hoang_dung.lrc",
       "isPremium": false
     }
   ],
