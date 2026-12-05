@@ -155,12 +155,18 @@ internal fun GrandSoniqNavHost(
         }
     }
 
+    var discoverRecognitionTrigger by remember { mutableIntStateOf(0) }
+
     LaunchedEffect(widgetNavigationRequest?.seq) {
         val req = widgetNavigationRequest ?: return@LaunchedEffect
         val targetRoute = when (req.destination) {
             WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
             WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
             WidgetDeepLinks.DEST_DISCOVER -> AppDestination.Discover.route
+            WidgetDeepLinks.DEST_RECOGNIZE -> {
+                discoverRecognitionTrigger++
+                AppDestination.Discover.route
+            }
             WidgetDeepLinks.DEST_FRIENDS -> if (accountUid != null) {
                 AppDestination.Friends.route
             } else {
@@ -390,7 +396,13 @@ internal fun GrandSoniqNavHost(
                         onAvatarClick = openUserDrawer,
                         resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOfflineSongBlocked = notifyOfflineSongBlocked
+                        onOfflineSongBlocked = notifyOfflineSongBlocked,
+                        openRecognitionTrigger = discoverRecognitionTrigger,
+                        onOpenPlayer = {
+                            navController.navigate(AppDestination.Player.route) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 

@@ -149,4 +149,10 @@
     <string name="premium_activated">Premium đã được kích hoạt</string>
     <string name="premium_demo_complete">Đã hoàn tất thanh toán thử</string>
     <string name="premium_listen">Nghe tiếp</string>
+    <!-- Token AudD tùy chọn cho nhận diện âm thanh trực tuyến (để trống để dùng đối chiếu kho nhạc) -->
+    <string name="audd_api_token" translatable="false"></string>
+    <string name="widget_recognize_idle_title">Nhận diện bài hát</string>
+    <string name="widget_recognize_idle_subtitle">Chạm để lắng nghe giai điệu xung quanh</string>
+    <string name="widget_recognize_last_label">Vừa nhận diện</string>
+    <string name="widget_recognize_action">Nghe ngay</string>
 </resources>

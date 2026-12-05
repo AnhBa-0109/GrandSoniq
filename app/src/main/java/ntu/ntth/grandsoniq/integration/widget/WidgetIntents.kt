@@ -68,6 +68,7 @@ internal object WidgetDeepLinks {
     const val DEST_PLAYER = "player"
     const val DEST_LYRICS = "lyrics"
     const val DEST_DISCOVER = "discover"
+    const val DEST_RECOGNIZE = "recognize"
     const val DEST_FRIENDS = "friends"
     const val DEST_LIBRARY = "library"
     const val DEST_HOME = "home"

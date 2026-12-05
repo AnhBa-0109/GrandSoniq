@@ -138,6 +138,43 @@ class WidgetPlaybackCache @Inject constructor(
         publishSnapshot()
     }
 
+    data class WidgetRecognizedSong(
+        val songId: String = "",
+        val title: String = "",
+        val artistName: String = "",
+        val coverUrl: String = "",
+        val recognizedAt: Long = 0L
+    )
+
+    fun saveLastRecognition(
+        title: String,
+        artistName: String,
+        coverUrl: String,
+        songId: String = "",
+        recognizedAt: Long = System.currentTimeMillis()
+    ) {
+        prefs.edit {
+            putString(KEY_RECOGNIZED_SONG_ID, songId)
+            putString(KEY_RECOGNIZED_TITLE, title)
+            putString(KEY_RECOGNIZED_ARTIST, artistName)
+            putString(KEY_RECOGNIZED_COVER_URL, coverUrl)
+            putLong(KEY_RECOGNIZED_AT, recognizedAt)
+        }
+        publishSnapshot()
+    }
+
+    fun readLastRecognition(): WidgetRecognizedSong? {
+        val title = prefs.getString(KEY_RECOGNIZED_TITLE, "").orEmpty().trim()
+        if (title.isBlank()) return null
+        return WidgetRecognizedSong(
+            songId = prefs.getString(KEY_RECOGNIZED_SONG_ID, "").orEmpty(),
+            title = title,
+            artistName = prefs.getString(KEY_RECOGNIZED_ARTIST, "").orEmpty(),
+            coverUrl = prefs.getString(KEY_RECOGNIZED_COVER_URL, "").orEmpty(),
+            recognizedAt = prefs.getLong(KEY_RECOGNIZED_AT, 0L)
+        )
+    }
+
     private fun publishSnapshot() {
         liveState.value = read()
     }
@@ -290,6 +327,11 @@ class WidgetPlaybackCache @Inject constructor(
         private const val KEY_FAVORITE_SONGS = "favorite_songs"
         private const val KEY_RECENT_SONGS = "recent_songs"
         private const val KEY_LIBRARY_PLAYLISTS = "library_playlists"
+        private const val KEY_RECOGNIZED_SONG_ID = "recognized_song_id"
+        private const val KEY_RECOGNIZED_TITLE = "recognized_title"
+        private const val KEY_RECOGNIZED_ARTIST = "recognized_artist"
+        private const val KEY_RECOGNIZED_COVER_URL = "recognized_cover_url"
+        private const val KEY_RECOGNIZED_AT = "recognized_at"
 
         private val liveStateLock = Any()
         private val liveState = MutableStateFlow<WidgetPlaybackState?>(null)
