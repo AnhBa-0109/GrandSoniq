@@ -26,6 +26,7 @@ data class PlayerUiState(
     val progress: Float = 0f,
     val sourceTitle: String = "",
     val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val effectiveQuality: AudioQuality = AudioQuality.HIGH,
     val dataSaverEnabled: Boolean = false,
     val isFavorite: Boolean = false,
     val favoriteSongIds: Set<String> = emptySet(),

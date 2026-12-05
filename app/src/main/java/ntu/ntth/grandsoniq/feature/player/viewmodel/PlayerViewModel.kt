@@ -28,6 +28,8 @@ import ntu.ntth.grandsoniq.core.audio.CrossfadeConfig
 import ntu.ntth.grandsoniq.core.audio.EqualizerState
 import ntu.ntth.grandsoniq.core.audio.ReplayGainState
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
+import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
+import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
@@ -172,6 +174,7 @@ class PlayerViewModel @Inject constructor(
             progress = snapshot.progress,
             sourceTitle = snapshot.sourceTitle,
             audioQuality = snapshot.audioQuality,
+            effectiveQuality = snapshot.actualCurrentQuality,
             dataSaverEnabled = snapshot.dataSaverEnabled,
             isFavorite = currentSong != null && currentSong.id in favoriteIds,
             favoriteSongIds = favoriteIds,
@@ -294,6 +297,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setAudioQuality(quality: AudioQuality) {
+        val currentSong = uiState.value.currentSong
+        if (currentSong != null && quality !in currentSong.availableAudioQualities()) {
+            _events.tryEmit(
+                PlayerUiEvent.ShowMessage("Bài hát này chưa có nguồn phát ${quality.label}")
+            )
+            return
+        }
         val permission = accessControlManager.checkAudioQuality(quality, emitDenialEvent = true)
         if (permission is PermissionCheckResult.Denied) {
             _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
@@ -303,8 +313,10 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setAudioQuality(quality)
         }
+        val resolvedQuality = currentSong?.resolveEffectiveQuality(quality, uiState.value.dataSaverEnabled)
+            ?: AudioQuality.effectiveStreamQuality(quality, uiState.value.dataSaverEnabled)
         val suffix = if (uiState.value.dataSaverEnabled && quality != AudioQuality.NORMAL) {
-            " (Tiết kiệm dữ liệu đang giới hạn 128 kbps)"
+            " (Tiết kiệm dữ liệu đang giới hạn ${resolvedQuality.label})"
         } else {
             ""
         }

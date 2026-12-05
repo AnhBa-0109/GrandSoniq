@@ -33,6 +33,7 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.audio.SleepTimerState
 import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
+import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -51,6 +52,7 @@ fun SleepTimerSheet(
     onSelectPreset: (SleepTimerPreset) -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onDismiss: () -> Unit,
+    effectiveQuality: AudioQuality? = null,
     dataSaverEnabled: Boolean = false
 ) {
     ModalBottomSheet(
@@ -70,6 +72,7 @@ fun SleepTimerSheet(
                 onSelectQuality(quality)
                 onDismiss()
             },
+            effectiveQuality = effectiveQuality,
             dataSaverEnabled = dataSaverEnabled
         )
     }
@@ -83,10 +86,13 @@ internal fun SleepTimerSheetContent(
     onSelectPreset: (SleepTimerPreset) -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     modifier: Modifier = Modifier,
+    effectiveQuality: AudioQuality? = null,
     dataSaverEnabled: Boolean = false
 ) {
-    val availableQualities = currentSong?.availableAudioQualities()?.toSet()
-        ?: AudioQuality.entries.toSet()
+    val availableQualities = currentSong?.availableAudioQualities() ?: AudioQuality.entries
+    val activeQuality = effectiveQuality
+        ?: currentSong?.resolveEffectiveQuality(currentQuality, dataSaverEnabled)
+        ?: AudioQuality.effectiveStreamQuality(currentQuality, dataSaverEnabled)
 
     Column(
         modifier = modifier
@@ -193,8 +199,23 @@ internal fun SleepTimerSheetContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Đang bật Tiết kiệm dữ liệu — phát trực tuyến tạm giới hạn tối đa ${AudioQuality.effectiveStreamQuality(currentQuality, true).description}.",
+                    text = "Đang bật Tiết kiệm dữ liệu — phát trực tuyến tạm giới hạn tối đa ${activeQuality.description}.",
                     color = GrandSoniqAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        } else if (activeQuality != currentQuality) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = GrandSoniqElevated,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Cài đặt chung ưu tiên ${currentQuality.label} — bài này hiện phát ở ${activeQuality.label}.",
+                    color = GrandSoniqTextMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -203,9 +224,8 @@ internal fun SleepTimerSheetContent(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        AudioQuality.entries.forEach { quality ->
-            val isSelected = currentQuality == quality
-            val isNativeAvailable = quality in availableQualities
+        availableQualities.forEach { quality ->
+            val isSelected = activeQuality == quality
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -224,11 +244,7 @@ internal fun SleepTimerSheetContent(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = if (isNativeAvailable) {
-                            quality.description
-                        } else {
-                            "${quality.description} (tự động dự phòng nguồn phát)"
-                        },
+                        text = quality.description,
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp
                     )

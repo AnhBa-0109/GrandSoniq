@@ -24,27 +24,58 @@ enum class AudioQuality(
 }
 
 /**
- * Chọn URL stream hợp lệ nhất từ [Song] theo mức [preferred], tự fallback nếu mức ưu tiên bị trống.
+ * Chọn mức chất lượng thực tế sẽ phát/tải cho [Song] dựa trên mức ưu tiên [preferred]
+ * và chế độ [dataSaverEnabled]. Nếu bài hát không có mức mục tiêu, hạ xuống mức khả dụng
+ * cao nhất không vượt quá mục tiêu (hoặc mức thấp nhất hiện có nếu bài chỉ có mức cao hơn).
+ */
+fun Song.resolveEffectiveQuality(
+    preferred: AudioQuality = AudioQuality.HIGH,
+    dataSaverEnabled: Boolean = false
+): AudioQuality {
+    val target = AudioQuality.effectiveStreamQuality(preferred, dataSaverEnabled)
+    val available = availableAudioQualities()
+    if (target in available) return target
+    return available.lastOrNull { it.ordinal <= target.ordinal } ?: available.first()
+}
+
+/**
+ * Chọn URL stream hợp lệ nhất từ [Song] theo mức chất lượng thực tế giải quyết được.
+ * Khi bài hát có ít nhất một link trong [Song.audioUrls], chỉ dùng các mức có thật đó;
+ * chỉ fallback sang [Song.audioUrl] cũ khi cả 3 khóa đều trống.
  */
 fun Song.resolveAudioUrl(preferred: AudioQuality = AudioQuality.HIGH): String {
-    val preferredUrl = when (preferred) {
+    val effective = resolveEffectiveQuality(preferred)
+    val scopedUrl = when (effective) {
         AudioQuality.NORMAL -> audioUrls.normal
         AudioQuality.HIGH -> audioUrls.high
         AudioQuality.LOSSLESS -> audioUrls.lossless
     }
     val candidates = listOf(
-        preferredUrl,
-        audioUrl,
+        scopedUrl,
         audioUrls.high,
         audioUrls.normal,
-        audioUrls.lossless
+        audioUrls.lossless,
+        audioUrl
     )
     return candidates.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 }
 
 fun Song.availableAudioQualities(): List<AudioQuality> = buildList {
-    if (audioUrls.normal.isNotBlank() || audioUrl.isNotBlank()) add(AudioQuality.NORMAL)
-    if (audioUrls.high.isNotBlank() || audioUrl.isNotBlank()) add(AudioQuality.HIGH)
-    if (audioUrls.lossless.isNotBlank()) add(AudioQuality.LOSSLESS)
-    if (isEmpty()) add(AudioQuality.HIGH)
+    val hasScopedUrls = audioUrls.normal.isNotBlank() ||
+        audioUrls.high.isNotBlank() ||
+        audioUrls.lossless.isNotBlank()
+    if (hasScopedUrls) {
+        if (audioUrls.normal.isNotBlank()) add(AudioQuality.NORMAL)
+        if (audioUrls.high.isNotBlank()) add(AudioQuality.HIGH)
+        if (audioUrls.lossless.isNotBlank()) add(AudioQuality.LOSSLESS)
+    } else if (audioUrl.isNotBlank()) {
+        val normalized = audioUrl.trim().substringBefore('?').substringBefore('#').lowercase()
+        if (normalized.endsWith(".flac") || normalized.endsWith(".wav")) {
+            add(AudioQuality.LOSSLESS)
+        } else {
+            add(AudioQuality.HIGH)
+        }
+    } else {
+        add(AudioQuality.HIGH)
+    }
 }
