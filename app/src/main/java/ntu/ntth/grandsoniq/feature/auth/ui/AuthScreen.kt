@@ -121,17 +121,6 @@ fun AuthRoute(
         onCancel = viewModel::onFacebookCancelled,
         onError = viewModel::onFacebookError
     )
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner, state.mode) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && state.mode == AuthMode.VERIFY_EMAIL) {
-                viewModel.checkVerificationOnce()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
     val context = LocalContext.current
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
@@ -182,12 +171,6 @@ fun AuthRoute(
             }
         }
     }
-    LaunchedEffect(state.mode) {
-        if (state.mode == AuthMode.VERIFY_EMAIL) {
-            viewModel.pollEmailVerification()
-        }
-    }
-
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = GrandSoniqBackground,
@@ -207,9 +190,7 @@ fun AuthRoute(
             onForgotPasswordClick = viewModel::openForgotPasswordDialog,
             onSubmitLogin = viewModel::submitLogin,
             onSubmitRegister = viewModel::submitRegister,
-            onResendVerificationEmail = viewModel::submitResendVerificationEmail,
-            onCancelVerification = viewModel::cancelVerificationAndBackToRegister,
-           
+
             onGoogleClick = launchGoogleLogin,
             onFacebookClick = launchFacebookLogin,
             onDemoAccountClick = viewModel::loginWithDemoAccount,
@@ -245,8 +226,6 @@ fun AuthScreenContent(
     onForgotPasswordClick: () -> Unit,
     onSubmitLogin: () -> Unit,
     onSubmitRegister: () -> Unit,
-    onResendVerificationEmail: () -> Unit,
-    onCancelVerification: () -> Unit,
     onGoogleClick: () -> Unit,
     onFacebookClick: () -> Unit,
     onDemoAccountClick: (DemoRoleAccount) -> Unit = {},
@@ -300,13 +279,6 @@ fun AuthScreenContent(
                 onGoogleClick = onGoogleClick,
                 onFacebookClick = onFacebookClick,
                 onSwitchToLogin = { onSwitchMode(AuthMode.LOGIN) }
-            )
-            AuthMode.VERIFY_EMAIL -> VerifyEmailScreenContent(
-                email = state.email,
-                isLoading = state.isLoading,
-                errorMessage = state.errorMessage,
-                onResendClick = onResendVerificationEmail,
-                onBackToRegister = onCancelVerification
             )
         }
     }
@@ -702,77 +674,6 @@ fun RegisterScreenContent(
         )
     }
 }
-@Composable
-fun VerifyEmailScreenContent(
-    email: String,
-    isLoading: Boolean = false,
-    errorMessage: String? = null,
-    onResendClick: () -> Unit,
-    onBackToRegister: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    AuthPageContainer(
-        footerPromptText = "Sai địa chỉ email?",
-        footerActionText = "Quay lại đăng ký",
-        onFooterActionClick = onBackToRegister,
-        modifier = modifier
-    ) {
-        AuthTopBackButton(onBack = onBackToRegister)
-        AuthBrandHeader()
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = "Xác thực Email",
-            color = GrandSoniqTextPrimary,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "Chúng tôi đã gửi liên kết xác thực đến:\n$email\n\nVui lòng mở email (kiểm tra cả mục Spam) và bấm vào liên kết. Ứng dụng sẽ tự động chuyển trang ngay sau khi bạn xác nhận.",
-            color = GrandSoniqTextMuted,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
-        )
-        if (!errorMessage.isNullOrBlank()) {
-            Spacer(Modifier.height(14.dp))
-            Text(text = errorMessage, color = GrandSoniqError, fontSize = 13.sp)
-        }
-        Spacer(Modifier.height(28.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            CircularProgressIndicator(
-                color = GrandSoniqAccent,
-                strokeWidth = 2.5.dp,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "Đang chờ xác nhận từ email...",
-                color = GrandSoniqAccent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        Spacer(Modifier.height(24.dp))
-        OutlinedButton(
-            onClick = onResendClick,
-            enabled = !isLoading,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = AuthButtonShape,
-            border = BorderStroke(1.dp, GrandSoniqDivider),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = AuthFieldContainerColor,
-                contentColor = GrandSoniqTextPrimary
-            )
-        ) {
-            Text(text = "Gửi lại email xác thực", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
 @Composable
 private fun AuthPageContainer(
     footerPromptText: String,

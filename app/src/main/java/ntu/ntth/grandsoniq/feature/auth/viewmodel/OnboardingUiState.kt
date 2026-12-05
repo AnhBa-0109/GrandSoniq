@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.core.model.Artist
 
 internal enum class AccountStep {
@@ -7,17 +10,6 @@ internal enum class AccountStep {
     PersonalDetails,
     FavoriteArtists,
     Home
-}
-
-internal fun accountStep(
-    emailVerified: Boolean?,
-    profileDetailsCompleted: Boolean?,
-    profileSetupCompleted: Boolean?
-): AccountStep = when {
-    emailVerified != true -> AccountStep.EmailCode
-    profileSetupCompleted == true -> AccountStep.Home
-    profileDetailsCompleted == true -> AccountStep.FavoriteArtists
-    else -> AccountStep.PersonalDetails
 }
 
 internal sealed interface AccountAccess {
@@ -28,9 +20,18 @@ internal sealed interface AccountAccess {
         val uid: String,
         val email: String,
         val displayName: String,
-        val step: AccountStep
+        val step: AccountStep,
+        val hasEmailStep: Boolean
     ) : AccountAccess
 }
+
+internal suspend fun StateFlow<AccountAccess>.awaitLeavingStep(
+    uid: String,
+    step: AccountStep,
+    timeoutMillis: Long
+): Boolean = withTimeoutOrNull(timeoutMillis) {
+    first { access -> access !is AccountAccess.SignedIn || access.uid != uid || access.step != step }
+} != null
 
 internal data class OnboardingUiState(
     val request: OnboardingRequest? = null,

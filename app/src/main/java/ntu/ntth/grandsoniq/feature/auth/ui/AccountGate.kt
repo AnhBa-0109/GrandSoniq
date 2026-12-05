@@ -1,6 +1,5 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
-import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -96,10 +94,30 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
-import java.util.Calendar
-import java.util.Locale
 
 private val OnboardingShape = RoundedCornerShape(12.dp)
+
+private val OnboardingProviders = setOf("password", "google.com", "facebook.com")
+
+internal fun onboardingProvider(providerIds: Set<String>, signInProvider: String? = null): String? {
+    val providers = providerIds - "firebase"
+    val active = if (providers.size == 1) providers.single() else signInProvider
+    return active?.takeIf { it in providers && it in OnboardingProviders }
+}
+
+internal fun requiresEmailCode(provider: String): Boolean = provider == "password"
+
+internal fun accountStep(
+    provider: String,
+    emailVerified: Boolean?,
+    profileDetailsCompleted: Boolean?,
+    profileSetupCompleted: Boolean?
+): AccountStep = when {
+    requiresEmailCode(provider) && emailVerified != true -> AccountStep.EmailCode
+    profileSetupCompleted == true -> AccountStep.Home
+    profileDetailsCompleted == true -> AccountStep.FavoriteArtists
+    else -> AccountStep.PersonalDetails
+}
 
 @Composable
 internal fun AccountGate(
@@ -123,7 +141,7 @@ internal fun AccountGate(
                     when (account.step) {
                         AccountStep.EmailCode -> {
                             LaunchedEffect(account.uid, account.email) {
-                                if (account.email.isNotBlank()) viewModel.sendCode(account.uid, automatic = true)
+                                viewModel.sendCode(account.uid, automatic = true)
                             }
                             EmailCodeScreen(
                                 email = account.email,
@@ -140,7 +158,8 @@ internal fun AccountGate(
                             onSave = { name, birthday, gender ->
                                 viewModel.savePersonalDetails(account.uid, name, birthday, gender)
                             },
-                            onSkip = { viewModel.savePersonalDetails(account.uid, null, null, null) }
+                            onSkip = { viewModel.savePersonalDetails(account.uid, null, null, null) },
+                            totalSteps = if (account.hasEmailStep) 3 else 2
                         )
                         AccountStep.FavoriteArtists -> {
                             LaunchedEffect(account.uid) { viewModel.loadArtists(account.uid) }
@@ -149,7 +168,8 @@ internal fun AccountGate(
                                 onBack = onBack,
                                 onRetry = { viewModel.loadArtists(account.uid) },
                                 onConfirm = { viewModel.completeSetup(account.uid, it) },
-                                onSkip = { viewModel.completeSetup(account.uid, emptySet()) }
+                                onSkip = { viewModel.completeSetup(account.uid, emptySet()) },
+                                totalSteps = if (account.hasEmailStep) 3 else 2
                             )
                         }
                         AccountStep.Home -> Unit
@@ -192,6 +212,7 @@ private fun AccountStatus(onRetry: (() -> Unit)? = null, onSignOut: (() -> Unit)
 @Composable
 private fun OnboardingPage(
     step: Int,
+    totalSteps: Int = 3,
     onBack: () -> Unit,
     footer: @Composable () -> Unit,
     body: @Composable (Modifier) -> Unit
@@ -207,7 +228,7 @@ private fun OnboardingPage(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = GrandSoniqTextPrimary)
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(3) { index ->
+                    repeat(totalSteps) { index ->
                         Box(
                             Modifier.weight(1f).height(5.dp).background(
                                 if (index < step) GrandSoniqAccent else GrandSoniqDivider,
@@ -216,7 +237,7 @@ private fun OnboardingPage(
                         )
                     }
                 }
-                Text("Bước $step/3", color = GrandSoniqTextMuted, style = MaterialTheme.typography.bodyMedium)
+                Text("Bước $step/$totalSteps", color = GrandSoniqTextMuted, style = MaterialTheme.typography.bodyMedium)
             }
             body(Modifier.weight(1f).fillMaxWidth())
             footer()
@@ -363,16 +384,18 @@ private fun PersonalDetailsScreen(
     state: OnboardingUiState,
     onBack: () -> Unit,
     onSave: (String, String?, String?) -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    totalSteps: Int = 3
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var birthday by rememberSaveable { mutableStateOf<String?>(null) }
     var gender by rememberSaveable { mutableStateOf<String?>(null) }
     var showGenders by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    var showBirthdayPicker by rememberSaveable { mutableStateOf(false) }
     val saving = state.request == OnboardingRequest.Saving
     OnboardingPage(
-        step = 2,
+        step = totalSteps - 1,
+        totalSteps = totalSteps,
         onBack = onBack,
         footer = { StepFooter("Tiếp tục", name.isNotBlank(), saving, { onSave(name, birthday, gender) }, onSkip) }
     ) { modifier ->
@@ -384,17 +407,7 @@ private fun PersonalDetailsScreen(
                 label = "Ngày sinh",
                 value = displayedDate ?: "Chọn ngày sinh",
                 enabled = !saving,
-                onClick = {
-                    val parts = birthday?.split("-")?.mapNotNull { it.toIntOrNull() }
-                    val today = Calendar.getInstance()
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, day -> birthday = String.format(Locale.ROOT, "%04d-%02d-%02d", year, month + 1, day) },
-                        parts?.getOrNull(0) ?: today.get(Calendar.YEAR),
-                        parts?.getOrNull(1)?.minus(1) ?: today.get(Calendar.MONTH),
-                        parts?.getOrNull(2) ?: today.get(Calendar.DAY_OF_MONTH)
-                    ).apply { datePicker.maxDate = today.timeInMillis }.show()
-                }
+                onClick = { showBirthdayPicker = true }
             ) { Icon(Icons.Outlined.DateRange, contentDescription = null, tint = GrandSoniqTextMuted) }
             Box {
                 PickerField("Giới tính", GenderLabels[gender] ?: "Chọn giới tính", !saving, { showGenders = true }) {
@@ -414,6 +427,17 @@ private fun PersonalDetailsScreen(
             }
             state.error?.let { Text(it, color = GrandSoniqError) }
         }
+    }
+
+    if (showBirthdayPicker) {
+        BirthdayPickerSheet(
+            value = birthday,
+            onDismiss = { showBirthdayPicker = false },
+            onConfirm = {
+                birthday = it
+                showBirthdayPicker = false
+            }
+        )
     }
 }
 
@@ -466,7 +490,8 @@ private fun FavoriteArtistsScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onConfirm: (Set<String>) -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    totalSteps: Int = 3
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
@@ -475,7 +500,8 @@ private fun FavoriteArtistsScreen(
         state.artists.filter { it.name.contains(query.trim(), ignoreCase = true) }
     }
     OnboardingPage(
-        step = 3,
+        step = totalSteps,
+        totalSteps = totalSteps,
         onBack = onBack,
         footer = { StepFooter("Hoàn tất", selected.isNotEmpty(), saving, { onConfirm(selected.toSet()) }, onSkip) }
     ) { modifier ->

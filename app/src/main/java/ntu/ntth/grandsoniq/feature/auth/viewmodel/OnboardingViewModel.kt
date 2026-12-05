@@ -1,11 +1,13 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -22,10 +24,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.auth.data.EmailVerificationApi
 import ntu.ntth.grandsoniq.feature.auth.data.EmailVerificationFailure
+import ntu.ntth.grandsoniq.feature.auth.ui.accountStep
+import ntu.ntth.grandsoniq.feature.auth.ui.onboardingProvider
+import ntu.ntth.grandsoniq.feature.auth.ui.requiresEmailCode
 import java.io.IOException
 import javax.inject.Inject
 
@@ -42,29 +48,61 @@ internal class OnboardingViewModel @Inject constructor(
     val state = _state.asStateFlow()
 
     private var observedUid: String? = null
+    private var observedProvider: String? = null
+    private var providerCheck: Job? = null
     private var profileListener: ListenerRegistration? = null
     private var checkTimeout: Job? = null
     private var action: Job? = null
     private var countdown: Job? = null
     private var artistLoad: Job? = null
     private var automaticSendAttempted = false
-    private val authListener = FirebaseAuth.AuthStateListener { observeAccount() }
+    private val authListener = FirebaseAuth.IdTokenListener { resolveAccount() }
 
     init {
-        auth.addAuthStateListener(authListener)
+        auth.addIdTokenListener(authListener)
     }
 
-    fun retryAccess() = observeAccount(retry = true)
+    fun retryAccess() = resolveAccount(retry = true)
 
-    private fun observeAccount(retry: Boolean = false) {
+    private fun resolveAccount(retry: Boolean = false) {
+        providerCheck?.cancel()
         val user = auth.currentUser
-        if (user != null && observedUid == user.uid && !retry) return
+        if (user == null) {
+            observeAccount(null, null, retry)
+            return
+        }
+
+        val providers = user.providerData.map { it.providerId }.filter { it != "firebase" }.toSet()
+        if (providers.size <= 1) {
+            observeAccount(user, onboardingProvider(providers), retry)
+            return
+        }
+
+        if (observedUid != user.uid || retry) _access.value = AccountAccess.Checking
+        providerCheck = viewModelScope.launch {
+            val provider = try {
+                withTimeoutOrNull(10_000) { user.getIdToken(false).await().signInProvider }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (auth.currentUser?.uid != user.uid) return@launch
+            observeAccount(user, onboardingProvider(providers, provider), retry)
+        }
+    }
+
+    private fun observeAccount(user: FirebaseUser?, provider: String?, retry: Boolean) {
+        val accountChanged = observedUid != user?.uid || observedProvider != provider
+        if (!accountChanged && !retry && _access.value != AccountAccess.Checking &&
+            _access.value != AccountAccess.Unavailable
+        ) return
 
         profileListener?.remove()
         profileListener = null
         checkTimeout?.cancel()
 
-        if (observedUid != user?.uid) {
+        if (accountChanged) {
             action?.cancel()
             countdown?.cancel()
             artistLoad?.cancel()
@@ -72,9 +110,16 @@ internal class OnboardingViewModel @Inject constructor(
             automaticSendAttempted = false
         }
         observedUid = user?.uid
+        observedProvider = provider
 
         if (user == null) {
             _access.value = AccountAccess.SignedOut
+            return
+        }
+
+        if (provider == null) {
+            Log.w("EmailVerification", "step=resolve-provider code=PROVIDER_UNAVAILABLE")
+            _access.value = AccountAccess.Unavailable
             return
         }
 
@@ -83,6 +128,7 @@ internal class OnboardingViewModel @Inject constructor(
         checkTimeout = viewModelScope.launch {
             delay(10_000)
             if (auth.currentUser?.uid == uid && _access.value == AccountAccess.Checking) {
+                Log.w("EmailVerification", "step=profile-read code=PROFILE_TIMEOUT")
                 _access.value = AccountAccess.Unavailable
             }
         }
@@ -90,6 +136,8 @@ internal class OnboardingViewModel @Inject constructor(
         profileListener = userDocument(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (auth.currentUser?.uid != uid) return@addSnapshotListener
             if (error != null || snapshot == null) {
+                val code = error?.code?.name ?: "PROFILE_UNAVAILABLE"
+                Log.w("EmailVerification", "step=profile-read code=$code")
                 checkTimeout?.cancel()
                 _access.value = AccountAccess.Unavailable
             } else if (!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
@@ -100,16 +148,17 @@ internal class OnboardingViewModel @Inject constructor(
     }
 
     private fun applyProfile(uid: String, email: String, name: String, profile: DocumentSnapshot) {
-        val step = readStep(profile)
+        val provider = observedProvider ?: return
+        val step = readStep(profile, provider)
         val previous = _access.value as? AccountAccess.SignedIn
         if (previous != null && previous.step != step) {
             _state.update { it.copy(error = null, notice = null) }
         }
-        _access.value = AccountAccess.SignedIn(uid, email, profile.getString("displayName") ?: name, step)
+        _access.value = AccountAccess.SignedIn(uid, email, profile.getString("displayName") ?: name, step, requiresEmailCode(provider))
     }
 
     fun sendCode(uid: String, automatic: Boolean = false) {
-        if (!isAtStep(uid, AccountStep.EmailCode) || _state.value.resendSeconds > 0) return
+        if (!isAtStep(uid, AccountStep.EmailCode) || _state.value.resendSeconds > 0 || _state.value.request != null) return
         if (automatic && automaticSendAttempted) return
         if (automatic) automaticSendAttempted = true
 
@@ -209,29 +258,37 @@ internal class OnboardingViewModel @Inject constructor(
 
     private suspend fun saveProgress(uid: String, fromStep: AccountStep, fields: Map<String, Any>) {
         val document = userDocument(uid)
+        val provider = observedProvider ?: return
         firestore.runTransaction { transaction ->
             check(auth.currentUser?.uid == uid)
             val profile = transaction.get(document)
-            if (readStep(profile) == fromStep) transaction.set(document, fields, SetOptions.merge())
+            if (readStep(profile, provider) == fromStep) transaction.set(document, fields, SetOptions.merge())
             Unit
         }.await()
         refreshProfile(uid, fromStep)
     }
 
     private suspend fun refreshProfile(uid: String, expectedProgressFrom: AccountStep) {
-        try {
-            val profile = userDocument(uid).get(Source.SERVER).await()
-            val user = auth.currentUser?.takeIf { it.uid == uid } ?: return
-            if (!profile.metadata.hasPendingWrites()) {
-                applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), profile)
-            }
-            if (isAtStep(uid, expectedProgressFrom)) {
-                _state.update { it.copy(error = "Chưa đồng bộ được tiến độ. Hãy thử lại.") }
-            }
+        if (!isAtStep(uid, expectedProgressFrom)) return
+        if (_access.awaitLeavingStep(uid, expectedProgressFrom, 3_000L)) return
+
+        val profile = try {
+            withTimeoutOrNull(5_000L) { userDocument(uid).get(Source.SERVER).await() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (auth.currentUser?.uid == uid) _access.value = AccountAccess.Unavailable
+            null
+        }
+
+        val user = auth.currentUser?.takeIf { it.uid == uid } ?: return
+        val provider = observedProvider ?: return
+        if (!isAtStep(uid, expectedProgressFrom)) return
+        if (profile != null && !profile.metadata.hasPendingWrites() &&
+            readStep(profile, provider) != expectedProgressFrom
+        ) {
+            applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), profile)
+        } else {
+            _state.update { it.copy(error = "Chưa đồng bộ được tiến độ. Hãy thử lại.") }
         }
     }
 
@@ -255,7 +312,8 @@ internal class OnboardingViewModel @Inject constructor(
 
     private fun userDocument(uid: String) = firestore.collection("users").document(uid)
 
-    private fun readStep(profile: DocumentSnapshot): AccountStep = accountStep(
+    private fun readStep(profile: DocumentSnapshot, provider: String): AccountStep = accountStep(
+        provider = provider,
         emailVerified = profile.get("emailVerified") as? Boolean,
         profileDetailsCompleted = profile.get("profileDetailsCompleted") as? Boolean,
         profileSetupCompleted = profile.get("profileSetupCompleted") as? Boolean
@@ -278,7 +336,7 @@ internal class OnboardingViewModel @Inject constructor(
 
     override fun onCleared() {
         profileListener?.remove()
-        auth.removeAuthStateListener(authListener)
+        auth.removeIdTokenListener(authListener)
         super.onCleared()
     }
 }
