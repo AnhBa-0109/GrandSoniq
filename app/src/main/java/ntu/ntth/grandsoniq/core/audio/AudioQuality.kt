@@ -17,6 +17,9 @@ enum class AudioQuality(
     companion object {
         fun fromKey(key: String?): AudioQuality =
             entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: HIGH
+
+        fun effectiveStreamQuality(preferred: AudioQuality, dataSaverEnabled: Boolean): AudioQuality =
+            if (dataSaverEnabled) NORMAL else preferred
     }
 }
 

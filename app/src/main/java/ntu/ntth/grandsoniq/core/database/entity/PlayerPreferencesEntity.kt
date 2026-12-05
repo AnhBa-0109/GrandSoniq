@@ -15,7 +15,11 @@ data class PlayerPreferencesEntity(
     val crossfadeSeconds: Int,
     val sleepTimerEndMs: Long?,
     val repeatMode: String,
-    val isShuffle: Boolean
+    val isShuffle: Boolean,
+    val autoplayEnabled: Boolean = true,
+    val gaplessEnabled: Boolean = true,
+    val replayGainEnabled: Boolean = true,
+    val equalizerEnabled: Boolean = false
 ) {
     companion object {
         const val SINGLETON_ROW_ID = 0

@@ -9,11 +9,13 @@ import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
 import ntu.ntth.grandsoniq.core.database.dao.LocalDeviceSongDao
 import ntu.ntth.grandsoniq.core.database.dao.PlaybackCacheDao
 import ntu.ntth.grandsoniq.core.database.dao.PlayerPreferencesDao
+import ntu.ntth.grandsoniq.core.database.dao.RecognitionHistoryDao
 import ntu.ntth.grandsoniq.core.database.entity.CachedFeedEntity
 import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
 import ntu.ntth.grandsoniq.core.database.entity.LocalDeviceSongEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlaybackCacheEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlayerPreferencesEntity
+import ntu.ntth.grandsoniq.core.database.entity.RecognitionHistoryEntity
 
 /**
  * Cơ sở dữ liệu cục bộ (Room) cho thư viện offline, nhạc thiết bị, cache trình phát và cache danh mục.
@@ -24,9 +26,10 @@ import ntu.ntth.grandsoniq.core.database.entity.PlayerPreferencesEntity
         LocalDeviceSongEntity::class,
         PlaybackCacheEntity::class,
         PlayerPreferencesEntity::class,
-        CachedFeedEntity::class
+        CachedFeedEntity::class,
+        RecognitionHistoryEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun playbackCacheDao(): PlaybackCacheDao
     abstract fun playerPreferencesDao(): PlayerPreferencesDao
     abstract fun cachedFeedDao(): CachedFeedDao
+    abstract fun recognitionHistoryDao(): RecognitionHistoryDao
 
     companion object {
         const val DATABASE_NAME = "grandsoniq_local.db"
@@ -47,6 +51,27 @@ abstract class AppDatabase : RoomDatabase() {
                         "`payloadJson` TEXT NOT NULL, " +
                         "`updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`sectionKey`))"
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `player_preferences` ADD COLUMN `autoplayEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `player_preferences` ADD COLUMN `gaplessEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `player_preferences` ADD COLUMN `replayGainEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `player_preferences` ADD COLUMN `equalizerEnabled` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recognition_history` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`songId` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`artistName` TEXT NOT NULL, " +
+                        "`coverUrl` TEXT NOT NULL, " +
+                        "`audioUrl` TEXT NOT NULL, " +
+                        "`matchSource` TEXT NOT NULL, " +
+                        "`confidence` REAL NOT NULL, " +
+                        "`recognizedAt` INTEGER NOT NULL)"
                 )
             }
         }

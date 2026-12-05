@@ -9,5 +9,9 @@ data class PlayerPreferences(
     val crossfadeSeconds: Int = 0,
     val sleepTimerEndMs: Long? = null,
     val repeatMode: String = "off",
-    val isShuffle: Boolean = false
+    val isShuffle: Boolean = false,
+    val autoplayEnabled: Boolean = true,
+    val gaplessEnabled: Boolean = true,
+    val replayGainEnabled: Boolean = true,
+    val equalizerEnabled: Boolean = false
 )

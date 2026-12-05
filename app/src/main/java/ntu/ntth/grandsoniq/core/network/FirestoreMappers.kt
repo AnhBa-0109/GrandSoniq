@@ -158,6 +158,7 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
         duration = data.numLong("duration"),
         playCount = data.numLong("playCount"),
         lyrics = data.str("lyrics"),
+        replayGainDb = (data["replayGainDb"] as? Number)?.toFloat(),
         isPremium = data.bool("isPremium"),
         createdAt = data["createdAt"].toEpochMillis()
     )

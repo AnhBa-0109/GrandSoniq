@@ -13,6 +13,7 @@ import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
 import ntu.ntth.grandsoniq.core.database.dao.LocalDeviceSongDao
 import ntu.ntth.grandsoniq.core.database.dao.PlaybackCacheDao
 import ntu.ntth.grandsoniq.core.database.dao.PlayerPreferencesDao
+import ntu.ntth.grandsoniq.core.database.dao.RecognitionHistoryDao
 import javax.inject.Singleton
 
 @Module
@@ -28,7 +29,7 @@ object DatabaseModule {
         AppDatabase::class.java,
         AppDatabase.DATABASE_NAME
     )
-        .addMigrations(AppDatabase.MIGRATION_1_2)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
 
@@ -51,4 +52,8 @@ object DatabaseModule {
     @Provides
     fun provideCachedFeedDao(database: AppDatabase): CachedFeedDao =
         database.cachedFeedDao()
+
+    @Provides
+    fun provideRecognitionHistoryDao(database: AppDatabase): RecognitionHistoryDao =
+        database.recognitionHistoryDao()
 }
