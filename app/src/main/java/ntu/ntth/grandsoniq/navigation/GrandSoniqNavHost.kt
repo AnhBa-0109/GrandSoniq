@@ -87,6 +87,10 @@ internal fun GrandSoniqNavHost(
     openPlayerTrigger: Int = 0,
     widgetNavigationRequest: WidgetNavigationRequest? = null,
     shareDeepLinkRequest: ShareDeepLinkRequest? = null,
+    paymentReturnRequest: Long? = null,
+    restorePendingPayment: Boolean = false,
+    onPaymentReturnHandled: (Long) -> Unit = {},
+    hasPendingPayment: (String) -> Boolean = { false },
     playerViewModel: PlayerViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
 ) {
@@ -145,6 +149,18 @@ internal fun GrandSoniqNavHost(
         val message = pendingAuthMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         pendingAuthMessage = null
+    }
+
+    var shouldRestorePayment by remember { mutableStateOf(restorePendingPayment) }
+    LaunchedEffect(accountUid, paymentReturnRequest) {
+        val uid = accountUid ?: return@LaunchedEffect
+        val shouldOpenPayment = shouldRestorePayment || paymentReturnRequest != null
+        shouldRestorePayment = false
+        if (shouldOpenPayment && hasPendingPayment(uid)) {
+            if (navController.currentDestination?.route != AppDestination.Premium.route) openPremium()
+        } else {
+            paymentReturnRequest?.let(onPaymentReturnHandled)
+        }
     }
 
     LaunchedEffect(openPlayerTrigger) {
@@ -519,6 +535,8 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Premium.route) {
                     SubscriptionScreen(
                         accountId = accountUid,
+                        paymentReturnRequest = paymentReturnRequest,
+                        onPaymentReturnHandled = onPaymentReturnHandled,
                         onBack = { navController.popBackStack() },
                         onSignIn = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
