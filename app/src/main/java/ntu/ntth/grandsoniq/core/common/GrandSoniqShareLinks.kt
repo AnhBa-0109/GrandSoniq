@@ -17,10 +17,11 @@ sealed interface ParsedShareLink {
  * (thay thế hoàn toàn việc chia sẻ chữ thô).
  */
 object GrandSoniqShareLinks {
-    const val BASE_HTTPS_URL = "https://grandsoniq.app"
+    const val BASE_HTTPS_URL = "https://grandsoniq.web.app"
     const val SCHEME_HTTPS = "https"
-    const val HOST = "grandsoniq.app"
+    const val HOST = "grandsoniq.web.app"
     const val CUSTOM_SCHEME = "grandsoniq"
+    private val SUPPORTED_HOSTS = setOf("grandsoniq.web.app", "grandsoniq.firebaseapp.com", "grandsoniq.app")
 
     fun playlistUrl(playlistId: String, isCollabInvite: Boolean = false): String {
         val encoded = encode(playlistId.ifBlank { "unknown" })
@@ -77,7 +78,7 @@ object GrandSoniqShareLinks {
             val uri = URI(rawUri.trim())
             val scheme = uri.scheme?.lowercase().orEmpty()
             val segments: List<String> = when {
-                (scheme == "https" || scheme == "http") && uri.host.equals(HOST, ignoreCase = true) -> {
+                (scheme == "https" || scheme == "http") && SUPPORTED_HOSTS.any { uri.host.equals(it, ignoreCase = true) } -> {
                     uri.rawPath.orEmpty().trim('/').split('/').filter { it.isNotBlank() }
                 }
                 scheme == CUSTOM_SCHEME -> {

@@ -13,5 +13,23 @@
         "firebase-debug.*.log"
       ]
     }
-  ]
+  ],
+  "hosting": {
+    "public": "public",
+    "ignore": ["firebase.json", "**/.git/**", "**/node_modules/**"],
+    "headers": [
+      {
+        "source": "/.well-known/assetlinks.json",
+        "headers": [
+          { "key": "Content-Type", "value": "application/json" }
+        ]
+      }
+    ],
+    "rewrites": [
+      { "source": "/playlist/**", "destination": "/index.html" },
+      { "source": "/album/**", "destination": "/index.html" },
+      { "source": "/artist/**", "destination": "/index.html" },
+      { "source": "/song/**", "destination": "/index.html" }
+    ]
+  }
 }

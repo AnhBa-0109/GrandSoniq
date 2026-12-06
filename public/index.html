@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mở trong GrandSoniq</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #101311;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 24px;
+      text-align: center;
+    }
+    .card {
+      max-width: 380px;
+      background: #181d1a;
+      border: 1px solid #2b322e;
+      border-radius: 16px;
+      padding: 24px;
+    }
+    h2 { margin: 0 0 8px; }
+    p { color: #b3b9b5; font-size: 14px; line-height: 1.5; margin: 0; }
+    a.btn {
+      display: inline-block;
+      margin-top: 18px;
+      padding: 12px 24px;
+      border-radius: 999px;
+      background: #1ed760;
+      color: #08120c;
+      font-weight: 700;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>GrandSoniq</h2>
+    <p>Nhấn nút bên dưới để mở nội dung trực tiếp trong ứng dụng GrandSoniq trên điện thoại.</p>
+    <a id="open-app" class="btn" href="#">Mở trong ứng dụng</a>
+  </div>
+  <script>
+    const pathAndQuery = (location.pathname + location.search).replace(/^\/+/, "");
+    const intentUrl = "intent://" + pathAndQuery +
+      "#Intent;scheme=grandsoniq;package=ntu.ntth.grandsoniq;end";
+    const btn = document.getElementById("open-app");
+    btn.href = intentUrl;
+    if (pathAndQuery) {
+      location.replace(intentUrl);
+    }
+  </script>
+</body>
+</html>
