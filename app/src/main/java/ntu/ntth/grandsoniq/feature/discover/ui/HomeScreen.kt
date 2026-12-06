@@ -1,15 +1,10 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,9 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,6 +83,7 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.EqualizerWaveBars
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
@@ -861,73 +854,6 @@ private fun PlaybackIndicator(playing: Boolean) {
                     modifier = Modifier.size(18.dp)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun EqualizerWaveBars(
-    isAnimating: Boolean,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    val infiniteTransition = rememberInfiniteTransition(label = "home_equalizer")
-    val barFractions = listOf(
-        infiniteTransition.animateFloat(
-            initialValue = 0.30f,
-            targetValue = 0.95f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "bar_1"
-        ),
-        infiniteTransition.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 0.28f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 540, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "bar_2"
-        ),
-        infiniteTransition.animateFloat(
-            initialValue = 0.40f,
-            targetValue = 1.00f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "bar_3"
-        ),
-        infiniteTransition.animateFloat(
-            initialValue = 0.78f,
-            targetValue = 0.25f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "bar_4"
-        )
-    )
-
-    Canvas(modifier = modifier) {
-        val barCount = barFractions.size
-        val gap = size.width * 0.14f
-        val barWidth = (size.width - gap * (barCount - 1)) / barCount
-        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
-
-        barFractions.forEachIndexed { index, state ->
-            val fraction = if (isAnimating) state.value else 0.35f
-            val barHeight = (size.height * fraction).coerceAtLeast(barWidth)
-            val left = index * (barWidth + gap)
-            val top = size.height - barHeight
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(left, top),
-                size = Size(barWidth, barHeight),
-                cornerRadius = radius
-            )
         }
     }
 }

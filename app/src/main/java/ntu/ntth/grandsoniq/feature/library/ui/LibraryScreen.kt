@@ -235,6 +235,7 @@ fun LibraryScreen(
 
     if (state.showCreatePlaylistDialog) {
         CreatePlaylistDialog(
+            isSubmitting = state.isCreatingPlaylist,
             onDismiss = { viewModel.setCreatePlaylistDialogVisible(false) },
             onConfirm = viewModel::createPlaylist
         )

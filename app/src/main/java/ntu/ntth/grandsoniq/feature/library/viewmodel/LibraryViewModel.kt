@@ -165,7 +165,7 @@ class LibraryViewModel @Inject constructor(
                             isLoading = false,
                             isOfflineError = false,
                             user = data.user.copy(avatarUrl = resolvedAvatar),
-                            playlists = data.playlists,
+                            playlists = data.playlists.distinctBy { it.id },
                             favoriteSongs = data.favoriteSongs,
                             recentSongs = data.recentSongs,
                             savedAlbums = data.savedAlbums,
@@ -305,14 +305,17 @@ class LibraryViewModel @Inject constructor(
         isPublic: Boolean,
         isCollaborative: Boolean
     ) {
-        if (name.isBlank()) return
+        val cleanName = name.trim()
+        if (cleanName.isBlank() || _uiState.value.isCreatingPlaylist) return
+        _uiState.update { it.copy(isCreatingPlaylist = true) }
         viewModelScope.launch {
             runCatching {
-                repository.createPlaylist(name, description, isPublic, isCollaborative)
+                repository.createPlaylist(cleanName, description, isPublic, isCollaborative)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(
-                        playlists = listOf(created) + it.playlists,
+                        playlists = (listOf(created) + it.playlists).distinctBy { pl -> pl.id },
+                        isCreatingPlaylist = false,
                         showCreatePlaylistDialog = false,
                         newlyCreatedPlaylistId = created.id,
                         feedbackMessage = "Đã tạo playlist \"${created.name}\""
@@ -320,7 +323,10 @@ class LibraryViewModel @Inject constructor(
                 }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(feedbackMessage = err.localizedMessage ?: "Không thể tạo playlist")
+                    it.copy(
+                        isCreatingPlaylist = false,
+                        feedbackMessage = err.localizedMessage ?: "Không thể tạo playlist"
+                    )
                 }
             }
         }

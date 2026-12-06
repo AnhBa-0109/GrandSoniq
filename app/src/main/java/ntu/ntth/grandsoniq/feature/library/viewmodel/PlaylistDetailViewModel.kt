@@ -31,11 +31,14 @@ class PlaylistDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val playlistId: String = savedStateHandle.get<String>("playlistId").orEmpty()
+    private val isCollabInvite: Boolean = savedStateHandle.get<Boolean>("collab") ?: false
 
     private val _uiState = MutableStateFlow(PlaylistDetailUiState())
     val uiState: StateFlow<PlaylistDetailUiState> = _uiState.asStateFlow()
 
     private var observeJob: Job? = null
+    private var joinHandled = false
+    private val inFlightAddSongIds = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -54,6 +57,16 @@ class PlaylistDetailViewModel @Inject constructor(
         observeJob?.cancel()
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         observeJob = viewModelScope.launch {
+            if (isCollabInvite && !joinHandled) {
+                joinHandled = true
+                val joined = runCatching { repository.joinCollaborativePlaylistIfEligible(id) }
+                    .getOrDefault(false)
+                if (joined) {
+                    _uiState.update {
+                        it.copy(feedbackMessage = "Bạn đã tham gia cộng tác playlist")
+                    }
+                }
+            }
             repository.observePlaylistDetail(id)
                 .catch { err ->
                     _uiState.update {
@@ -87,15 +100,23 @@ class PlaylistDetailViewModel @Inject constructor(
                         uid,
                         PlaylistAction.DELETE_PLAYLIST
                     )
-                    val existingIds = data.songs.map { it.id }.toSet()
+                    val distinctServerSongs = data.songs.distinctBy { it.id }
+                    val serverIds = distinctServerSongs.map { it.id }.toSet()
 
                     _uiState.update { state ->
+                        val pendingSongs = state.songs.filter {
+                            it.id in inFlightAddSongIds && it.id !in serverIds
+                        }
+                        val mergedSongs = (distinctServerSongs + pendingSongs).distinctBy { it.id }
+                        val existingIds = mergedSongs.map { it.id }.toSet() +
+                            data.playlist.songIds.toSet() +
+                            inFlightAddSongIds
                         state.copy(
                             isLoading = false,
                             errorMessage = null,
                             playlist = data.playlist,
                             ownerAvatarUrl = data.ownerAvatarUrl,
-                            songs = data.songs,
+                            songs = mergedSongs,
                             availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
                             favoriteSongIds = data.favoriteSongIds,
                             members = data.members,
@@ -107,7 +128,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             canEditMetadata = canEditMeta,
                             canManageMembers = canManageMembers,
                             canDelete = canDelete,
-                            isReorderingSongs = state.isReorderingSongs && canEditSongs && data.songs.size > 1
+                            isReorderingSongs = state.isReorderingSongs && canEditSongs && mergedSongs.size > 1
                         )
                     }
                 }
@@ -188,14 +209,20 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
-    fun setInviteDialogVisible(visible: Boolean) {
-        if (visible && !_uiState.value.canManageMembers) {
+    fun openInviteCollaboratorSheet() {
+        val state = _uiState.value
+        if (!state.canManageMembers) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời thành viên")
+                it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời cộng sự")
             }
             return
         }
-        _uiState.update { it.copy(showInviteDialog = visible) }
+        if (!state.playlist.isCollaborative && state.canEditMetadata) {
+            _uiState.update { it.copy(showShareSheet = true) }
+            setCollaborativeEnabled(true)
+        } else {
+            _uiState.update { it.copy(showShareSheet = true) }
+        }
     }
 
     fun setMembersSheetVisible(visible: Boolean) {
@@ -211,32 +238,6 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         _uiState.update { it.copy(isReorderingSongs = !it.isReorderingSongs) }
-    }
-
-    fun inviteCollaborator(emailOrUid: String, role: PlaylistRole = PlaylistRole.EDITOR) {
-        val state = _uiState.value
-        val id = state.playlist.id
-        if (id.isBlank()) return
-        if (!state.canManageMembers) {
-            _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời thành viên") }
-            return
-        }
-        viewModelScope.launch {
-            runCatching { repository.inviteCollaborator(id, emailOrUid, role) }
-                .onSuccess { invitedName ->
-                    _uiState.update {
-                        it.copy(
-                            showInviteDialog = false,
-                            feedbackMessage = "Đã mời $invitedName (${role.displayNameVi}) tham gia playlist"
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể mời bạn")
-                    }
-                }
-        }
     }
 
     fun changeMemberRole(memberUid: String, newRole: PlaylistRole) {
@@ -357,6 +358,9 @@ class PlaylistDetailViewModel @Inject constructor(
             _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền bật/tắt cộng tác") }
             return
         }
+        if (pl.isCollaborative == enabled) return
+        val previousValue = pl.isCollaborative
+        _uiState.update { it.copy(playlist = it.playlist.copy(isCollaborative = enabled)) }
         viewModelScope.launch {
             runCatching {
                 repository.updatePlaylist(
@@ -370,14 +374,19 @@ class PlaylistDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         feedbackMessage = if (enabled) {
-                            "Đã bật chế độ cộng tác cho playlist"
+                            "Đã bật chế độ mời cộng sự"
                         } else {
                             "Đã tắt chế độ mời cộng sự"
                         }
                     )
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Không thể cập nhật") }
+                _uiState.update {
+                    it.copy(
+                        playlist = it.playlist.copy(isCollaborative = previousValue),
+                        feedbackMessage = err.localizedMessage ?: "Không thể cập nhật"
+                    )
+                }
             }
         }
     }
@@ -423,25 +432,56 @@ class PlaylistDetailViewModel @Inject constructor(
     fun addSongToPlaylist(song: Song) {
         val state = _uiState.value
         val id = state.playlist.id
-        if (id.isBlank()) return
+        if (id.isBlank() || song.id.isBlank()) return
         if (!state.canEdit) {
             _uiState.update {
                 it.copy(feedbackMessage = "Bạn không có quyền thêm bài hát vào playlist này")
             }
             return
         }
+        if (song.id in inFlightAddSongIds ||
+            song.id in state.playlist.songIds ||
+            state.songs.any { it.id == song.id }
+        ) {
+            return
+        }
+
+        inFlightAddSongIds.add(song.id)
+        _uiState.update { current ->
+            current.copy(
+                addingSongIds = current.addingSongIds + song.id,
+                songs = (current.songs + song).distinctBy { it.id },
+                availableSongsToAdd = current.availableSongsToAdd.filterNot { it.id == song.id },
+                playlist = current.playlist.copy(songIds = (current.playlist.songIds + song.id).distinct())
+            )
+        }
+
         viewModelScope.launch {
-            runCatching { repository.addSongToPlaylist(id, song) }
-                .onSuccess {
-                    _uiState.update { current ->
-                        current.copy(feedbackMessage = "Đã thêm \"${song.title}\" vào playlist")
+            try {
+                runCatching { repository.addSongToPlaylist(id, song) }
+                    .onSuccess {
+                        _uiState.update { current ->
+                            current.copy(feedbackMessage = "Đã thêm \"${song.title}\" vào playlist")
+                        }
                     }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(feedbackMessage = err.localizedMessage ?: "Không thể thêm bài hát")
+                    .onFailure { err ->
+                        _uiState.update { current ->
+                            current.copy(
+                                songs = current.songs.filterNot { it.id == song.id },
+                                availableSongsToAdd = (listOf(song) + current.availableSongsToAdd).distinctBy { it.id },
+                                playlist = current.playlist.copy(
+                                    songIds = current.playlist.songIds.filterNot { it == song.id }
+                                ),
+                                feedbackMessage = err.localizedMessage ?: "Không thể thêm bài hát"
+                            )
+                        }
                     }
+            } finally {
+                inFlightAddSongIds.remove(song.id)
+                _uiState.update { current ->
+                    current.copy(addingSongIds = current.addingSongIds - song.id)
                 }
+            }
         }
     }
 

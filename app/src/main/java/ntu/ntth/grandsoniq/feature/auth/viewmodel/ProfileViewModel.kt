@@ -102,7 +102,7 @@ class ProfileViewModel @Inject constructor(
                                     displayName = data.user.displayName.ifBlank { existing.displayName }
                                 )
                             } ?: data.user,
-                            myPlaylists = data.myPlaylists,
+                            myPlaylists = data.myPlaylists.distinctBy { it.id },
                             recentSongs = data.recentSongs,
                             recentArtists = data.recentArtists,
                             selectedRecentTab = resolvedTab
@@ -173,16 +173,17 @@ class ProfileViewModel @Inject constructor(
         isPublic: Boolean,
         isCollaborative: Boolean
     ) {
-        if (name.isBlank()) return
+        val cleanName = name.trim()
+        if (cleanName.isBlank() || _uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             runCatching {
-                libraryRepository.createPlaylist(name, description, isPublic, isCollaborative)
+                libraryRepository.createPlaylist(cleanName, description, isPublic, isCollaborative)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        myPlaylists = listOf(created) + it.myPlaylists,
+                        myPlaylists = (listOf(created) + it.myPlaylists).distinctBy { pl -> pl.id },
                         showCreatePlaylistDialog = false
                     )
                 }

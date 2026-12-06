@@ -42,6 +42,7 @@ data class LibraryUiState(
     val isOfflineMode: Boolean = false,
     val isOfflineError: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
+    val isCreatingPlaylist: Boolean = false,
     val newlyCreatedPlaylistId: String? = null,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null
