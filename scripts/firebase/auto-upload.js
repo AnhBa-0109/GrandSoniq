@@ -440,6 +440,7 @@ async function run() {
   const localData = loadLocalDataJson();
   const processedFilesToMove = [];
   const uploadedArtistMedia = new Map();
+  const uploadedAlbumCovers = new Map();
   const songCatalogMap = new Map();
   for (const existingSong of localData.songs || []) {
     if (existingSong && existingSong.id) {
@@ -540,21 +541,29 @@ async function run() {
     let itunesMeta = null;
     const matchedImagePath = pairedImages.get(keyClean) || pairedImages.get(keyRawPrimary);
     const existingLocalCover = localSongExisting?.coverUrl || "";
-    if (!matchedImagePath && !embeddedPicture && !existingLocalCover) {
+    const rawTagAlbum = !isJunkAlbumTitle(common.album, title) ? String(common.album || "").trim() : "";
+    const prelimAlbumTitle = folderAlbum || rawTagAlbum;
+    const prelimMatchedAlbumImg = prelimAlbumTitle
+      ? albumImages.get(`${slugify(prelimAlbumTitle)}::${primaryArtistSlug}`) ||
+        albumImages.get(`${slugify(prelimAlbumTitle)}::${artistSlug}`) ||
+        albumImages.get(`${slugify(prelimAlbumTitle)}::`)
+      : null;
+    if (!matchedImagePath && !prelimMatchedAlbumImg && !embeddedPicture && !existingLocalCover) {
       itunesMeta = await fetchItunesMetadata(title, artistNames);
       if (durationMs <= 0 && itunesMeta?.durationMs > 0) durationMs = itunesMeta.durationMs;
     }
 
-    const rawTagAlbum = !isJunkAlbumTitle(common.album, title) ? String(common.album || "").trim() : "";
     const rawItunesAlbum = !isJunkAlbumTitle(itunesMeta?.albumTitle, title)
       ? String(itunesMeta?.albumTitle || "").trim()
       : "";
-    const candidateAlbumTitle = folderAlbum || rawTagAlbum || rawItunesAlbum;
-    const matchedAlbumImg = candidateAlbumTitle
-      ? albumImages.get(`${slugify(candidateAlbumTitle)}::${primaryArtistSlug}`) ||
-        albumImages.get(`${slugify(candidateAlbumTitle)}::${artistSlug}`) ||
-        albumImages.get(`${slugify(candidateAlbumTitle)}::`)
-      : null;
+    const candidateAlbumTitle = prelimAlbumTitle || rawItunesAlbum;
+    const matchedAlbumImg =
+      prelimMatchedAlbumImg ||
+      (candidateAlbumTitle
+        ? albumImages.get(`${slugify(candidateAlbumTitle)}::${primaryArtistSlug}`) ||
+          albumImages.get(`${slugify(candidateAlbumTitle)}::${artistSlug}`) ||
+          albumImages.get(`${slugify(candidateAlbumTitle)}::`)
+        : null);
 
     const shouldAttachAlbum =
       !noAlbumFlag &&
@@ -594,7 +603,29 @@ async function run() {
             : ""
     };
     let audioUrl = audioUrls.high || audioUrls.normal || audioUrls.lossless;
-    let coverUrl = existingLocalCover || `[DRY-RUN] grandsoniq/covers/cover_${songId}`;
+    let albumCoverUrl = "";
+    if (shouldAttachAlbum && albumId && matchedAlbumImg) {
+      processedFilesToMove.push(matchedAlbumImg);
+      if (uploadedAlbumCovers.has(albumId)) {
+        albumCoverUrl = uploadedAlbumCovers.get(albumId);
+      } else if (!isDryRun && hasCloudinary) {
+        albumCoverUrl = await uploadFileToCloudinary(matchedAlbumImg, {
+          resource_type: "image",
+          folder: "grandsoniq/covers",
+          public_id: `cover_${albumId}`,
+          overwrite: true
+        });
+        uploadedAlbumCovers.set(albumId, albumCoverUrl);
+      } else if (isDryRun) {
+        albumCoverUrl = `[DRY-RUN] grandsoniq/covers/cover_${albumId}`;
+        uploadedAlbumCovers.set(albumId, albumCoverUrl);
+      }
+    }
+
+    let coverUrl =
+      existingLocalCover ||
+      albumCoverUrl ||
+      `[DRY-RUN] grandsoniq/covers/cover_${songId}`;
 
     if (matchedImagePath) {
       processedFilesToMove.push(matchedImagePath);
@@ -738,6 +769,8 @@ async function run() {
           public_id: `cover_${songId}`,
           overwrite: true
         });
+      } else if (albumCoverUrl) {
+        coverUrl = albumCoverUrl;
       } else if (embeddedPicture?.data) {
         coverUrl = await uploadBufferToCloudinary(Buffer.from(embeddedPicture.data), {
           resource_type: "image",
@@ -767,6 +800,9 @@ async function run() {
           coverUrl = "";
         }
       }
+    }
+    if (!albumCoverUrl) {
+      albumCoverUrl = coverUrl;
     }
 
     const artistEntries = [];
@@ -827,19 +863,6 @@ async function run() {
       });
     }
 
-    let albumCoverUrl = coverUrl;
-    if (shouldAttachAlbum && matchedAlbumImg) {
-      processedFilesToMove.push(matchedAlbumImg);
-      if (!isDryRun && hasCloudinary) {
-        albumCoverUrl = await uploadFileToCloudinary(matchedAlbumImg, {
-          resource_type: "image",
-          folder: "grandsoniq/covers",
-          public_id: `cover_${albumId}`,
-          overwrite: true
-        });
-      }
-    }
-
     const nowMs = Date.now();
     const genreDoc = buildGenreDoc(genreInfo);
     const albumDoc = shouldAttachAlbum && albumId
@@ -887,7 +910,7 @@ async function run() {
           `qualities=[N:${Boolean(audioUrls.normal)}, H:${Boolean(audioUrls.high)}, L:${Boolean(audioUrls.lossless)}], ` +
           `artists=[${artistIds.join(", ")}], album=${albumDoc ? albumDoc.id : "none"}, ` +
           `lyricsLines=${lyricsText ? lyricsText.split("\n").length : 0}, ` +
-          `coverSource=${matchedImagePath ? "file" : embeddedPicture ? "mp3-tag" : existingLocalCover ? "existing" : itunesMeta?.coverUrl ? "itunes" : "default"}`
+          `coverSource=${matchedImagePath ? "file" : matchedAlbumImg ? "album-image" : embeddedPicture ? "mp3-tag" : existingLocalCover ? "existing" : itunesMeta?.coverUrl ? "itunes" : "default"}`
       );
     } else {
       await db.collection("genres").doc(genreDoc.id).set(genreDoc.data, { merge: true });
