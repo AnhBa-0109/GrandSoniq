@@ -73,8 +73,8 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
         val initialState = WidgetPlaybackCache(context).read()
         val openRecognize = openAppAction(
             context = context,
-            destination = WidgetDeepLinks.DEST_DISCOVER,
-            noticeMessage = context.getString(R.string.widget_recognize_developing_notice),
+            destination = WidgetDeepLinks.DEST_RECOGNIZE,
+            noticeMessage = null,
             uriSuffix = "recognize"
         )
         val openAuth = openAuthAction(context, uriSuffix = "recognize_auth")
@@ -123,7 +123,8 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                         )
                         GlanceText(
                             text = if (state.isLoggedIn) {
-                                context.getString(R.string.widget_recognize_last_developing)
+                                WidgetPlaybackCache(context).readLastRecognition()?.let { "${it.title} · ${it.artistName}" }
+                                    ?: context.getString(R.string.widget_recognize_idle_subtitle)
                             } else {
                                 context.getString(R.string.widget_login_button)
                             },
@@ -171,7 +172,8 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                     GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
                     GlanceText(
                         text = if (state.isLoggedIn) {
-                            context.getString(R.string.widget_developing_badge)
+                            WidgetPlaybackCache(context).readLastRecognition()?.title
+                                ?: context.getString(R.string.widget_recognize_idle_title)
                         } else {
                             context.getString(R.string.widget_login_button)
                         },

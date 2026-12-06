@@ -1,6 +1,8 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.audio.EqualizerState
+import ntu.ntth.grandsoniq.core.audio.ReplayGainState
 import ntu.ntth.grandsoniq.core.audio.SleepTimerState
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -18,11 +20,13 @@ data class PlayerUiState(
     val isBuffering: Boolean = false,
     val isShuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val autoplayEnabled: Boolean = true,
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val progress: Float = 0f,
     val sourceTitle: String = "",
     val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val dataSaverEnabled: Boolean = false,
     val isFavorite: Boolean = false,
     val favoriteSongIds: Set<String> = emptySet(),
     val downloadedSongIds: Set<String> = emptySet(),
@@ -34,6 +38,13 @@ data class PlayerUiState(
     val activeLyricIndex: Int = -1,
     val userPlaylists: List<Playlist> = emptyList(),
     val isLoadingPlaylists: Boolean = false,
+    val equalizerState: EqualizerState = EqualizerState(),
+    val crossfadeSeconds: Int = 0,
+    val gaplessEnabled: Boolean = true,
+    val replayGainState: ReplayGainState = ReplayGainState(),
+    val outputDeviceLabel: String = "Điện thoại này",
+    val isExternalOutputDevice: Boolean = false,
+    val isBluetoothOutputDevice: Boolean = false,
     val errorMessage: String? = null
 )
 

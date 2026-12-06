@@ -35,6 +35,10 @@ class UserPreferences @Inject constructor(
         prefs[KEY_AUDIO_QUALITY] ?: "high"
     }
 
+    val downloadAudioQualityKey: Flow<String> = dataStore.data.map { prefs ->
+        prefs[KEY_DOWNLOAD_AUDIO_QUALITY] ?: prefs[KEY_AUDIO_QUALITY] ?: "high"
+    }
+
     val wifiOnlyDownload: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_WIFI_ONLY_DOWNLOAD] ?: true
     }
@@ -70,6 +74,7 @@ class UserPreferences @Inject constructor(
 
     suspend fun updatePlaybackSettings(
         audioQuality: String? = null,
+        downloadAudioQuality: String? = null,
         wifiOnlyDownload: Boolean? = null,
         dataSaver: Boolean? = null,
         darkMode: Boolean? = null,
@@ -78,6 +83,7 @@ class UserPreferences @Inject constructor(
     ) {
         dataStore.edit { prefs ->
             audioQuality?.let { prefs[KEY_AUDIO_QUALITY] = it }
+            downloadAudioQuality?.let { prefs[KEY_DOWNLOAD_AUDIO_QUALITY] = it }
             wifiOnlyDownload?.let { prefs[KEY_WIFI_ONLY_DOWNLOAD] = it }
             dataSaver?.let { prefs[KEY_DATA_SAVER] = it }
             darkMode?.let { prefs[KEY_DARK_MODE] = it }
@@ -92,6 +98,7 @@ class UserPreferences @Inject constructor(
         private val KEY_LOCAL_MUSIC_PROMPT_ASKED =
             booleanPreferencesKey("local_music_prompt_asked")
         private val KEY_AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        private val KEY_DOWNLOAD_AUDIO_QUALITY = stringPreferencesKey("download_audio_quality")
         private val KEY_WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
         private val KEY_DATA_SAVER = booleanPreferencesKey("data_saver")
         private val KEY_DARK_MODE = booleanPreferencesKey("dark_mode")

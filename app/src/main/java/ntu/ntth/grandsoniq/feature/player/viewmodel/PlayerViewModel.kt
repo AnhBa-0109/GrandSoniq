@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,7 +20,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.audio.AudioOutputDeviceInfo
+import ntu.ntth.grandsoniq.core.audio.AudioOutputManager
+import ntu.ntth.grandsoniq.core.audio.AudioOutputPickerLaunchResult
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.audio.CrossfadeConfig
+import ntu.ntth.grandsoniq.core.audio.EqualizerState
+import ntu.ntth.grandsoniq.core.audio.ReplayGainState
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
@@ -33,6 +40,7 @@ import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
+import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
@@ -46,15 +54,25 @@ class PlayerViewModel @Inject constructor(
     private val offlineRepository: OfflineRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
-    private val accessControlManager: AccessControlManager
+    private val accessControlManager: AccessControlManager,
+    private val audioEngineHost: AudioEngineHost,
+    private val audioOutputManager: AudioOutputManager
 ) : ViewModel() {
+
+    private data class AudioDspUiBundle(
+        val eqState: EqualizerState = EqualizerState(),
+        val crossfadeConfig: CrossfadeConfig = CrossfadeConfig(),
+        val replayGainState: ReplayGainState = ReplayGainState(),
+        val outputDevice: AudioOutputDeviceInfo = AudioOutputDeviceInfo()
+    )
 
     private data class PlayerAuxState(
         val playlists: List<Playlist> = emptyList(),
         val isLoadingPlaylists: Boolean = false,
         val downloadedIds: Set<String> = emptySet(),
         val downloadingIds: Set<String> = emptySet(),
-        val isOnline: Boolean = true
+        val isOnline: Boolean = true,
+        val dsp: AudioDspUiBundle = AudioDspUiBundle()
     )
 
     private data class ParsedLyricsCache(
@@ -86,26 +104,43 @@ class PlayerViewModel @Inject constructor(
         merged.toSet()
     }
 
+    private val dspBundleFlow = combine(
+        audioEngineHost.equalizerController.state,
+        audioEngineHost.crossfadeController.config,
+        audioEngineHost.replayGainController.state,
+        audioOutputManager.currentDevice
+    ) { eqState, cfConfig, rgState, outputDevice ->
+        AudioDspUiBundle(
+            eqState = eqState,
+            crossfadeConfig = cfConfig,
+            replayGainState = rgState,
+            outputDevice = outputDevice
+        )
+    }
+
     val uiState: StateFlow<PlayerUiState> = combine(
         playbackController.snapshot,
         sleepTimerManager.state,
         effectiveFavoriteIdsFlow,
         parsedLyricsState,
         combine(
-            userPlaylistsState,
-            isLoadingPlaylistsState,
-            offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
-            offlineRepository.downloadingSongIds,
-            networkMonitor.status.map { it.isOnline }.distinctUntilChanged()
-        ) { playlists, loading, downloadedIds, downloadingIds, isOnline ->
-            PlayerAuxState(
-                playlists = playlists,
-                isLoadingPlaylists = loading,
-                downloadedIds = downloadedIds,
-                downloadingIds = downloadingIds,
-                isOnline = isOnline
-            )
-        }
+            combine(
+                userPlaylistsState,
+                isLoadingPlaylistsState,
+                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
+                offlineRepository.downloadingSongIds,
+                networkMonitor.status.map { it.isOnline }.distinctUntilChanged()
+            ) { playlists, loading, downloadedIds, downloadingIds, isOnline ->
+                PlayerAuxState(
+                    playlists = playlists,
+                    isLoadingPlaylists = loading,
+                    downloadedIds = downloadedIds,
+                    downloadingIds = downloadingIds,
+                    isOnline = isOnline
+                )
+            },
+            dspBundleFlow
+        ) { aux, dsp -> aux.copy(dsp = dsp) }
     ) { snapshot, sleepTimer, favoriteIds, lyricsCache, aux ->
         val currentSong = snapshot.currentSong
         val lines = if (currentSong != null && lyricsCache.songId == currentSong.id) {
@@ -131,11 +166,13 @@ class PlayerViewModel @Inject constructor(
             isBuffering = snapshot.isBuffering,
             isShuffle = snapshot.isShuffle,
             repeatMode = snapshot.repeatMode,
+            autoplayEnabled = snapshot.autoplayEnabled,
             currentPositionMs = snapshot.currentPositionMs,
             durationMs = snapshot.durationMs,
             progress = snapshot.progress,
             sourceTitle = snapshot.sourceTitle,
             audioQuality = snapshot.audioQuality,
+            dataSaverEnabled = snapshot.dataSaverEnabled,
             isFavorite = currentSong != null && currentSong.id in favoriteIds,
             favoriteSongIds = favoriteIds,
             downloadedSongIds = aux.downloadedIds,
@@ -147,6 +184,13 @@ class PlayerViewModel @Inject constructor(
             activeLyricIndex = activeLyricIndex,
             userPlaylists = aux.playlists,
             isLoadingPlaylists = aux.isLoadingPlaylists,
+            equalizerState = aux.dsp.eqState,
+            crossfadeSeconds = aux.dsp.crossfadeConfig.crossfadeSeconds,
+            gaplessEnabled = aux.dsp.crossfadeConfig.gaplessEnabled,
+            replayGainState = aux.dsp.replayGainState,
+            outputDeviceLabel = aux.dsp.outputDevice.label,
+            isExternalOutputDevice = aux.dsp.outputDevice.isExternal,
+            isBluetoothOutputDevice = aux.dsp.outputDevice.isBluetooth,
             errorMessage = snapshot.errorMessage
         )
     }.stateIn(
@@ -218,6 +262,17 @@ class PlayerViewModel @Inject constructor(
         playbackController.togglePlayPause()
     }
 
+    fun refreshAudioOutputDevice() {
+        audioOutputManager.refreshCurrentDevice()
+    }
+
+    fun openAudioOutputPicker(context: Context) {
+        val result = audioOutputManager.openSystemOutputPicker(context)
+        if (result is AudioOutputPickerLaunchResult.Failed) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage(result.message))
+        }
+    }
+
     fun seekTo(positionMs: Long) {
         playbackController.seekTo(positionMs)
     }
@@ -245,17 +300,103 @@ class PlayerViewModel @Inject constructor(
             return
         }
         playbackController.setAudioQuality(quality)
-        _events.tryEmit(PlayerUiEvent.ShowMessage("Chất lượng âm thanh: ${quality.label}"))
+        viewModelScope.launch {
+            settingsRepository.setAudioQuality(quality)
+        }
+        val suffix = if (uiState.value.dataSaverEnabled && quality != AudioQuality.NORMAL) {
+            " (Tiết kiệm dữ liệu đang giới hạn 128 kbps)"
+        } else {
+            ""
+        }
+        _events.tryEmit(PlayerUiEvent.ShowMessage("Chất lượng âm thanh: ${quality.label}$suffix"))
     }
 
     fun selectSleepTimerPreset(preset: SleepTimerPreset) {
         sleepTimerManager.selectPreset(preset)
+        playbackController.refreshPreparedNextTrack()
+        val persistedEndMs = when (preset) {
+            SleepTimerPreset.FIFTEEN_MINUTES -> System.currentTimeMillis() + 15 * 60_000L
+            SleepTimerPreset.THIRTY_MINUTES -> System.currentTimeMillis() + 30 * 60_000L
+            SleepTimerPreset.FORTY_FIVE_MINUTES -> System.currentTimeMillis() + 45 * 60_000L
+            SleepTimerPreset.SIXTY_MINUTES -> System.currentTimeMillis() + 60 * 60_000L
+            SleepTimerPreset.END_OF_SONG,
+            SleepTimerPreset.OFF -> null
+        }
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences { it.copy(sleepTimerEndMs = persistedEndMs) }
+        }
         val message = when (preset) {
             SleepTimerPreset.OFF -> "Đã tắt hẹn giờ tắt nhạc"
             SleepTimerPreset.END_OF_SONG -> "Sẽ dừng phát sau khi hết bài hiện tại"
             else -> "Đã hẹn giờ tắt nhạc sau ${preset.label}"
         }
         _events.tryEmit(PlayerUiEvent.ShowMessage(message))
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        audioEngineHost.equalizerController.setEnabled(enabled)
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences { it.copy(equalizerEnabled = enabled) }
+        }
+    }
+
+    fun selectEqualizerPreset(presetName: String) {
+        audioEngineHost.equalizerController.selectPreset(presetName)
+        val encoded = audioEngineHost.equalizerController.encodeCurrentBandsJson()
+        val enabled = audioEngineHost.equalizerController.state.value.enabled
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences {
+                it.copy(equalizerEnabled = enabled, eqPreset = presetName, eqBandsJson = encoded)
+            }
+        }
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+        audioEngineHost.equalizerController.setBandLevel(bandIndex, levelMb)
+        val state = audioEngineHost.equalizerController.state.value
+        val encoded = audioEngineHost.equalizerController.encodeCurrentBandsJson()
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences {
+                it.copy(equalizerEnabled = state.enabled, eqPreset = state.presetName, eqBandsJson = encoded)
+            }
+        }
+    }
+
+    fun resetEqualizerFlat() {
+        audioEngineHost.equalizerController.resetToFlat()
+        val encoded = audioEngineHost.equalizerController.encodeCurrentBandsJson()
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences {
+                it.copy(eqPreset = ntu.ntth.grandsoniq.core.audio.EqualizerController.PRESET_FLAT, eqBandsJson = encoded)
+            }
+        }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 12)
+        val gapless = audioEngineHost.crossfadeController.config.value.gaplessEnabled
+        audioEngineHost.crossfadeController.updateSettings(clamped, gapless)
+        playbackController.refreshPreparedNextTrack()
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences { it.copy(crossfadeSeconds = clamped) }
+        }
+    }
+
+    fun setGaplessEnabled(enabled: Boolean) {
+        val cfSeconds = audioEngineHost.crossfadeController.config.value.crossfadeSeconds
+        audioEngineHost.crossfadeController.updateSettings(cfSeconds, enabled)
+        playbackController.refreshPreparedNextTrack()
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences { it.copy(gaplessEnabled = enabled) }
+        }
+    }
+
+    fun setReplayGainEnabled(enabled: Boolean) {
+        audioEngineHost.replayGainController.setEnabled(enabled)
+        audioEngineHost.refreshVolumeScale()
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences { it.copy(replayGainEnabled = enabled) }
+        }
     }
 
     fun toggleFavorite(targetSong: Song? = null) {
@@ -344,6 +485,55 @@ class PlayerViewModel @Inject constructor(
 
     fun removeFromQueue(index: Int) {
         playbackController.removeFromQueue(index)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        playbackController.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        playbackController.setAutoplayEnabled(enabled)
+        viewModelScope.launch {
+            settingsRepository.updatePlayerPreferences { it.copy(autoplayEnabled = enabled) }
+        }
+        _events.tryEmit(
+            PlayerUiEvent.ShowMessage(
+                if (enabled) "Đã bật Autoplay (tự phát bài tương tự)"
+                else "Đã tắt Autoplay"
+            )
+        )
+    }
+
+    fun saveQueueAsPlaylist(name: String, description: String, isPublic: Boolean) {
+        val currentQueue = uiState.value.queue
+        if (currentQueue.isEmpty()) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Hàng đợi đang trống"))
+            return
+        }
+        val coverUrl = uiState.value.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
+            ?: currentQueue.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+        viewModelScope.launch {
+            playerRepository.createPlaylistFromQueue(
+                name = name,
+                description = description,
+                isPublic = isPublic,
+                songIds = currentQueue.map { it.id },
+                fallbackCoverUrl = coverUrl
+            ).onSuccess { playlist ->
+                _events.tryEmit(
+                    PlayerUiEvent.ShowMessage(
+                        "Đã lưu ${playlist.songIds.size} bài thành playlist \"${playlist.name}\""
+                    )
+                )
+                loadUserPlaylists()
+            }.onFailure { err ->
+                _events.tryEmit(
+                    PlayerUiEvent.ShowMessage(
+                        err.localizedMessage ?: "Không thể lưu hàng đợi thành playlist"
+                    )
+                )
+            }
+        }
     }
 
     fun playQueueAt(index: Int) {

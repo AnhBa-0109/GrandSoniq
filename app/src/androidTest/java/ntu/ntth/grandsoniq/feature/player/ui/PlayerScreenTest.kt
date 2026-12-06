@@ -33,6 +33,7 @@ class PlayerScreenTest {
         var sleepTimerClicked = false
         var queueClicked = false
         var collapseClicked = false
+        var outputDeviceClicked = false
 
         val state = PlayerUiState(
             currentSong = Song(
@@ -77,6 +78,7 @@ class PlayerScreenTest {
                     onOpenLyrics = { lyricsClicked = true },
                     onOpenSleepTimer = { sleepTimerClicked = true },
                     onOpenQueue = { queueClicked = true },
+                    onOpenOutputDevice = { outputDeviceClicked = true },
                     onArtistClick = {}
                 )
             }
@@ -96,6 +98,7 @@ class PlayerScreenTest {
         composeRule.onNodeWithTag("player_menu_button").performClick()
         composeRule.onNodeWithTag("player_sleep_timer_button").performClick()
         composeRule.onNodeWithTag("player_queue_button").performClick()
+        composeRule.onNodeWithTag("player_output_device_button").performClick()
         composeRule.onNodeWithTag("player_collapse_button").performClick()
 
         assertTrue(playPauseClicked)
@@ -105,6 +108,7 @@ class PlayerScreenTest {
         assertTrue(menuClicked)
         assertTrue(sleepTimerClicked)
         assertTrue(queueClicked)
+        assertTrue(outputDeviceClicked)
         assertTrue(collapseClicked)
     }
 

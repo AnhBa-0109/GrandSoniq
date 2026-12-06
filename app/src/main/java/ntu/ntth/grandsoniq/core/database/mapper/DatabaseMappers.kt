@@ -4,10 +4,12 @@ import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
 import ntu.ntth.grandsoniq.core.database.entity.LocalDeviceSongEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlaybackCacheEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlayerPreferencesEntity
+import ntu.ntth.grandsoniq.core.database.entity.RecognitionHistoryEntity
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.PlaybackCache
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
+import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 
 fun DownloadedSongEntity.toDomain(): DownloadedSong = DownloadedSong(
     songId = songId,
@@ -68,7 +70,11 @@ fun PlayerPreferencesEntity.toDomain(): PlayerPreferences = PlayerPreferences(
     crossfadeSeconds = crossfadeSeconds,
     sleepTimerEndMs = sleepTimerEndMs,
     repeatMode = repeatMode,
-    isShuffle = isShuffle
+    isShuffle = isShuffle,
+    autoplayEnabled = autoplayEnabled,
+    gaplessEnabled = gaplessEnabled,
+    replayGainEnabled = replayGainEnabled,
+    equalizerEnabled = equalizerEnabled
 )
 
 fun PlayerPreferences.toEntity(): PlayerPreferencesEntity = PlayerPreferencesEntity(
@@ -78,5 +84,33 @@ fun PlayerPreferences.toEntity(): PlayerPreferencesEntity = PlayerPreferencesEnt
     crossfadeSeconds = crossfadeSeconds,
     sleepTimerEndMs = sleepTimerEndMs,
     repeatMode = repeatMode,
-    isShuffle = isShuffle
+    isShuffle = isShuffle,
+    autoplayEnabled = autoplayEnabled,
+    gaplessEnabled = gaplessEnabled,
+    replayGainEnabled = replayGainEnabled,
+    equalizerEnabled = equalizerEnabled
+)
+
+fun RecognitionHistoryEntity.toDomain(): RecognitionRecord = RecognitionRecord(
+    id = id,
+    songId = songId,
+    title = title,
+    artistName = artistName,
+    coverUrl = coverUrl,
+    audioUrl = audioUrl,
+    matchSource = matchSource,
+    confidence = confidence,
+    recognizedAt = recognizedAt
+)
+
+fun RecognitionRecord.toEntity(): RecognitionHistoryEntity = RecognitionHistoryEntity(
+    id = id,
+    songId = songId,
+    title = title,
+    artistName = artistName,
+    coverUrl = coverUrl,
+    audioUrl = audioUrl,
+    matchSource = matchSource,
+    confidence = confidence,
+    recognizedAt = recognizedAt
 )

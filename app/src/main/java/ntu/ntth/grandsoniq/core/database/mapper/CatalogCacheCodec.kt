@@ -81,6 +81,7 @@ internal object CatalogCacheCodec {
         "duration" to duration,
         "playCount" to playCount,
         "lyrics" to lyrics,
+        "replayGainDb" to replayGainDb,
         "isPremium" to isPremium,
         "createdAt" to createdAt
     )

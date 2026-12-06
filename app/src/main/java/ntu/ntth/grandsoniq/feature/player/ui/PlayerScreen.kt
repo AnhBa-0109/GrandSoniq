@@ -29,7 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -112,7 +115,9 @@ fun PlayerRoute(
 
     var showMenuSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showEqualizerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showSaveQueueDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
 
@@ -122,6 +127,7 @@ fun PlayerRoute(
     ) { _ -> }
 
     LaunchedEffect(Unit) {
+        viewModel.refreshAudioOutputDevice()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionRequested) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -173,7 +179,9 @@ fun PlayerRoute(
             onToggleFavorite = { viewModel.toggleFavorite(state.currentSong) },
             onOpenLyrics = onOpenLyrics,
             onOpenSleepTimer = { showSleepTimerSheet = true },
+            onOpenEqualizer = { showEqualizerSheet = true },
             onOpenQueue = { showQueueSheet = true },
+            onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onDismissError = viewModel::clearError,
             modifier = Modifier.padding(innerPadding)
@@ -257,7 +265,25 @@ fun PlayerRoute(
             currentSong = state.currentSong,
             onSelectPreset = viewModel::selectSleepTimerPreset,
             onSelectQuality = viewModel::setAudioQuality,
-            onDismiss = { showSleepTimerSheet = false }
+            onDismiss = { showSleepTimerSheet = false },
+            dataSaverEnabled = state.dataSaverEnabled
+        )
+    }
+
+    if (showEqualizerSheet) {
+        EqualizerSheet(
+            eqState = state.equalizerState,
+            crossfadeSeconds = state.crossfadeSeconds,
+            gaplessEnabled = state.gaplessEnabled,
+            replayGainState = state.replayGainState,
+            onToggleEqEnabled = viewModel::setEqualizerEnabled,
+            onSelectPreset = viewModel::selectEqualizerPreset,
+            onChangeBandLevel = viewModel::setEqualizerBandLevel,
+            onResetFlat = viewModel::resetEqualizerFlat,
+            onCrossfadeChange = viewModel::setCrossfadeSeconds,
+            onToggleGapless = viewModel::setGaplessEnabled,
+            onToggleReplayGain = viewModel::setReplayGainEnabled,
+            onDismiss = { showEqualizerSheet = false }
         )
     }
 
@@ -266,11 +292,33 @@ fun PlayerRoute(
             queue = state.queue,
             currentIndex = state.currentIndex,
             isPlaying = state.isPlaying,
+            autoplayEnabled = state.autoplayEnabled,
             onPlayAt = { index ->
                 viewModel.playQueueAt(index)
             },
             onRemoveAt = viewModel::removeFromQueue,
+            onMoveAt = viewModel::moveQueueItem,
+            onToggleAutoplay = viewModel::setAutoplayEnabled,
+            onSaveQueueAsPlaylist = {
+                showQueueSheet = false
+                showSaveQueueDialog = true
+            },
             onDismiss = { showQueueSheet = false }
+        )
+    }
+
+    if (showSaveQueueDialog) {
+        val defaultName = state.sourceTitle.takeIf { it.isNotBlank() }
+            ?.let { "Hàng đợi · $it" }
+            ?: "Playlist từ hàng đợi"
+        SaveQueueAsPlaylistDialog(
+            songCount = state.queue.size,
+            defaultName = defaultName,
+            onDismiss = { showSaveQueueDialog = false },
+            onConfirm = { name, desc, isPublic ->
+                showSaveQueueDialog = false
+                viewModel.saveQueueAsPlaylist(name, desc, isPublic)
+            }
         )
     }
 
@@ -314,6 +362,8 @@ fun PlayerScreen(
     onOpenQueue: () -> Unit,
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenEqualizer: () -> Unit = {},
+    onOpenOutputDevice: () -> Unit = {},
     onDismissError: () -> Unit = {}
 ) {
     val song = state.currentSong
@@ -537,12 +587,23 @@ fun PlayerScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
+        val qualityText = if (state.dataSaverEnabled) {
+            "${ntu.ntth.grandsoniq.core.audio.AudioQuality.effectiveStreamQuality(state.audioQuality, true).label} (Tiết kiệm)"
+        } else {
+            state.audioQuality.label
+        }
         PlayerUtilityRow(
-            qualityLabel = state.audioQuality.label,
+            qualityLabel = qualityText,
+            outputDeviceLabel = state.outputDeviceLabel,
+            isExternalOutputDevice = state.isExternalOutputDevice,
+            isBluetoothOutputDevice = state.isBluetoothOutputDevice,
+            equalizerActive = state.equalizerState.enabled || state.crossfadeSeconds > 0,
             sleepTimerActive = state.sleepTimer.isActive,
             sleepTimerRemainingMs = state.sleepTimer.remainingMs,
             sleepTimerStopAfterSong = state.sleepTimer.stopAfterCurrentSong,
+            onOpenOutputDevice = onOpenOutputDevice,
             onOpenSleepTimer = onOpenSleepTimer,
+            onOpenEqualizer = onOpenEqualizer,
             onOpenQueue = onOpenQueue
         )
 
@@ -724,10 +785,16 @@ private fun PlayerTransportControls(
 @Composable
 private fun PlayerUtilityRow(
     qualityLabel: String,
+    outputDeviceLabel: String,
+    isExternalOutputDevice: Boolean,
+    isBluetoothOutputDevice: Boolean,
+    equalizerActive: Boolean,
     sleepTimerActive: Boolean,
     sleepTimerRemainingMs: Long?,
     sleepTimerStopAfterSong: Boolean,
+    onOpenOutputDevice: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onOpenQueue: () -> Unit
 ) {
     Row(
@@ -736,32 +803,59 @@ private fun PlayerUtilityRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            onClick = onOpenSleepTimer,
+            onClick = onOpenOutputDevice,
             shape = RoundedCornerShape(50),
-            color = GrandSoniqPanel,
-            modifier = Modifier.testTag("player_quality_button")
+            color = if (isExternalOutputDevice) GrandSoniqAccent.copy(alpha = 0.14f) else GrandSoniqPanel,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(end = 6.dp)
+                .testTag("player_output_device_button")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
+                val deviceIcon = when {
+                    isBluetoothOutputDevice -> Icons.Rounded.BluetoothAudio
+                    isExternalOutputDevice -> Icons.Rounded.Headphones
+                    else -> Icons.Rounded.SpeakerGroup
+                }
                 Icon(
-                    imageVector = Icons.Rounded.SpeakerGroup,
-                    contentDescription = null,
+                    imageVector = deviceIcon,
+                    contentDescription = "Chọn thiết bị phát Bluetooth hoặc tai nghe",
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Điện thoại này · $qualityLabel",
-                    color = GrandSoniqTextMuted,
+                    text = outputDeviceLabel,
+                    color = if (isExternalOutputDevice) GrandSoniqAccent else GrandSoniqTextMuted,
                     fontSize = 12.sp,
-                    maxLines = 1
+                    fontWeight = if (isExternalOutputDevice) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = onOpenSleepTimer,
+                shape = RoundedCornerShape(50),
+                color = GrandSoniqPanel,
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .testTag("player_quality_button")
+            ) {
+                Text(
+                    text = qualityLabel,
+                    color = GrandSoniqTextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+            }
             if (sleepTimerActive) {
                 val badgeText = when {
                     sleepTimerStopAfterSong -> "Hết bài"
@@ -784,6 +878,17 @@ private fun PlayerUtilityRow(
                         )
                     }
                 }
+            }
+
+            IconButton(
+                onClick = onOpenEqualizer,
+                modifier = Modifier.testTag("player_equalizer_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Equalizer,
+                    contentDescription = "Equalizer và hiệu ứng âm thanh",
+                    tint = if (equalizerActive) GrandSoniqAccent else GrandSoniqTextMuted
+                )
             }
 
             IconButton(

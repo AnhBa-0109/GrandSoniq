@@ -16,8 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import android.app.SearchManager
+import android.provider.MediaStore
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
@@ -27,6 +31,7 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackService
+import ntu.ntth.grandsoniq.integration.auto.AutoMediaLibraryManager
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 import ntu.ntth.grandsoniq.navigation.GrandSoniqNavHost
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
@@ -50,6 +55,8 @@ class MainActivity : ComponentActivity() {
     lateinit var playbackController: PlaybackController
 
     @Inject
+    lateinit var autoMediaLibraryManager: AutoMediaLibraryManager
+
     lateinit var payments: PaymentRepository
 
     private var paymentReturnRequest by mutableStateOf<Long?>(null)
@@ -122,6 +129,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            val query = intent.getStringExtra(SearchManager.QUERY).orEmpty()
+            val artist = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST).orEmpty()
+            val album = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ALBUM).orEmpty()
+            intent.action = null
+            lifecycleScope.launch {
+                val res = autoMediaLibraryManager.playFromVoiceSearch(
+                    query = query,
+                    artistQuery = artist,
+                    albumQuery = album
+                )
+                if (res.isSuccess) {
+                    openPlayerTrigger += 1
+                }
+            }
+         }
         val data = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "myapp" && data.host == "vnpay-return") {
             intent.data = null

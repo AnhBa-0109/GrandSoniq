@@ -12,6 +12,8 @@ const {
   isJunkAlbumTitle,
   syncPlaylistLinksInCatalog,
   normalizeGenre,
+  parseAudioQualityFromFilename,
+  groupAudioFilesByTrack,
   parseSongFilename,
   parseSidecarAssetName,
   parsePlaylistListContent,
@@ -322,4 +324,64 @@ test("cleanUploadedTitle, isJunkAlbumTitle, and resolveUploadedArtists sanitize 
     "Có Ai Thương Em Như Anh - Tóc Tiên, Touliver"
   );
   assert.deepEqual(multiMeta.artistIds, ["art_toc_tien", "art_touliver"]);
+});
+
+test("parseAudioQualityFromFilename & groupAudioFilesByTrack group multi-quality tracks cleanly", () => {
+  assert.deepEqual(parseAudioQualityFromFilename("Sau Cơn Mưa - An Nhiên [128]", ".mp3"), {
+    cleanBasename: "Sau Cơn Mưa - An Nhiên",
+    explicitTier: "normal"
+  });
+  assert.deepEqual(parseAudioQualityFromFilename("Sau Cơn Mưa - An Nhiên (320k)", ".mp3"), {
+    cleanBasename: "Sau Cơn Mưa - An Nhiên",
+    explicitTier: "high"
+  });
+  assert.deepEqual(parseAudioQualityFromFilename("Sau Cơn Mưa - An Nhiên", ".flac"), {
+    cleanBasename: "Sau Cơn Mưa - An Nhiên",
+    explicitTier: "lossless"
+  });
+  assert.deepEqual(parseAudioQualityFromFilename("Sau Cơn Mưa - An Nhiên", ".mp3"), {
+    cleanBasename: "Sau Cơn Mưa - An Nhiên",
+    explicitTier: null
+  });
+
+  const grouped = groupAudioFilesByTrack([
+    "inbox/Ballad/Sau Cơn Mưa - An Nhiên [128].mp3",
+    "inbox/Ballad/Sau Cơn Mưa - An Nhiên [320].mp3",
+    "inbox/Ballad/Sau Cơn Mưa - An Nhiên.flac",
+    "inbox/V-Pop/Bài Khác - Ca Sĩ B.mp3"
+  ]);
+
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].cleanBasename, "Sau Cơn Mưa - An Nhiên");
+  assert.equal(grouped[0].allPaths.length, 3);
+  assert.equal(grouped[0].files.normal, "inbox/Ballad/Sau Cơn Mưa - An Nhiên [128].mp3");
+  assert.equal(grouped[0].files.high, "inbox/Ballad/Sau Cơn Mưa - An Nhiên [320].mp3");
+  assert.equal(grouped[0].files.lossless, "inbox/Ballad/Sau Cơn Mưa - An Nhiên.flac");
+  assert.equal(grouped[0].primaryPath, "inbox/Ballad/Sau Cơn Mưa - An Nhiên [320].mp3");
+
+  assert.equal(grouped[1].cleanBasename, "Bài Khác - Ca Sĩ B");
+  assert.equal(grouped[1].files.untyped, "inbox/V-Pop/Bài Khác - Ca Sĩ B.mp3");
+});
+
+test("buildSongDoc preserves 3 distinct audioUrls and optional replayGainDb", () => {
+  const doc = buildSongDoc(
+    {
+      title: "Nàng Thơ",
+      artistName: "Hoàng Dũng",
+      audioUrls: {
+        normal: "https://cdn/128.mp3",
+        high: "https://cdn/320.mp3",
+        lossless: "https://cdn/lossless.flac"
+      },
+      replayGainDb: -4.25
+    },
+    __dirname,
+    5000
+  );
+
+  assert.equal(doc.data.audioUrl, "https://cdn/320.mp3");
+  assert.equal(doc.data.audioUrls.normal, "https://cdn/128.mp3");
+  assert.equal(doc.data.audioUrls.high, "https://cdn/320.mp3");
+  assert.equal(doc.data.audioUrls.lossless, "https://cdn/lossless.flac");
+  assert.equal(doc.data.replayGainDb, -4.25);
 });

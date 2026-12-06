@@ -20,13 +20,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +45,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,6 +108,14 @@ fun SettingsRoute(
             onOpenQualityDialog = { viewModel.setQualityDialogVisible(true) },
             onDismissQualityDialog = { viewModel.setQualityDialogVisible(false) },
             onSelectQuality = viewModel::setAudioQuality,
+            onOpenDownloadQualityDialog = { viewModel.setDownloadQualityDialogVisible(true) },
+            onDismissDownloadQualityDialog = { viewModel.setDownloadQualityDialogVisible(false) },
+            onSelectDownloadQuality = viewModel::setDownloadAudioQuality,
+            onToggleDataSaver = viewModel::setDataSaverEnabled,
+            onToggleWifiOnlyDownload = viewModel::setWifiOnlyDownload,
+            onToggleAutoplay = viewModel::setAutoplayEnabled,
+            onToggleGapless = viewModel::setGaplessEnabled,
+            onToggleReplayGain = viewModel::setReplayGainEnabled,
             onOpenEqDialog = { viewModel.setEqPresetDialogVisible(true) },
             onDismissEqDialog = { viewModel.setEqPresetDialogVisible(false) },
             onSelectEqPreset = viewModel::selectEqPreset,
@@ -134,6 +150,14 @@ fun SettingsScreen(
     onCrossfadeChange: (Int) -> Unit,
     onOpenAuth: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDownloadQualityDialog: () -> Unit = {},
+    onDismissDownloadQualityDialog: () -> Unit = {},
+    onSelectDownloadQuality: (AudioQuality) -> Unit = {},
+    onToggleDataSaver: (Boolean) -> Unit = {},
+    onToggleWifiOnlyDownload: (Boolean) -> Unit = {},
+    onToggleAutoplay: (Boolean) -> Unit = {},
+    onToggleGapless: (Boolean) -> Unit = {},
+    onToggleReplayGain: (Boolean) -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
@@ -171,18 +195,78 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                SettingsSection(title = "Phát nhạc & Âm thanh") {
+                SettingsSection(title = "Chất lượng & Tiết kiệm dữ liệu") {
+                    val streamSubtitle = if (state.dataSaverEnabled) {
+                        "${state.audioQuality.label} · Đang giới hạn 128 kbps do bật Tiết kiệm dữ liệu"
+                    } else {
+                        "${state.audioQuality.label} · ${state.audioQuality.description}"
+                    }
                     SettingsActionRow(
                         icon = Icons.Outlined.GraphicEq,
-                        title = "Chất lượng âm thanh",
-                        subtitle = "${state.audioQuality.label} · ${state.audioQuality.description}",
+                        title = "Chất lượng phát trực tuyến",
+                        subtitle = streamSubtitle,
                         onClick = onOpenQualityDialog
+                    )
+                    SectionDivider()
+                    SettingsActionRow(
+                        icon = Icons.Outlined.CloudDownload,
+                        title = "Chất lượng tải về",
+                        subtitle = "${state.downloadAudioQuality.label} · ${state.downloadAudioQuality.description}",
+                        onClick = onOpenDownloadQualityDialog
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Speed,
+                        title = "Tiết kiệm dữ liệu",
+                        subtitle = "Giới hạn phát trực tuyến tối đa 128 kbps khi dùng mạng di động hoặc phát online",
+                        checked = state.dataSaverEnabled,
+                        onCheckedChange = onToggleDataSaver
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Wifi,
+                        title = "Chỉ tải xuống qua Wi-Fi",
+                        subtitle = "Chỉ tải nhạc offline khi đang kết nối Wi-Fi",
+                        checked = state.wifiOnlyDownload,
+                        onCheckedChange = onToggleWifiOnlyDownload
+                    )
+                }
+            }
+
+            item {
+                SettingsSection(title = "Phát nhạc & Âm thanh") {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = "Tự động phát tiếp (Autoplay)",
+                        subtitle = "Tự động thêm và phát bài tương tự khi hết hàng đợi",
+                        checked = state.autoplayEnabled,
+                        onCheckedChange = onToggleAutoplay
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.AllInclusive,
+                        title = "Phát liền mạch (Gapless)",
+                        subtitle = if (state.crossfadeSeconds > 0) {
+                            "Đang tạm ưu tiên Crossfade ${state.crossfadeSeconds}s giữa các bài"
+                        } else {
+                            "Loại bỏ khoảng lặng khi chuyển sang bài kế tiếp"
+                        },
+                        checked = state.gaplessEnabled,
+                        onCheckedChange = onToggleGapless
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        title = "Chuẩn hóa âm lượng (ReplayGain)",
+                        subtitle = "Giữ mức âm lượng cân bằng giữa các bài hát",
+                        checked = state.replayGainEnabled,
+                        onCheckedChange = onToggleReplayGain
                     )
                     SectionDivider()
                     SettingsActionRow(
                         icon = Icons.Outlined.Equalizer,
                         title = "Chế độ Equalizer",
-                        subtitle = state.eqPreset,
+                        subtitle = if (state.equalizerEnabled) "${state.eqPreset} · Đang bật" else "${state.eqPreset} · Đang tắt",
                         onClick = onOpenEqDialog
                     )
                     SectionDivider()
@@ -306,11 +390,21 @@ fun SettingsScreen(
 
     if (state.showQualityDialog) {
         OptionChooserDialog(
-            title = "Chất lượng âm thanh",
+            title = "Chất lượng phát trực tuyến",
             options = AudioQuality.entries.map { it.key to "${it.label} (${it.description})" },
             selectedKey = state.audioQuality.key,
             onSelect = { key -> onSelectQuality(AudioQuality.fromKey(key)) },
             onDismiss = onDismissQualityDialog
+        )
+    }
+
+    if (state.showDownloadQualityDialog) {
+        OptionChooserDialog(
+            title = "Chất lượng tải về",
+            options = AudioQuality.entries.map { it.key to "${it.label} (${it.description})" },
+            selectedKey = state.downloadAudioQuality.key,
+            onSelect = { key -> onSelectDownloadQuality(AudioQuality.fromKey(key)) },
+            onDismiss = onDismissDownloadQualityDialog
         )
     }
 
@@ -400,6 +494,58 @@ private fun SettingsActionRow(
             imageVector = Icons.Outlined.ChevronRight,
             contentDescription = null,
             tint = GrandSoniqTextMuted
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (checked) GrandSoniqAccent else GrandSoniqTextPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = GrandSoniqTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = GrandSoniqTextMuted,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = GrandSoniqBackground,
+                checkedTrackColor = GrandSoniqAccent,
+                uncheckedThumbColor = GrandSoniqTextMuted,
+                uncheckedTrackColor = GrandSoniqElevated
+            )
         )
     }
 }

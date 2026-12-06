@@ -41,4 +41,17 @@ object DateTimeUtils {
         count >= 1_000L -> String.format(Locale.US, "%.1f N", count / 1_000f)
         else -> count.toString()
     }
+
+    fun formatRelativeTime(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (epochMs <= 0L) return ""
+        val diffMs = max(0L, nowMs - epochMs)
+        val minutes = diffMs / 60_000L
+        val hours = diffMs / 3_600_000L
+        return when {
+            minutes < 1L -> "Vừa xong"
+            minutes < 60L -> "$minutes phút trước"
+            hours < 24L -> "$hours giờ trước"
+            else -> SimpleDateFormat("dd/MM", Locale.getDefault()).format(Date(epochMs))
+        }
+    }
 }

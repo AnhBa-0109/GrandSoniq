@@ -26,6 +26,7 @@ data class Song(
     val duration: Long = 0L,
     val playCount: Long = 0L,
     val lyrics: String = "",
+    val replayGainDb: Float? = null,
     val isPremium: Boolean = false,
     val createdAt: Long = 0L
 ) {

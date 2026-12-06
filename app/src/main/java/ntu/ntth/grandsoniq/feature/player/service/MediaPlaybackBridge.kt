@@ -37,11 +37,15 @@ interface MediaPlaybackBridge {
         )
         fun onPositionTick(currentPositionMs: Long, durationMs: Long)
         fun onTrackEnded()
+        fun onAutoTransitionToPreparedNext(songId: String, currentPositionMs: Long, durationMs: Long) {}
         fun onPlaybackError(message: String)
     }
 
     fun setListener(listener: Listener?)
     fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long = 0L, playWhenReady: Boolean = true)
+    fun prepareNext(song: Song, audioUrl: String) {}
+    fun clearPreparedNext() {}
+    fun ensureConnected() {}
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
@@ -51,7 +55,8 @@ interface MediaPlaybackBridge {
 @Singleton
 class Media3PlaybackBridge @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val offlineMusic: OfflineMusicRepository
+    private val offlineMusic: OfflineMusicRepository,
+    private val audioEngineHost: AudioEngineHost
 ) : MediaPlaybackBridge {
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,6 +66,12 @@ class Media3PlaybackBridge @Inject constructor(
     private var mediaController: MediaController? = null
     private var positionPollingJob: Job? = null
     private var pendingAction: ((MediaController) -> Unit)? = null
+
+    init {
+        audioEngineHost.setAutoTransitionListener { songId, posMs, durMs ->
+            listener?.onAutoTransitionToPreparedNext(songId, posMs, durMs)
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -73,6 +84,19 @@ class Media3PlaybackBridge @Inject constructor(
             if (playbackState == Player.STATE_ENDED) {
                 stopPositionPolling()
                 listener?.onTrackEnded()
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && mediaItem != null) {
+                val controller = mediaController ?: return
+                val pos = controller.currentPosition.coerceAtLeast(0L)
+                val dur = controller.duration.takeIf { it > 0L } ?: 0L
+                val curIdx = controller.currentMediaItemIndex
+                if (curIdx > 0) {
+                    runCatching { controller.removeMediaItems(0, curIdx) }
+                }
+                listener?.onAutoTransitionToPreparedNext(mediaItem.mediaId, pos, dur)
             }
         }
 
@@ -95,6 +119,7 @@ class Media3PlaybackBridge @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             stopPositionPolling()
+            audioEngineHost.cancelCrossfade()
             listener?.onPlaybackError(
                 "Không thể phát bài hát (${error.errorCodeName}). Kiểm tra kết nối mạng hoặc đường dẫn âm thanh."
             )
@@ -107,22 +132,12 @@ class Media3PlaybackBridge @Inject constructor(
 
     override fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long, playWhenReady: Boolean) {
         withController { controller ->
-            val metadata = MediaMetadata.Builder()
-                .setTitle(song.title.ifBlank { song.id })
-                .setArtist(song.artistName)
-                .apply {
-                    if (song.coverUrl.isNotBlank()) {
-                        setArtworkUri(song.coverUrl.toUri())
-                    }
-                }
-                .build()
-
-            val mediaItem = MediaItem.Builder()
-                .setMediaId(song.id)
-                .setUri(offlineMusic.playbackUrl(song.id) ?: audioUrl)
-                .setMediaMetadata(metadata)
-                .build()
-
+            audioEngineHost.cancelCrossfade()
+            audioEngineHost.onTrackStarted(song)
+            val mediaItem = buildMediaItem(
+                song = song,
+                resolvedUri = offlineMusic.playbackUrl(song.id) ?: audioUrl
+            )
             controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
             controller.prepare()
             controller.playWhenReady = playWhenReady
@@ -132,15 +147,59 @@ class Media3PlaybackBridge @Inject constructor(
         }
     }
 
+    override fun prepareNext(song: Song, audioUrl: String) {
+        withController { controller ->
+            val resolvedUri = offlineMusic.playbackUrl(song.id) ?: audioUrl
+            if (resolvedUri.isBlank()) return@withController
+
+            val cfConfig = audioEngineHost.crossfadeController.config.value
+            if (cfConfig.crossfadeSeconds > 0) {
+                trimPreparedItemsAfterCurrent(controller)
+                audioEngineHost.setPreparedNextForCrossfade(song, resolvedUri)
+            } else if (audioEngineHost.crossfadeController.shouldUseGaplessPreload()) {
+                audioEngineHost.clearPreparedNext()
+                val nextItem = buildMediaItem(song, resolvedUri)
+                val curIdx = controller.currentMediaItemIndex
+                if (curIdx >= 0 && curIdx + 1 < controller.mediaItemCount) {
+                    if (controller.getMediaItemAt(curIdx + 1).mediaId != song.id) {
+                        controller.replaceMediaItems(curIdx + 1, controller.mediaItemCount, listOf(nextItem))
+                    }
+                } else if (controller.mediaItemCount >= 1) {
+                    controller.addMediaItem(nextItem)
+                }
+            } else {
+                audioEngineHost.clearPreparedNext()
+                trimPreparedItemsAfterCurrent(controller)
+            }
+        }
+    }
+
+    override fun clearPreparedNext() {
+        audioEngineHost.clearPreparedNext()
+        mediaController?.let { controller ->
+            mainScope.launch {
+                trimPreparedItemsAfterCurrent(controller)
+            }
+        }
+    }
+
+    override fun ensureConnected() {
+        mainScope.launch {
+            ensureConnectedInternal()
+        }
+    }
+
     override fun play() {
         withController { it.play() }
     }
 
     override fun pause() {
+        audioEngineHost.cancelCrossfade()
         withController { it.pause() }
     }
 
     override fun seekTo(positionMs: Long) {
+        audioEngineHost.cancelCrossfade()
         withController { controller ->
             controller.seekTo(positionMs.coerceAtLeast(0L))
         }
@@ -148,6 +207,7 @@ class Media3PlaybackBridge @Inject constructor(
 
     override fun stop() {
         stopPositionPolling()
+        audioEngineHost.clearPreparedNext()
         pendingAction = null
         mediaController?.let { controller ->
             mainScope.launch {
@@ -155,6 +215,32 @@ class Media3PlaybackBridge @Inject constructor(
                 controller.clearMediaItems()
             }
         }
+    }
+
+    private fun trimPreparedItemsAfterCurrent(controller: MediaController) {
+        val curIdx = controller.currentMediaItemIndex
+        val startRemove = if (curIdx >= 0) curIdx + 1 else 1
+        if (startRemove < controller.mediaItemCount) {
+            runCatching { controller.removeMediaItems(startRemove, controller.mediaItemCount) }
+        }
+    }
+
+    private fun buildMediaItem(song: Song, resolvedUri: String): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(song.title.ifBlank { song.id })
+            .setArtist(song.artistName)
+            .apply {
+                if (song.coverUrl.isNotBlank()) {
+                    setArtworkUri(song.coverUrl.toUri())
+                }
+            }
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(resolvedUri)
+            .setMediaMetadata(metadata)
+            .build()
     }
 
     private fun withController(action: (MediaController) -> Unit) {
@@ -165,11 +251,11 @@ class Media3PlaybackBridge @Inject constructor(
                 return@launch
             }
             pendingAction = action
-            ensureConnected()
+            ensureConnectedInternal()
         }
     }
 
-    private fun ensureConnected() {
+    private fun ensureConnectedInternal() {
         if (controllerFuture != null) return
         val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, sessionToken).buildAsync()
@@ -212,8 +298,14 @@ class Media3PlaybackBridge @Inject constructor(
     private fun emitPosition() {
         val controller = mediaController ?: return
         val duration = controller.duration.takeIf { it > 0L } ?: 0L
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        audioEngineHost.onPlaybackProgress(
+            activeSongId = controller.currentMediaItem?.mediaId,
+            positionMs = pos,
+            durationMs = duration
+        )
         listener?.onPositionTick(
-            currentPositionMs = controller.currentPosition.coerceAtLeast(0L),
+            currentPositionMs = pos,
             durationMs = duration
         )
     }

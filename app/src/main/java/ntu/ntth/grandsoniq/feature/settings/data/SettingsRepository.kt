@@ -16,6 +16,7 @@ import javax.inject.Singleton
 
 interface SettingsRepository {
     val audioQuality: Flow<AudioQuality>
+    val downloadAudioQuality: Flow<AudioQuality>
     val wifiOnlyDownload: Flow<Boolean>
     val dataSaver: Flow<Boolean>
     val darkModeEnabled: Flow<Boolean>
@@ -25,12 +26,14 @@ interface SettingsRepository {
     fun observePlayerPreferences(): Flow<PlayerPreferences>
     fun observeHasPlaybackCache(): Flow<Boolean>
     suspend fun setAudioQuality(quality: AudioQuality)
+    suspend fun setDownloadAudioQuality(quality: AudioQuality)
     suspend fun setWifiOnlyDownload(enabled: Boolean)
     suspend fun setDataSaver(enabled: Boolean)
     suspend fun setDarkMode(enabled: Boolean)
     suspend fun setPrivateListening(enabled: Boolean)
     suspend fun setHideFriendsWidgetOnLockScreen(enabled: Boolean)
     suspend fun savePlayerPreferences(preferences: PlayerPreferences)
+    suspend fun updatePlayerPreferences(transform: (PlayerPreferences) -> PlayerPreferences)
     suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean)
     suspend fun clearPlaybackCache()
 }
@@ -44,6 +47,9 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override val audioQuality: Flow<AudioQuality> =
         userPreferences.audioQualityKey.map { AudioQuality.fromKey(it) }
+
+    override val downloadAudioQuality: Flow<AudioQuality> =
+        userPreferences.downloadAudioQualityKey.map { AudioQuality.fromKey(it) }
 
     override val wifiOnlyDownload: Flow<Boolean> = userPreferences.wifiOnlyDownload
     override val dataSaver: Flow<Boolean> = userPreferences.dataSaver
@@ -59,6 +65,10 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setAudioQuality(quality: AudioQuality) {
         userPreferences.updatePlaybackSettings(audioQuality = quality.key)
+    }
+
+    override suspend fun setDownloadAudioQuality(quality: AudioQuality) {
+        userPreferences.updatePlaybackSettings(downloadAudioQuality = quality.key)
     }
 
     override suspend fun setWifiOnlyDownload(enabled: Boolean) {
@@ -87,12 +97,16 @@ class SettingsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean) {
+    override suspend fun updatePlayerPreferences(transform: (PlayerPreferences) -> PlayerPreferences) {
         withContext(Dispatchers.IO) {
             val current = playerPreferencesDao.getPreferences()?.toDomain() ?: PlayerPreferences()
-            playerPreferencesDao.savePreferences(
-                current.copy(repeatMode = repeatMode, isShuffle = isShuffle).toEntity()
-            )
+            playerPreferencesDao.savePreferences(transform(current).toEntity())
+        }
+    }
+
+    override suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean) {
+        updatePlayerPreferences { current ->
+            current.copy(repeatMode = repeatMode, isShuffle = isShuffle)
         }
     }
 

@@ -93,11 +93,15 @@ internal fun DiscoverScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
-    onOfflineSongBlocked: ((Song) -> Unit)? = null
+    onOfflineSongBlocked: ((Song) -> Unit)? = null,
+    openRecognitionTrigger: Int = 0,
+    onOpenPlayer: () -> Unit = {}
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
+    var showRecognitionSheet by remember { mutableStateOf(false) }
+    var autoStartRecognition by remember { mutableStateOf(false) }
     val searchViewModel: SearchViewModel = viewModel()
     val overviewScroll = rememberLazyListState()
     val selectedGenre = viewModel.genres.items.firstOrNull { it.id == genreId }
@@ -109,21 +113,19 @@ internal fun DiscoverScreen(
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > 0) {
             showSearch = false
+            showRecognitionSheet = false
             closeDetail()
             overviewScroll.animateScrollToItem(0)
         }
     }
-    val discoverVoice = rememberVoiceSearchController(
-        onTextLiveUpdate = { partial ->
-            searchViewModel.onQueryChange(partial, openAllImmediately = false)
-            showSearch = true
-        },
-        onFinalResult = { spokenText ->
-            searchViewModel.onQueryChange(spokenText, openAllImmediately = true)
-            searchViewModel.saveRecentSearch(spokenText)
-            showSearch = true
+    LaunchedEffect(openRecognitionTrigger) {
+        if (openRecognitionTrigger > 0) {
+            showSearch = false
+            closeDetail()
+            autoStartRecognition = true
+            showRecognitionSheet = true
         }
-    )
+    }
     val handleSongTap: (Song, List<Song>) -> Unit = { song, queue ->
         val playable = !viewModel.isOfflineMode || song.id in viewModel.downloadedSongIds
         if (!playable && onOfflineSongBlocked != null) {
@@ -236,7 +238,10 @@ internal fun DiscoverScreen(
                 ) {
                     item { DiscoverSearchEntry(
                         onSearchClick = { showSearch = true },
-                        onVoiceClick = discoverVoice.start
+                        onVoiceClick = {
+                            autoStartRecognition = true
+                            showRecognitionSheet = true
+                        }
                     ) }
                     if (viewModel.isOfflineOverviewEmpty) {
                         item {
@@ -283,7 +288,16 @@ internal fun DiscoverScreen(
             }
         }
     }
-    discoverVoice.content()
+    if (showRecognitionSheet) {
+        AmbientRecognitionSheet(
+            autoStartListening = autoStartRecognition,
+            onDismiss = {
+                showRecognitionSheet = false
+                autoStartRecognition = false
+            },
+            onOpenPlayer = onOpenPlayer
+        )
+    }
 }
 
 @Composable
