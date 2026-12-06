@@ -252,6 +252,7 @@ function groupAudioFilesByTrack(audioFiles) {
           lossless: null,
           untyped: null
         },
+        untypedPaths: [],
         allPaths: []
       });
     }
@@ -265,10 +266,11 @@ function groupAudioFilesByTrack(audioFiles) {
       entry.files.high = entry.files.high || filePath;
     } else if (explicitTier === "lossless") {
       entry.files.lossless = entry.files.lossless || filePath;
-    } else if (!entry.files.untyped) {
-      entry.files.untyped = filePath;
-    } else if (!entry.files.high) {
-      entry.files.high = filePath;
+    } else {
+      entry.untypedPaths.push(filePath);
+      if (!entry.files.untyped) {
+        entry.files.untyped = filePath;
+      }
     }
   }
 
@@ -276,11 +278,21 @@ function groupAudioFilesByTrack(audioFiles) {
     ...entry,
     primaryPath:
       entry.files.high ||
-      entry.files.untyped ||
-      entry.files.lossless ||
       entry.files.normal ||
+      entry.files.lossless ||
+      entry.files.untyped ||
       entry.allPaths[0]
   }));
+}
+
+function findUntypedAudioFiles(trackGroups) {
+  const invalid = [];
+  for (const track of Array.isArray(trackGroups) ? trackGroups : []) {
+    for (const filePath of track?.untypedPaths || []) {
+      invalid.push(filePath);
+    }
+  }
+  return invalid;
 }
 
 function parseSongFilename(basename) {
@@ -905,6 +917,7 @@ module.exports = {
   normalizeGenre,
   parseAudioQualityFromFilename,
   groupAudioFilesByTrack,
+  findUntypedAudioFiles,
   parseSongFilename,
   parseSidecarAssetName,
   parsePlaylistListContent,

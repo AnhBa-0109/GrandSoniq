@@ -14,6 +14,7 @@ const {
   normalizeGenre,
   parseAudioQualityFromFilename,
   groupAudioFilesByTrack,
+  findUntypedAudioFiles,
   parseSongFilename,
   parseSidecarAssetName,
   parsePlaylistListContent,
@@ -340,6 +341,10 @@ test("parseAudioQualityFromFilename & groupAudioFilesByTrack group multi-quality
     cleanBasename: "Sau Cơn Mưa - An Nhiên",
     explicitTier: "lossless"
   });
+  assert.deepEqual(parseAudioQualityFromFilename("Sau Cơn Mưa - An Nhiên [lossless]", ".flac"), {
+    cleanBasename: "Sau Cơn Mưa - An Nhiên",
+    explicitTier: "lossless"
+  });
   assert.deepEqual(parseAudioQualityFromFilename("Sau Cơn Mưa - An Nhiên", ".mp3"), {
     cleanBasename: "Sau Cơn Mưa - An Nhiên",
     explicitTier: null
@@ -349,10 +354,12 @@ test("parseAudioQualityFromFilename & groupAudioFilesByTrack group multi-quality
     "inbox/Ballad/Sau Cơn Mưa - An Nhiên [128].mp3",
     "inbox/Ballad/Sau Cơn Mưa - An Nhiên [320].mp3",
     "inbox/Ballad/Sau Cơn Mưa - An Nhiên.flac",
-    "inbox/V-Pop/Bài Khác - Ca Sĩ B.mp3"
+    "inbox/V-Pop/Bài Khác - Ca Sĩ B.mp3",
+    "inbox/V-Pop/Bài Thiếu Hậu Tố - Ca Sĩ C [128].mp3",
+    "inbox/V-Pop/Bài Thiếu Hậu Tố - Ca Sĩ C.mp3"
   ]);
 
-  assert.equal(grouped.length, 2);
+  assert.equal(grouped.length, 3);
   assert.equal(grouped[0].cleanBasename, "Sau Cơn Mưa - An Nhiên");
   assert.equal(grouped[0].allPaths.length, 3);
   assert.equal(grouped[0].files.normal, "inbox/Ballad/Sau Cơn Mưa - An Nhiên [128].mp3");
@@ -362,6 +369,13 @@ test("parseAudioQualityFromFilename & groupAudioFilesByTrack group multi-quality
 
   assert.equal(grouped[1].cleanBasename, "Bài Khác - Ca Sĩ B");
   assert.equal(grouped[1].files.untyped, "inbox/V-Pop/Bài Khác - Ca Sĩ B.mp3");
+
+  assert.equal(grouped[2].files.normal, "inbox/V-Pop/Bài Thiếu Hậu Tố - Ca Sĩ C [128].mp3");
+  assert.equal(grouped[2].files.high, null);
+  assert.deepEqual(findUntypedAudioFiles(grouped), [
+    "inbox/V-Pop/Bài Khác - Ca Sĩ B.mp3",
+    "inbox/V-Pop/Bài Thiếu Hậu Tố - Ca Sĩ C.mp3"
+  ]);
 });
 
 test("buildSongDoc preserves 3 distinct audioUrls and optional replayGainDb", () => {

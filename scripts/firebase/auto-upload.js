@@ -14,6 +14,7 @@ const {
   isJunkAlbumTitle,
   normalizeGenre,
   groupAudioFilesByTrack,
+  findUntypedAudioFiles,
   parseSongFilename,
   parseSidecarAssetName,
   parsePlaylistListContent,
@@ -355,13 +356,18 @@ async function run() {
   const skipDataJsonSync = args.includes("--no-sync-data");
   const withAlbumsFlag = args.includes("--with-albums") || args.includes("--albums");
   const noAlbumFlag = args.includes("--no-album");
-  const singleUrlMode = args.includes("--single-url");
   const autoQualitiesMode = args.includes("--auto-qualities") || args.includes("--transcode");
   const noLosslessMode = args.includes("--no-lossless");
   const noFfmpegMode = args.includes("--no-ffmpeg") || args.includes("--cloudinary-eager");
+  if (args.includes("--single-url")) {
+    throw new Error(
+      "Cờ --single-url đã được bỏ để tránh tạo chất lượng trùng/ảo.\n" +
+        "Hãy đặt đúng tên file theo chất lượng thật: [128].mp3 -> normal, [320].mp3 -> high, .flac (hoặc [lossless].flac) -> lossless."
+    );
+  }
   const keyArg = args.find((arg) => !arg.startsWith("--"));
   const targetTiers = noLosslessMode ? ["normal", "high"] : ["normal", "high", "lossless"];
-  const ffmpegBin = !singleUrlMode && autoQualitiesMode && !noFfmpegMode ? detectFfmpegBinary() : null;
+  const ffmpegBin = autoQualitiesMode && !noFfmpegMode ? detectFfmpegBinary() : null;
 
   ensureWorkspaceDirs();
   const allFiles = walkFiles(INBOX_DIR);
@@ -369,7 +375,7 @@ async function run() {
   if (allFiles.length === 0) {
     console.log(
       `Thư mục inbox đang trống (${INBOX_DIR}).\n` +
-        "Hãy thả file .mp3 (kèm ảnh .jpg/.webp và lời .lrc cùng tên nếu có) rồi chạy lại lệnh này."
+        "Hãy thả file audio đặt hậu tố chất lượng ([128].mp3, [320].mp3, .flac) kèm ảnh .jpg/.webp và lời .lrc cùng tên gốc rồi chạy lại."
     );
     return;
   }
@@ -484,14 +490,27 @@ async function run() {
   }
 
   const trackGroups = groupAudioFilesByTrack(audioFiles);
+  if (!autoQualitiesMode) {
+    const untypedFiles = findUntypedAudioFiles(trackGroups);
+    if (untypedFiles.length > 0) {
+      const fileList = untypedFiles.map((f) => `  - ${path.relative(BASE_DIR, f)}`).join("\n");
+      throw new Error(
+        `Các file audio sau chưa đặt hậu tố chất lượng đúng quy ước:\n${fileList}\n\n` +
+          "Hãy đặt đúng tên cho từng chất lượng thực tế cần upload (vẫn dùng chung 1 file .jpg và .lrc theo tên gốc):\n" +
+          "  • <Tên Bài> - <Nghệ Sĩ> [128].mp3                -> audioUrls.normal (Thường)\n" +
+          "  • <Tên Bài> - <Nghệ Sĩ> [320].mp3                -> audioUrls.high (Cao)\n" +
+          "  • <Tên Bài> - <Nghệ Sĩ>.flac (hoặc [lossless].flac) -> audioUrls.lossless (Lossless)\n" +
+          "(Có chất lượng nào thì thả đúng file chất lượng đó. Hoặc thêm --auto-qualities nếu muốn tự chuyển đổi từ 1 file nguồn.)"
+      );
+    }
+  }
+
   console.log(
     `Phát hiện ${audioFiles.length} file audio -> gom thành ${trackGroups.length} bài hát ` +
       `(chế độ chất lượng: ${
-        singleUrlMode
-          ? "1 URL (--single-url)"
-          : autoQualitiesMode
-            ? `tự động đủ ${targetTiers.join(" / ")} (${ffmpegBin ? "ffmpeg local" : "Cloudinary eager"})`
-            : "giữ đúng chất lượng thực tế có sẵn"
+        autoQualitiesMode
+          ? `tự động đủ ${targetTiers.join(" / ")} (${ffmpegBin ? "ffmpeg local" : "Cloudinary eager"})`
+          : "đúng theo từng hậu tố chất lượng thật ([128], [320], .flac)"
       }).`
   );
 
@@ -581,22 +600,20 @@ async function run() {
     );
 
     const hasExplicitNormal = Boolean(track.files.normal);
-    const hasExplicitHigh = Boolean(track.files.high || (!hasExplicitNormal && !track.files.lossless && track.files.untyped));
+    const hasExplicitHigh = Boolean(track.files.high);
     const hasExplicitLossless = Boolean(!noLosslessMode && track.files.lossless);
 
     const audioUrls = {
-      normal: singleUrlMode
-        ? `[DRY-RUN] grandsoniq/songs/${songId}${ext}`
-        : hasExplicitNormal || autoQualitiesMode
+      normal:
+        hasExplicitNormal || autoQualitiesMode
           ? `[DRY-RUN] grandsoniq/songs/${songId}_normal.mp3`
           : "",
-      high: singleUrlMode
-        ? `[DRY-RUN] grandsoniq/songs/${songId}${ext}`
-        : hasExplicitHigh || autoQualitiesMode || (!hasExplicitNormal && !hasExplicitLossless)
+      high:
+        hasExplicitHigh || autoQualitiesMode
           ? `[DRY-RUN] grandsoniq/songs/${songId}_high.mp3`
           : "",
       lossless:
-        noLosslessMode || (singleUrlMode && !track.files.lossless)
+        noLosslessMode
           ? ""
           : hasExplicitLossless || autoQualitiesMode
             ? `[DRY-RUN] grandsoniq/songs/${songId}_lossless.flac`
@@ -632,135 +649,110 @@ async function run() {
     }
 
     if (!isDryRun && hasCloudinary) {
-      if (singleUrlMode) {
-        const uploadedUrl = await uploadFileToCloudinary(audioPath, {
-          resource_type: "video",
-          folder: "grandsoniq/songs",
-          public_id: songId,
-          overwrite: true
-        });
-        audioUrl = uploadedUrl;
-        audioUrls.normal = uploadedUrl;
-        audioUrls.high = uploadedUrl;
-        audioUrls.lossless =
-          track.files.lossless && !noLosslessMode
-            ? track.files.lossless === audioPath
-              ? uploadedUrl
-              : await uploadFileToCloudinary(track.files.lossless, {
-                  resource_type: "video",
-                  folder: "grandsoniq/songs",
-                  public_id: `${songId}_lossless`,
-                  overwrite: true
-                })
-            : "";
-      } else {
-        const explicitUrlByTier = {};
-        const explicitMetaByTier = {};
-        for (const tier of targetTiers) {
-          const explicitFile =
-            track.files[tier] ||
-            (tier === "high" && !track.files.high && !autoQualitiesMode ? track.files.untyped : null);
-          if (explicitFile) {
-            const uploadedRes = await uploadFileToCloudinaryFull(explicitFile, {
-              resource_type: "video",
-              folder: "grandsoniq/songs",
-              public_id: `${songId}_${tier}`,
-              overwrite: true
-            });
-            explicitUrlByTier[tier] = uploadedRes.secure_url;
-            explicitMetaByTier[tier] = uploadedRes;
-            console.log(`  ↑ Upload file gốc [${tier}]: ${path.basename(explicitFile)}`);
-          }
+      const explicitUrlByTier = {};
+      const explicitMetaByTier = {};
+      for (const tier of targetTiers) {
+        const explicitFile = track.files[tier];
+        if (explicitFile) {
+          const uploadedRes = await uploadFileToCloudinaryFull(explicitFile, {
+            resource_type: "video",
+            folder: "grandsoniq/songs",
+            public_id: `${songId}_${tier}`,
+            overwrite: true
+          });
+          explicitUrlByTier[tier] = uploadedRes.secure_url;
+          explicitMetaByTier[tier] = uploadedRes;
+          console.log(`  ↑ Upload file gốc [${tier}]: ${path.basename(explicitFile)}`);
         }
-
-        const missingTiers = autoQualitiesMode ? targetTiers.filter((t) => !explicitUrlByTier[t]) : [];
-        if (missingTiers.length > 0) {
-          const alreadyUploadedMaster =
-            explicitMetaByTier.lossless || explicitMetaByTier.high || explicitMetaByTier.normal || null;
-          const sourceForMissing =
-            track.files.lossless || track.files.high || track.files.untyped || track.files.normal;
-
-          if (ffmpegBin) {
-            const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "grandsoniq-3q-"));
-            try {
-              for (const tier of missingTiers) {
-                const profile = QUALITY_PROFILES[tier];
-                const outFile = path.join(tempDir, `${songId}_${tier}${profile.ext}`);
-                transcodeAudioWithFfmpeg(ffmpegBin, sourceForMissing, outFile, tier);
-                explicitUrlByTier[tier] = await uploadFileToCloudinary(outFile, {
-                  resource_type: "video",
-                  folder: "grandsoniq/songs",
-                  public_id: `${songId}_${tier}`,
-                  overwrite: true
-                });
-                console.log(`  ↑ Encode & upload [${tier}] qua ffmpeg.`);
-              }
-            } finally {
-              fs.rmSync(tempDir, { recursive: true, force: true });
-            }
-          } else {
-            const eagerSpecs = missingTiers.map((tier) => QUALITY_PROFILES[tier].cloudinaryTransform);
-            let masterRes = alreadyUploadedMaster;
-            try {
-              if (alreadyUploadedMaster?.public_id) {
-                masterRes = await cloudinary.uploader.explicit(alreadyUploadedMaster.public_id, {
-                  type: "upload",
-                  resource_type: "video",
-                  eager: eagerSpecs,
-                  eager_async: false
-                });
-              } else {
-                masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
-                  resource_type: "video",
-                  folder: "grandsoniq/songs",
-                  public_id: songId,
-                  overwrite: true,
-                  eager: eagerSpecs,
-                  eager_async: false
-                });
-              }
-            } catch (eagerErr) {
-              console.warn(
-                `  ⚠ Cloudinary eager không khả dụng (${eagerErr.message || eagerErr}); dùng URL gốc & biến đổi dẫn xuất.`
-              );
-              if (!masterRes) {
-                masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
-                  resource_type: "video",
-                  folder: "grandsoniq/songs",
-                  public_id: songId,
-                  overwrite: true
-                });
-              }
-            }
-
-            const eagerOutputs = Array.isArray(masterRes?.eager) ? masterRes.eager : [];
-            missingTiers.forEach((tier, idx) => {
-              const profile = QUALITY_PROFILES[tier];
-              const eagerUrl = eagerOutputs[idx]?.secure_url;
-              if (eagerUrl) {
-                explicitUrlByTier[tier] = eagerUrl;
-              } else if (masterRes?.public_id) {
-                explicitUrlByTier[tier] = cloudinary.url(masterRes.public_id, {
-                  resource_type: "video",
-                  version: masterRes.version,
-                  format: profile.format,
-                  transformation: [profile.cloudinaryTransform],
-                  secure: true,
-                  analytics: false
-                });
-              }
-            });
-            console.log(
-              `  ↑ Đã tạo đủ ${targetTiers.length} chất lượng trên Cloudinary (${missingTiers.join(", ")}).`
-            );
-          }
-        }
-
-        audioUrls.normal = explicitUrlByTier.normal || "";
-        audioUrls.high = explicitUrlByTier.high || "";
-        audioUrls.lossless = noLosslessMode ? "" : (explicitUrlByTier.lossless || "");
-        audioUrl = audioUrls.high || audioUrls.normal || audioUrls.lossless;
       }
+
+      const missingTiers = autoQualitiesMode ? targetTiers.filter((t) => !explicitUrlByTier[t]) : [];
+      if (missingTiers.length > 0) {
+        const alreadyUploadedMaster =
+          explicitMetaByTier.lossless || explicitMetaByTier.high || explicitMetaByTier.normal || null;
+        const sourceForMissing =
+          track.files.lossless || track.files.high || track.files.untyped || track.files.normal;
+
+        if (ffmpegBin) {
+          const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "grandsoniq-3q-"));
+          try {
+            for (const tier of missingTiers) {
+              const profile = QUALITY_PROFILES[tier];
+              const outFile = path.join(tempDir, `${songId}_${tier}${profile.ext}`);
+              transcodeAudioWithFfmpeg(ffmpegBin, sourceForMissing, outFile, tier);
+              explicitUrlByTier[tier] = await uploadFileToCloudinary(outFile, {
+                resource_type: "video",
+                folder: "grandsoniq/songs",
+                public_id: `${songId}_${tier}`,
+                overwrite: true
+              });
+              console.log(`  ↑ Encode & upload [${tier}] qua ffmpeg.`);
+            }
+          } finally {
+            fs.rmSync(tempDir, { recursive: true, force: true });
+          }
+        } else {
+          const eagerSpecs = missingTiers.map((tier) => QUALITY_PROFILES[tier].cloudinaryTransform);
+          let masterRes = alreadyUploadedMaster;
+          try {
+            if (alreadyUploadedMaster?.public_id) {
+              masterRes = await cloudinary.uploader.explicit(alreadyUploadedMaster.public_id, {
+                type: "upload",
+                resource_type: "video",
+                eager: eagerSpecs,
+                eager_async: false
+              });
+            } else {
+              masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
+                resource_type: "video",
+                folder: "grandsoniq/songs",
+                public_id: songId,
+                overwrite: true,
+                eager: eagerSpecs,
+                eager_async: false
+              });
+            }
+          } catch (eagerErr) {
+            console.warn(
+              `  ⚠ Cloudinary eager không khả dụng (${eagerErr.message || eagerErr}); dùng URL gốc & biến đổi dẫn xuất.`
+            );
+            if (!masterRes) {
+              masterRes = await uploadFileToCloudinaryFull(sourceForMissing, {
+                resource_type: "video",
+                folder: "grandsoniq/songs",
+                public_id: songId,
+                overwrite: true
+              });
+            }
+          }
+
+          const eagerOutputs = Array.isArray(masterRes?.eager) ? masterRes.eager : [];
+          missingTiers.forEach((tier, idx) => {
+            const profile = QUALITY_PROFILES[tier];
+            const eagerUrl = eagerOutputs[idx]?.secure_url;
+            if (eagerUrl) {
+              explicitUrlByTier[tier] = eagerUrl;
+            } else if (masterRes?.public_id) {
+              explicitUrlByTier[tier] = cloudinary.url(masterRes.public_id, {
+                resource_type: "video",
+                version: masterRes.version,
+                format: profile.format,
+                transformation: [profile.cloudinaryTransform],
+                secure: true,
+                analytics: false
+              });
+            }
+          });
+          console.log(
+            `  ↑ Đã tạo đủ ${targetTiers.length} chất lượng trên Cloudinary (${missingTiers.join(", ")}).`
+          );
+        }
+      }
+
+      audioUrls.normal = explicitUrlByTier.normal || "";
+      audioUrls.high = explicitUrlByTier.high || "";
+      audioUrls.lossless = noLosslessMode ? "" : (explicitUrlByTier.lossless || "");
+      audioUrl = audioUrls.high || audioUrls.normal || audioUrls.lossless;
 
       if (matchedImagePath) {
         coverUrl = await uploadFileToCloudinary(matchedImagePath, {

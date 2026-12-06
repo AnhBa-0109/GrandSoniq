@@ -2,7 +2,7 @@
 
 Thư mục này chứa bộ script Node.js giúp nhóm đưa nhạc lên **Cloudinary + Firebase Firestore** và quản lý quan hệ nhiều-nhiều (`songs <-> artists`, `songs <-> playlists`) đồng bộ với app Android:
 
-1. **`auto-upload.js`:** Thả file audio (`.mp3`, `.flac`, `.wav`, `.m4a`, `.ogg`, hỗ trợ **đủ 3 chất lượng `normal`/`high`/`lossless`** tự động hoặc gán hậu tố) (+ ảnh `.jpg`/`.png`/`.webp`, lời `.lrc`, danh sách `_playlists/*.txt` nếu có) vào `inbox/` rồi chạy `node auto-upload.js` -> tự đọc ID3 tag, `duration` & `replayGainDb`, tự tách nhiều nghệ sĩ (`artistIds`, `artistNames`), tìm bù ảnh/lời karaoke, upload đủ 3 mức chất lượng lên Cloudinary, đẩy thẳng lên Firestore (`audioUrl` + `audioUrls.{normal,high,lossless}`, đồng bộ 2 chiều `playlists.songIds <-> songs.playlistIds`) và ghi bản sao lưu cục bộ vào `data.json` & `lyrics/`.
+1. **`auto-upload.js`:** Thả từng file audio đặt đúng hậu tố chất lượng (`[128].mp3`, `[320].mp3`, `.flac` / `[lossless].flac`) (+ ảnh `.jpg`/`.png`/`.webp` và lời `.lrc` theo tên gốc, danh sách `_playlists/*.txt` nếu có) vào `inbox/` rồi chạy `node auto-upload.js` -> tự đọc ID3 tag, `duration` & `replayGainDb`, tự tách nhiều nghệ sĩ (`artistIds`, `artistNames`), tìm bù ảnh/lời karaoke, chỉ upload đúng những chất lượng có mặt trong `inbox/` lên Cloudinary, đẩy lên Firestore (`audioUrl` + `audioUrls.{normal,high,lossless}`, đồng bộ 2 chiều `playlists.songIds <-> songs.playlistIds`) và ghi bản sao lưu cục bộ vào `data.json` & `lyrics/`.
 2. **`seed.js`:** Nạp toàn bộ dữ liệu trong `data.json` + lời `.lrc` trong `lyrics/` lên Firestore (không cần Cloudinary key), tự chuẩn hóa schema `artistIds`/`artistNames` và đồng bộ 2 chiều `playlistIds <-> songIds`.
 3. **`link_song_relations.js`:** Gắn nhanh nhiều nghệ sĩ hoặc nhiều playlist cho một bài hát đã có sẵn trên Firestore (`set-artists`, `add-artists`, `add-playlists`).
 4. **`migrate_many_to_many.js`:** Chuẩn hóa dữ liệu Firestore cũ (`artistId` -> `artistIds`/`artistNames` và đồng bộ 2 chiều `songs.playlistIds <-> playlists.songIds`).
@@ -33,11 +33,13 @@ Dùng dấu **` - ` (có khoảng trắng hai bên)** giữa tên bài và phầ
 ```text
 scripts/firebase/inbox/
 ├── Ballad/                                   <-- Tên thư mục con = Thể loại (genre)
-│   ├── Sau Cơn Mưa - An Nhiên.mp3            <-- Bắt buộc: <Tên Bài> - <Nghệ Sĩ>.mp3
-│   ├── Sau Cơn Mưa - An Nhiên.jpg            <-- (Tùy chọn) Ảnh bìa trùng tên gốc
-│   └── Sau Cơn Mưa - An Nhiên.lrc            <-- (Tùy chọn) Lời karaoke trùng tên gốc
+│   ├── Nàng Thơ - Hoàng Dũng [128].mp3       <-- audioUrls.normal (Thường)
+│   ├── Nàng Thơ - Hoàng Dũng [320].mp3       <-- audioUrls.high (Cao)
+│   ├── Nàng Thơ - Hoàng Dũng.flac            <-- audioUrls.lossless (hoặc [lossless].flac)
+│   ├── Nàng Thơ - Hoàng Dũng.jpg             <-- (Tùy chọn) 1 ảnh bìa dùng chung theo tên gốc
+│   └── Nàng Thơ - Hoàng Dũng.lrc             <-- (Tùy chọn) 1 lời karaoke dùng chung theo tên gốc
 ├── Rap/
-│   └── Bài Kết Hợp - Nghệ Sĩ A, Nghệ Sĩ B.mp3 <-- Tự tách artistIds/artistNames & tạo đủ 2 hồ sơ artists
+│   └── Bài Kết Hợp - Nghệ Sĩ A, Nghệ Sĩ B [128].mp3 <-- Tự tách artistIds/artistNames & tạo đủ 2 hồ sơ artists
 ├── _albums/                                  <-- (Tùy chọn) Ảnh bìa Album
 │   └── Album - Tên Album - Nghệ Sĩ.jpg
 ├── _artists/                                 <-- (Tùy chọn) Avatar (1:1) & Cover (16:9) cho từng Nghệ sĩ
@@ -61,14 +63,16 @@ scripts/firebase/inbox/
 - Khi không kèm ảnh bìa hay file `.mp3`, bước tạo/cập nhật playlist bằng `.txt` **không cần Cloudinary `.env`**.
 
 **Quy tắc upload 1 / 2 / 3 chất lượng (`normal` 128k / `high` 320k / `lossless` FLAC):**
-- **Mặc định (Giữ đúng chất lượng thực tế bạn thả vào `inbox/`):** Bạn thả bao nhiêu bản chất lượng cho 1 bài hát, script upload **đúng bấy nhiêu bản** vào `audioUrls` (không tự tạo bản `lossless` giả từ `.mp3`):
-  - **Đủ 3 chất lượng:** Thả cả 3 file `[128].mp3`, `[320].mp3`, `.flac` (cùng tên gốc) → tự gom thành 1 bài và lưu đủ 3 link `audioUrls.{normal,high,lossless}`.
-  - **Chỉ có 2 chất lượng (`128k` + `320k`):** Chỉ thả `[128].mp3` và `[320].mp3` → lưu đúng `normal` + `high`, để `lossless: ""`.
-  - **Chỉ có 1 chất lượng:** Chỉ thả 1 file (VD `Nàng Thơ - Hoàng Dũng.mp3`) → lưu đúng 1 link `high` (hoặc `lossless` nếu là `.flac`).
-- **Hậu tố tên file chất lượng (để script tự gom chung 1 bài và chung 1 ảnh `.jpg` / lời `.lrc`):**
-  - `normal` (`128k`): `[128]`, `[128k]`, `[normal]`, `(128k)`, `_128`, `- normal` (VD `Sau Cơn Mưa - An Nhiên [128].mp3`)
-  - `high` (`320k`): `[320]`, `[320k]`, `[high]`, `(320k)`, `_320`, `- high` (VD `Sau Cơn Mưa - An Nhiên [320].mp3`)
-  - `lossless`: `[lossless]`, `[flac]`, `(lossless)`, `_lossless` **hoặc đuôi `.flac` / `.wav`** (VD `Sau Cơn Mưa - An Nhiên.flac`)
+- **Mặc định (Có chất lượng nào thì up đúng chất lượng đó và đặt đúng tên hậu tố):** Thả riêng từng file chất lượng của cùng 1 bài vào cùng thư mục (vẫn dùng chung 1 file `.jpg` và `.lrc` theo tên gốc):
+  - `Nàng Thơ - Hoàng Dũng [128].mp3` → `audioUrls.normal`
+  - `Nàng Thơ - Hoàng Dũng [320].mp3` → `audioUrls.high`
+  - `Nàng Thơ - Hoàng Dũng.flac` *(hoặc `[lossless].flac`)* → `audioUrls.lossless`
+  - **Kiểm tra tên file bắt buộc:** Nếu thả file `.mp3` thiếu hậu tố chất lượng (`[128]` / `[320]` / `[lossless]`), script sẽ dừng và báo danh sách file cần đặt lại tên (kể cả lúc chạy `--dry-run`). File `.flac` / `.wav` mặc định được hiểu là `lossless`.
+  - **Số lượng mức tùy thực tế:** Có 1 chất lượng (VD chỉ `[128].mp3`) → chỉ lưu `normal`; có 2 chất lượng (`[128].mp3` + `[320].mp3`) → lưu `normal` + `high` (`lossless: ""`); có đủ 3 chất lượng → lưu cả 3.
+- **Hậu tố tên file chất lượng nhận diện được (gom chung 1 bài & dùng chung `.jpg`/`.lrc` theo tên gốc):**
+  - `normal` (`128k`): `[128]`, `[128k]`, `[normal]`, `(128k)`, `_128`, `- normal`
+  - `high` (`320k`): `[320]`, `[320k]`, `[high]`, `(320k)`, `_320`, `- high`
+  - `lossless`: `[lossless]`, `[flac]`, `(lossless)`, `_lossless` **hoặc đuôi `.flac` / `.wav`**
 
 **Thứ tự tự động xử lý bài hát:**
 - **Thời lượng (`duration`) & Tag:** Tự đọc từ `.mp3` qua `music-metadata`, tự làm sạch tiêu đề bị lặp tên nghệ sĩ / thiếu dấu nếu tên file đầy đủ hơn, và tách nhiều nghệ sĩ từ tên file nếu tag `.mp3` ghi thiếu.
@@ -91,9 +95,8 @@ npm run upload                # Hoặc: node auto-upload.js (Cloudinary + Firest
 - `--no-album`: Bỏ qua mọi gắn kết album (`albumId = ""`).
 - `--keep`: Giữ nguyên file trong `inbox/` thay vì chuyển sang `uploaded/`.
 - `--no-sync-data`: Chỉ đẩy trực tiếp lên Cloudinary & Firestore, **không ghi** lại vào `data.json` và `lyrics/` (dùng khi không cần giữ bản sao lưu JSON cục bộ).
-- `--auto-qualities` / `--transcode`: Tự động chuyển đổi/bổ sung các chất lượng còn thiếu từ file nguồn (qua `ffmpeg` local hoặc Cloudinary `eager` transformations).
-- `--single-url`: Chỉ upload 1 bản duy nhất (nếu thả 1 file chưa gắn tag chất lượng).
-- `--no-lossless`: Bỏ qua không upload/tạo bản `lossless` (`FLAC`).
+- `--auto-qualities` / `--transcode`: Tự động chuyển đổi/bổ sung các chất lượng còn thiếu từ 1 file nguồn (qua `ffmpeg` local hoặc Cloudinary `eager` transformations).
+- `--no-lossless`: Bỏ qua không upload/tạo bản `lossless` (`FLAC`), giữ `lossless: ""`.
 - `--no-ffmpeg` / `--cloudinary-eager`: Khi chạy kèm `--auto-qualities`, ép dùng Cloudinary `eager` thay vì `ffmpeg` local.
 
 *(Biến môi trường tùy chọn `FFMPEG_PATH` trong `.env` nếu `ffmpeg` không nằm trong `PATH` hệ thống.)*
