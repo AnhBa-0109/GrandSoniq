@@ -741,9 +741,25 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
   const id = raw.id || `song_${slugify(title)}_${slugify(artistMeta.artistName)}`;
   const genreInfo = normalizeGenre(raw.genre || raw.genreId || "V-Pop");
   const rawAudioUrls = raw.audioUrls || {};
+  const scopedNormal = String(rawAudioUrls.normal || "").trim();
+  const scopedHigh = String(rawAudioUrls.high || "").trim();
+  const scopedLossless = String(rawAudioUrls.lossless || "").trim();
+  const hasScopedUrls = Boolean(scopedNormal || scopedHigh || scopedLossless);
   const audioUrl = String(
-    raw.audioUrl || rawAudioUrls.high || rawAudioUrls.normal || rawAudioUrls.lossless || ""
+    raw.audioUrl || scopedHigh || scopedNormal || scopedLossless || ""
   ).trim();
+  const isLegacyLosslessOnly = /\.(flac|wav)(?:$|[?#])/i.test(audioUrl);
+  const resolvedAudioUrls = hasScopedUrls
+    ? {
+        normal: scopedNormal,
+        high: scopedHigh,
+        lossless: scopedLossless
+      }
+    : {
+        normal: "",
+        high: isLegacyLosslessOnly ? "" : audioUrl,
+        lossless: isLegacyLosslessOnly ? audioUrl : ""
+      };
   const lyrics = resolveLyricsContent({ ...raw, id }, baseDir);
   const replayGainDb =
     typeof raw.replayGainDb === "number" && Number.isFinite(raw.replayGainDb)
@@ -765,11 +781,7 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
       genreId: raw.genreId || genreInfo.id,
       mood: raw.mood || "Chill",
       audioUrl,
-      audioUrls: {
-        normal: String(rawAudioUrls.normal || audioUrl).trim(),
-        high: String(rawAudioUrls.high || audioUrl).trim(),
-        lossless: String(rawAudioUrls.lossless || "").trim()
-      },
+      audioUrls: resolvedAudioUrls,
       coverUrl: raw.coverUrl || "",
       mvUrl: raw.mvUrl || "",
       shortVideoUrl: raw.shortVideoUrl || "",

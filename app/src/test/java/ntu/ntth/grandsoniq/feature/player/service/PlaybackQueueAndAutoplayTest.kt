@@ -29,12 +29,14 @@ class PlaybackQueueAndAutoplayTest {
         var preparedNextUrl: String? = null
         var clearPreparedNextCount: Int = 0
         var stopCount: Int = 0
+        var loadCount: Int = 0
 
         override fun setListener(listener: MediaPlaybackBridge.Listener?) {
             this.bridgeListener = listener
         }
 
         override fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long, playWhenReady: Boolean) {
+            loadCount += 1
             loadedSong = song
             loadedUrl = audioUrl
             bridgeListener?.onPlaybackStateChanged(
@@ -230,5 +232,53 @@ class PlaybackQueueAndAutoplayTest {
             limit = 5
         )
         assertEquals(listOf("match_all", "genre_only", "unrelated"), ranked.map { it.id })
+    }
+
+    @Test
+    fun `per-song quality downgrades on two-tier track and restores LOSSLESS on next FLAC track`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = RecordingBridge()
+        val ctrl = PlaybackController(bridge, SleepTimerManager(scope), scope)
+
+        val twoTierSong = Song(
+            id = "s2q",
+            title = "Two Quality",
+            duration = 180_000L,
+            audioUrl = "https://cdn/s2q_320.mp3",
+            audioUrls = AudioUrls(
+                normal = "https://cdn/s2q_128.mp3",
+                high = "https://cdn/s2q_320.mp3",
+                lossless = ""
+            )
+        )
+        val threeTierSong = sampleSong("s3q")
+
+        ctrl.restorePlaybackPreferences(
+            repeatModeKey = "off",
+            isShuffle = false,
+            autoplayEnabled = true,
+            audioQuality = AudioQuality.LOSSLESS,
+            dataSaverEnabled = false
+        )
+        ctrl.playSong(twoTierSong, queue = listOf(twoTierSong, threeTierSong))
+
+        assertEquals(AudioQuality.LOSSLESS, ctrl.snapshot.value.audioQuality)
+        assertEquals(AudioQuality.HIGH, ctrl.snapshot.value.actualCurrentQuality)
+        assertEquals("https://cdn/s2q_320.mp3", bridge.loadedUrl)
+
+        val loadCountBeforeSwitch = bridge.loadCount
+        ctrl.setAudioQuality(AudioQuality.HIGH)
+        assertEquals(loadCountBeforeSwitch, bridge.loadCount)
+        assertEquals(AudioQuality.HIGH, ctrl.snapshot.value.actualCurrentQuality)
+
+        ctrl.setAudioQuality(AudioQuality.LOSSLESS)
+        assertEquals(loadCountBeforeSwitch, bridge.loadCount)
+        assertEquals(AudioQuality.LOSSLESS, ctrl.snapshot.value.audioQuality)
+
+        ctrl.skipNext()
+        assertEquals("s3q", ctrl.snapshot.value.currentSong?.id)
+        assertEquals(AudioQuality.LOSSLESS, ctrl.snapshot.value.actualCurrentQuality)
+        assertEquals("https://cdn/s3q_flac.flac", bridge.loadedUrl)
+        scope.cancel()
     }
 }

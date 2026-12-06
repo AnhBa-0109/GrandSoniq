@@ -6,9 +6,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerController
 import ntu.ntth.grandsoniq.core.audio.EqualizerState
 import ntu.ntth.grandsoniq.core.audio.ReplayGainState
+import ntu.ntth.grandsoniq.core.audio.SleepTimerState
+import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.discover.ui.AmbientRecognitionSheetContent
@@ -150,5 +153,61 @@ class PlaybackControlsSheetTest {
         assertEquals("s_auto", item.mediaId)
         assertEquals("https://cdn.example/audio.mp3", item.localConfiguration?.uri?.toString())
         assertEquals("https://cdn.example/cover.jpg", item.mediaMetadata.artworkUri?.toString())
+    }
+
+    @Test
+    fun sleepTimerSheet_hidesUnavailableQualitiesAndHighlightsEffectiveQuality() {
+        var selectedQuality: AudioQuality? = null
+        val twoTierSong = Song(
+            id = "s_two",
+            audioUrls = AudioUrls(normal = "https://cdn/128.mp3", high = "https://cdn/320.mp3")
+        )
+
+        composeRule.setContent {
+            GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+                SleepTimerSheetContent(
+                    sleepTimer = SleepTimerState(),
+                    currentQuality = AudioQuality.LOSSLESS,
+                    effectiveQuality = AudioQuality.HIGH,
+                    currentSong = twoTierSong,
+                    onSelectPreset = {},
+                    onSelectQuality = { selectedQuality = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Thường").assertIsDisplayed()
+        composeRule.onNodeWithText("Cao").assertIsDisplayed()
+        composeRule.onNodeWithText("Lossless").assertDoesNotExist()
+        composeRule.onNodeWithText("Cài đặt chung ưu tiên Lossless — bài này hiện phát ở Cao.").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Thường").performClick()
+        assertEquals(AudioQuality.NORMAL, selectedQuality)
+    }
+
+    @Test
+    fun sleepTimerSheet_showsSingleRowForSingleQualitySong() {
+        val singleFlacSong = Song(
+            id = "s_one_flac",
+            audioUrl = "https://cdn/only.flac",
+            audioUrls = AudioUrls()
+        )
+
+        composeRule.setContent {
+            GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+                SleepTimerSheetContent(
+                    sleepTimer = SleepTimerState(),
+                    currentQuality = AudioQuality.HIGH,
+                    effectiveQuality = AudioQuality.LOSSLESS,
+                    currentSong = singleFlacSong,
+                    onSelectPreset = {},
+                    onSelectQuality = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Lossless").assertIsDisplayed()
+        composeRule.onNodeWithText("Thường").assertDoesNotExist()
+        composeRule.onNodeWithText("Cao").assertDoesNotExist()
     }
 }

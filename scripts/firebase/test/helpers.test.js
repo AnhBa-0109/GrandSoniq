@@ -101,7 +101,8 @@ test("builders produce Firestore-compatible schemas matching app mappers", () =>
       2000
     );
     assert.equal(song.data.audioUrls.high, "https://cdn/test.mp3");
-    assert.equal(song.data.audioUrls.normal, "https://cdn/test.mp3");
+    assert.equal(song.data.audioUrls.normal, "");
+    assert.equal(song.data.audioUrls.lossless, "");
     assert.deepEqual(song.data.artistIds, ["art_an_nhien"]);
     assert.deepEqual(song.data.artistNames, ["An Nhiên"]);
     assert.equal(song.data.artistName, "An Nhiên");
@@ -384,4 +385,20 @@ test("buildSongDoc preserves 3 distinct audioUrls and optional replayGainDb", ()
   assert.equal(doc.data.audioUrls.high, "https://cdn/320.mp3");
   assert.equal(doc.data.audioUrls.lossless, "https://cdn/lossless.flac");
   assert.equal(doc.data.replayGainDb, -4.25);
+
+  const twoQualityDoc = buildSongDoc(
+    {
+      title: "Nơi Này Có Anh",
+      artistName: "Sơn Tùng M-TP",
+      audioUrls: {
+        normal: "https://cdn/128.mp3",
+        high: "https://cdn/320.mp3"
+      }
+    },
+    __dirname,
+    6000
+  );
+  assert.equal(twoQualityDoc.data.audioUrls.normal, "https://cdn/128.mp3");
+  assert.equal(twoQualityDoc.data.audioUrls.high, "https://cdn/320.mp3");
+  assert.equal(twoQualityDoc.data.audioUrls.lossless, "");
 });

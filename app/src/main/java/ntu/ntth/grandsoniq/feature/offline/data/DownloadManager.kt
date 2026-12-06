@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
+import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
@@ -63,7 +64,8 @@ class DownloadManager @Inject constructor(
 
         val preferredDownloadQuality = AudioQuality.fromKey(userPreferences.downloadAudioQualityKey.first())
         val qualityPermission = accessControlManager.checkAudioQuality(preferredDownloadQuality, emitDenialEvent = false)
-        val quality = if (qualityPermission.isAllowed) preferredDownloadQuality else AudioQuality.NORMAL
+        val requestedQuality = if (qualityPermission.isAllowed) preferredDownloadQuality else AudioQuality.NORMAL
+        val quality = song.resolveEffectiveQuality(requestedQuality)
         val audioUrl = song.resolveAudioUrl(quality)
         if (audioUrl.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Bài hát chưa có link audio"))

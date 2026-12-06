@@ -266,6 +266,7 @@ fun PlayerRoute(
             onSelectPreset = viewModel::selectSleepTimerPreset,
             onSelectQuality = viewModel::setAudioQuality,
             onDismiss = { showSleepTimerSheet = false },
+            effectiveQuality = state.effectiveQuality,
             dataSaverEnabled = state.dataSaverEnabled
         )
     }
@@ -338,7 +339,7 @@ fun PlayerRoute(
     if (showSongInfoDialog && currentSong != null) {
         SongInfoDialog(
             song = currentSong,
-            currentQuality = state.audioQuality,
+            currentQuality = state.effectiveQuality,
             onDismiss = { showSongInfoDialog = false }
         )
     }
@@ -588,9 +589,9 @@ fun PlayerScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         val qualityText = if (state.dataSaverEnabled) {
-            "${ntu.ntth.grandsoniq.core.audio.AudioQuality.effectiveStreamQuality(state.audioQuality, true).label} (Tiết kiệm)"
+            "${state.effectiveQuality.label} (Tiết kiệm)"
         } else {
-            state.audioQuality.label
+            state.effectiveQuality.label
         }
         PlayerUtilityRow(
             qualityLabel = qualityText,

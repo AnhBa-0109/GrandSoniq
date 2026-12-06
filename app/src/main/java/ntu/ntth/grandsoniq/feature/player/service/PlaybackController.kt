@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
+import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -57,6 +58,10 @@ data class PlaybackUiSnapshot(
 ) {
     val effectiveStreamQuality: AudioQuality
         get() = AudioQuality.effectiveStreamQuality(audioQuality, dataSaverEnabled)
+
+    val actualCurrentQuality: AudioQuality
+        get() = currentSong?.resolveEffectiveQuality(audioQuality, dataSaverEnabled)
+            ?: effectiveStreamQuality
 }
 
 /**
@@ -302,7 +307,7 @@ class PlaybackController internal constructor(
             _snapshot.update { it.copy(isPlaying = false, isBuffering = false, errorMessage = gateResult.message) }
             return
         }
-        val url = song.resolveAudioUrl(current.effectiveStreamQuality)
+        val url = song.resolveAudioUrl(current.actualCurrentQuality)
         if (url.isBlank()) {
             _snapshot.update {
                 it.copy(
@@ -391,24 +396,28 @@ class PlaybackController internal constructor(
     }
 
     fun setAudioQuality(quality: AudioQuality) {
-        val current = _snapshot.value
-        if (current.audioQuality == quality) return
-        val prevEffective = current.effectiveStreamQuality
-        _snapshot.update { it.copy(audioQuality = quality) }
-        val nextEffective = _snapshot.value.effectiveStreamQuality
-        if (prevEffective != nextEffective) {
-            reloadActiveTrackAtCurrentPosition()
-        }
+        if (_snapshot.value.audioQuality == quality) return
+        updateStreamQualityState { it.copy(audioQuality = quality) }
     }
 
     fun setDataSaverEnabled(enabled: Boolean) {
+        if (_snapshot.value.dataSaverEnabled == enabled) return
+        updateStreamQualityState { it.copy(dataSaverEnabled = enabled) }
+    }
+
+    private inline fun updateStreamQualityState(transform: (PlaybackUiSnapshot) -> PlaybackUiSnapshot) {
         val current = _snapshot.value
-        if (current.dataSaverEnabled == enabled) return
         val prevEffective = current.effectiveStreamQuality
-        _snapshot.update { it.copy(dataSaverEnabled = enabled) }
-        val nextEffective = _snapshot.value.effectiveStreamQuality
-        if (prevEffective != nextEffective) {
+        val prevActual = current.actualCurrentQuality
+        val prevUrl = current.currentSong?.resolveAudioUrl(prevActual).orEmpty()
+        _snapshot.update(transform)
+        val next = _snapshot.value
+        val nextActual = next.actualCurrentQuality
+        val nextUrl = next.currentSong?.resolveAudioUrl(nextActual).orEmpty()
+        if (prevActual != nextActual || prevUrl != nextUrl) {
             reloadActiveTrackAtCurrentPosition()
+        } else if (prevEffective != next.effectiveStreamQuality) {
+            refreshPreparedNextTrack()
         }
     }
 
@@ -573,7 +582,8 @@ class PlaybackController internal constructor(
             mediaBridge.clearPreparedNext()
             return
         }
-        val fallbackUrl = nextSong.resolveAudioUrl(snapshot.effectiveStreamQuality)
+        val nextQuality = nextSong.resolveEffectiveQuality(snapshot.audioQuality, snapshot.dataSaverEnabled)
+        val fallbackUrl = nextSong.resolveAudioUrl(nextQuality)
         val alreadyLocal = isLocalPlayableUri(fallbackUrl)
         preloadNextJob = scope.launch {
             val localPath = if (alreadyLocal) null else runCatching { localAudioPathResolver(nextSong.id) }.getOrNull()
@@ -642,10 +652,16 @@ class PlaybackController internal constructor(
             val rawCandidates = runCatching { resolver(seedSong, excludeIds) }.getOrDefault(emptyList())
             if (requestId != trackRequestId) return@launch
 
+            val latestSnapshot = _snapshot.value
             val playableCandidates = rawCandidates.filter { candidate ->
                 candidate.id.isNotBlank() &&
                     candidate.id !in excludeIds &&
-                    candidate.resolveAudioUrl(_snapshot.value.effectiveStreamQuality).isNotBlank() &&
+                    candidate.resolveAudioUrl(
+                        candidate.resolveEffectiveQuality(
+                            latestSnapshot.audioQuality,
+                            latestSnapshot.dataSaverEnabled
+                        )
+                    ).isNotBlank() &&
                     songPermissionGate?.invoke(candidate) !is PermissionCheckResult.Denied
             }
             if (playableCandidates.isEmpty()) {
@@ -729,7 +745,10 @@ class PlaybackController internal constructor(
         }
         val requestId = ++trackRequestId
         val duration = song.duration.coerceAtLeast(0L)
-        val fallbackUrl = song.resolveAudioUrl(_snapshot.value.effectiveStreamQuality)
+        val currentSnapshot = _snapshot.value
+        val fallbackUrl = song.resolveAudioUrl(
+            song.resolveEffectiveQuality(currentSnapshot.audioQuality, currentSnapshot.dataSaverEnabled)
+        )
         val alreadyLocal = isLocalPlayableUri(fallbackUrl)
 
         _snapshot.update {
