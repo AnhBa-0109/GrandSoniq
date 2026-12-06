@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ntu.ntth.grandsoniq",
+      "sha256_cert_fingerprints": [
+        "D6:A2:62:EF:10:74:19:1D:17:76:5D:21:DA:D5:40:3C:91:8C:33:E3:CD:25:64:41:CE:CE:5C:12:B6:CC:FC:BC"
+      ]
+    }
+  }
+]

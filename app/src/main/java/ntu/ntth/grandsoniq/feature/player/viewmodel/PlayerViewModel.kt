@@ -88,6 +88,7 @@ class PlayerViewModel @Inject constructor(
     private val userPlaylistsState = MutableStateFlow<List<Playlist>>(emptyList())
     private val isLoadingPlaylistsState = MutableStateFlow(false)
     private val parsedLyricsState = MutableStateFlow(ParsedLyricsCache())
+    private var isSavingQueuePlaylist = false
 
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
@@ -517,6 +518,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun saveQueueAsPlaylist(name: String, description: String, isPublic: Boolean) {
+        if (isSavingQueuePlaylist) return
         val currentQueue = uiState.value.queue
         if (currentQueue.isEmpty()) {
             _events.tryEmit(PlayerUiEvent.ShowMessage("Hàng đợi đang trống"))
@@ -524,26 +526,31 @@ class PlayerViewModel @Inject constructor(
         }
         val coverUrl = uiState.value.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
             ?: currentQueue.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+        isSavingQueuePlaylist = true
         viewModelScope.launch {
-            playerRepository.createPlaylistFromQueue(
-                name = name,
-                description = description,
-                isPublic = isPublic,
-                songIds = currentQueue.map { it.id },
-                fallbackCoverUrl = coverUrl
-            ).onSuccess { playlist ->
-                _events.tryEmit(
-                    PlayerUiEvent.ShowMessage(
-                        "Đã lưu ${playlist.songIds.size} bài thành playlist \"${playlist.name}\""
+            try {
+                playerRepository.createPlaylistFromQueue(
+                    name = name,
+                    description = description,
+                    isPublic = isPublic,
+                    songIds = currentQueue.map { it.id },
+                    fallbackCoverUrl = coverUrl
+                ).onSuccess { playlist ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            "Đã lưu ${playlist.songIds.size} bài thành playlist \"${playlist.name}\""
+                        )
                     )
-                )
-                loadUserPlaylists()
-            }.onFailure { err ->
-                _events.tryEmit(
-                    PlayerUiEvent.ShowMessage(
-                        err.localizedMessage ?: "Không thể lưu hàng đợi thành playlist"
+                    loadUserPlaylists()
+                }.onFailure { err ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            err.localizedMessage ?: "Không thể lưu hàng đợi thành playlist"
+                        )
                     )
-                )
+                }
+            } finally {
+                isSavingQueuePlaylist = false
             }
         }
     }

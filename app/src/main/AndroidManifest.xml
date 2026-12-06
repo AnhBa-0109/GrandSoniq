@@ -33,6 +33,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:label="@string/app_name"
             android:theme="@style/Theme.GrandSoniq">
             <intent-filter>
@@ -40,25 +41,25 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="grandsoniq.app"
+                    android:host="grandsoniq.web.app"
                     android:pathPrefix="/playlist" />
                 <data
                     android:scheme="https"
-                    android:host="grandsoniq.app"
+                    android:host="grandsoniq.web.app"
                     android:pathPrefix="/album" />
                 <data
                     android:scheme="https"
-                    android:host="grandsoniq.app"
+                    android:host="grandsoniq.web.app"
                     android:pathPrefix="/artist" />
                 <data
                     android:scheme="https"
-                    android:host="grandsoniq.app"
+                    android:host="grandsoniq.web.app"
                     android:pathPrefix="/song" />
             </intent-filter>
             <intent-filter>
@@ -68,8 +69,10 @@
                 <data android:scheme="grandsoniq" />
             </intent-filter>
             <intent-filter>
-                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="myapp" android:host="vnpay-return" />
             </intent-filter>
         </activity>
 

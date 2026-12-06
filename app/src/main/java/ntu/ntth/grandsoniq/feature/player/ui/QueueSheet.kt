@@ -452,6 +452,7 @@ internal fun SaveQueueAsPlaylistDialog(
     var name by remember(defaultName) { mutableStateOf(defaultName) }
     var description by remember { mutableStateOf("") }
     var isPublic by remember { mutableStateOf(true) }
+    var localSubmitted by remember(defaultName) { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = GrandSoniqAccent,
@@ -513,8 +514,13 @@ internal fun SaveQueueAsPlaylistDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, description, isPublic) },
-                enabled = name.isNotBlank(),
+                onClick = {
+                    if (!localSubmitted && name.isNotBlank()) {
+                        localSubmitted = true
+                        onConfirm(name, description, isPublic)
+                    }
+                },
+                enabled = name.isNotBlank() && !localSubmitted,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GrandSoniqAccent,

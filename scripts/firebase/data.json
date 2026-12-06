@@ -171,6 +171,166 @@
       "bio": "Hồ sơ nghệ sĩ Hoàng Dũng.",
       "followerCount": 1000,
       "isVerified": true
+    },
+    {
+      "id": "art_the_masked_singer",
+      "name": "The Masked Singer",
+      "nameLowercase": "the masked singer",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563152/grandsoniq/artists/art_the_masked_singer_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563153/grandsoniq/artists/art_the_masked_singer_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ The Masked Singer.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_lion_vui_tuoi",
+      "name": "LION VUI TƯƠI",
+      "nameLowercase": "lion vui tươi",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ LION VUI TƯƠI.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_khi_xu_mi",
+      "name": "KHỈ XÙ MÌ",
+      "nameLowercase": "khỉ xù mì",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ KHỈ XÙ MÌ.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_xuan_dinh_k_y",
+      "name": "Xuân Định K.Y",
+      "nameLowercase": "xuân định k.y",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ Xuân Định K.Y.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_bao_berry",
+      "name": "BÁO BERRY",
+      "nameLowercase": "báo berry",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ BÁO BERRY.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_koalaoke",
+      "name": "KOALAOKE",
+      "nameLowercase": "koalaoke",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ KOALAOKE.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_buitruonglinh",
+      "name": "buitruonglinh",
+      "nameLowercase": "buitruonglinh",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ buitruonglinh.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_rabibuum",
+      "name": "RABIBUUM",
+      "nameLowercase": "rabibuum",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ RABIBUUM.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_co_sao",
+      "name": "CÔ SAO",
+      "nameLowercase": "cô sao",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ CÔ SAO.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_mimibu",
+      "name": "MIMIBU",
+      "nameLowercase": "mimibu",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ MIMIBU.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_mad_long",
+      "name": "MAD LONG",
+      "nameLowercase": "mad long",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ MAD LONG.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_heo_ma_hong",
+      "name": "HEO MÁ HỒNG",
+      "nameLowercase": "heo má hồng",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ HEO MÁ HỒNG.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_de_du_ky",
+      "name": "DÊ DU KÝ",
+      "nameLowercase": "dê du ký",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ DÊ DU KÝ.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_nguyen_thu_hang",
+      "name": "Nguyễn Thu Hằng",
+      "nameLowercase": "nguyễn thu hằng",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ Nguyễn Thu Hằng.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_lan_nha",
+      "name": "Lân Nhã",
+      "nameLowercase": "lân nhã",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ Lân Nhã.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_cau_tu_lanh",
+      "name": "CẬU TƯ LÀNH",
+      "nameLowercase": "cậu tư lành",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "bio": "Hồ sơ nghệ sĩ CẬU TƯ LÀNH.",
+      "followerCount": 1000,
+      "isVerified": true
     }
   ],
   "albums": [
@@ -191,6 +351,33 @@
         "song_nhung_ngoi_sao_xa_xoi_phuong_my_chi_dtap",
         "song_vu_tru_co_bay_phuong_my_chi_dtap",
         "song_vu_tru_co_anh_phuong_my_chi_dtap_phao"
+      ]
+    },
+    {
+      "id": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "title": "Ca Sĩ Mặt Nạ 2026 (The Masked Singer Vietnam)",
+      "titleLowercase": "ca sĩ mặt nạ 2026 (the masked singer vietnam)",
+      "artistId": "art_the_masked_singer",
+      "artistName": "The Masked Singer, LION VUI TƯƠI",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "songIds": [
+        "song_anh_sai_duong_em_nham_huong_the_masked_singer_lion_vui_tuoi",
+        "song_buong_lop_mat_na_the_masked_singer_khi_xu_mi",
+        "song_bo_vai_cua_me_the_masked_singer_lion_vui_tuoi_xuan_dinh_k_y",
+        "song_chi_em_biet_em_dau_the_masked_singer_bao_berry",
+        "song_dau_co_loi_lam_the_masked_singer_koalaoke_buitruonglinh",
+        "song_e_la_khong_the_the_masked_singer_rabibuum",
+        "song_loi_noi_doi_cua_cha_the_masked_singer_co_sao",
+        "song_mashup_cat_doi_noi_sau_co_don_tren_sofa_the_masked_singer_mimibu_rabibuum_mad_long_khi_xu_mi",
+        "song_mashup_khong_dau_nua_roi_mrt_the_masked_singer_co_sao_heo_ma_hong_lion_vui_tuoi_de_du_ky",
+        "song_net_duyen_viet_nam_the_masked_singer_heo_ma_hong_nguyen_thu_hang",
+        "song_trang_non_the_masked_singer_co_sao",
+        "song_tai_but_anh_yeu_em_the_masked_singer_de_du_ky",
+        "song_xin_cho_em_the_masked_singer_de_du_ky_lan_nha",
+        "song_xuy_van_the_masked_singer_heo_ma_hong",
+        "song_da_doan_the_masked_singer_mad_long",
+        "song_day_dai_duong_the_masked_singer_cau_tu_lanh",
+        "song_doi_mat_mua_thu_the_masked_singer_lion_vui_tuoi"
       ]
     }
   ],
@@ -837,6 +1024,519 @@
       },
       "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796508916/grandsoniq/covers/cover_song_nang_tho_hoang_dung.jpg",
       "lyricsFile": "lyrics/song_nang_tho_hoang_dung.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_anh_sai_duong_em_nham_huong_the_masked_singer_lion_vui_tuoi",
+      "title": "ANH SAI ĐƯỜNG, EM NHẦM HƯỚNG",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_lion_vui_tuoi"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "LION VUI TƯƠI"
+      ],
+      "artistName": "The Masked Singer, LION VUI TƯƠI",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 235807,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563151/grandsoniq/songs/song_anh_sai_duong_em_nham_huong_the_masked_singer_lion_vui_tuoi_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563151/grandsoniq/songs/song_anh_sai_duong_em_nham_huong_the_masked_singer_lion_vui_tuoi_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_buong_lop_mat_na_the_masked_singer_khi_xu_mi",
+      "title": "BUÔNG LỚP MẶT NẠ",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_khi_xu_mi"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "KHỈ XÙ MÌ"
+      ],
+      "artistName": "The Masked Singer, KHỈ XÙ MÌ",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 273293,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563158/grandsoniq/songs/song_buong_lop_mat_na_the_masked_singer_khi_xu_mi_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563158/grandsoniq/songs/song_buong_lop_mat_na_the_masked_singer_khi_xu_mi_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_bo_vai_cua_me_the_masked_singer_lion_vui_tuoi_xuan_dinh_k_y",
+      "title": "BỜ VAI CỦA MẸ",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_lion_vui_tuoi",
+        "art_xuan_dinh_k_y"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "LION VUI TƯƠI",
+        "Xuân Định K.Y"
+      ],
+      "artistName": "The Masked Singer, LION VUI TƯƠI, Xuân Định K.Y",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 279562,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563161/grandsoniq/songs/song_bo_vai_cua_me_the_masked_singer_lion_vui_tuoi_xuan_dinh_k_y_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563161/grandsoniq/songs/song_bo_vai_cua_me_the_masked_singer_lion_vui_tuoi_xuan_dinh_k_y_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_chi_em_biet_em_dau_the_masked_singer_bao_berry",
+      "title": "CHỈ EM BIẾT EM ĐAU",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_bao_berry"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "BÁO BERRY"
+      ],
+      "artistName": "The Masked Singer, BÁO BERRY",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 312033,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563165/grandsoniq/songs/song_chi_em_biet_em_dau_the_masked_singer_bao_berry_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563165/grandsoniq/songs/song_chi_em_biet_em_dau_the_masked_singer_bao_berry_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_dau_co_loi_lam_the_masked_singer_koalaoke_buitruonglinh",
+      "title": "DẪU CÓ LỖI LẦM",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_koalaoke",
+        "art_buitruonglinh"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "KOALAOKE",
+        "buitruonglinh"
+      ],
+      "artistName": "The Masked Singer, KOALAOKE, buitruonglinh",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 249234,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563168/grandsoniq/songs/song_dau_co_loi_lam_the_masked_singer_koalaoke_buitruonglinh_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563168/grandsoniq/songs/song_dau_co_loi_lam_the_masked_singer_koalaoke_buitruonglinh_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_e_la_khong_the_the_masked_singer_rabibuum",
+      "title": "E LÀ KHÔNG THỂ",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_rabibuum"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "RABIBUUM"
+      ],
+      "artistName": "The Masked Singer, RABIBUUM",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 269244,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563172/grandsoniq/songs/song_e_la_khong_the_the_masked_singer_rabibuum_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563172/grandsoniq/songs/song_e_la_khong_the_the_masked_singer_rabibuum_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_loi_noi_doi_cua_cha_the_masked_singer_co_sao",
+      "title": "LỜI NÓI DỐI CỦA CHA",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_co_sao"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "CÔ SAO"
+      ],
+      "artistName": "The Masked Singer, CÔ SAO",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 360046,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563176/grandsoniq/songs/song_loi_noi_doi_cua_cha_the_masked_singer_co_sao_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563176/grandsoniq/songs/song_loi_noi_doi_cua_cha_the_masked_singer_co_sao_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_mashup_cat_doi_noi_sau_co_don_tren_sofa_the_masked_singer_mimibu_rabibuum_mad_long_khi_xu_mi",
+      "title": "MASHUP: CẮT ĐÔI NỖI SẦU - CÔ ĐƠN TRÊN SOFA",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_mimibu",
+        "art_rabibuum",
+        "art_mad_long",
+        "art_khi_xu_mi"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "MIMIBU",
+        "RABIBUUM",
+        "MAD LONG",
+        "KHỈ XÙ MÌ"
+      ],
+      "artistName": "The Masked Singer, MIMIBU, RABIBUUM, MAD LONG, KHỈ XÙ MÌ",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 311249,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563180/grandsoniq/songs/song_mashup_cat_doi_noi_sau_co_don_tren_sofa_the_masked_singer_mimibu_rabibuum_mad_long_khi_xu_mi_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563180/grandsoniq/songs/song_mashup_cat_doi_noi_sau_co_don_tren_sofa_the_masked_singer_mimibu_rabibuum_mad_long_khi_xu_mi_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_mashup_khong_dau_nua_roi_mrt_the_masked_singer_co_sao_heo_ma_hong_lion_vui_tuoi_de_du_ky",
+      "title": "MASHUP: KHÔNG ĐAU NỮA RỒI - MRT",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_co_sao",
+        "art_heo_ma_hong",
+        "art_lion_vui_tuoi",
+        "art_de_du_ky"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "CÔ SAO",
+        "HEO MÁ HỒNG",
+        "LION VUI TƯƠI",
+        "DÊ DU KÝ"
+      ],
+      "artistName": "The Masked Singer, CÔ SAO, HEO MÁ HỒNG, LION VUI TƯƠI, DÊ DU KÝ",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 239726,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563184/grandsoniq/songs/song_mashup_khong_dau_nua_roi_mrt_the_masked_singer_co_sao_heo_ma_hong_lion_vui_tuoi_de_du_ky_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563184/grandsoniq/songs/song_mashup_khong_dau_nua_roi_mrt_the_masked_singer_co_sao_heo_ma_hong_lion_vui_tuoi_de_du_ky_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_net_duyen_viet_nam_the_masked_singer_heo_ma_hong_nguyen_thu_hang",
+      "title": "NÉT DUYÊN VIỆT NAM",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_heo_ma_hong",
+        "art_nguyen_thu_hang"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "HEO MÁ HỒNG",
+        "Nguyễn Thu Hằng"
+      ],
+      "artistName": "The Masked Singer, HEO MÁ HỒNG, Nguyễn Thu Hằng",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 209476,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563188/grandsoniq/songs/song_net_duyen_viet_nam_the_masked_singer_heo_ma_hong_nguyen_thu_hang_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563188/grandsoniq/songs/song_net_duyen_viet_nam_the_masked_singer_heo_ma_hong_nguyen_thu_hang_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_trang_non_the_masked_singer_co_sao",
+      "title": "TRĂNG NON",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_co_sao"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "CÔ SAO"
+      ],
+      "artistName": "The Masked Singer, CÔ SAO",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 262191,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563191/grandsoniq/songs/song_trang_non_the_masked_singer_co_sao_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563191/grandsoniq/songs/song_trang_non_the_masked_singer_co_sao_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_tai_but_anh_yeu_em_the_masked_singer_de_du_ky",
+      "title": "TÁI BÚT ANH YÊU EM",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_de_du_ky"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "DÊ DU KÝ"
+      ],
+      "artistName": "The Masked Singer, DÊ DU KÝ",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 248633,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563195/grandsoniq/songs/song_tai_but_anh_yeu_em_the_masked_singer_de_du_ky_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563195/grandsoniq/songs/song_tai_but_anh_yeu_em_the_masked_singer_de_du_ky_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_xin_cho_em_the_masked_singer_de_du_ky_lan_nha",
+      "title": "XIN CHO EM",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_de_du_ky",
+        "art_lan_nha"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "DÊ DU KÝ",
+        "Lân Nhã"
+      ],
+      "artistName": "The Masked Singer, DÊ DU KÝ, Lân Nhã",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 277760,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563198/grandsoniq/songs/song_xin_cho_em_the_masked_singer_de_du_ky_lan_nha_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563198/grandsoniq/songs/song_xin_cho_em_the_masked_singer_de_du_ky_lan_nha_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_xuy_van_the_masked_singer_heo_ma_hong",
+      "title": "XUÝ VÂN",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_heo_ma_hong"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "HEO MÁ HỒNG"
+      ],
+      "artistName": "The Masked Singer, HEO MÁ HỒNG",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 213499,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563202/grandsoniq/songs/song_xuy_van_the_masked_singer_heo_ma_hong_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563202/grandsoniq/songs/song_xuy_van_the_masked_singer_heo_ma_hong_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_da_doan_the_masked_singer_mad_long",
+      "title": "ĐA ĐOAN",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_mad_long"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "MAD LONG"
+      ],
+      "artistName": "The Masked Singer, MAD LONG",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 240300,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563205/grandsoniq/songs/song_da_doan_the_masked_singer_mad_long_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563205/grandsoniq/songs/song_da_doan_the_masked_singer_mad_long_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_day_dai_duong_the_masked_singer_cau_tu_lanh",
+      "title": "ĐÁY ĐẠI DƯƠNG",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_cau_tu_lanh"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "CẬU TƯ LÀNH"
+      ],
+      "artistName": "The Masked Singer, CẬU TƯ LÀNH",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 282828,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563209/grandsoniq/songs/song_day_dai_duong_the_masked_singer_cau_tu_lanh_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563209/grandsoniq/songs/song_day_dai_duong_the_masked_singer_cau_tu_lanh_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_doi_mat_mua_thu_the_masked_singer_lion_vui_tuoi",
+      "title": "ĐÔI MẮT MÙA THU",
+      "artistIds": [
+        "art_the_masked_singer",
+        "art_lion_vui_tuoi"
+      ],
+      "artistNames": [
+        "The Masked Singer",
+        "LION VUI TƯƠI"
+      ],
+      "artistName": "The Masked Singer, LION VUI TƯƠI",
+      "albumId": "alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 271673,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563213/grandsoniq/songs/song_doi_mat_mua_thu_the_masked_singer_lion_vui_tuoi_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796563213/grandsoniq/songs/song_doi_mat_mua_thu_the_masked_singer_lion_vui_tuoi_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
+      "lyrics": "",
       "isPremium": false
     }
   ],

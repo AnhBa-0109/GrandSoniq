@@ -15,6 +15,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ fun CreatePlaylistDialog(
     initialIsPublic: Boolean = true,
     initialIsCollaborative: Boolean = false,
     isEditing: Boolean = false,
+    isSubmitting: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (name: String, description: String, isPublic: Boolean, isCollaborative: Boolean) -> Unit
 ) {
@@ -48,6 +50,14 @@ fun CreatePlaylistDialog(
     var description by remember(initialDescription) { mutableStateOf(initialDescription) }
     var isPublic by remember(initialIsPublic) { mutableStateOf(initialIsPublic) }
     var isCollaborative by remember(initialIsCollaborative) { mutableStateOf(initialIsCollaborative) }
+    var localSubmitted by remember(initialName, initialDescription, isEditing) { mutableStateOf(false) }
+
+    LaunchedEffect(isSubmitting) {
+        if (!isSubmitting) {
+            localSubmitted = false
+        }
+    }
+    val isLocked = isSubmitting || localSubmitted
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = GrandSoniqAccent,
@@ -124,8 +134,13 @@ fun CreatePlaylistDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name, description, isPublic, isCollaborative) },
-                enabled = name.isNotBlank(),
+                onClick = {
+                    if (!isLocked && name.isNotBlank()) {
+                        localSubmitted = true
+                        onConfirm(name, description, isPublic, isCollaborative)
+                    }
+                },
+                enabled = name.isNotBlank() && !isLocked,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GrandSoniqAccent,
@@ -136,7 +151,7 @@ fun CreatePlaylistDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isLocked) {
                 Text("Hủy", color = GrandSoniqTextMuted)
             }
         }

@@ -1,5 +1,12 @@
 package ntu.ntth.grandsoniq.core.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
@@ -25,6 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +55,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 fun SongListItem(
     song: Song,
     isPlaying: Boolean,
+    isPlaybackActive: Boolean = isPlaying,
     isDownloaded: Boolean = false,
     isPlayable: Boolean = true,
     trackNumber: Int? = null,
@@ -123,12 +136,20 @@ fun SongListItem(
         }
 
         if (isPlaying) {
-            Icon(
-                imageVector = Icons.Filled.Equalizer,
-                contentDescription = "Đang phát",
-                tint = GrandSoniqAccent,
-                modifier = Modifier.size(20.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .semantics {
+                        contentDescription = if (isPlaybackActive) "Đang phát" else "Đang tạm dừng"
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                EqualizerWaveBars(
+                    isAnimating = isPlaybackActive,
+                    color = GrandSoniqAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
 
         IconButton(
@@ -140,6 +161,73 @@ fun SongListItem(
                 contentDescription = "Tùy chọn",
                 tint = GrandSoniqTextMuted,
                 modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun EqualizerWaveBars(
+    isAnimating: Boolean,
+    color: Color = GrandSoniqAccent,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "equalizer_wave_bars")
+    val barFractions = listOf(
+        infiniteTransition.animateFloat(
+            initialValue = 0.30f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_1"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 0.28f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 540, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_2"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.40f,
+            targetValue = 1.00f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_3"
+        ),
+        infiniteTransition.animateFloat(
+            initialValue = 0.78f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_4"
+        )
+    )
+
+    Canvas(modifier = modifier) {
+        val barCount = barFractions.size
+        val gap = size.width * 0.14f
+        val barWidth = (size.width - gap * (barCount - 1)) / barCount
+        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+
+        barFractions.forEachIndexed { index, state ->
+            val fraction = if (isAnimating) state.value else 0.35f
+            val barHeight = (size.height * fraction).coerceAtLeast(barWidth)
+            val left = index * (barWidth + gap)
+            val top = size.height - barHeight
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius
             )
         }
     }
