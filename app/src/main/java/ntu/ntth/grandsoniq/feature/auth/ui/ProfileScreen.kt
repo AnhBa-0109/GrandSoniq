@@ -176,6 +176,7 @@ fun ProfileRoute(
 
     if (state.showCreatePlaylistDialog) {
         CreatePlaylistDialog(
+            isSubmitting = state.isSaving,
             onDismiss = { viewModel.setCreatePlaylistDialogVisible(false) },
             onConfirm = viewModel::createPlaylist
         )

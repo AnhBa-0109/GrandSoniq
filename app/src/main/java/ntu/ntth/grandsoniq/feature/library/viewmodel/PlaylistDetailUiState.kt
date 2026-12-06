@@ -23,7 +23,7 @@ data class PlaylistDetailUiState(
     val canManageMembers: Boolean = false,
     val canDelete: Boolean = false,
     val isReorderingSongs: Boolean = false,
-    val showInviteDialog: Boolean = false,
+    val addingSongIds: Set<String> = emptySet(),
     val showMembersSheet: Boolean = false,
     val showMenuSheet: Boolean = false,
     val showShareSheet: Boolean = false,

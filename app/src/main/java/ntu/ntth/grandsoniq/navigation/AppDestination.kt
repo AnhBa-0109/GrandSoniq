@@ -8,8 +8,9 @@ sealed class AppDestination(val route: String) {
     data object Library : AppDestination("library")
     data object Friends : AppDestination("friends")
 
-    data object PlaylistDetail : AppDestination("playlist/{playlistId}") {
-        fun createRoute(playlistId: String): String = "playlist/${Uri.encode(playlistId)}"
+    data object PlaylistDetail : AppDestination("playlist/{playlistId}?collab={collab}") {
+        fun createRoute(playlistId: String, isCollabInvite: Boolean = false): String =
+            "playlist/${Uri.encode(playlistId)}?collab=$isCollabInvite"
     }
 
     data object AlbumDetail : AppDestination("album/{albumId}") {

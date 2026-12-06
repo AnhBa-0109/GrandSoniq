@@ -225,7 +225,12 @@ internal fun GrandSoniqNavHost(
         val req = shareDeepLinkRequest ?: return@LaunchedEffect
         when (val link = req.target) {
             is ParsedShareLink.Playlist -> {
-                navController.navigate(AppDestination.PlaylistDetail.createRoute(link.playlistId)) {
+                navController.navigate(
+                    AppDestination.PlaylistDetail.createRoute(
+                        playlistId = link.playlistId,
+                        isCollabInvite = link.isCollabInvite
+                    )
+                ) {
                     launchSingleTop = true
                 }
             }
@@ -426,7 +431,9 @@ internal fun GrandSoniqNavHost(
                     LibraryScreen(
                         playbackSnapshot = playbackSnapshot,
                         onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
+                                launchSingleTop = true
+                            }
                         },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
@@ -461,7 +468,9 @@ internal fun GrandSoniqNavHost(
                     ProfileRoute(
                         onBack = { navController.popBackStack() },
                         onOpenPlaylist = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
+                                launchSingleTop = true
+                            }
                         },
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
@@ -486,7 +495,13 @@ internal fun GrandSoniqNavHost(
 
                 composable(
                     route = AppDestination.PlaylistDetail.route,
-                    arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
+                    arguments = listOf(
+                        navArgument("playlistId") { type = NavType.StringType },
+                        navArgument("collab") {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        }
+                    )
                 ) {
                     PlaylistDetailScreen(
                         playbackSnapshot = playbackSnapshot,

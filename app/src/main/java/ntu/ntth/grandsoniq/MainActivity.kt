@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var autoMediaLibraryManager: AutoMediaLibraryManager
 
+    @Inject
     lateinit var payments: PaymentRepository
 
     private var paymentReturnRequest by mutableStateOf<Long?>(null)

@@ -664,7 +664,7 @@ class LibraryRepository @Inject constructor(
             }
             if (song.id !in existing.songIds) {
                 val updates = mutableMapOf<String, Any>(
-                    "songIds" to (existing.songIds + song.id),
+                    "songIds" to (existing.songIds + song.id).distinct(),
                     "version" to (existing.version + 1L),
                     "updatedAt" to now,
                     "lastEditedBy" to uid
@@ -761,49 +761,24 @@ class LibraryRepository @Inject constructor(
         }.await()
     }
 
-    suspend fun inviteCollaborator(
-        playlistId: String,
-        emailOrUid: String,
-        role: PlaylistRole = PlaylistRole.EDITOR
-    ): String {
-        accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-        require(role in PlaylistRole.assignableRoles) {
-            "Vai trò mời chỉ có thể là Biên tập hoặc Chỉ xem"
-        }
+    suspend fun joinCollaborativePlaylistIfEligible(playlistId: String): Boolean {
         val uid = currentUid()
-        val trimmed = emailOrUid.trim()
-        require(trimmed.isNotEmpty()) { "Vui lòng nhập email hoặc UID bạn bè" }
-
-        val targetUser = if (trimmed.contains("@")) {
-            firestore.collection("users")
-                .whereEqualTo("email", trimmed)
-                .limit(1)
-                .get()
-                .await()
-                .documents
-                .firstOrNull()
-                ?.toUserSafe()
-                ?: throw IllegalArgumentException("Không tìm thấy tài khoản với email $trimmed")
-        } else {
-            firestore.collection("users")
-                .document(trimmed)
-                .get()
-                .await()
-                .toUserSafe()
-                ?: throw IllegalArgumentException("Không tìm thấy người dùng có UID $trimmed")
-        }
-
-        require(targetUser.uid != uid) { "Bạn đã là chủ playlist này" }
-
+        if (uid.isBlank() || playlistId.isBlank()) return false
+        accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val docRef = firestore.collection("playlists").document(playlistId)
         val now = Timestamp.now()
-        firestore.runTransaction { tx ->
+
+        return firestore.runTransaction { tx ->
             val existing = tx.get(docRef).toPlaylistSafe()
                 ?: throw IllegalStateException("Không tìm thấy playlist")
-            PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.MANAGE_MEMBERS)
+            if (!existing.isCollaborative) return@runTransaction false
+            if (existing.ownerId == uid) return@runTransaction false
+            if (PlaylistPermissionChecker.resolveRole(existing, uid) != PlaylistRole.NONE) {
+                return@runTransaction false
+            }
 
             val updatedRoles = existing.memberRoles.toMutableMap().apply {
-                put(targetUser.uid, role.firestoreValue)
+                put(uid, PlaylistRole.EDITOR.firestoreValue)
             }
             val updatedCollaborators = PlaylistPermissionChecker.normalizedCollaboratorIds(
                 ownerId = existing.ownerId,
@@ -812,7 +787,6 @@ class LibraryRepository @Inject constructor(
             tx.update(
                 docRef,
                 mapOf(
-                    "isCollaborative" to true,
                     "memberRoles" to updatedRoles,
                     "collaboratorIds" to updatedCollaborators,
                     "version" to (existing.version + 1L),
@@ -820,9 +794,8 @@ class LibraryRepository @Inject constructor(
                     "lastEditedBy" to uid
                 )
             )
+            true
         }.await()
-
-        return targetUser.displayName.ifBlank { targetUser.email.ifBlank { targetUser.uid } }
     }
 
     suspend fun updateMemberRole(

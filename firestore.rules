@@ -237,6 +237,7 @@ service cloud.firestore {
       }
 
       allow read: if resource.data.get('isPublic', true) == true ||
+        resource.data.get('isCollaborative', false) == true ||
         isPlaylistMember() ||
         isEditor();
 
@@ -256,6 +257,16 @@ service cloud.firestore {
         // Biên tập viên (Editor): CHỈ được thêm/xóa/sắp xếp songIds & coverUrl kèm tăng version; KHÔNG được sửa memberRoles/collaboratorIds/metadata
         (isPlaylistCollaboratorEditor() &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['songIds', 'coverUrl', 'version', 'updatedAt', 'lastEditedBy']) &&
+         request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1 &&
+         request.resource.data.get('lastEditedBy', '') == request.auth.uid) ||
+        // Người nhận liên kết mời cộng tác (?collab=1) tự tham gia làm Editor khi playlist đã bật cộng tác
+        (resource.data.get('isCollaborative', false) == true &&
+         !isPlaylistOwner() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberRoles', 'collaboratorIds', 'version', 'updatedAt', 'lastEditedBy']) &&
+         request.resource.data.get('memberRoles', {}).diff(resource.data.get('memberRoles', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+         request.resource.data.get('memberRoles', {}).get(request.auth.uid, '') == 'editor' &&
+         request.resource.data.get('collaboratorIds', []).hasAll(resource.data.get('collaboratorIds', [])) &&
+         request.auth.uid in request.resource.data.get('collaboratorIds', []) &&
          request.resource.data.get('version', 1) == resource.data.get('version', 0) + 1 &&
          request.resource.data.get('lastEditedBy', '') == request.auth.uid)
       );
