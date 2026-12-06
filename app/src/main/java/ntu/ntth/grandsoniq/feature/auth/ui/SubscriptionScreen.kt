@@ -1,6 +1,9 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
+import android.content.ActivityNotFoundException
 import android.graphics.BlurMaskFilter
+import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -35,24 +38,22 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -67,15 +68,34 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
+import java.text.NumberFormat
+import java.util.Locale
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentCheckMode
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentStep
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionPaymentState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -90,46 +110,84 @@ private val PremiumWaveLine = Color(0xFFE8F47F)
 private val PremiumWaveGlow = Color(0xFFB4D86B)
 private val PremiumWaveSpill = Color(0xFF79AC45)
 
+private data class PaymentCheckRequest(val mode: PaymentCheckMode, val returnRequest: Long? = null)
+
 @Composable
 internal fun SubscriptionScreen(
     accountId: String?,
     onBack: () -> Unit,
     onSignIn: () -> Unit,
+    paymentReturnRequest: Long? = null,
+    onPaymentReturnHandled: (Long) -> Unit = {},
     viewModel: SubscriptionViewModel = hiltViewModel()
 ) {
     val premiumAccount by viewModel.premiumAccount.collectAsStateWithLifecycle()
-    val confirmation by viewModel.confirmation.collectAsStateWithLifecycle()
-    val confirmationForAccount = confirmation.takeIf { it.uid == accountId }
+    val payment by viewModel.payment.collectAsStateWithLifecycle()
+    val initialPayment = remember(viewModel, accountId) { viewModel.initialState(accountId) }
+    val accountPayment = payment.takeIf { it.uid == accountId } ?: initialPayment
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val manualChecks = remember(accountId) { Channel<Unit>(Channel.CONFLATED) }
+    val returnRequest by rememberUpdatedState(paymentReturnRequest)
+    val onReturnHandled by rememberUpdatedState(onPaymentReturnHandled)
+
+    LaunchedEffect(viewModel, accountId, lifecycle, manualChecks) {
+        val uid = accountId ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            merge(
+                snapshotFlow { returnRequest }.filterNotNull()
+                    .map { PaymentCheckRequest(PaymentCheckMode.DEEP_LINK, it) },
+                manualChecks.receiveAsFlow().map { PaymentCheckRequest(PaymentCheckMode.MANUAL) }
+            ).onStart {
+                if (returnRequest == null) emit(PaymentCheckRequest(PaymentCheckMode.RESUME))
+            }.collectLatest { request ->
+                request.returnRequest?.let(onReturnHandled)
+                viewModel.checkPendingOrder(uid, request.mode)
+            }
+        }
+    }
+    LaunchedEffect(viewModel, accountId, lifecycle, context) {
+        if (accountId == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.checkout.collect { launch ->
+                if (launch?.uid != accountId) return@collect
+                val opened = try {
+                    CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(launch.url))
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    false
+                } catch (_: SecurityException) {
+                    false
+                }
+                viewModel.checkoutOpened(launch, opened)
+            }
+        }
+    }
+
     key(accountId) {
         SubscriptionContent(
-            demoAvailable = viewModel.isDemoAvailable,
-            isPremium = premiumAccount?.let { it.uid == accountId && it.isPremium } == true,
-            onConfirm = { viewModel.confirmDemoPurchase(accountId) },
+            isPremium = accountPayment.order == null &&
+                premiumAccount?.let { it.uid == accountId && (it.premiumFlag || it.isPremium) } == true,
+            onCreatePayment = { accountId?.let(viewModel::createPayment) },
             onBack = onBack,
             signedIn = accountId != null,
             onSignIn = onSignIn,
-            saving = confirmationForAccount?.saving == true,
-            saveFailed = confirmationForAccount?.failed == true
+            state = accountPayment,
+            onCheckPayment = { manualChecks.trySend(Unit) }
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SubscriptionContent(
-    demoAvailable: Boolean,
     isPremium: Boolean,
-    onConfirm: () -> Unit,
+    onCreatePayment: () -> Unit,
     onBack: () -> Unit,
     signedIn: Boolean,
     onSignIn: () -> Unit,
-    saving: Boolean = false,
-    saveFailed: Boolean = false
+    state: SubscriptionPaymentState = SubscriptionPaymentState(),
+    onCheckPayment: () -> Unit = {}
 ) {
-    var showConfirmation by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isPremium) {
-        if (isPremium) showConfirmation = false
-    }
     val planScroll = rememberScrollState()
     val waveBackground = if (isPremium) Modifier else Modifier.premiumWaveBackground(planScroll)
 
@@ -156,7 +214,7 @@ internal fun SubscriptionContent(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    stringResource(R.string.premium_demo_complete), modifier = Modifier.padding(top = 16.dp),
+                    stringResource(R.string.premium_active_details), modifier = Modifier.padding(top = 16.dp),
                     style = MaterialTheme.typography.titleMedium,
                     color = GrandSoniqTextMuted,
                     textAlign = TextAlign.Center,
@@ -177,7 +235,7 @@ internal fun SubscriptionContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Premium",
+                        stringResource(R.string.premium_brand),
                         style = MaterialTheme.typography.displayMedium,
                         color = GrandSoniqAccent,
                         fontWeight = FontWeight.Bold
@@ -201,7 +259,7 @@ internal fun SubscriptionContent(
                                 color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold
                             )
                             Text(
-                                stringResource(R.string.premium_price),
+                                premiumPriceLabel(state.order?.amount),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold
                             )
@@ -220,22 +278,61 @@ internal fun SubscriptionContent(
                             PremiumBenefit(stringResource(R.string.premium_offline_benefit))
                         }
                     }
-                    if (!demoAvailable) {
-                        Text(
-                            stringResource(R.string.premium_demo_disabled),
-                            Modifier.padding(bottom = 8.dp),
-                            color = GrandSoniqTextMuted
-                        )
-                    }
+                    Text(
+                        stringResource(R.string.premium_no_charge),
+                        Modifier.padding(bottom = 8.dp),
+                        color = GrandSoniqTextMuted
+                    )
                 }
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                val notice = when (state.step) {
+                    PaymentStep.PENDING -> R.string.premium_payment_pending
+                    PaymentStep.UNFINISHED -> R.string.premium_payment_unfinished
+                    PaymentStep.SYNCING -> R.string.premium_payment_syncing
+                    PaymentStep.FAILED -> R.string.premium_payment_failed
+                    PaymentStep.NETWORK -> R.string.premium_payment_network_error
+                    PaymentStep.SIGN_IN -> R.string.premium_payment_sign_in_again
+                    PaymentStep.SYSTEM -> R.string.premium_payment_system_error
+                    PaymentStep.BROWSER_UNAVAILABLE -> R.string.premium_payment_browser_error
+                    else -> null
+                }
+                if (notice != null) {
+                    Text(
+                        stringResource(notice),
+                        Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        color = GrandSoniqTextMuted
+                    )
+                }
+                val button = when {
+                    !signedIn -> R.string.premium_sign_in
+                    state.step == PaymentStep.SIGN_IN -> R.string.premium_payment_reauthenticate
+                    state.step == PaymentStep.CREATING -> R.string.premium_payment_creating
+                    state.step == PaymentStep.CHECKING -> R.string.premium_payment_checking
+                    state.order != null -> R.string.premium_payment_check_again
+                    state.step != PaymentStep.READY -> R.string.premium_payment_retry
+                    else -> R.string.premium_continue_payment
+                }
+                val loading = state.step == PaymentStep.CREATING || state.step == PaymentStep.CHECKING
                 PremiumButton(
-                    if (signedIn) stringResource(R.string.premium_continue_payment)
-                    else stringResource(R.string.premium_sign_in),
-                    enabled = demoAvailable,
-                    onClick = if (signedIn) ({ showConfirmation = true }) else onSignIn
+                    stringResource(button),
+                    enabled = !loading,
+                    loading = loading,
+                    onClick = when {
+                        !signedIn || state.step == PaymentStep.SIGN_IN -> onSignIn
+                        state.order != null -> onCheckPayment
+                        else -> onCreatePayment
+                    }
                 )
+                if (signedIn && state.canRetryOrder && !loading && state.step != PaymentStep.SIGN_IN) {
+                    OutlinedButton(
+                        onClick = onCreatePayment,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(stringResource(R.string.premium_payment_retry), color = GrandSoniqTextPrimary)
+                    }
+                }
                 TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Text(
                         stringResource(R.string.premium_stay_free),
@@ -247,50 +344,13 @@ internal fun SubscriptionContent(
             }
         }
     }
+}
 
-    if (showConfirmation && !isPremium && demoAvailable && signedIn) {
-        ModalBottomSheet(
-            onDismissRequest = { if (!saving) showConfirmation = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = GrandSoniqPanel,
-            contentColor = GrandSoniqTextPrimary
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-                Text(
-                    stringResource(R.string.premium_demo_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(stringResource(R.string.premium_no_charge), Modifier.padding(top = 4.dp), color = GrandSoniqTextMuted)
-                HorizontalDivider(Modifier.padding(vertical = 16.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.premium_month_summary), Modifier.weight(1f))
-                    Text(stringResource(R.string.premium_price), fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(20.dp))
-                if (saveFailed) {
-                    Text(
-                        stringResource(R.string.premium_save_failed),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                }
-                PremiumButton(
-                    stringResource(if (saving) R.string.premium_saving else R.string.premium_demo_confirm),
-                    enabled = !saving,
-                    loading = saving,
-                    onClick = onConfirm
-                )
-                TextButton(
-                    onClick = { showConfirmation = false },
-                    enabled = !saving,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text(stringResource(R.string.premium_cancel), color = GrandSoniqTextMuted)
-                }
-            }
-        }
-    }
+@Composable
+private fun premiumPriceLabel(amount: Long?): String {
+    if (amount == null || amount <= 0) return stringResource(R.string.premium_price)
+    val price = remember(amount) { NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount) }
+    return stringResource(R.string.premium_price_vnd, price)
 }
 
 @Composable

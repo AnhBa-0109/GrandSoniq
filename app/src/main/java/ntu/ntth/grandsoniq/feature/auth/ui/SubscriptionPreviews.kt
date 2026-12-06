@@ -9,9 +9,8 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 private fun SubscriptionPlanPreview() {
     GrandSoniqTheme(darkTheme = true) {
         SubscriptionContent(
-            demoAvailable = true,
             isPremium = false,
-            onConfirm = {},
+            onCreatePayment = {},
             onBack = {},
             signedIn = true,
             onSignIn = {}
@@ -24,9 +23,8 @@ private fun SubscriptionPlanPreview() {
 private fun SubscriptionActivatedPreview() {
     GrandSoniqTheme(darkTheme = true) {
         SubscriptionContent(
-            demoAvailable = true,
             isPremium = true,
-            onConfirm = {},
+            onCreatePayment = {},
             onBack = {},
             signedIn = true,
             onSignIn = {}

@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentRepository
 import ntu.ntth.grandsoniq.feature.auth.ui.AccountGate
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
@@ -47,6 +49,10 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var playbackController: PlaybackController
 
+    @Inject
+    lateinit var payments: PaymentRepository
+
+    private var paymentReturnRequest by mutableStateOf<Long?>(null)
     private var openPlayerTrigger by mutableIntStateOf(0)
     private var widgetNavigationRequest by mutableStateOf<WidgetNavigationRequest?>(null)
     private var widgetRequestSeq = 0L
@@ -55,7 +61,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        paymentReturnRequest = savedInstanceState?.getLong("paymentReturnRequest")?.takeIf { it != 0L }
         handleIntent(intent)
+        val restorePendingPayment = savedInstanceState == null && paymentReturnRequest == null &&
+            widgetNavigationRequest == null && shareDeepLinkRequest == null && openPlayerTrigger == 0
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -82,7 +91,13 @@ class MainActivity : ComponentActivity() {
                                 accountUid = uid,
                                 openPlayerTrigger = openPlayerTrigger,
                                 widgetNavigationRequest = widgetNavigationRequest,
-                                shareDeepLinkRequest = shareDeepLinkRequest
+                                shareDeepLinkRequest = shareDeepLinkRequest,
+                                paymentReturnRequest = paymentReturnRequest,
+                                restorePendingPayment = restorePendingPayment,
+                                onPaymentReturnHandled = { request ->
+                                    if (paymentReturnRequest == request) paymentReturnRequest = null
+                                },
+                                hasPendingPayment = { payments.pendingOrder(it) != null }
                             )
                         }
                     }
@@ -95,6 +110,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        paymentReturnRequest?.let { outState.putLong("paymentReturnRequest", it) }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -102,6 +122,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "myapp" && data.host == "vnpay-return") {
+            intent.data = null
+            paymentReturnRequest = SystemClock.elapsedRealtimeNanos()
+            return
+        }
         val dataString = intent?.dataString
         val parsedLink = GrandSoniqShareLinks.parseDeepLink(dataString)
         if (parsedLink != null) {
