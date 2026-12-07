@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Song
@@ -58,14 +59,27 @@ class LibraryViewModel @Inject constructor(
                 val signedIn = authUser != null
                 val previousUid = _uiState.value.user.uid
                 val newUid = authUser?.uid.orEmpty()
-                _uiState.update { state ->
-                    state.copy(
-                        isSignedIn = signedIn,
-                        user = authUser ?: state.user
-                    )
-                }
                 if (newUid != previousUid) {
+                    // Reset sạch dữ liệu thư viện của tài khoản trước đó
+                    _uiState.update { state ->
+                        state.copy(
+                            isSignedIn = signedIn,
+                            user = authUser ?: User(uid = "", displayName = "Khách", listeningTier = "guest"),
+                            playlists = emptyList(),
+                            favoriteSongs = emptyList(),
+                            recentSongs = emptyList(),
+                            savedAlbums = emptyList(),
+                            followingArtists = emptyList()
+                        )
+                    }
                     refresh()
+                } else {
+                    _uiState.update { state ->
+                        state.copy(
+                            isSignedIn = signedIn,
+                            user = authUser ?: state.user
+                        )
+                    }
                 }
             }
         }
@@ -113,6 +127,12 @@ class LibraryViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 isSignedIn = false,
+                user = User(uid = "", displayName = "Khách", listeningTier = "guest"),
+                playlists = emptyList(),
+                favoriteSongs = emptyList(),
+                recentSongs = emptyList(),
+                savedAlbums = emptyList(),
+                followingArtists = emptyList(),
                 feedbackMessage = "Đã đăng xuất tài khoản"
             )
         }
