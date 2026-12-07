@@ -40,6 +40,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toUserSafe
+import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -64,7 +65,8 @@ interface AuthRepository {
 class AuthRepositoryImpl @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    @ApplicationContext private val appContext: Context
+    @ApplicationContext private val appContext: Context,
+    private val fcmTokenManager: FcmTokenManager
 ) : AuthRepository {
 
     private val repairingUids = ConcurrentHashMap.newKeySet<String>()
@@ -253,6 +255,7 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun sendPasswordResetEmail(email: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                auth.setLanguageCode("vi")
                 auth.sendPasswordResetEmail(email.trim()).await()
                 Unit
             }.recoverCatching { throw mapAuthException(it) }
@@ -276,6 +279,10 @@ class AuthRepositoryImpl @Inject constructor(
         }
 
     override fun signOut() {
+        val currentUid = auth.currentUser?.uid.orEmpty()
+        if (currentUid.isNotBlank()) {
+            fcmTokenManager.queueTokenRemovalOnSignOut(currentUid)
+        }
         auth.signOut()
         runCatching {
             if (ensureFacebookSdkInitialized() || FacebookSdk.isInitialized()) {

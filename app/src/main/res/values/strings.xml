@@ -124,20 +124,20 @@
     <string name="friends_listened_hours_ago">Nghe %1$d giờ trước</string>
     <string name="friends_activity_hidden">Chưa chia sẻ hoạt động</string>
     <string name="friends_username">\@%1$s</string>
-    <string name="friends_followers">Follower</string>
-    <string name="friends_following_count">Đã Follow</string>
+    <string name="friends_followers">Người theo dõi</string>
+    <string name="friends_following_count">Đang theo dõi</string>
     <string name="friends_follow">Theo dõi</string>
     <string name="friends_following">Đang theo dõi</string>
     <string name="friends_playlist_song_count">%1$d Bài hát</string>
     <string name="premium_back">Quay lại</string>
     <string name="premium_plan_benefits">Quyền lợi Premium</string>
     <string name="premium_no_ads_benefit">Không quảng cáo giữa các bài</string>
-    <string name="premium_offline_benefit">Tải nhạc để nghe offline</string>
+    <string name="premium_offline_benefit">Tải nhạc để nghe ngoại tuyến</string>
     <string name="premium_month">Gói tháng</string>
     <string name="premium_price">29.000 ₫/tháng</string>
     <string name="premium_continue_payment">Tiếp tục thanh toán</string>
     <string name="premium_sign_in">Đăng nhập để nâng cấp</string>
-    <string name="premium_stay_free">Tiếp tục với Free</string>
+    <string name="premium_stay_free">Tiếp tục với gói Miễn phí</string>
     <string name="premium_no_charge">Thanh toán thử qua VNPay. Không trừ tiền thật.</string>
     <string name="premium_activated">Premium đã được kích hoạt</string>
     <string name="premium_listen">Nghe tiếp</string>
@@ -150,8 +150,8 @@
     <string name="premium_brand">Premium</string>
     <string name="premium_price_vnd">%1$s ₫/tháng</string>
     <string name="premium_upgrade">Nâng cấp Premium</string>
-    <string name="premium_already_active">Đã là Premium</string>
-    <string name="premium_active_details">Bạn có thể sử dụng các quyền lợi Premium.</string>
+    <string name="premium_already_active">Đang sử dụng Premium</string>
+    <string name="premium_active_details">Bạn có thể sử dụng đầy đủ các quyền lợi Premium.</string>
     <string name="premium_payment_creating">Đang tạo đơn…</string>
     <string name="premium_payment_checking">Đang kiểm tra thanh toán…</string>
     <string name="premium_payment_pending">Đang chờ xác nhận. Vui lòng kiểm tra lại sau.</string>
@@ -165,4 +165,21 @@
     <string name="premium_payment_reauthenticate">Đăng nhập lại</string>
     <string name="premium_payment_check_again">Kiểm tra lại</string>
     <string name="premium_payment_retry">Thử lại</string>
+
+    <!-- Chuẩn hóa Cài đặt & Thông báo -->
+    <string name="settings_title">Cài đặt</string>
+    <string name="settings_notifications_section">Thông báo</string>
+    <string name="settings_notif_account_title">Tài khoản &amp; Bảo mật</string>
+    <string name="settings_notif_account_subtitle">Cảnh báo bảo mật, xác thực và thay đổi trạng thái tài khoản</string>
+    <string name="settings_notif_releases_title">Bài hát &amp; Album mới</string>
+    <string name="settings_notif_releases_subtitle">Cập nhật phát hành mới từ nghệ sĩ bạn đang theo dõi</string>
+    <string name="settings_notif_premium_title">Gói Premium &amp; Thanh toán</string>
+    <string name="settings_notif_premium_subtitle">Thông báo kích hoạt, gia hạn và ưu đãi Premium</string>
+    <string name="settings_notif_system_title">Thông báo hệ thống</string>
+    <string name="settings_notif_system_subtitle">Cập nhật tính năng mới và thông báo vận hành ứng dụng</string>
+    <string name="common_cancel">Hủy</string>
+    <string name="common_save">Lưu</string>
+    <string name="common_delete">Xóa</string>
+    <string name="common_close">Đóng</string>
+    <string name="common_retry">Thử lại</string>
 </resources>

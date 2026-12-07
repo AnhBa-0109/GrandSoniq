@@ -24,6 +24,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
+import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
+import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentRepository
 import ntu.ntth.grandsoniq.feature.auth.ui.AccountGate
@@ -60,19 +64,28 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var payments: PaymentRepository
 
+    @Inject
+    lateinit var fcmTokenManager: FcmTokenManager
+
+    @Inject
+    lateinit var notificationManager: GrandSoniqNotificationManager
+
     private var paymentReturnRequest by mutableStateOf<Long?>(null)
     private var openPlayerTrigger by mutableIntStateOf(0)
     private var widgetNavigationRequest by mutableStateOf<WidgetNavigationRequest?>(null)
     private var widgetRequestSeq = 0L
     private var shareDeepLinkRequest by mutableStateOf<ShareDeepLinkRequest?>(null)
     private var shareDeepLinkSeq = 0L
+    private var pushNavigationRequest by mutableStateOf<PushNavigationRequest?>(null)
+    private var pushRequestSeq = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         paymentReturnRequest = savedInstanceState?.getLong("paymentReturnRequest")?.takeIf { it != 0L }
         handleIntent(intent)
         val restorePendingPayment = savedInstanceState == null && paymentReturnRequest == null &&
-            widgetNavigationRequest == null && shareDeepLinkRequest == null && openPlayerTrigger == 0
+            widgetNavigationRequest == null && shareDeepLinkRequest == null &&
+            pushNavigationRequest == null && openPlayerTrigger == 0
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -85,7 +98,8 @@ class MainActivity : ComponentActivity() {
                     savedInstanceState == null &&
                         openPlayerTrigger == 0 &&
                         widgetNavigationRequest == null &&
-                        shareDeepLinkRequest == null
+                        shareDeepLinkRequest == null &&
+                        pushNavigationRequest == null
                 )
             }
             GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
@@ -100,6 +114,9 @@ class MainActivity : ComponentActivity() {
                                 openPlayerTrigger = openPlayerTrigger,
                                 widgetNavigationRequest = widgetNavigationRequest,
                                 shareDeepLinkRequest = shareDeepLinkRequest,
+                                pushNavigationRequest = pushNavigationRequest,
+                                fcmTokenManager = fcmTokenManager,
+                                notificationManager = notificationManager,
                                 paymentReturnRequest = paymentReturnRequest,
                                 restorePendingPayment = restorePendingPayment,
                                 onPaymentReturnHandled = { request ->
@@ -161,6 +178,18 @@ class MainActivity : ComponentActivity() {
                 seq = shareDeepLinkSeq,
                 target = parsedLink
             )
+            return
+        }
+        val parsedPush = PushNotificationParser.fromIntent(intent, seq = pushRequestSeq + 1L)
+        if (parsedPush != null) {
+            intent?.removeExtra(PushNotificationParser.EXTRA_NOTIF_TYPE)
+            intent?.removeExtra(PushNotificationParser.EXTRA_SONG_ID)
+            intent?.removeExtra(PushNotificationParser.EXTRA_ALBUM_ID)
+            intent?.removeExtra(PushNotificationParser.EXTRA_ARTIST_ID)
+            intent?.removeExtra(PushNotificationParser.EXTRA_PLAYLIST_ID)
+            intent?.removeExtra(PushNotificationParser.EXTRA_TARGET_ROUTE)
+            pushRequestSeq += 1L
+            pushNavigationRequest = parsedPush
             return
         }
         val widgetDest = intent?.getStringExtra(PlaybackService.EXTRA_WIDGET_DESTINATION)

@@ -13,6 +13,7 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -46,9 +47,13 @@ class GrandSoniqApp : Application() {
     @Inject
     lateinit var sleepTimerManager: SleepTimerManager
 
+    @Inject
+    lateinit var notificationManager: GrandSoniqNotificationManager
+
     @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
+        notificationManager.ensureNotificationChannels()
         val appId = getString(R.string.facebook_app_id).trim()
         val clientToken = getString(R.string.facebook_client_token).trim()
         if (

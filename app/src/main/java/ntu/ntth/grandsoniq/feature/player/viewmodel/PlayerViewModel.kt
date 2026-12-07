@@ -584,7 +584,7 @@ class PlayerViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _events.tryEmit(PlayerUiEvent.ShowMessage("Đang tải \"${song.title}\" để nghe offline..."))
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Đang tải \"${song.title}\" để nghe ngoại tuyến..."))
             offlineRepository.downloadSong(song)
                 .onSuccess {
                     _events.tryEmit(PlayerUiEvent.ShowMessage("Đã tải xong \"${song.title}\""))

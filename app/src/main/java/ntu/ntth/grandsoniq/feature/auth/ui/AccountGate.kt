@@ -79,6 +79,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AccountAccess
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AccountStep
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingRequest
@@ -175,12 +176,14 @@ internal fun AccountGate(
                         AccountStep.Home -> Unit
                     }
                     if (showExit) {
-                        AlertDialog(
-                            onDismissRequest = { showExit = false },
-                            title = { Text("Quay về đăng nhập?") },
-                            text = { Text("Bạn có thể tiếp tục thiết lập khi đăng nhập lại.") },
-                            confirmButton = { TextButton(onClick = viewModel::signOut) { Text("Đăng xuất") } },
-                            dismissButton = { TextButton(onClick = { showExit = false }) { Text("Ở lại") } }
+                        GrandSoniqConfirmDialog(
+                            title = "Quay về đăng nhập?",
+                            message = "Bạn có thể tiếp tục thiết lập khi đăng nhập lại.",
+                            confirmText = "Đăng xuất",
+                            dismissText = "Ở lại",
+                            isDestructive = true,
+                            onConfirm = viewModel::signOut,
+                            onDismiss = { showExit = false }
                         )
                     }
                 }

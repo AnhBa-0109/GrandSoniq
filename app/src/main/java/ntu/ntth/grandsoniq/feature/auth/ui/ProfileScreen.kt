@@ -74,6 +74,8 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiEvent
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
@@ -130,7 +132,7 @@ fun ProfileRoute(
 
     LaunchedEffect(state.feedbackMessage) {
         val message = state.feedbackMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
+        snackbarHostState.showFeedback(message)
         viewModel.clearFeedback()
     }
 
@@ -152,7 +154,7 @@ fun ProfileRoute(
             onPlayRecentSong = viewModel::playRecentSong
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

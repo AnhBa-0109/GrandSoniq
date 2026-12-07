@@ -1,10 +1,16 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const crypto = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
+const {
+  buildSecurityAlertEmail,
+  buildPremiumEmail
+} = require("./emailTemplates");
+const { sendTransactionalEmail } = require("./mailer");
+const { sendPushToUser } = require("./notifications");
 
 initializeApp();
 
@@ -139,11 +145,13 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
   }
 
   const targetRef = db.collection("users").doc(targetUid);
+  let targetProfile = null;
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(targetRef);
     if (!snap.exists) {
       throw new HttpsError("not-found", "Không tìm thấy tài khoản mục tiêu.");
     }
+    targetProfile = snap.data() || {};
     tx.update(targetRef, updates);
     const auditRef = db.collection("audit_logs").doc();
     tx.set(auditRef, {
@@ -158,6 +166,51 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp()
     });
   });
+
+  if (targetProfile) {
+    const displayName = targetProfile.displayName || "bạn";
+    const email = targetProfile.email || "";
+    if (updates.accountStatus === "locked" || updates.accountStatus === "active") {
+      const isLocked = updates.accountStatus === "locked";
+      const eventTitle = isLocked ? "Tài khoản tạm thời bị khóa" : "Tài khoản đã được mở khóa";
+      const eventDetail = isLocked
+        ? `Tài khoản GrandSoniq của bạn đã bị khóa${updates.lockReason ? `: ${updates.lockReason}` : "."}`
+        : "Tài khoản GrandSoniq của bạn đã được kích hoạt trở lại.";
+      await sendPushToUser(
+        targetUid,
+        { type: "security", title: eventTitle, body: eventDetail },
+        { dedupKey: `status_${updates.accountStatus}_${Date.now()}`, critical: true }
+      );
+      if (email) {
+        await sendTransactionalEmail({
+          to: email,
+          category: "security",
+          template: buildSecurityAlertEmail({ displayName, eventTitle, eventDetail })
+        });
+      }
+    } else if (updates.listeningTier === "premium") {
+      await sendPushToUser(
+        targetUid,
+        {
+          type: "premium",
+          title: "GrandSoniq Premium đã được kích hoạt",
+          body: "Tài khoản của bạn đã được nâng cấp lên gói Premium."
+        },
+        { dedupKey: `tier_premium_${Date.now()}` }
+      );
+      if (email) {
+        await sendTransactionalEmail({
+          to: email,
+          category: "premium",
+          template: buildPremiumEmail({
+            displayName,
+            planLabel: "GrandSoniq Premium",
+            statusTitle: "GrandSoniq Premium đã được kích hoạt"
+          })
+        });
+      }
+    }
+  }
 
   return { ok: true, targetUid, updates };
 });
@@ -178,9 +231,12 @@ exports.verifyAndActivatePremium = onCall(async (request) => {
   const startDate = Timestamp.now();
   const endDate = Timestamp.fromMillis(Date.now() + durationDays * 24 * 60 * 60 * 1000);
 
+  let createdSubId = "";
+  const callerProfile = await loadActiveCaller(uid);
   await db.runTransaction(async (tx) => {
     const userRef = db.collection("users").doc(uid);
     const subRef = db.collection("subscriptions").doc();
+    createdSubId = subRef.id;
     const auditRef = db.collection("audit_logs").doc();
 
     tx.update(userRef, {
@@ -207,6 +263,30 @@ exports.verifyAndActivatePremium = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp()
     });
   });
+
+  const planLabel = planType === "yearly" ? "Gói năm" : "Gói tháng";
+  const validUntilText = endDate.toDate().toLocaleDateString("vi-VN");
+  await sendPushToUser(
+    uid,
+    {
+      type: "premium",
+      title: "GrandSoniq Premium đã được kích hoạt",
+      body: `${planLabel} có hiệu lực đến ${validUntilText}. Chúc bạn nghe nhạc vui vẻ!`
+    },
+    { dedupKey: `premium_${createdSubId || uid}` }
+  );
+  if (callerProfile?.email) {
+    await sendTransactionalEmail({
+      to: callerProfile.email,
+      category: "premium",
+      template: buildPremiumEmail({
+        displayName: callerProfile.displayName || "bạn",
+        planLabel,
+        statusTitle: "GrandSoniq Premium đã được kích hoạt",
+        validUntilText
+      })
+    });
+  }
 
   return { ok: true, listeningTier: "premium", premiumUntilMs: endDate.toMillis() };
 });
@@ -820,8 +900,10 @@ exports.requestAccountDeletion = onCall(async (request) => {
   const userRef = db.collection("users").doc(uid);
   const userSnap = await userRef.get();
   const userData = userSnap.exists ? (userSnap.data() || {}) : {};
-  const emailDomain = String(userData.email || request.auth.token?.email || "").includes("@")
-    ? String(userData.email || request.auth.token?.email).split("@")[1]
+  const userEmailForNotice = String(userData.email || request.auth.token?.email || "").trim();
+  const userNameForNotice = String(userData.displayName || "bạn").trim();
+  const emailDomain = userEmailForNotice.includes("@")
+    ? userEmailForNotice.split("@")[1]
     : "";
 
   // 1. Xử lý đăng ký đang hoạt động theo chính sách & ẩn danh hóa chứng từ cần lưu giữ theo nghĩa vụ pháp lý
@@ -975,6 +1057,18 @@ exports.requestAccountDeletion = onCall(async (request) => {
     summary: `Xóa tài khoản ${anonymizedId}: playlists=${deletedPlaylistsCount}, collabLeft=${leftCollaborativePlaylistsCount}, subsCancelled=${cancelledSubscriptionsCount}, storageFiles=${storageFilesDeleted}`
   });
 
+  if (userEmailForNotice) {
+    await sendTransactionalEmail({
+      to: userEmailForNotice,
+      category: "security",
+      template: buildSecurityAlertEmail({
+        displayName: userNameForNotice,
+        eventTitle: "Tài khoản GrandSoniq đã được xóa",
+        eventDetail: "Toàn bộ hồ sơ cá nhân, playlist và dữ liệu liên kết của bạn đã được xóa theo yêu cầu. Các chứng từ giao dịch (nếu có) được ẩn danh và lưu giữ theo quy định."
+      })
+    });
+  }
+
   return {
     ok: true,
     firestoreCleaned: true,
@@ -991,6 +1085,111 @@ exports.requestAccountDeletion = onCall(async (request) => {
     retentionYears,
     message: "Tài khoản và dữ liệu cá nhân đã được xử lý xóa hoàn toàn theo chính sách."
   };
+});
+
+/**
+ * 13. Tự động gửi Push Notification khi phát hành bài hát mới tới người theo dõi nghệ sĩ.
+ */
+exports.onSongPublished = onDocumentCreated("songs/{songId}", async (event) => {
+  const snap = event.data;
+  if (!snap || !snap.exists) return;
+  const song = snap.data() || {};
+  const songId = event.params.songId;
+  const title = String(song.title || "Bài hát mới").trim();
+  const artistName = String(song.artistName || "Nghệ sĩ bạn theo dõi").trim();
+  const artistIds = Array.isArray(song.artistIds) && song.artistIds.length > 0
+    ? song.artistIds.filter((id) => typeof id === "string" && id.trim()).slice(0, 10)
+    : (song.artistId ? [String(song.artistId).trim()] : []);
+
+  if (artistIds.length === 0) return;
+
+  const followersSnap = await db.collection("users")
+    .where("followingArtistIds", "array-contains-any", artistIds)
+    .get();
+
+  await Promise.all(
+    followersSnap.docs.map((doc) =>
+      sendPushToUser(
+        doc.id,
+        {
+          type: "new_song",
+          title: `Bài hát mới từ ${artistName}`,
+          body: `Nghe ngay "${title}" vừa phát hành trên GrandSoniq.`,
+          songId
+        },
+        { dedupKey: `new_song_${songId}` }
+      )
+    )
+  );
+});
+
+/**
+ * 14. Tự động gửi Push Notification khi phát hành Album mới tới người theo dõi nghệ sĩ.
+ */
+exports.onAlbumPublished = onDocumentCreated("albums/{albumId}", async (event) => {
+  const snap = event.data;
+  if (!snap || !snap.exists) return;
+  const album = snap.data() || {};
+  const albumId = event.params.albumId;
+  const title = String(album.title || "Album mới").trim();
+  const artistName = String(album.artistName || "Nghệ sĩ bạn theo dõi").trim();
+  const artistId = String(album.artistId || "").trim();
+  if (!artistId) return;
+
+  const followersSnap = await db.collection("users")
+    .where("followingArtistIds", "array-contains", artistId)
+    .get();
+
+  await Promise.all(
+    followersSnap.docs.map((doc) =>
+      sendPushToUser(
+        doc.id,
+        {
+          type: "new_album",
+          title: `Album mới từ ${artistName}`,
+          body: `Khám phá album "${title}" vừa ra mắt trên GrandSoniq.`,
+          albumId
+        },
+        { dedupKey: `new_album_${albumId}` }
+      )
+    )
+  );
+});
+
+/**
+ * 15. Admin gửi thông báo hệ thống qua FCM (tôn trọng cài đặt thông báo của người dùng).
+ */
+exports.sendSystemNotification = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  const callerRoles = Array.isArray(caller.adminRoles) ? caller.adminRoles : [];
+  if (!callerRoles.includes("admin")) {
+    throw new HttpsError("permission-denied", "Chỉ Admin mới có quyền gửi thông báo hệ thống.");
+  }
+
+  const { title = "", body = "", targetUids = [], dedupKey = "" } = request.data || {};
+  const cleanTitle = String(title).trim();
+  const cleanBody = String(body).trim();
+  if (!cleanTitle || !cleanBody) {
+    throw new HttpsError("invalid-argument", "Thiếu tiêu đề hoặc nội dung thông báo.");
+  }
+
+  const recipientIds = Array.isArray(targetUids) && targetUids.length > 0
+    ? [...new Set(targetUids.map((id) => String(id || "").trim()).filter(Boolean))].slice(0, 100)
+    : (await db.collection("users").limit(100).get()).docs.map((d) => d.id);
+
+  const key = String(dedupKey || `sys_${Date.now()}`).trim();
+  let sentCount = 0;
+  for (const targetUid of recipientIds) {
+    const res = await sendPushToUser(
+      targetUid,
+      { type: "system", title: cleanTitle, body: cleanBody },
+      { dedupKey: key }
+    );
+    sentCount += res.sent || 0;
+  }
+
+  return { ok: true, recipients: recipientIds.length, sentDevices: sentCount };
 });
 
 

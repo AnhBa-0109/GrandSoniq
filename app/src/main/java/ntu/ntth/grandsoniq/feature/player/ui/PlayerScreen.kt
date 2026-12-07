@@ -88,6 +88,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerSurface
@@ -169,7 +171,7 @@ fun PlayerRoute(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is PlayerUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is PlayerUiEvent.ShowMessage -> snackbarHostState.showFeedback(event.message)
                 is PlayerUiEvent.ShareSong -> {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -183,7 +185,7 @@ fun PlayerRoute(
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = { GrandSoniqSnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         PlayerScreen(
             state = state,

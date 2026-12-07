@@ -87,6 +87,8 @@ import kotlinx.coroutines.CancellationException
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccounts
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthMode
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthUiEvent
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthUiState
@@ -160,7 +162,7 @@ fun AuthRoute(
         viewModel.events.collect { event ->
             when (event) {
                 is AuthUiEvent.ShowMessage -> launch {
-                    snackbarHostState.showSnackbar(event.message)
+                    snackbarHostState.showFeedback(event.message)
                 }
                 is AuthUiEvent.AuthSuccess -> {
                     if (!hasNavigatedOut) {
@@ -174,7 +176,7 @@ fun AuthRoute(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = GrandSoniqBackground,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = { GrandSoniqSnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         AuthScreenContent(
             state = state,

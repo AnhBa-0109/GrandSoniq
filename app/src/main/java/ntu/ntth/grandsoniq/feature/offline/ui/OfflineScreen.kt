@@ -57,6 +57,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.offline.viewmodel.OfflineUiEvent
 import ntu.ntth.grandsoniq.feature.offline.viewmodel.OfflineUiState
@@ -86,7 +89,7 @@ fun OfflineRoute(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is OfflineUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is OfflineUiEvent.ShowMessage -> snackbarHostState.showFeedback(event.message)
             }
         }
     }
@@ -110,7 +113,7 @@ fun OfflineRoute(
             onDeleteSong = viewModel::deleteDownloadedSong
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -390,27 +393,13 @@ fun OfflineScreen(
     }
 
     if (state.showClearAllDialog) {
-        AlertDialog(
-            onDismissRequest = onDismissClearAllDialog,
-            containerColor = GrandSoniqPanel,
-            titleContentColor = GrandSoniqTextPrimary,
-            textContentColor = GrandSoniqTextMuted,
-            title = { Text("Xóa toàn bộ nhạc đã tải?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Toàn bộ ${state.downloadedSongs.size} bài hát đã lưu trên máy (${StorageManager.formatSize(state.usedBytes)}) sẽ bị xóa khỏi bộ nhớ."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirmClearAll) {
-                    Text("Xóa hết", color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissClearAllDialog) {
-                    Text("Hủy", color = GrandSoniqTextMuted)
-                }
-            }
+        GrandSoniqConfirmDialog(
+            title = "Xóa toàn bộ nhạc đã tải?",
+            message = "Toàn bộ ${state.downloadedSongs.size} bài hát đã lưu trên máy (${StorageManager.formatSize(state.usedBytes)}) sẽ bị xóa khỏi bộ nhớ.",
+            confirmText = "Xóa hết",
+            isDestructive = true,
+            onConfirm = onConfirmClearAll,
+            onDismiss = onDismissClearAllDialog
         )
     }
 }
@@ -611,7 +600,7 @@ private fun EmptyDownloadsCard() {
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = "Mở menu ⋮ ở bất kỳ bài hát nào và chọn \"Tải xuống nghe offline\" để lưu vào bộ nhớ thiết bị.",
+            text = "Mở menu ⋮ ở bất kỳ bài hát nào và chọn \"Tải xuống nghe ngoại tuyến\" để lưu vào bộ nhớ thiết bị.",
             color = GrandSoniqTextMuted,
             fontSize = 13.sp,
             lineHeight = 19.sp

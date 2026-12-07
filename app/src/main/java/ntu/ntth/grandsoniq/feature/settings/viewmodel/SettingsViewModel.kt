@@ -10,13 +10,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerController
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.database.NotificationPreferences
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
+import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -32,7 +35,8 @@ class SettingsViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val playbackController: PlaybackController,
     private val accessControlManager: AccessControlManager,
-    private val audioEngineHost: AudioEngineHost
+    private val audioEngineHost: AudioEngineHost,
+    private val fcmTokenManager: FcmTokenManager
 ) : ViewModel() {
 
     private data class NetworkPrefsBundle(
@@ -81,8 +85,9 @@ class SettingsViewModel @Inject constructor(
         networkPrefsFlow,
         settingsRepository.observePlayerPreferences(),
         authRepository.observeCurrentUser(),
-        dialogsFlow
-    ) { netPrefs, playerPrefs: PlayerPreferences, user, dialogs ->
+        dialogsFlow,
+        settingsRepository.notificationPreferences
+    ) { netPrefs, playerPrefs: PlayerPreferences, user, dialogs, notifPrefs: NotificationPreferences ->
         SettingsUiState(
             audioQuality = netPrefs.streamQuality,
             downloadAudioQuality = netPrefs.downloadQuality,
@@ -94,6 +99,10 @@ class SettingsViewModel @Inject constructor(
             equalizerEnabled = playerPrefs.equalizerEnabled,
             eqPreset = playerPrefs.eqPreset,
             crossfadeSeconds = playerPrefs.crossfadeSeconds,
+            notifAccountSecurityEnabled = notifPrefs.accountSecurityEnabled,
+            notifNewReleasesEnabled = notifPrefs.newReleasesEnabled,
+            notifPremiumUpdatesEnabled = notifPrefs.premiumUpdatesEnabled,
+            notifSystemAnnouncementsEnabled = notifPrefs.systemAnnouncementsEnabled,
             isSignedIn = user != null,
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
@@ -203,6 +212,47 @@ class SettingsViewModel @Inject constructor(
         playbackController.refreshPreparedNextTrack()
         viewModelScope.launch {
             settingsRepository.updatePlayerPreferences { it.copy(crossfadeSeconds = clamped) }
+        }
+    }
+
+    fun setAccountSecurityNotifications(enabled: Boolean) {
+        updateNotificationGroup(accountSecurity = enabled, label = "Tài khoản & Bảo mật")
+    }
+
+    fun setNewReleaseNotifications(enabled: Boolean) {
+        updateNotificationGroup(newReleases = enabled, label = "Bài hát & Album mới")
+    }
+
+    fun setPremiumNotifications(enabled: Boolean) {
+        updateNotificationGroup(premiumUpdates = enabled, label = "Gói Premium & Thanh toán")
+    }
+
+    fun setSystemNotifications(enabled: Boolean) {
+        updateNotificationGroup(systemAnnouncements = enabled, label = "Thông báo hệ thống")
+    }
+
+    private fun updateNotificationGroup(
+        accountSecurity: Boolean? = null,
+        newReleases: Boolean? = null,
+        premiumUpdates: Boolean? = null,
+        systemAnnouncements: Boolean? = null,
+        label: String
+    ) {
+        viewModelScope.launch {
+            settingsRepository.updateNotificationPreferences(
+                accountSecurityEnabled = accountSecurity,
+                newReleasesEnabled = newReleases,
+                premiumUpdatesEnabled = premiumUpdates,
+                systemAnnouncementsEnabled = systemAnnouncements
+            )
+            val updated = settingsRepository.notificationPreferences.first()
+            fcmTokenManager.syncNotificationPreferences(updated)
+            val enabledNow = accountSecurity ?: newReleases ?: premiumUpdates ?: systemAnnouncements ?: true
+            _events.tryEmit(
+                SettingsUiEvent.ShowMessage(
+                    if (enabledNow) "Đã bật thông báo: $label" else "Đã tắt thông báo: $label"
+                )
+            )
         }
     }
 
