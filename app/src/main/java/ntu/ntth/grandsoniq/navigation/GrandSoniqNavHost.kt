@@ -2,6 +2,14 @@ package ntu.ntth.grandsoniq.navigation
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +56,7 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
+import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
@@ -78,6 +87,7 @@ import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 
 private val AvailableTabs = MainTab.entries.toSet()
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun GrandSoniqNavHost(
     home: HomeViewModel,
@@ -340,10 +350,16 @@ internal fun GrandSoniqNavHost(
             )
         }
     ) {
-        Column(
-            Modifier.fillMaxSize().background(Color(0xFF101311)).safeDrawingPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        SharedTransitionLayout(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF101311))
+                .safeDrawingPadding()
         ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
         if (!isFullScreenPlayerRoute) {
             SpotifyOfflineBanner(
                 isOnline = playerUiState.isOnline,
@@ -394,7 +410,17 @@ internal fun GrandSoniqNavHost(
                                 startSong = song,
                                 sourceTitle = home.state.selectedGenreTitle?.let { "Top 50 $it" } ?: "Thể loại"
                             )
-                        }
+                        },
+                        onAddToQueue = { song ->
+                            val result = playbackController.enqueueSong(song)
+                            coroutineScope.launch {
+                                showQueueAddedSnackbar(snackbarHostState, song, result) {
+                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                }
+                            }
+                        },
+                        onEnqueueSong = playbackController::enqueueSong,
+                        onUndoEnqueue = playbackController::removeLastFromQueueIfMatches
                     )
                 }
 
@@ -422,6 +448,14 @@ internal fun GrandSoniqNavHost(
                         onOpenPlayer = {
                             navController.navigate(AppDestination.Player.route) {
                                 launchSingleTop = true
+                            }
+                        },
+                        onAddToQueue = { song ->
+                            val result = playbackController.enqueueSong(song)
+                            coroutineScope.launch {
+                                showQueueAddedSnackbar(snackbarHostState, song, result) {
+                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                }
                             }
                         }
                     )
@@ -559,7 +593,13 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
-                composable(AppDestination.Player.route) {
+                composable(
+                    route = AppDestination.Player.route,
+                    enterTransition = { fadeIn(tween(320)) },
+                    exitTransition = { fadeOut(tween(260)) },
+                    popEnterTransition = { fadeIn(tween(320)) },
+                    popExitTransition = { fadeOut(tween(260)) }
+                ) {
                     PlayerRoute(
                         viewModel = playerViewModel,
                         onCollapse = { navController.popBackStack() },
@@ -573,7 +613,9 @@ internal fun GrandSoniqNavHost(
                         },
                         onNavigateAlbum = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        }
+                        },
+                        sharedTransitionScope = this@SharedTransitionLayout,
+                        animatedVisibilityScope = this
                     )
                 }
 
@@ -652,14 +694,29 @@ internal fun GrandSoniqNavHost(
             }
         }
 
-        if (!isFullScreenPlayerRoute && currentRoute != AppDestination.Premium.route) {
-            playbackSnapshot.currentSong?.let { activeSong ->
+        var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }
+        if (playbackSnapshot.currentSong != null) {
+            lastMiniPlayerSong = playbackSnapshot.currentSong
+        }
+
+        AnimatedVisibility(
+            visible = !isFullScreenPlayerRoute &&
+                currentRoute != AppDestination.Premium.route &&
+                playbackSnapshot.currentSong != null,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(220))
+        ) {
+            lastMiniPlayerSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,
                     isPlaying = playbackSnapshot.isPlaying,
                     progress = playbackSnapshot.progress,
                     onTogglePlayPause = playbackController::togglePlayPause,
                     onNext = playbackController::skipNext,
+                    onPrevious = playbackController::skipPrevious,
+                    onDismiss = playbackController::stopPlayback,
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this,
                     onClick = {
                         navController.navigate(AppDestination.Player.route) {
                             launchSingleTop = true
@@ -667,7 +724,13 @@ internal fun GrandSoniqNavHost(
                     }
                 )
             }
+        }
 
+        AnimatedVisibility(
+            visible = !isFullScreenPlayerRoute && currentRoute != AppDestination.Premium.route,
+            enter = expandVertically(tween(280)) + fadeIn(tween(240)),
+            exit = shrinkVertically(tween(240)) + fadeOut(tween(180))
+        ) {
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
                 enabledTabs = AvailableTabs,
@@ -712,6 +775,7 @@ internal fun GrandSoniqNavHost(
                 }
             )
         }
+            }
         }
     }
 

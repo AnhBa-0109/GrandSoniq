@@ -15,6 +15,7 @@ import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
 
 @HiltViewModel
@@ -45,7 +46,12 @@ class AlbumDetailViewModel @Inject constructor(
     fun load(id: String = albumId) {
         if (id.isBlank()) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = current.album.id.isBlank() && current.songs.isEmpty(),
+                    errorMessage = null
+                )
+            }
             runCatching { repository.loadAlbumDetail(id) }
                 .onSuccess { data ->
                     _uiState.update {
@@ -60,10 +66,14 @@ class AlbumDetailViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        current.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải album từ Firestore"
+                            errorMessage = if (current.album.id.isBlank() && current.songs.isEmpty()) {
+                                err.localizedMessage ?: "Không thể tải album từ Firestore"
+                            } else {
+                                null
+                            }
                         )
                     }
                 }
@@ -147,4 +157,8 @@ class AlbumDetailViewModel @Inject constructor(
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
+
+    fun enqueueSong(song: Song): QueueAddResult = playbackController.enqueueSong(song)
+
+    fun undoEnqueueSong(songId: String) = playbackController.removeLastFromQueueIfMatches(songId)
 }

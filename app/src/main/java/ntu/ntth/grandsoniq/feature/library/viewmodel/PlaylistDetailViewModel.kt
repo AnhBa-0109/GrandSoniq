@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.library.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,11 +16,14 @@ import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
 
 @HiltViewModel
@@ -27,7 +31,9 @@ class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
-    private val offlineMusic: OfflineMusicRepository
+    private val offlineMusic: OfflineMusicRepository,
+    private val cloudinaryImageUploader: CloudinaryImageUploader,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val playlistId: String = savedStateHandle.get<String>("playlistId").orEmpty()
@@ -39,6 +45,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private var observeJob: Job? = null
     private var joinHandled = false
     private val inFlightAddSongIds = mutableSetOf<String>()
+    private var preDragSongsSnapshot: List<Song>? = null
+    private var preDragExpectedVersion: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -116,7 +124,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             errorMessage = null,
                             playlist = data.playlist,
                             ownerAvatarUrl = data.ownerAvatarUrl,
-                            songs = mergedSongs,
+                            songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
                             availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
                             favoriteSongIds = data.favoriteSongIds,
                             members = data.members,
@@ -293,13 +301,19 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun setEditDialogVisible(visible: Boolean) {
+        if (!visible && _uiState.value.isUpdatingPlaylist) return
         if (visible && !_uiState.value.canEditMetadata) {
             _uiState.update {
                 it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa thông tin playlist")
             }
             return
         }
-        _uiState.update { it.copy(showEditDialog = visible) }
+        _uiState.update {
+            it.copy(
+                showEditDialog = visible,
+                editErrorMessage = if (visible) null else it.editErrorMessage
+            )
+        }
     }
 
     fun setMenuSheetVisible(visible: Boolean) {
@@ -395,27 +409,90 @@ class PlaylistDetailViewModel @Inject constructor(
         _uiState.update { it.copy(feedbackMessage = message) }
     }
 
-    fun updatePlaylist(name: String, description: String, isPublic: Boolean, isCollaborative: Boolean) {
+    fun updatePlaylist(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        isCollaborative: Boolean,
+        newCoverUri: Uri? = null
+    ) {
         val state = _uiState.value
+        if (state.isUpdatingPlaylist) return
         val id = state.playlist.id
-        if (id.isBlank() || name.isBlank()) return
+        val trimmedName = name.trim()
+        if (id.isBlank() || trimmedName.isBlank()) return
         if (!state.canEditMetadata) {
             _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa playlist") }
             return
         }
         viewModelScope.launch {
-            runCatching { repository.updatePlaylist(id, name, description, isPublic, isCollaborative) }
-                .onSuccess {
+            _uiState.update { it.copy(isUpdatingPlaylist = true, editErrorMessage = null) }
+            try {
+                var uploadedCoverUrl: String? = null
+                if (newCoverUri != null) {
+                    if (!networkMonitor.currentStatus().isOnline) {
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingPlaylist = false,
+                                editErrorMessage = "Mất kết nối mạng. Vui lòng bật Internet để tải ảnh bìa mới."
+                            )
+                        }
+                        return@launch
+                    }
+                    val uploadResult = cloudinaryImageUploader.uploadPlaylistCover(newCoverUri, id)
+                    uploadedCoverUrl = uploadResult.getOrElse { err ->
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingPlaylist = false,
+                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên. Ảnh cũ vẫn được giữ nguyên."
+                            )
+                        }
+                        return@launch
+                    }
+                }
+
+                runCatching {
+                    repository.updatePlaylist(
+                        playlistId = id,
+                        name = trimmedName,
+                        description = description,
+                        isPublic = isPublic,
+                        isCollaborative = isCollaborative,
+                        coverUrl = uploadedCoverUrl
+                    )
+                }.onSuccess {
                     _uiState.update { current ->
                         current.copy(
+                            playlist = current.playlist.copy(
+                                name = trimmedName,
+                                description = description.trim(),
+                                isPublic = isPublic,
+                                isCollaborative = isCollaborative,
+                                coverUrl = uploadedCoverUrl ?: current.playlist.coverUrl
+                            ),
+                            isUpdatingPlaylist = false,
                             showEditDialog = false,
-                            feedbackMessage = "Đã cập nhật playlist"
+                            editErrorMessage = null,
+                            feedbackMessage = if (uploadedCoverUrl != null) {
+                                "Đã cập nhật ảnh bìa và thông tin playlist"
+                            } else {
+                                "Đã cập nhật playlist"
+                            }
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingPlaylist = false,
+                            editErrorMessage = err.localizedMessage ?: "Không thể lưu thay đổi lên Firestore"
                         )
                     }
                 }
-                .onFailure { err ->
-                    _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Lỗi cập nhật") }
+            } finally {
+                if (_uiState.value.isUpdatingPlaylist) {
+                    _uiState.update { it.copy(isUpdatingPlaylist = false) }
                 }
+            }
         }
     }
 
@@ -510,28 +587,46 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
-    fun moveSong(index: Int, delta: Int) {
+    fun beginSongReorder() {
+        val state = _uiState.value
+        if (!state.canEdit || state.songs.size <= 1) return
+        if (preDragSongsSnapshot == null) {
+            preDragSongsSnapshot = state.songs
+            preDragExpectedVersion = state.playlist.version
+        }
+    }
+
+    fun moveSongPreview(fromIndex: Int, toIndex: Int) {
+        val state = _uiState.value
+        if (!state.canEdit) return
+        val currentSongs = state.songs
+        if (fromIndex !in currentSongs.indices || toIndex !in currentSongs.indices || fromIndex == toIndex) return
+        if (preDragSongsSnapshot == null) {
+            preDragSongsSnapshot = currentSongs
+            preDragExpectedVersion = state.playlist.version
+        }
+        val reordered = currentSongs.toMutableList()
+        val moved = reordered.removeAt(fromIndex)
+        reordered.add(toIndex, moved)
+        _uiState.update { it.copy(songs = reordered) }
+    }
+
+    fun commitSongReorder() {
+        val originalSongs = preDragSongsSnapshot ?: return
+        val expectedVersion = preDragExpectedVersion
+        preDragSongsSnapshot = null
         val state = _uiState.value
         if (!state.canEdit) {
-            _uiState.update {
-                it.copy(feedbackMessage = "Bạn không có quyền sắp xếp bài hát trong playlist này")
-            }
+            _uiState.update { it.copy(songs = originalSongs) }
             return
         }
-        val currentSongs = state.songs
-        val targetIndex = index + delta
-        if (index !in currentSongs.indices || targetIndex !in currentSongs.indices) return
+        val newOrderIds = state.songs.map { it.id }
+        val originalIds = originalSongs.map { it.id }
+        if (newOrderIds == originalIds) return
 
-        val reordered = currentSongs.toMutableList()
-        val moved = reordered.removeAt(index)
-        reordered.add(targetIndex, moved)
-
-        val expectedVersion = state.playlist.version
-        val newOrderIds = reordered.map { it.id }
-
-        // Optimistic UI update while Firestore transaction runs
-        _uiState.update { it.copy(songs = reordered) }
-
+        _uiState.update {
+            it.copy(playlist = it.playlist.copy(songIds = newOrderIds))
+        }
         viewModelScope.launch {
             runCatching {
                 repository.reorderSongsInPlaylist(
@@ -539,15 +634,29 @@ class PlaylistDetailViewModel @Inject constructor(
                     reorderedSongIds = newOrderIds,
                     expectedVersion = expectedVersion
                 )
+            }.onSuccess {
+                _uiState.update { it.copy(feedbackMessage = "Đã lưu thứ tự bài hát") }
             }.onFailure { err ->
                 // Revert to previous server order on failure/conflict; real-time listener also refreshes latest snapshot
                 _uiState.update {
                     it.copy(
-                        songs = currentSongs,
+                        songs = originalSongs,
+                        playlist = it.playlist.copy(songIds = originalIds),
                         feedbackMessage = err.localizedMessage ?: "Không thể cập nhật thứ tự bài hát"
                     )
                 }
             }
+        }
+    }
+
+    fun cancelSongReorder() {
+        val originalSongs = preDragSongsSnapshot ?: return
+        preDragSongsSnapshot = null
+        _uiState.update {
+            it.copy(
+                songs = originalSongs,
+                playlist = it.playlist.copy(songIds = originalSongs.map { s -> s.id })
+            )
         }
     }
 
@@ -575,6 +684,10 @@ class PlaylistDetailViewModel @Inject constructor(
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
+
+    fun enqueueSong(song: Song): QueueAddResult = playbackController.enqueueSong(song)
+
+    fun undoEnqueueSong(songId: String) = playbackController.removeLastFromQueueIfMatches(songId)
 
     override fun onCleared() {
         observeJob?.cancel()

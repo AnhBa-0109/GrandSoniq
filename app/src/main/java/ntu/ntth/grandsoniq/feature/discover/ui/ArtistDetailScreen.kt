@@ -76,10 +76,10 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
-import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
@@ -240,8 +240,8 @@ internal fun ArtistDetailContent(
     onPlaylistClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (state.isLoading) {
-        LoadingStateView(modifier.fillMaxSize())
+    if (state.isLoading && state.artist.id.isBlank() && state.topSongs.isEmpty()) {
+        DetailScreenSkeleton(isRoundHero = true, modifier = modifier)
         return
     }
     if (state.errorMessage != null) {

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -22,6 +24,29 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val localProps = Properties().apply {
+            val localFile = rootProject.file("local.properties")
+            if (localFile.exists()) {
+                localFile.inputStream().use { load(it) }
+            }
+        }
+        val firebaseEnvProps = Properties().apply {
+            val envFile = rootProject.file("scripts/firebase/.env")
+            if (envFile.exists()) {
+                envFile.inputStream().use { load(it) }
+            }
+        }
+        val cloudinaryCloudName = (localProps.getProperty("cloudinary.cloudName")
+            ?: System.getenv("CLOUDINARY_CLOUD_NAME")
+            ?: firebaseEnvProps.getProperty("CLOUDINARY_CLOUD_NAME")
+            ?: "is5xhlkn").trim().replace("\"", "")
+        val cloudinaryUploadPreset = (localProps.getProperty("cloudinary.uploadPreset")
+            ?: System.getenv("CLOUDINARY_UPLOAD_PRESET")
+            ?: firebaseEnvProps.getProperty("CLOUDINARY_UPLOAD_PRESET")
+            ?: "grandsoniq_unsigned").trim().replace("\"", "")
+        buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"$cloudinaryCloudName\"")
+        buildConfigField("String", "CLOUDINARY_UPLOAD_PRESET", "\"$cloudinaryUploadPreset\"")
     }
 
     buildTypes {
@@ -39,6 +64,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

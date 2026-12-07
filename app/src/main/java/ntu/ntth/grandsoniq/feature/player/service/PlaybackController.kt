@@ -22,6 +22,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 
+enum class QueueAddResult {
+    ADDED_TO_QUEUE,
+    STARTED_PLAYBACK,
+    ALREADY_IN_QUEUE
+}
+
 enum class RepeatMode {
     OFF,
     ALL,
@@ -159,14 +165,30 @@ class PlaybackController internal constructor(
     }
 
     fun addToQueue(song: Song) {
+        enqueueSong(song, preventDuplicates = true)
+    }
+
+    fun enqueueSong(song: Song, preventDuplicates: Boolean = true): QueueAddResult {
         val current = _snapshot.value
         if (current.currentSong == null) {
             playSong(song)
-            return
+            return QueueAddResult.STARTED_PLAYBACK
+        }
+        if (preventDuplicates && current.queue.any { it.id == song.id }) {
+            return QueueAddResult.ALREADY_IN_QUEUE
         }
         val updatedQueue = current.queue + song
         _snapshot.update { it.copy(queue = updatedQueue) }
         refreshPreparedNextTrack()
+        return QueueAddResult.ADDED_TO_QUEUE
+    }
+
+    fun removeLastFromQueueIfMatches(songId: String) {
+        val current = _snapshot.value
+        val targetIndex = current.queue.indexOfLast { it.id == songId }
+        if (targetIndex >= 0 && targetIndex != current.currentIndex) {
+            removeFromQueue(targetIndex)
+        }
     }
 
     fun playNextInQueue(song: Song) {
@@ -187,17 +209,7 @@ class PlaybackController internal constructor(
         if (index !in current.queue.indices) return
         val updatedQueue = current.queue.toMutableList().apply { removeAt(index) }
         if (updatedQueue.isEmpty()) {
-            autoplayJob?.cancel()
-            trackLoadJob?.cancel()
-            pendingSeekTargetMs = null
-            mediaBridge.stop()
-            _snapshot.value = PlaybackUiSnapshot(
-                isShuffle = current.isShuffle,
-                autoplayEnabled = current.autoplayEnabled,
-                repeatMode = current.repeatMode,
-                audioQuality = current.audioQuality,
-                dataSaverEnabled = current.dataSaverEnabled
-            )
+            stopAndClearSession()
             return
         }
         if (index == current.currentIndex) {
@@ -344,6 +356,28 @@ class PlaybackController internal constructor(
     fun pause() {
         mediaBridge.pause()
         _snapshot.update { it.copy(isPlaying = false, isBuffering = false) }
+    }
+
+    /** Dừng hẳn phát nhạc, dọn hàng đợi và đóng MiniPlayerBar đồng bộ với Media3/Service. */
+    fun stopPlayback() {
+        stopAndClearSession()
+    }
+
+    private fun stopAndClearSession() {
+        val current = _snapshot.value
+        ++trackRequestId
+        autoplayJob?.cancel()
+        trackLoadJob?.cancel()
+        preloadNextJob?.cancel()
+        pendingSeekTargetMs = null
+        mediaBridge.stop()
+        _snapshot.value = PlaybackUiSnapshot(
+            isShuffle = current.isShuffle,
+            autoplayEnabled = current.autoplayEnabled,
+            repeatMode = current.repeatMode,
+            audioQuality = current.audioQuality,
+            dataSaverEnabled = current.dataSaverEnabled
+        )
     }
 
     fun seekTo(positionMs: Long) {

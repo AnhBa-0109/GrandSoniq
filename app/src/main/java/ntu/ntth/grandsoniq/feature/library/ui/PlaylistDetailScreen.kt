@@ -4,10 +4,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,8 +39,6 @@ import androidx.compose.material.icons.filled.ArrowCircleDown
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -48,16 +52,19 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,16 +87,24 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,15 +120,18 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistMember
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
-import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
 import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
 import ntu.ntth.grandsoniq.core.ui.SongListItem
+import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
+import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.feature.library.viewmodel.PlaylistDetailUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.PlaylistDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
@@ -141,6 +159,7 @@ fun PlaylistDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
 
     LaunchedEffect(state.isDeleted) {
@@ -168,8 +187,10 @@ fun PlaylistDetailScreen(
             onOpenInvite = viewModel::openInviteCollaboratorSheet,
             onOpenMembers = { viewModel.setMembersSheetVisible(true) },
             onToggleReorder = viewModel::toggleReorderingMode,
-            onMoveSongUp = { idx -> viewModel.moveSong(idx, -1) },
-            onMoveSongDown = { idx -> viewModel.moveSong(idx, +1) },
+            onBeginSongReorder = viewModel::beginSongReorder,
+            onMoveSong = viewModel::moveSongPreview,
+            onCommitSongReorder = viewModel::commitSongReorder,
+            onCancelSongReorder = viewModel::cancelSongReorder,
             onToggleSave = viewModel::toggleSavePlaylist,
             onToggleDownload = { viewModel.toggleDownloadPlaylist(onPremiumRequired) },
             onShare = { viewModel.setShareSheetVisible(true) },
@@ -182,7 +203,15 @@ fun PlaylistDetailScreen(
             onOpenEdit = { viewModel.setEditDialogVisible(true) },
             onDeletePlaylist = { viewModel.setDeleteConfirmVisible(true) },
             onSongClick = viewModel::playSong,
-            onSongMoreClick = { selectedSongForSheet = it }
+            onSongMoreClick = { selectedSongForSheet = it },
+            onAddSongToQueue = { song ->
+                val result = viewModel.enqueueSong(song)
+                coroutineScope.launch {
+                    showQueueAddedSnackbar(snackbarHostState, song, result) {
+                        viewModel.undoEnqueueSong(song.id)
+                    }
+                }
+            }
         )
 
         SnackbarHost(
@@ -298,13 +327,16 @@ fun PlaylistDetailScreen(
                 state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
             },
             canDelete = state.canDelete,
+            isSaving = state.isUpdatingPlaylist,
+            errorMessage = state.editErrorMessage,
             onDismiss = { viewModel.setEditDialogVisible(false) },
-            onSave = { name, desc, isPublic ->
+            onSave = { name, desc, isPublic, newCoverUri ->
                 viewModel.updatePlaylist(
                     name = name,
                     description = desc,
                     isPublic = isPublic,
-                    isCollaborative = state.playlist.isCollaborative
+                    isCollaborative = state.playlist.isCollaborative,
+                    newCoverUri = newCoverUri
                 )
             },
             onRequestDelete = {
@@ -508,14 +540,17 @@ internal fun PlaylistDetailContent(
     modifier: Modifier = Modifier,
     onOpenMembers: () -> Unit = {},
     onToggleReorder: () -> Unit = {},
-    onMoveSongUp: (Int) -> Unit = {},
-    onMoveSongDown: (Int) -> Unit = {},
+    onBeginSongReorder: () -> Unit = {},
+    onMoveSong: (Int, Int) -> Unit = { _, _ -> },
+    onCommitSongReorder: () -> Unit = {},
+    onCancelSongReorder: () -> Unit = {},
     onQuickAddSong: (Song) -> Unit = {},
     onOpenMoreMenu: () -> Unit = {},
-    onTogglePublic: () -> Unit = {}
+    onTogglePublic: () -> Unit = {},
+    onAddSongToQueue: (Song) -> Unit = {}
 ) {
-    if (state.isLoading) {
-        LoadingStateView(modifier.fillMaxSize())
+    if (state.isLoading && state.playlist.id.isBlank() && state.songs.isEmpty()) {
+        DetailScreenSkeleton(isRoundHero = false, modifier = modifier)
         return
     }
     if (state.errorMessage != null) {
@@ -541,6 +576,31 @@ internal fun PlaylistDetailContent(
     val totalMinutes = DateTimeUtils.formatTotalMinutes(state.songs.sumOf { it.duration })
     val allDownloaded = state.songs.isNotEmpty() &&
         state.songs.all { it.id in state.downloadedSongIds }
+    val canDragReorder = state.canEdit && state.songs.size > 1
+    var draggedSongId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableFloatStateOf(168f) }
+    val latestSongs by rememberUpdatedState(state.songs)
+
+    val handleDragDelta: (Float) -> Unit = { deltaY ->
+        val activeId = draggedSongId
+        val currentIdx = if (activeId != null) latestSongs.indexOfFirst { it.id == activeId } else -1
+        val step = stepVerticalDragSwap(
+            currentIndex = currentIdx,
+            itemCount = latestSongs.size,
+            dragOffsetY = dragOffsetY + deltaY,
+            rowHeightPx = rowHeightPx,
+            onSwap = onMoveSong
+        )
+        dragOffsetY = step.remainingOffsetY
+    }
+
+    val finishDrag: (commit: Boolean) -> Unit = { commit ->
+        draggedSongId = null
+        dragOffsetY = 0f
+        if (commit) onCommitSongReorder() else onCancelSongReorder()
+    }
+
     val showEmptyBuilder = state.canEdit && state.songs.isEmpty()
 
     LazyColumn(
@@ -1082,23 +1142,89 @@ internal fun PlaylistDetailContent(
             }
         } else {
             itemsIndexed(state.songs, key = { _, song -> song.id }) { index, song ->
+                val isDragging = song.id == draggedSongId
+                val dragRowModifier = Modifier
+                    .zIndex(if (isDragging) 1f else 0f)
+                    .then(if (isDragging) Modifier else Modifier.animateItem())
+                    .graphicsLayer {
+                        if (isDragging) {
+                            translationY = dragOffsetY
+                            scaleX = 1.02f
+                            scaleY = 1.02f
+                            shadowElevation = 12f
+                        }
+                    }
+                    .onSizeChanged { size ->
+                        if (size.height > 0) rowHeightPx = size.height.toFloat()
+                    }
+                    .then(
+                        if (canDragReorder) {
+                            Modifier.pointerInput(song.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggedSongId = song.id
+                                        dragOffsetY = 0f
+                                        onBeginSongReorder()
+                                    },
+                                    onDragEnd = { finishDrag(true) },
+                                    onDragCancel = { finishDrag(false) },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        handleDragDelta(dragAmount.y)
+                                    }
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+
                 if (state.isReorderingSongs && state.canEdit) {
                     ReorderableSongRow(
                         song = song,
                         index = index,
-                        totalCount = state.songs.size,
-                        onMoveUp = { onMoveSongUp(index) },
-                        onMoveDown = { onMoveSongDown(index) }
+                        isDragging = isDragging,
+                        modifier = dragRowModifier,
+                        onDragHandleModifier = Modifier.pointerInput(song.id) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    draggedSongId = song.id
+                                    dragOffsetY = 0f
+                                    onBeginSongReorder()
+                                },
+                                onDragEnd = { finishDrag(true) },
+                                onDragCancel = { finishDrag(false) },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    handleDragDelta(dragAmount.y)
+                                }
+                            )
+                        }
                     )
                 } else {
-                    SongListItem(
-                        song = song,
-                        isPlaying = playbackSnapshot.currentSong?.id == song.id,
-                        isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
-                        isDownloaded = song.id in state.downloadedSongIds,
-                        onClick = { onSongClick(song) },
-                        onMoreClick = { onSongMoreClick(song) }
-                    )
+                    SwipeToQueueRow(
+                        enabled = draggedSongId == null,
+                        onSwipeToQueue = { onAddSongToQueue(song) },
+                        modifier = dragRowModifier
+                    ) {
+                        SongListItem(
+                            song = song,
+                            isPlaying = playbackSnapshot.currentSong?.id == song.id,
+                            isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
+                            isDownloaded = song.id in state.downloadedSongIds,
+                            onClick = { onSongClick(song) },
+                            onMoreClick = { onSongMoreClick(song) },
+                            modifier = if (isDragging) {
+                                Modifier
+                                    .padding(horizontal = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(GrandSoniqElevated)
+                                    .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            } else {
+                                Modifier
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1156,14 +1282,33 @@ private fun PlaylistEditDetailsSheet(
     playlist: Playlist,
     coverUrl: String,
     canDelete: Boolean,
+    isSaving: Boolean,
+    errorMessage: String?,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, isPublic: Boolean) -> Unit,
+    onSave: (name: String, description: String, isPublic: Boolean, newCoverUri: Uri?) -> Unit,
     onRequestDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
     var description by remember(playlist.id, playlist.description) { mutableStateOf(playlist.description) }
     var isPublic by remember(playlist.id, playlist.isPublic) { mutableStateOf(playlist.isPublic) }
+    var selectedCoverUri by remember(playlist.id) { mutableStateOf<Uri?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            selectedCoverUri = pickedUri
+        }
+    }
+
+    val openPhotoPicker = {
+        if (!isSaving) {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = GrandSoniqElevated,
@@ -1174,9 +1319,11 @@ private fun PlaylistEditDetailsSheet(
         unfocusedTextColor = GrandSoniqTextPrimary,
         cursorColor = GrandSoniqAccent
     )
+    val previewCover = selectedCoverUri?.toString() ?: coverUrl
+    val canSave = name.isNotBlank() && !isSaving
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         sheetState = sheetState,
         containerColor = GrandSoniqPanel,
         contentColor = GrandSoniqTextPrimary
@@ -1194,8 +1341,15 @@ private fun PlaylistEditDetailsSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                TextButton(onClick = onDismiss) {
-                    Text("Hủy", color = GrandSoniqTextPrimary, fontSize = 15.sp)
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !isSaving
+                ) {
+                    Text(
+                        text = "Hủy",
+                        color = if (isSaving) GrandSoniqTextMuted else GrandSoniqTextPrimary,
+                        fontSize = 15.sp
+                    )
                 }
                 Text(
                     text = "Tên và thông tin chi tiết",
@@ -1204,14 +1358,41 @@ private fun PlaylistEditDetailsSheet(
                     fontWeight = FontWeight.Bold
                 )
                 TextButton(
-                    onClick = { onSave(name, description, isPublic) },
-                    enabled = name.isNotBlank()
+                    onClick = { onSave(name, description, isPublic, selectedCoverUri) },
+                    enabled = canSave
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            color = GrandSoniqAccent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Lưu",
+                            color = if (canSave) GrandSoniqAccent else GrandSoniqTextMuted,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0x28FF6B6B),
+                    border = BorderStroke(1.dp, Color(0x66FF6B6B)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
                 ) {
                     Text(
-                        text = "Lưu",
-                        color = if (name.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        text = errorMessage,
+                        color = Color(0xFFFF8F8F),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -1223,25 +1404,97 @@ private fun PlaylistEditDetailsSheet(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(GrandSoniqElevated),
-                    contentAlignment = Alignment.Center
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (coverUrl.isNotBlank()) {
-                        GrandSoniqArtwork(
-                            url = coverUrl,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = RoundedCornerShape(10.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(GrandSoniqElevated)
+                            .border(
+                                width = 1.dp,
+                                color = if (selectedCoverUri != null) GrandSoniqAccent else GrandSoniqDivider,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable(enabled = !isSaving, onClick = openPhotoPicker),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (previewCover.isNotBlank()) {
+                            GrandSoniqArtwork(
+                                url = previewCover,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoCamera,
+                                contentDescription = "Chọn ảnh bìa",
+                                tint = GrandSoniqTextMuted,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+
+                        if (isSaving) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.56f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = GrandSoniqAccent,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoCamera,
+                                    contentDescription = "Đổi ảnh bìa playlist",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedCoverUri != null && !isSaving) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Đổi ảnh",
+                                color = GrandSoniqAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable(onClick = openPhotoPicker)
+                            )
+                            Text(text = "·", color = GrandSoniqTextMuted, fontSize = 11.sp)
+                            Text(
+                                text = "Hoàn tác",
+                                color = GrandSoniqTextMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable { selectedCoverUri = null }
+                            )
+                        }
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(34.dp)
+                        Text(
+                            text = if (isSaving && selectedCoverUri != null) "Đang tải ảnh..." else "Chạm để đổi ảnh",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -1253,6 +1506,7 @@ private fun PlaylistEditDetailsSheet(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
+                        enabled = !isSaving,
                         placeholder = { Text("Tên danh sách phát", color = GrandSoniqTextMuted) },
                         singleLine = true,
                         shape = RoundedCornerShape(8.dp),
@@ -1262,6 +1516,7 @@ private fun PlaylistEditDetailsSheet(
                     OutlinedTextField(
                         value = description,
                         onValueChange = { description = it },
+                        enabled = !isSaving,
                         placeholder = { Text("Thêm phần mô tả", color = GrandSoniqTextMuted) },
                         minLines = 2,
                         maxLines = 4,
@@ -1277,14 +1532,14 @@ private fun PlaylistEditDetailsSheet(
             SheetActionRow(
                 icon = if (isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
                 label = if (isPublic) "Đặt thành riêng tư" else "Đặt thành công khai",
-                onClick = { isPublic = !isPublic }
+                onClick = { if (!isSaving) isPublic = !isPublic }
             )
 
             if (canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
                     label = "Xoá danh sách phát",
-                    onClick = onRequestDelete
+                    onClick = { if (!isSaving) onRequestDelete() }
                 )
             }
         }
@@ -1690,23 +1945,41 @@ private fun PlaylistRoleBadge(role: PlaylistRole) {
 private fun ReorderableSongRow(
     song: Song,
     index: Int,
-    totalCount: Int,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit
+    isDragging: Boolean,
+    modifier: Modifier = Modifier,
+    onDragHandleModifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(GrandSoniqElevated.copy(alpha = 0.65f))
+            .background(
+                if (isDragging) GrandSoniqElevated
+                else GrandSoniqElevated.copy(alpha = 0.65f)
+            )
+            .then(
+                if (isDragging) {
+                    Modifier.border(1.dp, GrandSoniqAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Icon(
+            imageVector = Icons.Rounded.DragHandle,
+            contentDescription = "Kéo để đổi thứ tự",
+            tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
+            modifier = Modifier
+                .size(26.dp)
+                .then(onDragHandleModifier)
+        )
         Text(
             text = "${index + 1}",
-            color = GrandSoniqTextMuted,
+            color = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.width(22.dp),
@@ -1721,7 +1994,7 @@ private fun ReorderableSongRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
-                color = GrandSoniqTextPrimary,
+                color = if (isDragging) GrandSoniqAccent else GrandSoniqTextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -1733,28 +2006,6 @@ private fun ReorderableSongRow(
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(
-            onClick = onMoveUp,
-            enabled = index > 0,
-            modifier = Modifier.size(34.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowUp,
-                contentDescription = "Đưa lên",
-                tint = if (index > 0) GrandSoniqAccent else GrandSoniqTextMuted.copy(alpha = 0.35f)
-            )
-        }
-        IconButton(
-            onClick = onMoveDown,
-            enabled = index < totalCount - 1,
-            modifier = Modifier.size(34.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = "Đưa xuống",
-                tint = if (index < totalCount - 1) GrandSoniqAccent else GrandSoniqTextMuted.copy(alpha = 0.35f)
             )
         }
     }

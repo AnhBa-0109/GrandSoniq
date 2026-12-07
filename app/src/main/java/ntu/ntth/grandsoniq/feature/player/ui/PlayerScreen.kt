@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
@@ -84,6 +88,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerSurface
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerTitle
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
@@ -101,13 +109,16 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerRoute(
     viewModel: PlayerViewModel,
     onCollapse: () -> Unit,
     onOpenLyrics: () -> Unit,
     onNavigateArtist: (String) -> Unit,
-    onNavigateAlbum: (String) -> Unit
+    onNavigateAlbum: (String) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -120,6 +131,7 @@ fun PlayerRoute(
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
+    var showArtistsSheet by remember { mutableStateOf(false) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -144,6 +156,13 @@ fun PlayerRoute(
         val song = state.currentSong ?: return@LaunchedEffect
         if (song.lyrics.isBlank()) {
             viewModel.refreshCurrentSongDetails(song.id)
+        }
+    }
+
+    LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
+        val activeSong = state.currentSong
+        if (showArtistsSheet && activeSong != null) {
+            viewModel.loadArtistsForSong(activeSong)
         }
     }
 
@@ -183,7 +202,10 @@ fun PlayerRoute(
             onOpenQueue = { showQueueSheet = true },
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
+            onOpenArtists = { showArtistsSheet = true },
             onDismissError = viewModel::clearError,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
             modifier = Modifier.padding(innerPadding)
         )
     }
@@ -343,9 +365,24 @@ fun PlayerRoute(
             onDismiss = { showSongInfoDialog = false }
         )
     }
+
+    if (showArtistsSheet && currentSong != null) {
+        SongArtistsBottomSheet(
+            song = currentSong,
+            artists = state.songArtists,
+            isLoading = state.isLoadingSongArtists,
+            followingArtistIds = state.followingArtistIds,
+            onSelectArtist = { artistId ->
+                showArtistsSheet = false
+                onNavigateArtist(artistId)
+            },
+            onToggleFollow = viewModel::toggleFollowArtist,
+            onDismiss = { showArtistsSheet = false }
+        )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
@@ -363,9 +400,12 @@ fun PlayerScreen(
     onOpenQueue: () -> Unit,
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenArtists: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
-    onDismissError: () -> Unit = {}
+    onDismissError: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val song = state.currentSong
     val backgroundBrush = remember {
@@ -381,6 +421,7 @@ fun PlayerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
             .background(backgroundBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -427,7 +468,12 @@ fun PlayerScreen(
             url = song.coverUrl,
             modifier = Modifier
                 .fillMaxWidth(0.88f)
-                .aspectRatio(1f),
+                .aspectRatio(1f)
+                .sharedPlayerArtwork(
+                    songId = song.id,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope
+                ),
             shape = RoundedCornerShape(20.dp),
             fallbackIcon = Icons.Rounded.MusicNote,
             iconSizeFraction = 0.34f
@@ -446,21 +492,56 @@ fun PlayerScreen(
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.sharedPlayerTitle(
+                        songId = song.id,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope
+                    )
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = song.artistName.ifBlank { "Nghệ sĩ" },
-                    color = GrandSoniqTextMuted,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (song.artistId.isNotBlank()) {
-                        Modifier.clickable { onArtistClick(song.artistId) }
-                    } else {
+                val displayArtistName = song.artistName
+                    .ifBlank { song.resolvedArtistNames().joinToString(", ") }
+                    .ifBlank { "Nghệ sĩ" }
+                val hasClickableArtists = song.resolvedArtistIds().isNotEmpty() ||
+                    song.resolvedArtistNames().isNotEmpty() ||
+                    song.artistName.isNotBlank()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (hasClickableArtists) {
                         Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenArtists)
+                            .padding(vertical = 2.dp)
+                            .testTag("player_artist_line")
+                    } else {
+                        Modifier.testTag("player_artist_line")
                     }
-                )
+                ) {
+                    Text(
+                        text = displayArtistName,
+                        color = GrandSoniqTextMuted,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .sharedPlayerArtist(
+                                songId = song.id,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope
+                            )
+                    )
+                    if (hasClickableArtists) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Xem nghệ sĩ tham gia",
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = onToggleFavorite,

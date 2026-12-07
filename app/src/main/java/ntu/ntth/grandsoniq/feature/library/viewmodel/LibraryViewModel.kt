@@ -143,7 +143,12 @@ class LibraryViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = !current.hasAnyContent,
+                    errorMessage = null
+                )
+            }
             runCatching { repository.loadLibraryOverview() }
                 .onSuccess { data ->
                     _uiState.update { state ->
@@ -164,6 +169,7 @@ class LibraryViewModel @Inject constructor(
                         state.copy(
                             isLoading = false,
                             isOfflineError = false,
+                            errorMessage = null,
                             user = data.user.copy(avatarUrl = resolvedAvatar),
                             playlists = data.playlists.distinctBy { it.id },
                             favoriteSongs = data.favoriteSongs,
@@ -176,12 +182,16 @@ class LibraryViewModel @Inject constructor(
                 .onFailure { err ->
                     val onlineNow = networkMonitor.currentStatus().isOnline
                     val offlineErr = !onlineNow || NetworkErrorMapper.isNetworkUnavailable(err)
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        current.copy(
                             isLoading = false,
                             isOfflineMode = !onlineNow,
-                            isOfflineError = offlineErr,
-                            errorMessage = NetworkErrorMapper.toFriendlyMessage(err, onlineNow)
+                            isOfflineError = offlineErr && !current.hasAnyContent,
+                            errorMessage = if (current.hasAnyContent) {
+                                null
+                            } else {
+                                NetworkErrorMapper.toFriendlyMessage(err, onlineNow)
+                            }
                         )
                     }
                 }

@@ -28,6 +28,8 @@ data class PlaylistDetailUiState(
     val showMenuSheet: Boolean = false,
     val showShareSheet: Boolean = false,
     val showEditDialog: Boolean = false,
+    val isUpdatingPlaylist: Boolean = false,
+    val editErrorMessage: String? = null,
     val showDeleteConfirmDialog: Boolean = false,
     val showAddSongsSheet: Boolean = false,
     val isDeleted: Boolean = false,

@@ -581,7 +581,8 @@ class LibraryRepository @Inject constructor(
         name: String,
         description: String,
         isPublic: Boolean,
-        isCollaborative: Boolean
+        isCollaborative: Boolean,
+        coverUrl: String? = null
     ) {
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
@@ -595,18 +596,19 @@ class LibraryRepository @Inject constructor(
             if (!canPlatformModerate) {
                 PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_METADATA)
             }
-            tx.update(
-                docRef,
-                mapOf(
-                    "name" to name.trim(),
-                    "description" to description.trim(),
-                    "isPublic" to isPublic,
-                    "isCollaborative" to isCollaborative,
-                    "version" to existing.version + 1L,
-                    "updatedAt" to now,
-                    "lastEditedBy" to uid
-                )
+            val updates = mutableMapOf<String, Any>(
+                "name" to name.trim(),
+                "description" to description.trim(),
+                "isPublic" to isPublic,
+                "isCollaborative" to isCollaborative,
+                "version" to existing.version + 1L,
+                "updatedAt" to now,
+                "lastEditedBy" to uid
             )
+            if (coverUrl != null) {
+                updates["coverUrl"] = coverUrl.trim()
+            }
+            tx.update(docRef, updates)
         }.await()
     }
 

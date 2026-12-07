@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
@@ -122,21 +123,15 @@ internal fun QueueSheetContent(
     var rowHeightPx by remember { mutableFloatStateOf(168f) }
 
     val handleDragDelta: (Float) -> Unit = { deltaY ->
-        if (draggedIndex in latestQueue.indices && rowHeightPx > 1f) {
-            dragOffsetY += deltaY
-            while (dragOffsetY > rowHeightPx * 0.65f && draggedIndex < latestQueue.lastIndex) {
-                val target = draggedIndex + 1
-                onMoveAt(draggedIndex, target)
-                draggedIndex = target
-                dragOffsetY -= rowHeightPx
-            }
-            while (dragOffsetY < -rowHeightPx * 0.65f && draggedIndex > 0) {
-                val target = draggedIndex - 1
-                onMoveAt(draggedIndex, target)
-                draggedIndex = target
-                dragOffsetY += rowHeightPx
-            }
-        }
+        val step = stepVerticalDragSwap(
+            currentIndex = draggedIndex,
+            itemCount = latestQueue.size,
+            dragOffsetY = dragOffsetY + deltaY,
+            rowHeightPx = rowHeightPx,
+            onSwap = onMoveAt
+        )
+        draggedIndex = step.nextIndex
+        dragOffsetY = step.remainingOffsetY
     }
 
     val resetDrag: () -> Unit = {

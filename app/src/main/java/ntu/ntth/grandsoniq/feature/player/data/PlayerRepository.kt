@@ -2,11 +2,15 @@ package ntu.ntth.grandsoniq.feature.player.data
 
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
@@ -16,14 +20,18 @@ import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,6 +42,9 @@ interface PlayerRepository {
     suspend fun getSongById(songId: String): Result<Song>
     fun observeFavoriteSongIds(): Flow<Set<String>>
     suspend fun toggleFavoriteSong(songId: String): Result<Boolean>
+    fun observeFollowingArtistIds(): Flow<Set<String>>
+    suspend fun getArtistsForSong(song: Song): Result<List<Artist>>
+    suspend fun toggleFollowArtist(artistId: String): Result<Boolean>
     suspend fun incrementPlayCount(songId: String)
     suspend fun recordRecentSong(songId: String)
     suspend fun loadEditablePlaylists(): Result<List<Playlist>>
@@ -55,6 +66,9 @@ class PlayerRepositoryImpl @Inject constructor(
     private val accessControlManager: AccessControlManager,
     private val catalogCacheStore: CatalogCacheStore
 ) : PlayerRepository {
+
+    private val artistCache = ConcurrentHashMap<String, Artist>()
+    private val unresolvedArtistIds = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     private val activeUid: String?
         get() = auth.currentUser?.uid
@@ -108,6 +122,100 @@ class PlayerRepositoryImpl @Inject constructor(
                     SetOptions.merge()
                 ).await()
                 shouldFavorite
+            }
+        }
+
+    override fun observeFollowingArtistIds(): Flow<Set<String>> = callbackFlow {
+        val uid = activeUid
+        if (uid.isNullOrBlank()) {
+            trySend(emptySet())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = firestore.collection(COLLECTION_USERS)
+            .document(uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                val followingIds = snapshot?.toUserSafe()?.followingArtistIds?.toSet() ?: emptySet()
+                trySend(followingIds)
+            }
+        awaitClose { registration.remove() }
+    }.flowOn(Dispatchers.IO)
+
+    override suspend fun getArtistsForSong(song: Song): Result<List<Artist>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val targetIds = song.resolvedArtistIds()
+                val missingIds = targetIds
+                    .filter { it.isNotBlank() && !artistCache.containsKey(it) && it !in unresolvedArtistIds }
+                    .distinct()
+                if (missingIds.isNotEmpty()) {
+                    val fetchedResult = runCatching {
+                        coroutineScope {
+                            missingIds.chunked(FIRESTORE_WHERE_IN_LIMIT).map { chunk ->
+                                async {
+                                    firestore.collection(COLLECTION_ARTISTS)
+                                        .whereIn(FieldPath.documentId(), chunk)
+                                        .get()
+                                        .await()
+                                        .documents
+                                        .mapNotNull { it.toArtistSafe() }
+                                }
+                            }.awaitAll().flatten()
+                        }
+                    }
+                    fetchedResult.onSuccess { fetched ->
+                        val fetchedIds = HashSet<String>(fetched.size)
+                        fetched.forEach { artist ->
+                            if (artist.id.isNotBlank()) {
+                                artistCache[artist.id] = artist
+                                fetchedIds += artist.id
+                                unresolvedArtistIds.remove(artist.id)
+                            }
+                        }
+                        missingIds.filterNot { it in fetchedIds }.forEach { missingId ->
+                            unresolvedArtistIds += missingId
+                        }
+                    }
+                }
+                mergeResolvedArtists(song, artistCache)
+            }
+        }
+
+    override suspend fun toggleFollowArtist(artistId: String): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(artistId.isNotBlank()) { "Không tìm thấy thông tin nghệ sĩ" }
+                accessControlManager.requireFresh(AppPermission.SOCIAL_INTERACT)
+                val uid = activeUid ?: error("Chưa đăng nhập")
+                val userRef = firestore.collection(COLLECTION_USERS).document(uid)
+                val artistRef = firestore.collection(COLLECTION_ARTISTS).document(artistId)
+                val currentFollowing = userRef.get().await().toUserSafe()?.followingArtistIds ?: emptyList()
+                val currentlyFollowing = artistId in currentFollowing
+                val batch = firestore.batch()
+                if (currentlyFollowing) {
+                    batch.set(
+                        userRef,
+                        mapOf("uid" to uid, "followingArtistIds" to FieldValue.arrayRemove(artistId)),
+                        SetOptions.merge()
+                    )
+                    batch.update(artistRef, "followerCount", FieldValue.increment(-1L))
+                } else {
+                    batch.set(
+                        userRef,
+                        mapOf("uid" to uid, "followingArtistIds" to FieldValue.arrayUnion(artistId)),
+                        SetOptions.merge()
+                    )
+                    batch.update(artistRef, "followerCount", FieldValue.increment(1L))
+                }
+                batch.commit().await()
+                artistCache[artistId]?.let { cached ->
+                    val delta = if (currentlyFollowing) -1L else 1L
+                    artistCache[artistId] = cached.copy(
+                        followerCount = (cached.followerCount + delta).coerceAtLeast(0L)
+                    )
+                }
+                !currentlyFollowing
             }
         }
 
@@ -322,10 +430,37 @@ class PlayerRepositoryImpl @Inject constructor(
         private const val COLLECTION_SONGS = "songs"
         private const val COLLECTION_USERS = "users"
         private const val COLLECTION_PLAYLISTS = "playlists"
+        private const val COLLECTION_ARTISTS = "artists"
         private const val DEMO_UID = "user_demo_01"
         private const val MAX_RECENT_SONGS = 20
         private const val AUTOPLAY_CANDIDATE_POOL_LIMIT = 80L
         private const val MAX_PLAYLIST_SONG_BACKLINKS = 25
+        private const val FIRESTORE_WHERE_IN_LIMIT = 10
+
+        /**
+         * Hợp nhất danh sách nghệ sĩ theo `artistIds`/`artistNames` của bài hát với dữ liệu từ Firestore,
+         * giữ nguyên thứ tự tham gia và fallback an toàn khi thiếu tài liệu hoặc ảnh đại diện.
+         */
+        internal fun mergeResolvedArtists(
+            song: Song,
+            cachedById: Map<String, Artist>
+        ): List<Artist> {
+            val resolvedPairs = song.resolvedArtists()
+                .ifEmpty { song.resolvedArtistNames().map { "" to it } }
+            if (resolvedPairs.isEmpty()) return emptyList()
+            return resolvedPairs.map { (artistId, fallbackName) ->
+                val resolvedFallbackName = fallbackName.ifBlank { "Nghệ sĩ" }
+                val cached = artistId.takeIf { it.isNotBlank() }?.let { cachedById[it] }
+                if (cached != null) {
+                    cached.copy(name = cached.name.ifBlank { resolvedFallbackName })
+                } else {
+                    Artist(
+                        id = artistId,
+                        name = resolvedFallbackName
+                    )
+                }
+            }
+        }
 
         /**
          * Xếp hạng bài hát tương tự phục vụ Autoplay (ưu tiên cùng thể loại, nghệ sĩ và tâm trạng).

@@ -39,13 +39,14 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +56,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -88,10 +91,15 @@ import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.HomeLoadingSkeleton
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.SongSkeleton
+import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeUiState
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 private val Background = Color(0xFF101311)
@@ -124,7 +132,10 @@ internal fun HomeScreen(
     onOfflineSongBlocked: ((Song) -> Unit)? = null,
     onOpenGenreTop50: (genreId: String, genreName: String) -> Unit = { _, _ -> },
     onDismissGenreTop50: () -> Unit = {},
-    onPlayGenreQueue: ((Song, List<Song>) -> Unit)? = null
+    onPlayGenreQueue: ((Song, List<Song>) -> Unit)? = null,
+    onAddToQueue: ((Song) -> Unit)? = null,
+    onEnqueueSong: ((Song) -> QueueAddResult)? = null,
+    onUndoEnqueue: ((String) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -164,14 +175,11 @@ internal fun HomeScreen(
             contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            if (state.isLoading) {
+            if (state.isLoading && !state.hasAnyContent) {
                 item {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Accent)
-                    }
+                    HomeLoadingSkeleton(sidePadding = SidePadding)
                 }
-            }
-            if (state.isOfflineEmpty) {
+            } else if (state.isOfflineEmpty) {
                 item {
                     OfflineEmptyState(
                         onOpenDownloads = onOpenOffline,
@@ -188,8 +196,7 @@ internal fun HomeScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
-            if (!state.isLoading && !state.isOfflineEmpty &&
+            } else if (!state.isLoading && !state.isOfflineEmpty &&
                 state.errorMessage == null && !state.hasAnyContent
             ) {
                 item {
@@ -208,16 +215,34 @@ internal fun HomeScreen(
                                 songs.forEach { song ->
                                     val downloaded = song.id in state.downloadedSongIds
                                     val playable = !state.isOfflineMode || downloaded
-                                    SongTile(
-                                        song = song,
-                                        current = currentSongId == song.id,
-                                        isPlaying = isPlaying,
-                                        isDownloaded = downloaded,
-                                        isPlayable = playable,
-                                        onPlaySong = onPlaySong,
-                                        onOfflineSongBlocked = onOfflineSongBlocked,
-                                        onMoreClick = onMoreClick
-                                    )
+                                    if (onAddToQueue != null) {
+                                        SwipeToQueueRow(
+                                            onSwipeToQueue = { onAddToQueue(song) },
+                                            modifier = Modifier.width(310.dp)
+                                        ) {
+                                            SongTile(
+                                                song = song,
+                                                current = currentSongId == song.id,
+                                                isPlaying = isPlaying,
+                                                isDownloaded = downloaded,
+                                                isPlayable = playable,
+                                                onPlaySong = onPlaySong,
+                                                onOfflineSongBlocked = onOfflineSongBlocked,
+                                                onMoreClick = onMoreClick
+                                            )
+                                        }
+                                    } else {
+                                        SongTile(
+                                            song = song,
+                                            current = currentSongId == song.id,
+                                            isPlaying = isPlaying,
+                                            isDownloaded = downloaded,
+                                            isPlayable = playable,
+                                            onPlaySong = onPlaySong,
+                                            onOfflineSongBlocked = onOfflineSongBlocked,
+                                            onMoreClick = onMoreClick
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -339,7 +364,9 @@ internal fun HomeScreen(
                     }
                 }
             },
-            onMoreClick = onMoreClick
+            onMoreClick = onMoreClick,
+            onEnqueueSong = onEnqueueSong,
+            onUndoEnqueue = onUndoEnqueue
         )
     }
 }
@@ -609,15 +636,20 @@ private fun TopGenreSongsBottomSheet(
     onDismiss: () -> Unit,
     onSongClick: (Song) -> Unit,
     onPlayAll: (shuffle: Boolean) -> Unit,
-    onMoreClick: ((Song) -> Unit)? = null
+    onMoreClick: ((Song) -> Unit)? = null,
+    onEnqueueSong: ((Song) -> QueueAddResult)? = null,
+    onUndoEnqueue: ((String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetSnackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Panel,
         contentColor = Foreground
     ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -676,7 +708,7 @@ private fun TopGenreSongsBottomSheet(
                 }
             }
 
-            if (isLoading) {
+            if (isLoading && songs.isNotEmpty()) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -691,7 +723,21 @@ private fun TopGenreSongsBottomSheet(
                 modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
             )
 
-            if (songs.isEmpty() && !isLoading) {
+            if (isLoading && songs.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    repeat(5) {
+                        SongSkeleton(
+                            modifier = Modifier.fillMaxWidth(),
+                            artworkSize = 46.dp,
+                            showTrailing = true
+                        )
+                    }
+                }
+            } else if (songs.isEmpty() && !isLoading) {
                 Text(
                     text = "Chưa có bài hát nào thuộc thể loại $genreTitle.",
                     color = Muted,
@@ -707,61 +753,86 @@ private fun TopGenreSongsBottomSheet(
                         val downloaded = song.id in downloadedSongIds
                         val playable = !isOfflineMode || downloaded
                         val current = currentSongId == song.id
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSongClick(song) }
-                                .alpha(if (playable) 1f else 0.45f)
-                                .padding(horizontal = 20.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "${index + 1}",
-                                color = if (index < 3) Accent else Muted,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.width(24.dp)
-                            )
-                            Artwork(
-                                url = song.coverUrl,
-                                modifier = Modifier.size(48.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                fallbackIcon = Icons.Rounded.MusicNote
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                MediaText(
-                                    title = song.title,
-                                    subtitle = listOf(
-                                        song.artistName,
-                                        if (song.playCount > 0) "${DateTimeUtils.formatFollowerCount(song.playCount)} lượt nghe" else ""
-                                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                                    titleColor = if (current) Accent else Foreground,
-                                    isDownloaded = downloaded
+                        val rowContent: @Composable () -> Unit = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSongClick(song) }
+                                    .alpha(if (playable) 1f else 0.45f)
+                                    .padding(horizontal = 20.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    color = if (index < 3) Accent else Muted,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(24.dp)
                                 )
-                            }
-                            if (current && isPlaying) {
-                                PlaybackIndicator(playing = true)
-                            } else if (onMoreClick != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { onMoreClick(song) }
-                                        .padding(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.MoreHoriz,
-                                        contentDescription = "Tùy chọn bài hát",
-                                        tint = Muted,
-                                        modifier = Modifier.size(20.dp)
+                                Artwork(
+                                    url = song.coverUrl,
+                                    modifier = Modifier.size(48.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    fallbackIcon = Icons.Rounded.MusicNote
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    MediaText(
+                                        title = song.title,
+                                        subtitle = listOf(
+                                            song.artistName,
+                                            if (song.playCount > 0) "${DateTimeUtils.formatFollowerCount(song.playCount)} lượt nghe" else ""
+                                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                                        titleColor = if (current) Accent else Foreground,
+                                        isDownloaded = downloaded
                                     )
                                 }
+                                if (current && isPlaying) {
+                                    PlaybackIndicator(playing = true)
+                                } else if (onMoreClick != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { onMoreClick(song) }
+                                            .padding(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.MoreHoriz,
+                                            contentDescription = "Tùy chọn bài hát",
+                                            tint = Muted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
+                        }
+                        if (onEnqueueSong != null) {
+                            SwipeToQueueRow(
+                                onSwipeToQueue = {
+                                    val result = onEnqueueSong(song)
+                                    coroutineScope.launch {
+                                        showQueueAddedSnackbar(sheetSnackbarHostState, song, result) {
+                                            onUndoEnqueue?.invoke(song.id)
+                                        }
+                                    }
+                                }
+                            ) {
+                                rowContent()
+                            }
+                        } else {
+                            rowContent()
                         }
                     }
                 }
             }
+        }
+        SnackbarHost(
+            hostState = sheetSnackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+        )
         }
     }
 }
