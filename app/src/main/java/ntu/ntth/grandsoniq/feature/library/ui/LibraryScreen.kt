@@ -387,14 +387,6 @@ internal fun LibraryContent(
                             tint = GrandSoniqTextPrimary
                         )
                     }
-                    IconButton(onClick = onOpenCreatePlaylist) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = "Tạo playlist mới",
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
                 }
             }
         )

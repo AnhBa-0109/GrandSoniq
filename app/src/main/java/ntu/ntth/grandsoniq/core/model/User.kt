@@ -15,6 +15,7 @@ data class User(
     val avatarUrl: String = "",
     val favoriteSongIds: List<String> = emptyList(),
     val recentSongIds: List<String> = emptyList(),
+    val uploadedSongIds: List<String> = emptyList(),
     val followingArtistIds: List<String> = emptyList(),
     val followingUserIds: List<String> = emptyList(),
     val savedAlbumIds: List<String> = emptyList(),

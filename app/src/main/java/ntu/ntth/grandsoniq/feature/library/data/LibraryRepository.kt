@@ -130,14 +130,19 @@ class LibraryRepository @Inject constructor(
             ?.mapNotNull { it as? String } ?: emptyList()).toSet()
 
         val allPlaylists = allPlaylistsDeferred.await().documents.mapNotNull { it.toPlaylistSafe() }
-        val userPlaylists = allPlaylists.filter { playlist ->
-            (uid.isNotBlank() && (playlist.ownerId == uid || playlist.collaboratorIds.contains(uid))) ||
-                savedPlaylistIds.contains(playlist.id) ||
-                playlist.isPublic
-        }.sortedWith(
-            compareByDescending<Playlist> { uid.isNotBlank() && (it.ownerId == uid || it.collaboratorIds.contains(uid)) }
-                .thenByDescending { it.createdAt }
-        )
+        val userPlaylists = if (uid.isBlank()) {
+            emptyList() // Khách (chưa đăng nhập) sẽ có thư viện trống
+        } else {
+            allPlaylists.filter { playlist ->
+                playlist.ownerId == uid ||
+                    playlist.collaboratorIds.contains(uid) ||
+                    playlist.memberRoles.containsKey(uid) ||
+                    savedPlaylistIds.contains(playlist.id)
+            }.sortedWith(
+                compareByDescending<Playlist> { it.ownerId == uid || it.collaboratorIds.contains(uid) }
+                    .thenByDescending { it.createdAt }
+            )
+        }
 
         val favDeferred = async { fetchSongsByIds(user.favoriteSongIds) }
         val recentDeferred = async { fetchSongsByIds(user.recentSongIds) }
