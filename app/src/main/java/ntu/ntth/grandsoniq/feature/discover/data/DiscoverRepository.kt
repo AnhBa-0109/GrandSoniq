@@ -22,7 +22,12 @@ internal class DiscoverRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val cacheStore: CatalogCacheStore
 ) {
-    suspend fun loadCachedHome(): HomeCatalogSnapshot? = cacheStore.readHomeSnapshot()
+    suspend fun loadCachedHome(): HomeCatalogSnapshot? =
+        cacheStore.readHomeSnapshot()?.let { snapshot ->
+            snapshot.copy(
+                playlists = snapshot.playlists.filter { it.isCuratedForHome }
+            ).takeUnless { it.isEmpty }
+        }
 
     suspend fun refreshHome(): Result<HomeCatalogSnapshot> = coroutineScope {
         val songsDeferred = async {
@@ -46,9 +51,13 @@ internal class DiscoverRepository @Inject constructor(
         }
         val playlistsDeferred = async {
             runCatching {
-                firestore.collection("playlists").limit(24).get(Source.SERVER).await()
+                firestore.collection("playlists")
+                    .whereEqualTo("isPublic", true)
+                    .limit(50)
+                    .get(Source.SERVER)
+                    .await()
                     .mapNotNull { it.toPlaylistSafe() }
-                    .filter { it.isPublic }
+                    .filter { it.isCuratedForHome }
             }
         }
 
@@ -71,7 +80,9 @@ internal class DiscoverRepository @Inject constructor(
             songs = songsRes.getOrElse { cachedFallback?.songs.orEmpty() },
             albums = albumsRes.getOrElse { cachedFallback?.albums.orEmpty() },
             artists = artistsRes.getOrElse { cachedFallback?.artists.orEmpty() },
-            playlists = playlistsRes.getOrElse { cachedFallback?.playlists.orEmpty() }
+            playlists = playlistsRes.getOrElse {
+                cachedFallback?.playlists?.filter { it.isCuratedForHome }.orEmpty()
+            }
         )
         runCatching { cacheStore.saveHomeSnapshot(snapshot) }
         Result.success(snapshot)

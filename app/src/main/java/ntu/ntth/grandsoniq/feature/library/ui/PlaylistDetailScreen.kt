@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -268,7 +270,7 @@ fun PlaylistDetailScreen(
         )
     }
 
-    if (state.showShareSheet) {
+    if (state.showShareSheet && state.canShare) {
         PlaylistShareBottomSheet(
             state = state,
             onDismiss = { viewModel.setShareSheetVisible(false) },
@@ -755,16 +757,26 @@ internal fun PlaylistDetailContent(
                                 )
                             }
                         }
-                        IconButton(onClick = onShare) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = "Chia sẻ liên kết",
-                                tint = GrandSoniqTextMuted,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        if (state.canShare || state.canEditMetadata) {
+                            IconButton(onClick = onShare) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Share,
+                                    contentDescription = if (state.canShare) {
+                                        "Chia sẻ liên kết"
+                                    } else {
+                                        "Không thể chia sẻ playlist riêng tư"
+                                    },
+                                    tint = if (state.canShare) {
+                                        GrandSoniqTextMuted
+                                    } else {
+                                        GrandSoniqTextMuted.copy(alpha = 0.35f)
+                                    },
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                         Text(
-                            text = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                            text = if (playlist.isPublic) "Công khai · Có thể chia sẻ" else "Riêng tư · Không thể chia sẻ",
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp
                         )
@@ -940,10 +952,37 @@ internal fun PlaylistDetailContent(
                     }
 
                     Row(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (state.canEditMetadata) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(GrandSoniqElevated)
+                                    .clickable(onClick = onTogglePublic)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                                    contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    tint = if (playlist.isPublic) GrandSoniqAccent else GrandSoniqTextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                         if (state.canManageMembers) {
                             Row(
                                 modifier = Modifier
@@ -1058,13 +1097,23 @@ internal fun PlaylistDetailContent(
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
-                            IconButton(onClick = onShare) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Share,
-                                    contentDescription = "Chia sẻ",
-                                    tint = GrandSoniqTextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            if (state.canShare || state.canEditMetadata) {
+                                IconButton(onClick = onShare) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Share,
+                                        contentDescription = if (state.canShare) {
+                                            "Chia sẻ"
+                                        } else {
+                                            "Không thể chia sẻ playlist riêng tư"
+                                        },
+                                        tint = if (state.canShare) {
+                                            GrandSoniqTextPrimary
+                                        } else {
+                                            GrandSoniqTextMuted.copy(alpha = 0.38f)
+                                        },
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -1599,11 +1648,13 @@ private fun PlaylistMenuBottomSheet(
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
-            SheetActionRow(
-                icon = Icons.Outlined.Share,
-                label = "Chia sẻ",
-                onClick = onShare
-            )
+            if (state.canShare || state.canEditMetadata) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Share,
+                    label = if (state.canShare) "Chia sẻ" else "Chia sẻ (cần bật Công khai)",
+                    onClick = onShare
+                )
+            }
             if (state.canEditMetadata) {
                 SheetActionRow(
                     icon = Icons.Outlined.Edit,

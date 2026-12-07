@@ -421,7 +421,7 @@ internal fun ProfileScreenContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${playlist.songIds.size} bài hát",
+                            text = "${playlist.songIds.size} bài hát · ${if (playlist.isPublic) "Công khai" else "Riêng tư"}",
                             color = GrandSoniqTextMuted,
                             fontSize = 13.sp
                         )

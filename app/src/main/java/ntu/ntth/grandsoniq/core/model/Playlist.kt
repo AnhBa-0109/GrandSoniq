@@ -17,4 +17,12 @@ data class Playlist(
     val updatedAt: Long = 0L,
     val lastEditedBy: String = "",
     val createdAt: Long = 0L
-)
+) {
+    /** Playlist do người dùng tự tạo (cá nhân) thay vì playlist biên tập của hệ thống. */
+    val isPersonalUserPlaylist: Boolean
+        get() = category.trim().ifBlank { "user" }.equals("user", ignoreCase = true)
+
+    /** Chỉ playlist công khai do hệ thống/biên tập phát hành mới được hiển thị ở Trang chủ. */
+    val isCuratedForHome: Boolean
+        get() = isPublic && !isPersonalUserPlaylist
+}

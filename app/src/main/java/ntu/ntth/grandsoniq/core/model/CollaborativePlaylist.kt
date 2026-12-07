@@ -30,6 +30,7 @@ enum class PlaylistRole(
 
 enum class PlaylistAction {
     VIEW_AND_LISTEN,
+    SHARE_PLAYLIST,
     EDIT_SONGS,
     EDIT_METADATA,
     MANAGE_MEMBERS,
@@ -67,10 +68,13 @@ object PlaylistPermissionChecker {
         }
     }
 
+    fun canSharePlaylist(playlist: Playlist): Boolean = playlist.isPublic
+
     fun canPerform(playlist: Playlist, uid: String, action: PlaylistAction): Boolean {
         val role = resolveRole(playlist, uid)
         return when (action) {
             PlaylistAction.VIEW_AND_LISTEN -> playlist.isPublic || role != PlaylistRole.NONE
+            PlaylistAction.SHARE_PLAYLIST -> canSharePlaylist(playlist)
             PlaylistAction.EDIT_SONGS -> role == PlaylistRole.OWNER || role == PlaylistRole.EDITOR
             PlaylistAction.EDIT_METADATA -> role == PlaylistRole.OWNER
             PlaylistAction.MANAGE_MEMBERS -> role == PlaylistRole.OWNER
@@ -117,6 +121,8 @@ object PlaylistPermissionChecker {
                 } else {
                     "Bạn không có quyền chỉnh sửa bài hát trong playlist này."
                 }
+            PlaylistAction.SHARE_PLAYLIST ->
+                "Playlist riêng tư không thể chia sẻ. Hãy chuyển sang chế độ Công khai để chia sẻ."
             PlaylistAction.VIEW_AND_LISTEN ->
                 "Playlist này ở chế độ riêng tư."
         }

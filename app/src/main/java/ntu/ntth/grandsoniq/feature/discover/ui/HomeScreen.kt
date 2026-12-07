@@ -380,6 +380,7 @@ internal fun selectFeaturedPlaylists(
     limit: Int = MAX_FEATURED_ITEMS
 ): List<Playlist> =
     playlists
+        .filter { it.isCuratedForHome }
         .sortedWith(
             compareByDescending<Playlist> { it.songIds.isNotEmpty() }
                 .thenByDescending { it.coverUrl.isNotBlank() }
@@ -1057,7 +1058,14 @@ private fun HomeScreenPreview() {
         isLoading = false,
         songs = sampleSongs,
         playlists = listOf(
-            Playlist(id = "pl_1", name = "Đường về nhà", ownerName = "Minh Anh", songIds = List(14) { "s$it" })
+            Playlist(
+                id = "pl_1",
+                name = "Đường về nhà",
+                ownerName = "GrandSoniq",
+                category = "mood",
+                isPublic = true,
+                songIds = List(14) { "s$it" }
+            )
         ),
         albums = listOf(
             Album(

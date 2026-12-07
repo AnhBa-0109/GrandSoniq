@@ -19,6 +19,10 @@
     {
       "id": "rap",
       "name": "Rap / Hip-Hop"
+    },
+    {
+      "id": "electronica",
+      "name": "Electronica"
     }
   ],
   "artists": [
@@ -331,6 +335,106 @@
       "bio": "Hồ sơ nghệ sĩ CẬU TƯ LÀNH.",
       "followerCount": 1000,
       "isVerified": true
+    },
+    {
+      "id": "art_bui_cong_nam",
+      "name": "Bùi Công Nam",
+      "nameLowercase": "bùi công nam",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651497/grandsoniq/artists/art_bui_cong_nam_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651498/grandsoniq/artists/art_bui_cong_nam_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Bùi Công Nam.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_ducati_remix",
+      "name": "Ducati Remix",
+      "nameLowercase": "ducati remix",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651503/grandsoniq/covers/cover_song_roi_nang_cai_ly_remix_ducati_remix_nal.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651503/grandsoniq/covers/cover_song_roi_nang_cai_ly_remix_ducati_remix_nal.webp",
+      "bio": "Hồ sơ nghệ sĩ Ducati Remix.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_nal",
+      "name": "Nal",
+      "nameLowercase": "nal",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651504/grandsoniq/artists/art_nal_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651503/grandsoniq/covers/cover_song_roi_nang_cai_ly_remix_ducati_remix_nal.webp",
+      "bio": "Hồ sơ nghệ sĩ Nal.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_hana_cam_tien",
+      "name": "Hana Cẩm Tiên",
+      "nameLowercase": "hana cẩm tiên",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651525/grandsoniq/artists/art_hana_cam_tien_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651526/grandsoniq/artists/art_hana_cam_tien_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Hana Cẩm Tiên.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_9c_media",
+      "name": "9C Media",
+      "nameLowercase": "9c media",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651524/grandsoniq/covers/cover_song_tet_binh_an_remix_hana_cam_tien_9c_media.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651524/grandsoniq/covers/cover_song_tet_binh_an_remix_hana_cam_tien_9c_media.webp",
+      "bio": "Hồ sơ nghệ sĩ 9C Media.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_dong_nhi",
+      "name": "Đông Nhi",
+      "nameLowercase": "đông nhi",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652302/grandsoniq/artists/art_dong_nhi_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652303/grandsoniq/artists/art_dong_nhi_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Đông Nhi.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_jun_pham",
+      "name": "Jun Phạm",
+      "nameLowercase": "jun phạm",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652305/grandsoniq/artists/art_jun_pham_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652305/grandsoniq/artists/art_jun_pham_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Jun Phạm.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_khoai_lang_thang",
+      "name": "Khoai Lang Thang",
+      "nameLowercase": "khoai lang thang",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651535/grandsoniq/covers/cover_song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang.png",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651535/grandsoniq/covers/cover_song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang.png",
+      "bio": "Hồ sơ nghệ sĩ Khoai Lang Thang.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_khoa_nguyen_khoa",
+      "name": "KHOA (Nguyễn Khoa",
+      "nameLowercase": "khoa (nguyễn khoa",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651547/grandsoniq/covers/cover_song_tet_dong_day_khoa_nguyen_khoa.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651547/grandsoniq/covers/cover_song_tet_dong_day_khoa_nguyen_khoa.webp",
+      "bio": "Hồ sơ nghệ sĩ KHOA (Nguyễn Khoa.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_den",
+      "name": "Đen",
+      "nameLowercase": "đen",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651556/grandsoniq/artists/art_den_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651557/grandsoniq/artists/art_den_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Đen.",
+      "followerCount": 1000,
+      "isVerified": true
     }
   ],
   "albums": [
@@ -378,6 +482,86 @@
         "song_da_doan_the_masked_singer_mad_long",
         "song_day_dai_duong_the_masked_singer_cau_tu_lanh",
         "song_doi_mat_mua_thu_the_masked_singer_lion_vui_tuoi"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_son_tung_m_tp",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_son_tung_m_tp",
+      "artistName": "Sơn Tùng M-TP",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651491/grandsoniq/covers/cover_song_mot_nam_moi_binh_an_son_tung_m_tp.jpg",
+      "songIds": [
+        "song_mot_nam_moi_binh_an_son_tung_m_tp"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_bui_cong_nam",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_bui_cong_nam",
+      "artistName": "Bùi Công Nam",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651496/grandsoniq/covers/cover_song_nam_qua_da_lam_gi_bui_cong_nam.png",
+      "songIds": [
+        "song_nam_qua_da_lam_gi_bui_cong_nam",
+        "song_tet_nay_con_se_ve_bui_cong_nam"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_ducati_remix",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_ducati_remix",
+      "artistName": "Ducati Remix, Nal",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651503/grandsoniq/covers/cover_song_roi_nang_cai_ly_remix_ducati_remix_nal.webp",
+      "songIds": [
+        "song_roi_nang_cai_ly_remix_ducati_remix_nal"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_hana_cam_tien",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_hana_cam_tien",
+      "artistName": "Hana Cẩm Tiên, 9C Media",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651524/grandsoniq/covers/cover_song_tet_binh_an_remix_hana_cam_tien_9c_media.webp",
+      "songIds": [
+        "song_tet_binh_an_remix_hana_cam_tien_9c_media",
+        "song_tet_da_ve_day_remix_hana_cam_tien"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_dong_nhi",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_dong_nhi",
+      "artistName": "Đông Nhi, Jun Phạm, Bùi Công Nam, Khoai Lang Thang",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651535/grandsoniq/covers/cover_song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang.png",
+      "songIds": [
+        "song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang",
+        "song_tet_vo_ve_dong_nhi_bui_cong_nam_jun_pham"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_khoa_nguyen_khoa",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_khoa_nguyen_khoa",
+      "artistName": "KHOA (Nguyễn Khoa",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651547/grandsoniq/covers/cover_song_tet_dong_day_khoa_nguyen_khoa.webp",
+      "songIds": [
+        "song_tet_dong_day_khoa_nguyen_khoa"
+      ]
+    },
+    {
+      "id": "alb_nhac_tet_remix_don_nha_2026_den",
+      "title": "Nhạc Tết Remix dọn nhà 2026",
+      "titleLowercase": "nhạc tết remix dọn nhà 2026",
+      "artistId": "art_den",
+      "artistName": "Đen",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651556/grandsoniq/covers/cover_song_vi_nha_den.webp",
+      "songIds": [
+        "song_vi_nha_den"
       ]
     }
   ],
@@ -1537,6 +1721,290 @@
       },
       "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796563148/grandsoniq/covers/cover_alb_ca_si_mat_na_2026_the_masked_singer_vietnam_the_masked_singer.webp",
       "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_mot_nam_moi_binh_an_son_tung_m_tp",
+      "title": "Một Năm Mới Bình An",
+      "artistIds": [
+        "art_son_tung_m_tp"
+      ],
+      "artistNames": [
+        "Sơn Tùng M-TP"
+      ],
+      "artistName": "Sơn Tùng M-TP",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_son_tung_m_tp",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 247197,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651490/grandsoniq/songs/song_mot_nam_moi_binh_an_son_tung_m_tp_high.mp3",
+      "audioUrls": {
+        "normal": "",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651490/grandsoniq/songs/song_mot_nam_moi_binh_an_son_tung_m_tp_high.mp3",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651491/grandsoniq/covers/cover_song_mot_nam_moi_binh_an_son_tung_m_tp.jpg",
+      "lyricsFile": "lyrics/song_mot_nam_moi_binh_an_son_tung_m_tp.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_nam_qua_da_lam_gi_bui_cong_nam",
+      "title": "Năm Qua Đã Làm Gì",
+      "artistIds": [
+        "art_bui_cong_nam"
+      ],
+      "artistNames": [
+        "Bùi Công Nam"
+      ],
+      "artistName": "Bùi Công Nam",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_bui_cong_nam",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 238028,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651495/grandsoniq/songs/song_nam_qua_da_lam_gi_bui_cong_nam_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651495/grandsoniq/songs/song_nam_qua_da_lam_gi_bui_cong_nam_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652268/grandsoniq/covers/cover_song_nam_qua_da_lam_gi_bui_cong_nam.webp",
+      "lyricsFile": "lyrics/song_nam_qua_da_lam_gi_bui_cong_nam.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_roi_nang_cai_ly_remix_ducati_remix_nal",
+      "title": "Rồi Nâng Cái Ly (Remix)",
+      "artistIds": [
+        "art_ducati_remix",
+        "art_nal"
+      ],
+      "artistNames": [
+        "Ducati Remix",
+        "Nal"
+      ],
+      "artistName": "Ducati Remix, Nal",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_ducati_remix",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 256836,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651502/grandsoniq/songs/song_roi_nang_cai_ly_remix_ducati_remix_nal_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651502/grandsoniq/songs/song_roi_nang_cai_ly_remix_ducati_remix_nal_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651503/grandsoniq/covers/cover_song_roi_nang_cai_ly_remix_ducati_remix_nal.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_tet_binh_an_remix_hana_cam_tien_9c_media",
+      "title": "Tết Bình An (Remix)",
+      "artistIds": [
+        "art_hana_cam_tien",
+        "art_9c_media"
+      ],
+      "artistNames": [
+        "Hana Cẩm Tiên",
+        "9C Media"
+      ],
+      "artistName": "Hana Cẩm Tiên, 9C Media",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_hana_cam_tien",
+      "playlistIds": [],
+      "genre": "Electronica",
+      "genreId": "electronica",
+      "mood": "Chill",
+      "duration": 211200,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651513/grandsoniq/songs/song_tet_binh_an_remix_hana_cam_tien_9c_media_high.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651508/grandsoniq/songs/song_tet_binh_an_remix_hana_cam_tien_9c_media_normal.mp3",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651513/grandsoniq/songs/song_tet_binh_an_remix_hana_cam_tien_9c_media_high.mp3",
+        "lossless": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651522/grandsoniq/songs/song_tet_binh_an_remix_hana_cam_tien_9c_media_lossless.flac"
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651524/grandsoniq/covers/cover_song_tet_binh_an_remix_hana_cam_tien_9c_media.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_tet_nay_con_se_ve_bui_cong_nam",
+      "title": "Tết Này Con Sẽ Về",
+      "artistIds": [
+        "art_bui_cong_nam"
+      ],
+      "artistNames": [
+        "Bùi Công Nam"
+      ],
+      "artistName": "Bùi Công Nam",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_bui_cong_nam",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 196344,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651528/grandsoniq/songs/song_tet_nay_con_se_ve_bui_cong_nam_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651528/grandsoniq/songs/song_tet_nay_con_se_ve_bui_cong_nam_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651529/grandsoniq/covers/cover_song_tet_nay_con_se_ve_bui_cong_nam.webp",
+      "lyricsFile": "lyrics/song_tet_nay_con_se_ve_bui_cong_nam.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang",
+      "title": "Tết Ta Về",
+      "artistIds": [
+        "art_dong_nhi",
+        "art_jun_pham",
+        "art_bui_cong_nam",
+        "art_khoai_lang_thang"
+      ],
+      "artistNames": [
+        "Đông Nhi",
+        "Jun Phạm",
+        "Bùi Công Nam",
+        "Khoai Lang Thang"
+      ],
+      "artistName": "Đông Nhi, Jun Phạm, Bùi Công Nam, Khoai Lang Thang",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_dong_nhi",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 304562,
+      "playCount": 2,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651534/grandsoniq/songs/song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651534/grandsoniq/songs/song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652301/grandsoniq/covers/cover_song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang.webp",
+      "lyricsFile": "lyrics/song_tet_ta_ve_dong_nhi_jun_pham_bui_cong_nam_khoai_lang_thang.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_tet_vo_ve_dong_nhi_bui_cong_nam_jun_pham",
+      "title": "Tết Vỗ Về",
+      "artistIds": [
+        "art_dong_nhi",
+        "art_bui_cong_nam",
+        "art_jun_pham"
+      ],
+      "artistNames": [
+        "Đông Nhi",
+        "Bùi Công Nam",
+        "Jun Phạm"
+      ],
+      "artistName": "Đông Nhi, Bùi Công Nam, Jun Phạm",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_dong_nhi",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 255948,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651540/grandsoniq/songs/song_tet_vo_ve_dong_nhi_bui_cong_nam_jun_pham_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651540/grandsoniq/songs/song_tet_vo_ve_dong_nhi_bui_cong_nam_jun_pham_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796652312/grandsoniq/covers/cover_song_tet_vo_ve_dong_nhi_bui_cong_nam_jun_pham.webp",
+      "lyricsFile": "lyrics/song_tet_vo_ve_dong_nhi_bui_cong_nam_jun_pham.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_tet_dong_day_khoa_nguyen_khoa",
+      "title": "Tết Đong Đầy.",
+      "artistIds": [
+        "art_khoa_nguyen_khoa"
+      ],
+      "artistNames": [
+        "KHOA (Nguyễn Khoa"
+      ],
+      "artistName": "KHOA (Nguyễn Khoa",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_khoa_nguyen_khoa",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 206040,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651545/grandsoniq/songs/song_tet_dong_day_khoa_nguyen_khoa_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651545/grandsoniq/songs/song_tet_dong_day_khoa_nguyen_khoa_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651547/grandsoniq/covers/cover_song_tet_dong_day_khoa_nguyen_khoa.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_tet_da_ve_day_remix_hana_cam_tien",
+      "title": "Tết Đã Về Đây ( Remix)",
+      "artistIds": [
+        "art_hana_cam_tien"
+      ],
+      "artistNames": [
+        "Hana Cẩm Tiên"
+      ],
+      "artistName": "Hana Cẩm Tiên",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_hana_cam_tien",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 244506,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651550/grandsoniq/songs/song_tet_da_ve_day_remix_hana_cam_tien_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651550/grandsoniq/songs/song_tet_da_ve_day_remix_hana_cam_tien_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651551/grandsoniq/covers/cover_song_tet_da_ve_day_remix_hana_cam_tien.webp",
+      "lyrics": "",
+      "isPremium": false
+    },
+    {
+      "id": "song_vi_nha_den",
+      "title": "Vị Nhà",
+      "artistIds": [
+        "art_den"
+      ],
+      "artistNames": [
+        "Đen"
+      ],
+      "artistName": "Đen",
+      "albumId": "alb_nhac_tet_remix_don_nha_2026_den",
+      "playlistIds": [],
+      "genre": "V-Pop",
+      "genreId": "vpop",
+      "mood": "Chill",
+      "duration": 298762,
+      "playCount": 1,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651554/grandsoniq/songs/song_vi_nha_den_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796651554/grandsoniq/songs/song_vi_nha_den_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651556/grandsoniq/covers/cover_song_vi_nha_den.webp",
+      "lyricsFile": "lyrics/song_vi_nha_den.lrc",
       "isPremium": false
     }
   ],
