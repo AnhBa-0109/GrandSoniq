@@ -110,6 +110,9 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import java.text.Normalizer
+import java.util.regex.Pattern
+
 
 @Composable
 fun LibraryScreen(
@@ -327,39 +330,47 @@ internal fun LibraryContent(
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
-    val query = state.searchQuery.trim().lowercase()
+    val query = remember(state.searchQuery) { state.searchQuery.removeAccents() }
+
     val filteredPlaylists = remember(state.playlists, query) {
         if (query.isEmpty()) state.playlists
         else state.playlists.filter {
-            it.name.lowercase().contains(query) || it.ownerName.lowercase().contains(query)
+            it.name.removeAccents().contains(query) ||
+                it.ownerName.removeAccents().contains(query)
         }
     }
     val filteredAlbums = remember(state.savedAlbums, query) {
         if (query.isEmpty()) state.savedAlbums
         else state.savedAlbums.filter {
-            it.title.lowercase().contains(query) || it.artistName.lowercase().contains(query)
+            it.title.removeAccents().contains(query) ||
+                it.artistName.removeAccents().contains(query)
         }
     }
     val filteredArtists = remember(state.followingArtists, query) {
         if (query.isEmpty()) state.followingArtists
-        else state.followingArtists.filter { it.name.lowercase().contains(query) }
+        else state.followingArtists.filter {
+            it.name.removeAccents().contains(query)
+        }
     }
     val filteredFavorites = remember(state.favoriteSongs, query) {
         if (query.isEmpty()) state.favoriteSongs
         else state.favoriteSongs.filter {
-            it.title.lowercase().contains(query) || it.artistName.lowercase().contains(query)
+            it.title.removeAccents().contains(query) ||
+                it.artistName.removeAccents().contains(query)
         }
     }
     val filteredRecent = remember(state.recentSongs, query) {
         if (query.isEmpty()) state.recentSongs
         else state.recentSongs.filter {
-            it.title.lowercase().contains(query) || it.artistName.lowercase().contains(query)
+            it.title.removeAccents().contains(query) ||
+                it.artistName.removeAccents().contains(query)
         }
     }
     val filteredLocal = remember(state.localDeviceSongs, query) {
         if (query.isEmpty()) state.localDeviceSongs
         else state.localDeviceSongs.filter {
-            it.title.lowercase().contains(query) || it.artistName.lowercase().contains(query)
+            it.title.removeAccents().contains(query) ||
+                it.artistName.removeAccents().contains(query)
         }
     }
 
@@ -736,6 +747,16 @@ internal fun LibraryContent(
         }
         }
     }
+}
+private fun String.removeAccents(): String {
+    val normalized = Normalizer.normalize(this, Normalizer.Form.NFD)
+    val pattern = Pattern.compile("\\p{InCombiningDiacriticalMarks}+")
+    return pattern.matcher(normalized)
+        .replaceAll("")
+        .replace('đ', 'd')
+        .replace('Đ', 'D')
+        .lowercase()
+        .trim()
 }
 
 @Composable
