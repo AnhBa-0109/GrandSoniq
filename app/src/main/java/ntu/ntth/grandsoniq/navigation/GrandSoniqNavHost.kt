@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -237,14 +238,12 @@ internal fun GrandSoniqNavHost(
                 AppDestination.Library.route,
                 AppDestination.Friends.route
             )
-            navController.navigate(targetRoute) {
-                if (isMainTabRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
-                    }
-                    restoreState = true
+            if (isMainTabRoute) {
+                navigateToMainTab(navController, targetRoute)
+            } else {
+                navController.navigate(targetRoute) {
+                    launchSingleTop = true
                 }
-                launchSingleTop = true
             }
         }
         if (!req.noticeMessage.isNullOrBlank()) {
@@ -374,16 +373,8 @@ internal fun GrandSoniqNavHost(
     var discoverResetTrigger by remember { mutableIntStateOf(0) }
     var libraryResetTrigger by remember { mutableIntStateOf(0) }
     var friendsResetTrigger by remember { mutableIntStateOf(0) }
-    val selectedTab = when {
-        currentRoute == AppDestination.Home.route -> MainTab.Home
-        currentRoute == AppDestination.Discover.route -> MainTab.Discover
-        currentRoute == AppDestination.Friends.route -> MainTab.Friends
-        currentRoute == AppDestination.Library.route ||
-            currentRoute == AppDestination.Offline.route ||
-            currentRoute?.startsWith("playlist/") == true ||
-            currentRoute?.startsWith("album/") == true ||
-            currentRoute?.startsWith("artist/") == true -> MainTab.Library
-        else -> MainTab.Home
+    val selectedTab = remember(navBackStackEntry, currentRoute) {
+        resolveSelectedTab(navController, currentRoute)
     }
 
     val openOfflineScreen = {
@@ -829,24 +820,8 @@ internal fun GrandSoniqNavHost(
                         askGuestToSignIn("Đăng nhập để sử dụng tính năng Bạn bè.")
                         return@GrandSoniqBottomBar
                     }
-                    val targetRoute = when (tab) {
-                        MainTab.Home -> AppDestination.Home.route
-                        MainTab.Discover -> AppDestination.Discover.route
-                        MainTab.Library -> AppDestination.Library.route
-                        MainTab.Friends -> AppDestination.Friends.route
-                    }
-                    if (selectedTab == tab) {
-                        if (currentRoute != targetRoute) {
-                            val popped = navController.popBackStack(targetRoute, inclusive = false)
-                            if (!popped) {
-                                navController.navigate(targetRoute) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                }
-                            }
-                        }
+                    val targetRoute = tab.route()
+                    if (currentRoute == targetRoute) {
                         when (tab) {
                             MainTab.Home -> homeResetTrigger++
                             MainTab.Discover -> discoverResetTrigger++
@@ -854,13 +829,7 @@ internal fun GrandSoniqNavHost(
                             MainTab.Friends -> friendsResetTrigger++
                         }
                     } else {
-                        navController.navigate(targetRoute) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navigateToMainTab(navController, targetRoute)
                     }
                 }
             )
@@ -971,5 +940,73 @@ internal fun GrandSoniqNavHost(
             },
             onOpenPremium = openPremium
         )
+    }
+}
+
+private fun MainTab.route(): String = when (this) {
+    MainTab.Home -> AppDestination.Home.route
+    MainTab.Discover -> AppDestination.Discover.route
+    MainTab.Library -> AppDestination.Library.route
+    MainTab.Friends -> AppDestination.Friends.route
+}
+
+private fun hasRouteOnBackStack(navController: NavController, route: String): Boolean =
+    runCatching {
+        navController.getBackStackEntry(route)
+        true
+    }.getOrDefault(false)
+
+private fun resolveSelectedTab(
+    navController: NavController,
+    currentRoute: String?
+): MainTab = when {
+    currentRoute == AppDestination.Home.route -> MainTab.Home
+    currentRoute == AppDestination.Discover.route -> MainTab.Discover
+    currentRoute == AppDestination.Friends.route -> MainTab.Friends
+    currentRoute == AppDestination.Library.route ||
+        currentRoute == AppDestination.Offline.route -> MainTab.Library
+    hasRouteOnBackStack(navController, AppDestination.Library.route) -> MainTab.Library
+    hasRouteOnBackStack(navController, AppDestination.Discover.route) -> MainTab.Discover
+    hasRouteOnBackStack(navController, AppDestination.Friends.route) -> MainTab.Friends
+    else -> MainTab.Home
+}
+
+private fun navigateToMainTab(
+    navController: NavController,
+    targetRoute: String
+) {
+    if (navController.currentDestination?.route == targetRoute) return
+
+    // Pop thẳng về startDestination (Home), không dùng saveState/restoreState để tránh
+    // NavController lưu PlaylistDetail/AlbumDetail vào backStackMap[Home] rồi restore đè lại.
+    if (targetRoute == AppDestination.Home.route) {
+        val poppedToHome = navController.popBackStack(AppDestination.Home.route, inclusive = false)
+        if (!poppedToHome) {
+            navController.navigate(AppDestination.Home.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    inclusive = false
+                }
+                launchSingleTop = true
+            }
+        }
+        return
+    }
+
+    // Nếu tab đích đã nằm sẵn trên back stack (vd: mở detail từ Library/Discover), pop thẳng về tab đó.
+    if (navController.popBackStack(targetRoute, inclusive = false)) {
+        return
+    }
+
+    val hasActiveSecondaryTab =
+        hasRouteOnBackStack(navController, AppDestination.Discover.route) ||
+            hasRouteOnBackStack(navController, AppDestination.Library.route) ||
+            hasRouteOnBackStack(navController, AppDestination.Friends.route)
+
+    navController.navigate(targetRoute) {
+        popUpTo(navController.graph.findStartDestination().id) {
+            saveState = hasActiveSecondaryTab
+        }
+        launchSingleTop = true
+        restoreState = true
     }
 }
