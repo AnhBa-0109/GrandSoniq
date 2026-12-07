@@ -91,6 +91,7 @@ import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.HomeLoadingSkeleton
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
@@ -827,7 +828,7 @@ private fun TopGenreSongsBottomSheet(
                 }
             }
         }
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = sheetSnackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

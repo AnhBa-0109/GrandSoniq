@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.database.NotificationPreferences
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.database.dao.PlaybackCacheDao
 import ntu.ntth.grandsoniq.core.database.dao.PlayerPreferencesDao
@@ -22,6 +23,7 @@ interface SettingsRepository {
     val darkModeEnabled: Flow<Boolean>
     val privateListeningEnabled: Flow<Boolean>
     val hideFriendsWidgetOnLockScreen: Flow<Boolean>
+    val notificationPreferences: Flow<NotificationPreferences>
 
     fun observePlayerPreferences(): Flow<PlayerPreferences>
     fun observeHasPlaybackCache(): Flow<Boolean>
@@ -32,6 +34,12 @@ interface SettingsRepository {
     suspend fun setDarkMode(enabled: Boolean)
     suspend fun setPrivateListening(enabled: Boolean)
     suspend fun setHideFriendsWidgetOnLockScreen(enabled: Boolean)
+    suspend fun updateNotificationPreferences(
+        accountSecurityEnabled: Boolean? = null,
+        newReleasesEnabled: Boolean? = null,
+        premiumUpdatesEnabled: Boolean? = null,
+        systemAnnouncementsEnabled: Boolean? = null
+    )
     suspend fun savePlayerPreferences(preferences: PlayerPreferences)
     suspend fun updatePlayerPreferences(transform: (PlayerPreferences) -> PlayerPreferences)
     suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean)
@@ -56,6 +64,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override val darkModeEnabled: Flow<Boolean> = userPreferences.darkModeEnabled
     override val privateListeningEnabled: Flow<Boolean> = userPreferences.privateListeningEnabled
     override val hideFriendsWidgetOnLockScreen: Flow<Boolean> = userPreferences.hideFriendsWidgetOnLockScreen
+    override val notificationPreferences: Flow<NotificationPreferences> = userPreferences.notificationPreferences
 
     override fun observePlayerPreferences(): Flow<PlayerPreferences> =
         playerPreferencesDao.observePreferences().map { it?.toDomain() ?: PlayerPreferences() }
@@ -89,6 +98,20 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setHideFriendsWidgetOnLockScreen(enabled: Boolean) {
         userPreferences.updatePlaybackSettings(hideFriendsWidgetOnLockScreen = enabled)
+    }
+
+    override suspend fun updateNotificationPreferences(
+        accountSecurityEnabled: Boolean?,
+        newReleasesEnabled: Boolean?,
+        premiumUpdatesEnabled: Boolean?,
+        systemAnnouncementsEnabled: Boolean?
+    ) {
+        userPreferences.updateNotificationSettings(
+            accountSecurityEnabled = accountSecurityEnabled,
+            newReleasesEnabled = newReleasesEnabled,
+            premiumUpdatesEnabled = premiumUpdatesEnabled,
+            systemAnnouncementsEnabled = systemAnnouncementsEnabled
+        )
     }
 
     override suspend fun savePlayerPreferences(preferences: PlayerPreferences) {

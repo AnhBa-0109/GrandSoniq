@@ -9,6 +9,7 @@
     <color name="white">#FFFFFFFF</color>
     <color name="splash_background">#FF101311</color>
     <color name="splash_icon_background">#FF0C0E0D</color>
+    <color name="notification_accent">#FFDFFF73</color>
 
     <!-- Light theme colors for Home Screen Widgets -->
     <color name="widget_surface">#FFF5F7F4</color>

@@ -77,6 +77,8 @@ import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.RecognitionPhase
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.RecognitionUiEvent
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.RecognitionUiState
@@ -133,7 +135,7 @@ fun AmbientRecognitionSheet(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is RecognitionUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is RecognitionUiEvent.ShowMessage -> snackbarHostState.showFeedback(event.message)
                 RecognitionUiEvent.OpenPlayer -> {
                     onDismiss()
                     onOpenPlayer()
@@ -167,7 +169,7 @@ fun AmbientRecognitionSheet(
                 onClearHistory = viewModel::clearHistory,
                 onClose = onDismiss
             )
-            SnackbarHost(
+            GrandSoniqSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

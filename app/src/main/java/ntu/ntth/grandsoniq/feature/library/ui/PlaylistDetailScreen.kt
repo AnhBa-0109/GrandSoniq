@@ -123,6 +123,9 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
@@ -169,7 +172,7 @@ fun PlaylistDetailScreen(
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+            snackbarHostState.showFeedback(msg)
             viewModel.clearFeedback()
         }
     }
@@ -214,7 +217,7 @@ fun PlaylistDetailScreen(
             }
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -347,32 +350,13 @@ fun PlaylistDetailScreen(
     }
 
     if (state.showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.setDeleteConfirmVisible(false) },
-            containerColor = GrandSoniqPanel,
-            titleContentColor = GrandSoniqTextPrimary,
-            textContentColor = GrandSoniqTextMuted,
-            title = { Text("Xoá danh sách phát?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Bạn có chắc muốn xoá playlist \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = viewModel::deletePlaylist,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF6B6B),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Xoá", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.setDeleteConfirmVisible(false) }) {
-                    Text("Hủy", color = GrandSoniqTextMuted)
-                }
-            }
+        GrandSoniqConfirmDialog(
+            title = "Xóa danh sách phát?",
+            message = "Bạn có chắc muốn xóa playlist \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.",
+            confirmText = "Xóa",
+            isDestructive = true,
+            onConfirm = viewModel::deletePlaylist,
+            onDismiss = { viewModel.setDeleteConfirmVisible(false) }
         )
     }
 
@@ -477,7 +461,7 @@ fun PlaylistDetailScreen(
                 )
                 SheetActionRow(
                     icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
-                    label = if (isDown) "Xóa bản tải xuống" else "Tải về nghe offline",
+                    label = if (isDown) "Xóa bản tải xuống" else "Tải xuống nghe ngoại tuyến",
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
                         viewModel.toggleDownloadSong(song, onPremiumRequired)
@@ -1538,7 +1522,7 @@ private fun PlaylistEditDetailsSheet(
             if (canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Xoá danh sách phát",
+                    label = "Xóa danh sách phát",
                     onClick = { if (!isSaving) onRequestDelete() }
                 )
             }
@@ -1630,7 +1614,7 @@ private fun PlaylistMenuBottomSheet(
             if (state.canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Xoá danh sách phát",
+                    label = "Xóa danh sách phát",
                     onClick = onDelete
                 )
             }
@@ -1665,7 +1649,7 @@ private fun PlaylistMenuBottomSheet(
             if (!state.isOwner) {
                 SheetActionRow(
                     icon = if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                    label = if (state.isSaved) "Xoá khỏi thư viện" else "Thêm vào thư viện",
+                    label = if (state.isSaved) "Xóa khỏi thư viện" else "Thêm vào thư viện",
                     onClick = onToggleSave
                 )
             }

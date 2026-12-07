@@ -187,7 +187,7 @@ internal fun SongMenuSheetContent(
                 label = when {
                     isDownloading -> "Đang tải xuống..."
                     isDownloaded -> "Đã tải xuống (Nhấn để xóa)"
-                    else -> "Tải xuống nghe offline"
+                    else -> "Tải xuống nghe ngoại tuyến"
                 },
                 tint = if (isDownloaded || isDownloading) GrandSoniqAccent else GrandSoniqTextPrimary,
                 onClick = onDownloadClick

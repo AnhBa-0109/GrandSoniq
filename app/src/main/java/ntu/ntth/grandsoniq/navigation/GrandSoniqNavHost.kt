@@ -51,11 +51,18 @@ import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
+import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.ui.FeedbackType
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
@@ -97,6 +104,9 @@ internal fun GrandSoniqNavHost(
     openPlayerTrigger: Int = 0,
     widgetNavigationRequest: WidgetNavigationRequest? = null,
     shareDeepLinkRequest: ShareDeepLinkRequest? = null,
+    pushNavigationRequest: PushNavigationRequest? = null,
+    fcmTokenManager: FcmTokenManager? = null,
+    notificationManager: GrandSoniqNotificationManager? = null,
     paymentReturnRequest: Long? = null,
     restorePendingPayment: Boolean = false,
     onPaymentReturnHandled: (Long) -> Unit = {},
@@ -132,15 +142,26 @@ internal fun GrandSoniqNavHost(
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
 
     val askGuestToSignIn: (String) -> Unit = { message ->
-        activePermissionDenial = PermissionCheckResult.Denied(
+        val next = PermissionCheckResult.Denied(
             reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
             message = message
         )
+        if (activePermissionDenial != next) {
+            songForPlaylistDialog = null
+            songForInfoDialog = null
+            showGovernanceConsole = false
+            activePermissionDenial = next
+        }
     }
 
     LaunchedEffect(authViewModel) {
         authViewModel.denialEvents.collect { denial ->
-            activePermissionDenial = denial
+            if (activePermissionDenial != denial) {
+                songForPlaylistDialog = null
+                songForInfoDialog = null
+                showGovernanceConsole = false
+                activePermissionDenial = denial
+            }
         }
     }
 
@@ -157,7 +178,7 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(pendingAuthMessage) {
         val message = pendingAuthMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
+        snackbarHostState.showFeedback(message)
         pendingAuthMessage = null
     }
 
@@ -227,7 +248,76 @@ internal fun GrandSoniqNavHost(
             }
         }
         if (!req.noticeMessage.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(req.noticeMessage)
+            snackbarHostState.showFeedback(req.noticeMessage)
+        }
+    }
+
+    val navigateFromPush: (PushNavigationRequest) -> Unit = { req ->
+        when {
+            req.songId.isNotBlank() -> {
+                playerViewModel.playSongById(req.songId)
+                navController.navigate(AppDestination.Player.route) {
+                    launchSingleTop = true
+                }
+            }
+            req.albumId.isNotBlank() -> {
+                navController.navigate(AppDestination.AlbumDetail.createRoute(req.albumId)) {
+                    launchSingleTop = true
+                }
+            }
+            req.artistId.isNotBlank() -> {
+                navController.navigate(AppDestination.ArtistDetail.createRoute(req.artistId)) {
+                    launchSingleTop = true
+                }
+            }
+            req.playlistId.isNotBlank() -> {
+                navController.navigate(AppDestination.PlaylistDetail.createRoute(req.playlistId)) {
+                    launchSingleTop = true
+                }
+            }
+            req.category == PushNotificationCategory.PREMIUM -> openPremium()
+            req.category == PushNotificationCategory.ACCOUNT ||
+                req.category == PushNotificationCategory.SECURITY -> {
+                val target = if (accountUid != null) AppDestination.Profile.route else AppDestination.Auth.route
+                navController.navigate(target) { launchSingleTop = true }
+            }
+            req.targetRoute.isNotBlank() -> {
+                runCatching {
+                    navController.navigate(req.targetRoute) { launchSingleTop = true }
+                }
+            }
+            else -> {
+                navController.navigate(AppDestination.Home.route) { launchSingleTop = true }
+            }
+        }
+    }
+
+    LaunchedEffect(accountUid, fcmTokenManager) {
+        if (accountUid != null) {
+            fcmTokenManager?.syncTokenForCurrentUser()
+        }
+    }
+
+    LaunchedEffect(pushNavigationRequest?.seq) {
+        val req = pushNavigationRequest ?: return@LaunchedEffect
+        navigateFromPush(req)
+    }
+
+    LaunchedEffect(notificationManager) {
+        notificationManager?.inAppEvents?.collect { banner ->
+            val feedbackType = when (banner.category) {
+                PushNotificationCategory.SECURITY -> FeedbackType.WARNING
+                PushNotificationCategory.PREMIUM -> FeedbackType.SUCCESS
+                else -> FeedbackType.INFO
+            }
+            val result = snackbarHostState.showFeedback(
+                message = if (banner.body.isNotBlank()) "${banner.title}: ${banner.body}" else banner.title,
+                type = feedbackType,
+                actionLabel = "Xem"
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                navigateFromPush(banner)
+            }
         }
     }
 
@@ -267,7 +357,7 @@ internal fun GrandSoniqNavHost(
         if (!isFullScreenPlayerRoute) {
             playerViewModel.events.collect { event ->
                 when (event) {
-                    is PlayerUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                    is PlayerUiEvent.ShowMessage -> snackbarHostState.showFeedback(event.message)
                     is PlayerUiEvent.ShareSong -> {
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -303,7 +393,7 @@ internal fun GrandSoniqNavHost(
     }
     val notifyOfflineSongBlocked: (Song) -> Unit = { blockedSong ->
         coroutineScope.launch {
-            snackbarHostState.showSnackbar(
+            snackbarHostState.showFeedback(
                 "\"${blockedSong.title}\" chưa được tải xuống. Bật mạng hoặc mở Nhạc đã tải xuống."
             )
         }
@@ -312,7 +402,7 @@ internal fun GrandSoniqNavHost(
      LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
         val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
         if (!isFullScreenPlayerRoute) {
-            snackbarHostState.showSnackbar(errorMsg)
+            snackbarHostState.showFeedback(errorMsg)
             playbackController.clearError()
         }
     }
@@ -685,7 +775,7 @@ internal fun GrandSoniqNavHost(
             }
 
             if (!isFullScreenPlayerRoute) {
-                SnackbarHost(
+                GrandSoniqSnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
