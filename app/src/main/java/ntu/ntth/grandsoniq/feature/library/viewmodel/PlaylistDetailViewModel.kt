@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.library.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,8 @@ import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
@@ -28,7 +31,9 @@ class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
-    private val offlineMusic: OfflineMusicRepository
+    private val offlineMusic: OfflineMusicRepository,
+    private val cloudinaryImageUploader: CloudinaryImageUploader,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val playlistId: String = savedStateHandle.get<String>("playlistId").orEmpty()
@@ -296,13 +301,19 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun setEditDialogVisible(visible: Boolean) {
+        if (!visible && _uiState.value.isUpdatingPlaylist) return
         if (visible && !_uiState.value.canEditMetadata) {
             _uiState.update {
                 it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa thông tin playlist")
             }
             return
         }
-        _uiState.update { it.copy(showEditDialog = visible) }
+        _uiState.update {
+            it.copy(
+                showEditDialog = visible,
+                editErrorMessage = if (visible) null else it.editErrorMessage
+            )
+        }
     }
 
     fun setMenuSheetVisible(visible: Boolean) {
@@ -398,27 +409,90 @@ class PlaylistDetailViewModel @Inject constructor(
         _uiState.update { it.copy(feedbackMessage = message) }
     }
 
-    fun updatePlaylist(name: String, description: String, isPublic: Boolean, isCollaborative: Boolean) {
+    fun updatePlaylist(
+        name: String,
+        description: String,
+        isPublic: Boolean,
+        isCollaborative: Boolean,
+        newCoverUri: Uri? = null
+    ) {
         val state = _uiState.value
+        if (state.isUpdatingPlaylist) return
         val id = state.playlist.id
-        if (id.isBlank() || name.isBlank()) return
+        val trimmedName = name.trim()
+        if (id.isBlank() || trimmedName.isBlank()) return
         if (!state.canEditMetadata) {
             _uiState.update { it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền chỉnh sửa playlist") }
             return
         }
         viewModelScope.launch {
-            runCatching { repository.updatePlaylist(id, name, description, isPublic, isCollaborative) }
-                .onSuccess {
+            _uiState.update { it.copy(isUpdatingPlaylist = true, editErrorMessage = null) }
+            try {
+                var uploadedCoverUrl: String? = null
+                if (newCoverUri != null) {
+                    if (!networkMonitor.currentStatus().isOnline) {
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingPlaylist = false,
+                                editErrorMessage = "Mất kết nối mạng. Vui lòng bật Internet để tải ảnh bìa mới."
+                            )
+                        }
+                        return@launch
+                    }
+                    val uploadResult = cloudinaryImageUploader.uploadPlaylistCover(newCoverUri, id)
+                    uploadedCoverUrl = uploadResult.getOrElse { err ->
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingPlaylist = false,
+                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên. Ảnh cũ vẫn được giữ nguyên."
+                            )
+                        }
+                        return@launch
+                    }
+                }
+
+                runCatching {
+                    repository.updatePlaylist(
+                        playlistId = id,
+                        name = trimmedName,
+                        description = description,
+                        isPublic = isPublic,
+                        isCollaborative = isCollaborative,
+                        coverUrl = uploadedCoverUrl
+                    )
+                }.onSuccess {
                     _uiState.update { current ->
                         current.copy(
+                            playlist = current.playlist.copy(
+                                name = trimmedName,
+                                description = description.trim(),
+                                isPublic = isPublic,
+                                isCollaborative = isCollaborative,
+                                coverUrl = uploadedCoverUrl ?: current.playlist.coverUrl
+                            ),
+                            isUpdatingPlaylist = false,
                             showEditDialog = false,
-                            feedbackMessage = "Đã cập nhật playlist"
+                            editErrorMessage = null,
+                            feedbackMessage = if (uploadedCoverUrl != null) {
+                                "Đã cập nhật ảnh bìa và thông tin playlist"
+                            } else {
+                                "Đã cập nhật playlist"
+                            }
+                        )
+                    }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isUpdatingPlaylist = false,
+                            editErrorMessage = err.localizedMessage ?: "Không thể lưu thay đổi lên Firestore"
                         )
                     }
                 }
-                .onFailure { err ->
-                    _uiState.update { it.copy(feedbackMessage = err.localizedMessage ?: "Lỗi cập nhật") }
+            } finally {
+                if (_uiState.value.isUpdatingPlaylist) {
+                    _uiState.update { it.copy(isUpdatingPlaylist = false) }
                 }
+            }
         }
     }
 

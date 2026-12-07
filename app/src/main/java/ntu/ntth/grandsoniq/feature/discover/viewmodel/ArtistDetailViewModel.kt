@@ -46,7 +46,12 @@ class ArtistDetailViewModel @Inject constructor(
     fun load(id: String = artistId) {
         if (id.isBlank()) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = current.artist.id.isBlank() && current.topSongs.isEmpty(),
+                    errorMessage = null
+                )
+            }
             runCatching { repository.loadArtistProfile(id) }
                 .onSuccess { data ->
                     _uiState.update {
@@ -62,10 +67,14 @@ class ArtistDetailViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        current.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải hồ sơ nghệ sĩ"
+                            errorMessage = if (current.artist.id.isBlank() && current.topSongs.isEmpty()) {
+                                err.localizedMessage ?: "Không thể tải hồ sơ nghệ sĩ"
+                            } else {
+                                null
+                            }
                         )
                     }
                 }

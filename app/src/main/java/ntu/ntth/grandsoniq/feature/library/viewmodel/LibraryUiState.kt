@@ -46,4 +46,8 @@ data class LibraryUiState(
     val newlyCreatedPlaylistId: String? = null,
     val errorMessage: String? = null,
     val feedbackMessage: String? = null
-)
+) {
+    val hasAnyContent: Boolean
+        get() = playlists.isNotEmpty() || favoriteSongs.isNotEmpty() ||
+            recentSongs.isNotEmpty() || savedAlbums.isNotEmpty() || followingArtists.isNotEmpty()
+}

@@ -1,6 +1,9 @@
 package ntu.ntth.grandsoniq.core.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -56,6 +59,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerSurface
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerTitle
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -72,6 +79,7 @@ private enum class MiniPlayerDragAxis {
     VERTICAL_DOWN
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MiniPlayerBar(
     song: Song,
@@ -82,7 +90,9 @@ fun MiniPlayerBar(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onPrevious: () -> Unit = {},
-    onDismiss: () -> Unit = {}
+    onDismiss: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -163,6 +173,7 @@ fun MiniPlayerBar(
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
                 .graphicsLayer { alpha = contentAlpha.value }
+                .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
                 .clip(RoundedCornerShape(14.dp))
                 .background(GrandSoniqPanel)
                 .pointerInput(Unit) {
@@ -282,7 +293,13 @@ fun MiniPlayerBar(
                     ) {
                         GrandSoniqArtwork(
                             url = activeSong.coverUrl,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .sharedPlayerArtwork(
+                                    songId = activeSong.id,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope
+                                ),
                             shape = RoundedCornerShape(7.dp),
                             fallbackIcon = Icons.Rounded.MusicNote
                         )
@@ -293,15 +310,27 @@ fun MiniPlayerBar(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.sharedPlayerTitle(
+                                    songId = activeSong.id,
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope
+                                )
                             )
-                            if (activeSong.artistName.isNotBlank()) {
+                            val artistDisplay = activeSong.artistName
+                                .ifBlank { activeSong.resolvedArtistNames().joinToString(", ") }
+                            if (artistDisplay.isNotBlank()) {
                                 Text(
-                                    text = activeSong.artistName,
+                                    text = artistDisplay,
                                     color = GrandSoniqTextMuted,
                                     fontSize = 12.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.sharedPlayerArtist(
+                                        songId = activeSong.id,
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope
+                                    )
                                 )
                             }
                         }

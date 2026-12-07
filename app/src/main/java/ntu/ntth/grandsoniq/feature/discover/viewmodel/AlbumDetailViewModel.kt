@@ -46,7 +46,12 @@ class AlbumDetailViewModel @Inject constructor(
     fun load(id: String = albumId) {
         if (id.isBlank()) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = current.album.id.isBlank() && current.songs.isEmpty(),
+                    errorMessage = null
+                )
+            }
             runCatching { repository.loadAlbumDetail(id) }
                 .onSuccess { data ->
                     _uiState.update {
@@ -61,10 +66,14 @@ class AlbumDetailViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        current.copy(
                             isLoading = false,
-                            errorMessage = err.localizedMessage ?: "Không thể tải album từ Firestore"
+                            errorMessage = if (current.album.id.isBlank() && current.songs.isEmpty()) {
+                                err.localizedMessage ?: "Không thể tải album từ Firestore"
+                            } else {
+                                null
+                            }
                         )
                     }
                 }

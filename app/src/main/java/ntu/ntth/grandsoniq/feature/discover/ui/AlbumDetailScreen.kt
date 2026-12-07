@@ -72,10 +72,10 @@ import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
-import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
@@ -246,8 +246,8 @@ internal fun AlbumDetailContent(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    if (state.isLoading) {
-        LoadingStateView(modifier.fillMaxSize())
+    if (state.isLoading && state.album.id.isBlank() && state.songs.isEmpty()) {
+        DetailScreenSkeleton(isRoundHero = false, modifier = modifier)
         return
     }
     if (state.errorMessage != null) {

@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,9 +91,11 @@ import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.HomeLoadingSkeleton
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.SongSkeleton
 import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeUiState
@@ -174,14 +175,11 @@ internal fun HomeScreen(
             contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            if (state.isLoading) {
+            if (state.isLoading && !state.hasAnyContent) {
                 item {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Accent)
-                    }
+                    HomeLoadingSkeleton(sidePadding = SidePadding)
                 }
-            }
-            if (state.isOfflineEmpty) {
+            } else if (state.isOfflineEmpty) {
                 item {
                     OfflineEmptyState(
                         onOpenDownloads = onOpenOffline,
@@ -198,8 +196,7 @@ internal fun HomeScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
-            if (!state.isLoading && !state.isOfflineEmpty &&
+            } else if (!state.isLoading && !state.isOfflineEmpty &&
                 state.errorMessage == null && !state.hasAnyContent
             ) {
                 item {
@@ -711,7 +708,7 @@ private fun TopGenreSongsBottomSheet(
                 }
             }
 
-            if (isLoading) {
+            if (isLoading && songs.isNotEmpty()) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -726,7 +723,21 @@ private fun TopGenreSongsBottomSheet(
                 modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
             )
 
-            if (songs.isEmpty() && !isLoading) {
+            if (isLoading && songs.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    repeat(5) {
+                        SongSkeleton(
+                            modifier = Modifier.fillMaxWidth(),
+                            artworkSize = 46.dp,
+                            showTrailing = true
+                        )
+                    }
+                }
+            } else if (songs.isEmpty() && !isLoading) {
                 Text(
                     text = "Chưa có bài hát nào thuộc thể loại $genreTitle.",
                     color = Muted,

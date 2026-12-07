@@ -90,11 +90,12 @@ import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
-import ntu.ntth.grandsoniq.core.ui.LoadingStateView
+import ntu.ntth.grandsoniq.core.ui.LibraryLoadingSkeleton
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.SongListItem
+import ntu.ntth.grandsoniq.core.ui.SongSkeleton
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
@@ -468,12 +469,14 @@ internal fun LibraryContent(
             }
         }
 
-        if (state.isLoading) {
+        if (state.isLoading && !state.hasAnyContent && state.selectedFilter != LibraryFilter.LOCAL) {
             item {
-                LoadingStateView(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp)
+                LibraryLoadingSkeleton(
+                    showRoundItems = state.selectedFilter == LibraryFilter.ALL ||
+                        state.selectedFilter == LibraryFilter.ARTISTS,
+                    showSquareItems = state.selectedFilter != LibraryFilter.ARTISTS,
+                    songOnly = state.selectedFilter == LibraryFilter.FAVORITES,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
             return@LazyColumn
@@ -678,8 +681,23 @@ internal fun LibraryContent(
                         onOpenSettings = onOpenAppSettings
                     )
                 }
-            } else if (state.isScanningLocal) {
-                item { LoadingStateView(Modifier.fillMaxWidth().padding(24.dp)) }
+            } else if (state.isScanningLocal && filteredLocal.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        repeat(5) {
+                            SongSkeleton(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                artworkSize = 46.dp
+                            )
+                        }
+                    }
+                }
             } else if (filteredLocal.isEmpty()) {
                 item {
                     EmptyFilterMessage(

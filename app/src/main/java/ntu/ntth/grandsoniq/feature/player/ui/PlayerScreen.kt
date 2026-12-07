@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -85,6 +88,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerSurface
+import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerTitle
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
@@ -102,13 +109,16 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerRoute(
     viewModel: PlayerViewModel,
     onCollapse: () -> Unit,
     onOpenLyrics: () -> Unit,
     onNavigateArtist: (String) -> Unit,
-    onNavigateAlbum: (String) -> Unit
+    onNavigateAlbum: (String) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -194,6 +204,8 @@ fun PlayerRoute(
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
             onDismissError = viewModel::clearError,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
             modifier = Modifier.padding(innerPadding)
         )
     }
@@ -370,7 +382,7 @@ fun PlayerRoute(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
@@ -391,7 +403,9 @@ fun PlayerScreen(
     onOpenArtists: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
-    onDismissError: () -> Unit = {}
+    onDismissError: () -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val song = state.currentSong
     val backgroundBrush = remember {
@@ -407,6 +421,7 @@ fun PlayerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
             .background(backgroundBrush)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -453,7 +468,12 @@ fun PlayerScreen(
             url = song.coverUrl,
             modifier = Modifier
                 .fillMaxWidth(0.88f)
-                .aspectRatio(1f),
+                .aspectRatio(1f)
+                .sharedPlayerArtwork(
+                    songId = song.id,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope
+                ),
             shape = RoundedCornerShape(20.dp),
             fallbackIcon = Icons.Rounded.MusicNote,
             iconSizeFraction = 0.34f
@@ -472,7 +492,12 @@ fun PlayerScreen(
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.sharedPlayerTitle(
+                        songId = song.id,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope
+                    )
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 val displayArtistName = song.artistName
@@ -499,7 +524,13 @@ fun PlayerScreen(
                         fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .sharedPlayerArtist(
+                                songId = song.id,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope
+                            )
                     )
                     if (hasClickableArtists) {
                         Spacer(modifier = Modifier.width(4.dp))

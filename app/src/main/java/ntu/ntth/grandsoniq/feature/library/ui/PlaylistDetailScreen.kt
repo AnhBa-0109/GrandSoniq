@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sms
@@ -59,6 +64,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,10 +120,10 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistMember
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
-import ntu.ntth.grandsoniq.core.ui.LoadingStateView
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
@@ -321,13 +327,16 @@ fun PlaylistDetailScreen(
                 state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
             },
             canDelete = state.canDelete,
+            isSaving = state.isUpdatingPlaylist,
+            errorMessage = state.editErrorMessage,
             onDismiss = { viewModel.setEditDialogVisible(false) },
-            onSave = { name, desc, isPublic ->
+            onSave = { name, desc, isPublic, newCoverUri ->
                 viewModel.updatePlaylist(
                     name = name,
                     description = desc,
                     isPublic = isPublic,
-                    isCollaborative = state.playlist.isCollaborative
+                    isCollaborative = state.playlist.isCollaborative,
+                    newCoverUri = newCoverUri
                 )
             },
             onRequestDelete = {
@@ -540,8 +549,8 @@ internal fun PlaylistDetailContent(
     onTogglePublic: () -> Unit = {},
     onAddSongToQueue: (Song) -> Unit = {}
 ) {
-    if (state.isLoading) {
-        LoadingStateView(modifier.fillMaxSize())
+    if (state.isLoading && state.playlist.id.isBlank() && state.songs.isEmpty()) {
+        DetailScreenSkeleton(isRoundHero = false, modifier = modifier)
         return
     }
     if (state.errorMessage != null) {
@@ -1273,14 +1282,33 @@ private fun PlaylistEditDetailsSheet(
     playlist: Playlist,
     coverUrl: String,
     canDelete: Boolean,
+    isSaving: Boolean,
+    errorMessage: String?,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, isPublic: Boolean) -> Unit,
+    onSave: (name: String, description: String, isPublic: Boolean, newCoverUri: Uri?) -> Unit,
     onRequestDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
     var description by remember(playlist.id, playlist.description) { mutableStateOf(playlist.description) }
     var isPublic by remember(playlist.id, playlist.isPublic) { mutableStateOf(playlist.isPublic) }
+    var selectedCoverUri by remember(playlist.id) { mutableStateOf<Uri?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            selectedCoverUri = pickedUri
+        }
+    }
+
+    val openPhotoPicker = {
+        if (!isSaving) {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = GrandSoniqElevated,
@@ -1291,9 +1319,11 @@ private fun PlaylistEditDetailsSheet(
         unfocusedTextColor = GrandSoniqTextPrimary,
         cursorColor = GrandSoniqAccent
     )
+    val previewCover = selectedCoverUri?.toString() ?: coverUrl
+    val canSave = name.isNotBlank() && !isSaving
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         sheetState = sheetState,
         containerColor = GrandSoniqPanel,
         contentColor = GrandSoniqTextPrimary
@@ -1311,8 +1341,15 @@ private fun PlaylistEditDetailsSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                TextButton(onClick = onDismiss) {
-                    Text("Hủy", color = GrandSoniqTextPrimary, fontSize = 15.sp)
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !isSaving
+                ) {
+                    Text(
+                        text = "Hủy",
+                        color = if (isSaving) GrandSoniqTextMuted else GrandSoniqTextPrimary,
+                        fontSize = 15.sp
+                    )
                 }
                 Text(
                     text = "Tên và thông tin chi tiết",
@@ -1321,14 +1358,41 @@ private fun PlaylistEditDetailsSheet(
                     fontWeight = FontWeight.Bold
                 )
                 TextButton(
-                    onClick = { onSave(name, description, isPublic) },
-                    enabled = name.isNotBlank()
+                    onClick = { onSave(name, description, isPublic, selectedCoverUri) },
+                    enabled = canSave
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            color = GrandSoniqAccent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "Lưu",
+                            color = if (canSave) GrandSoniqAccent else GrandSoniqTextMuted,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (!errorMessage.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0x28FF6B6B),
+                    border = BorderStroke(1.dp, Color(0x66FF6B6B)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
                 ) {
                     Text(
-                        text = "Lưu",
-                        color = if (name.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        text = errorMessage,
+                        color = Color(0xFFFF8F8F),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -1340,25 +1404,97 @@ private fun PlaylistEditDetailsSheet(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(GrandSoniqElevated),
-                    contentAlignment = Alignment.Center
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (coverUrl.isNotBlank()) {
-                        GrandSoniqArtwork(
-                            url = coverUrl,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = RoundedCornerShape(10.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(GrandSoniqElevated)
+                            .border(
+                                width = 1.dp,
+                                color = if (selectedCoverUri != null) GrandSoniqAccent else GrandSoniqDivider,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable(enabled = !isSaving, onClick = openPhotoPicker),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (previewCover.isNotBlank()) {
+                            GrandSoniqArtwork(
+                                url = previewCover,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoCamera,
+                                contentDescription = "Chọn ảnh bìa",
+                                tint = GrandSoniqTextMuted,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+
+                        if (isSaving) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.56f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = GrandSoniqAccent,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoCamera,
+                                    contentDescription = "Đổi ảnh bìa playlist",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedCoverUri != null && !isSaving) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Đổi ảnh",
+                                color = GrandSoniqAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable(onClick = openPhotoPicker)
+                            )
+                            Text(text = "·", color = GrandSoniqTextMuted, fontSize = 11.sp)
+                            Text(
+                                text = "Hoàn tác",
+                                color = GrandSoniqTextMuted,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable { selectedCoverUri = null }
+                            )
+                        }
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(34.dp)
+                        Text(
+                            text = if (isSaving && selectedCoverUri != null) "Đang tải ảnh..." else "Chạm để đổi ảnh",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp
                         )
                     }
                 }
@@ -1370,6 +1506,7 @@ private fun PlaylistEditDetailsSheet(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
+                        enabled = !isSaving,
                         placeholder = { Text("Tên danh sách phát", color = GrandSoniqTextMuted) },
                         singleLine = true,
                         shape = RoundedCornerShape(8.dp),
@@ -1379,6 +1516,7 @@ private fun PlaylistEditDetailsSheet(
                     OutlinedTextField(
                         value = description,
                         onValueChange = { description = it },
+                        enabled = !isSaving,
                         placeholder = { Text("Thêm phần mô tả", color = GrandSoniqTextMuted) },
                         minLines = 2,
                         maxLines = 4,
@@ -1394,14 +1532,14 @@ private fun PlaylistEditDetailsSheet(
             SheetActionRow(
                 icon = if (isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
                 label = if (isPublic) "Đặt thành riêng tư" else "Đặt thành công khai",
-                onClick = { isPublic = !isPublic }
+                onClick = { if (!isSaving) isPublic = !isPublic }
             )
 
             if (canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
                     label = "Xoá danh sách phát",
-                    onClick = onRequestDelete
+                    onClick = { if (!isSaving) onRequestDelete() }
                 )
             }
         }

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +64,10 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.DiscoverGenresSkeleton
+import ntu.ntth.grandsoniq.core.ui.DiscoverReleasesSkeleton
+import ntu.ntth.grandsoniq.core.ui.DiscoverSongListSkeleton
+import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
@@ -349,10 +352,11 @@ internal fun DiscoverGenreGrid(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DiscoverHeading(stringResource(R.string.discover_genres))
         DiscoverListStatus(
-            state,
-            onRetry,
+            state = state,
+            onRetry = onRetry,
             emptyMessage = R.string.discover_genres_empty,
-            errorMessage = R.string.discover_genres_load_failed
+            errorMessage = R.string.discover_genres_load_failed,
+            loadingSkeleton = { DiscoverGenresSkeleton() }
         )
         state.items.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -404,7 +408,11 @@ private fun ChartPreview(
             }
         }
         Spacer(Modifier.height(10.dp))
-        DiscoverListStatus(state, onRetry)
+        DiscoverListStatus(
+            state = state,
+            onRetry = onRetry,
+            loadingSkeleton = { DiscoverSongListSkeleton(count = ChartPreviewSize, ranked = true) }
+        )
         state.items.take(ChartPreviewSize).forEachIndexed { index, song ->
             if (index > 0) SongDivider()
             val downloaded = song.id in downloadedSongIds
@@ -441,7 +449,11 @@ private fun NewReleases(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DiscoverHeading(stringResource(R.string.discover_releases))
-        DiscoverListStatus(state, onRetry)
+        DiscoverListStatus(
+            state = state,
+            onRetry = onRetry,
+            loadingSkeleton = { DiscoverReleasesSkeleton() }
+        )
         if (state.items.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.items.forEach { song ->
@@ -533,7 +545,13 @@ private fun SongListDetail(
                             modifier = Modifier.padding(horizontal = 0.dp)
                         )
                     } else {
-                        DiscoverListStatus(state, onRetry)
+                        DiscoverListStatus(
+                            state = state,
+                            onRetry = onRetry,
+                            loadingSkeleton = {
+                                DiscoverSongListSkeleton(count = 8, ranked = ranked)
+                            }
+                        )
                     }
                 }
             }
@@ -649,17 +667,18 @@ private fun DiscoverListStatus(
     state: DiscoverList<*>,
     onRetry: () -> Unit,
     @StringRes emptyMessage: Int = R.string.discover_empty,
-    @StringRes errorMessage: Int = R.string.discover_load_failed
+    @StringRes errorMessage: Int = R.string.discover_load_failed,
+    loadingSkeleton: @Composable () -> Unit
 ) {
     when {
-        state.isLoading -> Box(Modifier.fillMaxWidth().padding(12.dp), Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(24.dp), color = Accent)
-        }
-        state.hasError -> Column {
-            Text(state.errorMessage ?: stringResource(errorMessage), color = Muted, fontSize = 14.sp)
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.discover_retry), color = Accent) }
-        }
-        state.items.isEmpty() -> Text(stringResource(emptyMessage), color = Muted, fontSize = 14.sp)
+        state.isLoading && state.items.isEmpty() -> loadingSkeleton()
+        state.hasError && state.items.isEmpty() -> ErrorStateView(
+            message = state.errorMessage ?: stringResource(errorMessage),
+            onRetry = onRetry,
+            modifier = Modifier.fillMaxWidth()
+        )
+        !state.isLoading && !state.hasError && state.items.isEmpty() ->
+            Text(stringResource(emptyMessage), color = Muted, fontSize = 14.sp)
     }
 }
 
