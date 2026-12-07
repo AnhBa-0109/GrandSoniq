@@ -207,6 +207,7 @@ class Media3PlaybackBridge @Inject constructor(
 
     override fun stop() {
         stopPositionPolling()
+        audioEngineHost.cancelCrossfade()
         audioEngineHost.clearPreparedNext()
         pendingAction = null
         mediaController?.let { controller ->

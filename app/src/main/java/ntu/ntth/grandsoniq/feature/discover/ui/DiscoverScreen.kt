@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
@@ -95,7 +96,8 @@ internal fun DiscoverScreen(
     onOpenOffline: () -> Unit = {},
     onOfflineSongBlocked: ((Song) -> Unit)? = null,
     openRecognitionTrigger: Int = 0,
-    onOpenPlayer: () -> Unit = {}
+    onOpenPlayer: () -> Unit = {},
+    onAddToQueue: ((Song) -> Unit)? = null
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -213,6 +215,7 @@ internal fun DiscoverScreen(
                     },
                     onOpenOffline = onOpenOffline,
                     onSongClick = { song -> handleSongTap(song, sortedItems) },
+                    onAddToQueue = onAddToQueue,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -261,7 +264,8 @@ internal fun DiscoverScreen(
                                 downloadedSongIds = viewModel.downloadedSongIds,
                                 onSeeMore = { showChart = true },
                                 onRetry = viewModel::loadChart,
-                                onSongClick = { song -> handleSongTap(song, viewModel.chart.items) }
+                                onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
+                                onAddToQueue = onAddToQueue
                             )
                         }
                         item {
@@ -379,7 +383,8 @@ private fun ChartPreview(
     downloadedSongIds: Set<String>,
     onSeeMore: () -> Unit,
     onRetry: () -> Unit,
-    onSongClick: (Song) -> Unit
+    onSongClick: (Song) -> Unit,
+    onAddToQueue: ((Song) -> Unit)? = null
 ) {
     Column {
         Row(
@@ -403,13 +408,25 @@ private fun ChartPreview(
         state.items.take(ChartPreviewSize).forEachIndexed { index, song ->
             if (index > 0) SongDivider()
             val downloaded = song.id in downloadedSongIds
-            DiscoverSongRow(
-                song = song,
-                rank = index + 1,
-                isDownloaded = downloaded,
-                isPlayable = !isOfflineMode || downloaded,
-                onClick = { onSongClick(song) }
-            )
+            if (onAddToQueue != null) {
+                SwipeToQueueRow(onSwipeToQueue = { onAddToQueue(song) }) {
+                    DiscoverSongRow(
+                        song = song,
+                        rank = index + 1,
+                        isDownloaded = downloaded,
+                        isPlayable = !isOfflineMode || downloaded,
+                        onClick = { onSongClick(song) }
+                    )
+                }
+            } else {
+                DiscoverSongRow(
+                    song = song,
+                    rank = index + 1,
+                    isDownloaded = downloaded,
+                    isPlayable = !isOfflineMode || downloaded,
+                    onClick = { onSongClick(song) }
+                )
+            }
         }
     }
 }
@@ -462,7 +479,8 @@ private fun SongListDetail(
     onRetry: () -> Unit,
     onOpenOffline: () -> Unit,
     onSongClick: (Song) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddToQueue: ((Song) -> Unit)? = null
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -522,13 +540,25 @@ private fun SongListDetail(
             itemsIndexed(state.items) { index, song ->
                 if (index > 0) SongDivider()
                 val downloaded = song.id in downloadedSongIds
-                DiscoverSongRow(
-                    song = song,
-                    rank = if (ranked) index + 1 else null,
-                    isDownloaded = downloaded,
-                    isPlayable = !isOfflineMode || downloaded,
-                    onClick = { onSongClick(song) }
-                )
+                if (onAddToQueue != null) {
+                    SwipeToQueueRow(onSwipeToQueue = { onAddToQueue(song) }) {
+                        DiscoverSongRow(
+                            song = song,
+                            rank = if (ranked) index + 1 else null,
+                            isDownloaded = downloaded,
+                            isPlayable = !isOfflineMode || downloaded,
+                            onClick = { onSongClick(song) }
+                        )
+                    }
+                } else {
+                    DiscoverSongRow(
+                        song = song,
+                        rank = if (ranked) index + 1 else null,
+                        isDownloaded = downloaded,
+                        isPlayable = !isOfflineMode || downloaded,
+                        onClick = { onSongClick(song) }
+                    )
+                }
             }
         }
     }

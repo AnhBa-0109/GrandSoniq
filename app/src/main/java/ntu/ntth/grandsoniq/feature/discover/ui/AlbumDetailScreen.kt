@@ -49,7 +49,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +81,8 @@ import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
 import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
 import ntu.ntth.grandsoniq.core.ui.SongListItem
+import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailUiState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
@@ -102,6 +106,7 @@ fun AlbumDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -141,7 +146,15 @@ fun AlbumDetailScreen(
             onToggleShuffle = viewModel::toggleShuffle,
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
             onSongClick = viewModel::playSong,
-            onSongMoreClick = { selectedSongForSheet = it }
+            onSongMoreClick = { selectedSongForSheet = it },
+            onAddSongToQueue = { song ->
+                val result = viewModel.enqueueSong(song)
+                coroutineScope.launch {
+                    showQueueAddedSnackbar(snackbarHostState, song, result) {
+                        viewModel.undoEnqueueSong(song.id)
+                    }
+                }
+            }
         )
 
         SnackbarHost(
@@ -228,7 +241,8 @@ internal fun AlbumDetailContent(
     onPlayAll: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddSongToQueue: (Song) -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -493,16 +507,19 @@ internal fun AlbumDetailContent(
             }
         } else {
             itemsIndexed(state.songs, key = { _, s -> s.id }) { index, song ->
-                SongListItem(
-                    song = song,
-                    isPlaying = playbackSnapshot.currentSong?.id == song.id,
-                    isDownloaded = song.id in state.downloadedSongIds,
-                    trackNumber = index + 1,
-                    subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
-                    showArtwork = true,
-                    onClick = { onSongClick(song) },
-                    onMoreClick = { onSongMoreClick(song) }
-                )
+                SwipeToQueueRow(onSwipeToQueue = { onAddSongToQueue(song) }) {
+                    SongListItem(
+                        song = song,
+                        isPlaying = playbackSnapshot.currentSong?.id == song.id,
+                        isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
+                        isDownloaded = song.id in state.downloadedSongIds,
+                        trackNumber = index + 1,
+                        subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
+                        showArtwork = true,
+                        onClick = { onSongClick(song) },
+                        onMoreClick = { onSongMoreClick(song) }
+                    )
+                }
             }
         }
     }

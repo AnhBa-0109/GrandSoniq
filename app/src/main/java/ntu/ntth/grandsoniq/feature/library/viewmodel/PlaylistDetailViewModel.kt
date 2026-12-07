@@ -20,6 +20,7 @@ import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
 
 @HiltViewModel
@@ -39,6 +40,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private var observeJob: Job? = null
     private var joinHandled = false
     private val inFlightAddSongIds = mutableSetOf<String>()
+    private var preDragSongsSnapshot: List<Song>? = null
+    private var preDragExpectedVersion: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -116,7 +119,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             errorMessage = null,
                             playlist = data.playlist,
                             ownerAvatarUrl = data.ownerAvatarUrl,
-                            songs = mergedSongs,
+                            songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
                             availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
                             favoriteSongIds = data.favoriteSongIds,
                             members = data.members,
@@ -510,28 +513,46 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
-    fun moveSong(index: Int, delta: Int) {
+    fun beginSongReorder() {
+        val state = _uiState.value
+        if (!state.canEdit || state.songs.size <= 1) return
+        if (preDragSongsSnapshot == null) {
+            preDragSongsSnapshot = state.songs
+            preDragExpectedVersion = state.playlist.version
+        }
+    }
+
+    fun moveSongPreview(fromIndex: Int, toIndex: Int) {
+        val state = _uiState.value
+        if (!state.canEdit) return
+        val currentSongs = state.songs
+        if (fromIndex !in currentSongs.indices || toIndex !in currentSongs.indices || fromIndex == toIndex) return
+        if (preDragSongsSnapshot == null) {
+            preDragSongsSnapshot = currentSongs
+            preDragExpectedVersion = state.playlist.version
+        }
+        val reordered = currentSongs.toMutableList()
+        val moved = reordered.removeAt(fromIndex)
+        reordered.add(toIndex, moved)
+        _uiState.update { it.copy(songs = reordered) }
+    }
+
+    fun commitSongReorder() {
+        val originalSongs = preDragSongsSnapshot ?: return
+        val expectedVersion = preDragExpectedVersion
+        preDragSongsSnapshot = null
         val state = _uiState.value
         if (!state.canEdit) {
-            _uiState.update {
-                it.copy(feedbackMessage = "Bạn không có quyền sắp xếp bài hát trong playlist này")
-            }
+            _uiState.update { it.copy(songs = originalSongs) }
             return
         }
-        val currentSongs = state.songs
-        val targetIndex = index + delta
-        if (index !in currentSongs.indices || targetIndex !in currentSongs.indices) return
+        val newOrderIds = state.songs.map { it.id }
+        val originalIds = originalSongs.map { it.id }
+        if (newOrderIds == originalIds) return
 
-        val reordered = currentSongs.toMutableList()
-        val moved = reordered.removeAt(index)
-        reordered.add(targetIndex, moved)
-
-        val expectedVersion = state.playlist.version
-        val newOrderIds = reordered.map { it.id }
-
-        // Optimistic UI update while Firestore transaction runs
-        _uiState.update { it.copy(songs = reordered) }
-
+        _uiState.update {
+            it.copy(playlist = it.playlist.copy(songIds = newOrderIds))
+        }
         viewModelScope.launch {
             runCatching {
                 repository.reorderSongsInPlaylist(
@@ -539,15 +560,29 @@ class PlaylistDetailViewModel @Inject constructor(
                     reorderedSongIds = newOrderIds,
                     expectedVersion = expectedVersion
                 )
+            }.onSuccess {
+                _uiState.update { it.copy(feedbackMessage = "Đã lưu thứ tự bài hát") }
             }.onFailure { err ->
                 // Revert to previous server order on failure/conflict; real-time listener also refreshes latest snapshot
                 _uiState.update {
                     it.copy(
-                        songs = currentSongs,
+                        songs = originalSongs,
+                        playlist = it.playlist.copy(songIds = originalIds),
                         feedbackMessage = err.localizedMessage ?: "Không thể cập nhật thứ tự bài hát"
                     )
                 }
             }
+        }
+    }
+
+    fun cancelSongReorder() {
+        val originalSongs = preDragSongsSnapshot ?: return
+        preDragSongsSnapshot = null
+        _uiState.update {
+            it.copy(
+                songs = originalSongs,
+                playlist = it.playlist.copy(songIds = originalSongs.map { s -> s.id })
+            )
         }
     }
 
@@ -575,6 +610,10 @@ class PlaylistDetailViewModel @Inject constructor(
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
+
+    fun enqueueSong(song: Song): QueueAddResult = playbackController.enqueueSong(song)
+
+    fun undoEnqueueSong(songId: String) = playbackController.removeLastFromQueueIfMatches(songId)
 
     override fun onCleared() {
         observeJob?.cancel()

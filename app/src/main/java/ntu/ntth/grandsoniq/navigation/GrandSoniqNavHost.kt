@@ -2,6 +2,11 @@ package ntu.ntth.grandsoniq.navigation
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +53,7 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
+import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
@@ -394,7 +400,17 @@ internal fun GrandSoniqNavHost(
                                 startSong = song,
                                 sourceTitle = home.state.selectedGenreTitle?.let { "Top 50 $it" } ?: "Thể loại"
                             )
-                        }
+                        },
+                        onAddToQueue = { song ->
+                            val result = playbackController.enqueueSong(song)
+                            coroutineScope.launch {
+                                showQueueAddedSnackbar(snackbarHostState, song, result) {
+                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                }
+                            }
+                        },
+                        onEnqueueSong = playbackController::enqueueSong,
+                        onUndoEnqueue = playbackController::removeLastFromQueueIfMatches
                     )
                 }
 
@@ -422,6 +438,14 @@ internal fun GrandSoniqNavHost(
                         onOpenPlayer = {
                             navController.navigate(AppDestination.Player.route) {
                                 launchSingleTop = true
+                            }
+                        },
+                        onAddToQueue = { song ->
+                            val result = playbackController.enqueueSong(song)
+                            coroutineScope.launch {
+                                showQueueAddedSnackbar(snackbarHostState, song, result) {
+                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                }
                             }
                         }
                     )
@@ -653,19 +677,27 @@ internal fun GrandSoniqNavHost(
         }
 
         if (!isFullScreenPlayerRoute && currentRoute != AppDestination.Premium.route) {
-            playbackSnapshot.currentSong?.let { activeSong ->
-                MiniPlayerBar(
-                    song = activeSong,
-                    isPlaying = playbackSnapshot.isPlaying,
-                    progress = playbackSnapshot.progress,
-                    onTogglePlayPause = playbackController::togglePlayPause,
-                    onNext = playbackController::skipNext,
-                    onClick = {
-                        navController.navigate(AppDestination.Player.route) {
-                            launchSingleTop = true
+            AnimatedVisibility(
+                visible = playbackSnapshot.currentSong != null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                playbackSnapshot.currentSong?.let { activeSong ->
+                    MiniPlayerBar(
+                        song = activeSong,
+                        isPlaying = playbackSnapshot.isPlaying,
+                        progress = playbackSnapshot.progress,
+                        onTogglePlayPause = playbackController::togglePlayPause,
+                        onNext = playbackController::skipNext,
+                        onPrevious = playbackController::skipPrevious,
+                        onDismiss = playbackController::stopPlayback,
+                        onClick = {
+                            navController.navigate(AppDestination.Player.route) {
+                                launchSingleTop = true
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
 
             GrandSoniqBottomBar(

@@ -15,6 +15,7 @@ import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
 
 @HiltViewModel
@@ -147,4 +148,8 @@ class AlbumDetailViewModel @Inject constructor(
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
+
+    fun enqueueSong(song: Song): QueueAddResult = playbackController.enqueueSong(song)
+
+    fun undoEnqueueSong(songId: String) = playbackController.removeLastFromQueueIfMatches(songId)
 }

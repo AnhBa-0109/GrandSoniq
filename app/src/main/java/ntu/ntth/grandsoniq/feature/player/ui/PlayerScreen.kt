@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
@@ -120,6 +121,7 @@ fun PlayerRoute(
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
+    var showArtistsSheet by remember { mutableStateOf(false) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -144,6 +146,13 @@ fun PlayerRoute(
         val song = state.currentSong ?: return@LaunchedEffect
         if (song.lyrics.isBlank()) {
             viewModel.refreshCurrentSongDetails(song.id)
+        }
+    }
+
+    LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
+        val activeSong = state.currentSong
+        if (showArtistsSheet && activeSong != null) {
+            viewModel.loadArtistsForSong(activeSong)
         }
     }
 
@@ -183,6 +192,7 @@ fun PlayerRoute(
             onOpenQueue = { showQueueSheet = true },
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
+            onOpenArtists = { showArtistsSheet = true },
             onDismissError = viewModel::clearError,
             modifier = Modifier.padding(innerPadding)
         )
@@ -343,6 +353,21 @@ fun PlayerRoute(
             onDismiss = { showSongInfoDialog = false }
         )
     }
+
+    if (showArtistsSheet && currentSong != null) {
+        SongArtistsBottomSheet(
+            song = currentSong,
+            artists = state.songArtists,
+            isLoading = state.isLoadingSongArtists,
+            followingArtistIds = state.followingArtistIds,
+            onSelectArtist = { artistId ->
+                showArtistsSheet = false
+                onNavigateArtist(artistId)
+            },
+            onToggleFollow = viewModel::toggleFollowArtist,
+            onDismiss = { showArtistsSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -363,6 +388,7 @@ fun PlayerScreen(
     onOpenQueue: () -> Unit,
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenArtists: () -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
     onDismissError: () -> Unit = {}
@@ -449,18 +475,42 @@ fun PlayerScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = song.artistName.ifBlank { "Nghệ sĩ" },
-                    color = GrandSoniqTextMuted,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (song.artistId.isNotBlank()) {
-                        Modifier.clickable { onArtistClick(song.artistId) }
-                    } else {
+                val displayArtistName = song.artistName
+                    .ifBlank { song.resolvedArtistNames().joinToString(", ") }
+                    .ifBlank { "Nghệ sĩ" }
+                val hasClickableArtists = song.resolvedArtistIds().isNotEmpty() ||
+                    song.resolvedArtistNames().isNotEmpty() ||
+                    song.artistName.isNotBlank()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (hasClickableArtists) {
                         Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenArtists)
+                            .padding(vertical = 2.dp)
+                            .testTag("player_artist_line")
+                    } else {
+                        Modifier.testTag("player_artist_line")
                     }
-                )
+                ) {
+                    Text(
+                        text = displayArtistName,
+                        color = GrandSoniqTextMuted,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (hasClickableArtists) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Xem nghệ sĩ tham gia",
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = onToggleFavorite,

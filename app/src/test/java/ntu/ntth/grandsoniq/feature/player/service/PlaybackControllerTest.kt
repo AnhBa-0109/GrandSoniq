@@ -199,6 +199,34 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `enqueueSong detects duplicates and supports undo removal`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            val s1 = song("s1")
+            val s2 = song("s2")
+            val s3 = song("s3")
+
+            assertEquals(QueueAddResult.STARTED_PLAYBACK, controller.enqueueSong(s1))
+            assertEquals(QueueAddResult.ALREADY_IN_QUEUE, controller.enqueueSong(s1))
+
+            assertEquals(QueueAddResult.ADDED_TO_QUEUE, controller.enqueueSong(s2))
+            assertEquals(QueueAddResult.ADDED_TO_QUEUE, controller.enqueueSong(s3))
+            assertEquals(QueueAddResult.ALREADY_IN_QUEUE, controller.enqueueSong(s2))
+            assertEquals(listOf("s1", "s2", "s3"), controller.snapshot.value.queue.map { it.id })
+
+            controller.removeLastFromQueueIfMatches("s3")
+            assertEquals(listOf("s1", "s2"), controller.snapshot.value.queue.map { it.id })
+
+            // Removing active song via undo is safely ignored
+            controller.removeLastFromQueueIfMatches("s1")
+            assertEquals(listOf("s1", "s2"), controller.snapshot.value.queue.map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `removing the only queued song stops playback and clears the current song`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
@@ -213,6 +241,30 @@ class PlaybackControllerTest {
             val snapshot = controller.snapshot.value
             assertTrue(snapshot.queue.isEmpty())
             assertNull(snapshot.currentSong)
+            assertFalse(snapshot.isPlaying)
+            assertEquals(1, bridge.stopCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `stopPlayback stops bridge and clears queue and currentSong`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, bridge, _) = newController(scope = scope)
+            val s1 = song("s1")
+            val s2 = song("s2")
+            controller.playSong(s1, queue = listOf(s1, s2))
+            assertTrue(controller.snapshot.value.isPlaying)
+            assertEquals("s1", controller.snapshot.value.currentSong?.id)
+
+            controller.stopPlayback()
+
+            val snapshot = controller.snapshot.value
+            assertNull(snapshot.currentSong)
+            assertTrue(snapshot.queue.isEmpty())
+            assertEquals(-1, snapshot.currentIndex)
             assertFalse(snapshot.isPlaying)
             assertEquals(1, bridge.stopCalls)
         } finally {

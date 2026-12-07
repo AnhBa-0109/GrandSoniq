@@ -4,6 +4,7 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerState
 import ntu.ntth.grandsoniq.core.audio.ReplayGainState
 import ntu.ntth.grandsoniq.core.audio.SleepTimerState
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
@@ -39,6 +40,10 @@ data class PlayerUiState(
     val activeLyricIndex: Int = -1,
     val userPlaylists: List<Playlist> = emptyList(),
     val isLoadingPlaylists: Boolean = false,
+    val songArtists: List<Artist> = emptyList(),
+    val songArtistsSongId: String = "",
+    val isLoadingSongArtists: Boolean = false,
+    val followingArtistIds: Set<String> = emptySet(),
     val equalizerState: EqualizerState = EqualizerState(),
     val crossfadeSeconds: Int = 0,
     val gaplessEnabled: Boolean = true,

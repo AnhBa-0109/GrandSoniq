@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,6 +36,7 @@ import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -42,8 +44,10 @@ import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
 
@@ -74,7 +78,15 @@ class PlayerViewModel @Inject constructor(
         val downloadedIds: Set<String> = emptySet(),
         val downloadingIds: Set<String> = emptySet(),
         val isOnline: Boolean = true,
-        val dsp: AudioDspUiBundle = AudioDspUiBundle()
+        val dsp: AudioDspUiBundle = AudioDspUiBundle(),
+        val followingArtistIds: Set<String> = emptySet(),
+        val songArtists: SongArtistsCache = SongArtistsCache()
+    )
+
+    private data class SongArtistsCache(
+        val songId: String = "",
+        val artists: List<Artist> = emptyList(),
+        val isLoading: Boolean = false
     )
 
     private data class ParsedLyricsCache(
@@ -85,15 +97,21 @@ class PlayerViewModel @Inject constructor(
     )
 
     private val localFavoriteOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val localFollowOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val userPlaylistsState = MutableStateFlow<List<Playlist>>(emptyList())
     private val isLoadingPlaylistsState = MutableStateFlow(false)
     private val parsedLyricsState = MutableStateFlow(ParsedLyricsCache())
+    private val songArtistsState = MutableStateFlow(SongArtistsCache())
+    private var loadArtistsJob: Job? = null
     private var isSavingQueuePlaylist = false
 
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
 
     private val remoteFavoriteIdsFlow = playerRepository.observeFavoriteSongIds()
+        .catch { emit(emptySet()) }
+
+    private val remoteFollowingArtistIdsFlow = playerRepository.observeFollowingArtistIds()
         .catch { emit(emptySet()) }
 
     private val effectiveFavoriteIdsFlow = combine(
@@ -103,6 +121,17 @@ class PlayerViewModel @Inject constructor(
         val merged = remoteIds.toMutableSet()
         overrides.forEach { (songId, isFav) ->
             if (isFav) merged += songId else merged -= songId
+        }
+        merged.toSet()
+    }
+
+    private val effectiveFollowingArtistIdsFlow = combine(
+        remoteFollowingArtistIdsFlow,
+        localFollowOverrides
+    ) { remoteIds, overrides ->
+        val merged = remoteIds.toMutableSet()
+        overrides.forEach { (artistId, isFollowing) ->
+            if (isFollowing) merged += artistId else merged -= artistId
         }
         merged.toSet()
     }
@@ -142,8 +171,16 @@ class PlayerViewModel @Inject constructor(
                     isOnline = isOnline
                 )
             },
-            dspBundleFlow
-        ) { aux, dsp -> aux.copy(dsp = dsp) }
+            dspBundleFlow,
+            effectiveFollowingArtistIdsFlow,
+            songArtistsState
+        ) { aux, dsp, followingArtistIds, artistsCache ->
+            aux.copy(
+                dsp = dsp,
+                followingArtistIds = followingArtistIds,
+                songArtists = artistsCache
+            )
+        }
     ) { snapshot, sleepTimer, favoriteIds, lyricsCache, aux ->
         val currentSong = snapshot.currentSong
         val lines = if (currentSong != null && lyricsCache.songId == currentSong.id) {
@@ -188,6 +225,16 @@ class PlayerViewModel @Inject constructor(
             activeLyricIndex = activeLyricIndex,
             userPlaylists = aux.playlists,
             isLoadingPlaylists = aux.isLoadingPlaylists,
+            songArtists = if (currentSong != null && aux.songArtists.songId == currentSong.id) {
+                aux.songArtists.artists
+            } else {
+                emptyList()
+            },
+            songArtistsSongId = if (currentSong != null) aux.songArtists.songId else "",
+            isLoadingSongArtists = currentSong != null &&
+                aux.songArtists.songId == currentSong.id &&
+                aux.songArtists.isLoading,
+            followingArtistIds = aux.followingArtistIds,
             equalizerState = aux.dsp.eqState,
             crossfadeSeconds = aux.dsp.crossfadeConfig.crossfadeSeconds,
             gaplessEnabled = aux.dsp.crossfadeConfig.gaplessEnabled,
@@ -447,9 +494,82 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun loadArtistsForSong(song: Song) {
+        val currentCache = songArtistsState.value
+        if (currentCache.songId == song.id && !currentCache.isLoading && currentCache.artists.isNotEmpty()) {
+            return
+        }
+        val fallbackArtists = PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
+        songArtistsState.value = SongArtistsCache(
+            songId = song.id,
+            artists = fallbackArtists,
+            isLoading = true
+        )
+        loadArtistsJob?.cancel()
+        loadArtistsJob = viewModelScope.launch {
+            playerRepository.getArtistsForSong(song)
+                .onSuccess { artists ->
+                    if (songArtistsState.value.songId == song.id) {
+                        songArtistsState.value = SongArtistsCache(
+                            songId = song.id,
+                            artists = artists,
+                            isLoading = false
+                        )
+                    }
+                }
+                .onFailure {
+                    if (songArtistsState.value.songId == song.id) {
+                        songArtistsState.value = songArtistsState.value.copy(isLoading = false)
+                    }
+                }
+        }
+    }
+
+    fun toggleFollowArtist(artist: Artist) {
+        if (artist.id.isBlank()) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Nghệ sĩ này chưa có hồ sơ để theo dõi"))
+            return
+        }
+        val permission = accessControlManager.check(AppPermission.SOCIAL_INTERACT, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.message))
+            return
+        }
+        val currentlyFollowing = artist.id in uiState.value.followingArtistIds
+        val optimisticNext = !currentlyFollowing
+        localFollowOverrides.update { it + (artist.id to optimisticNext) }
+
+        viewModelScope.launch {
+            playerRepository.toggleFollowArtist(artist.id)
+                .onSuccess { confirmed ->
+                    localFollowOverrides.update { it - artist.id }
+                    val msg = if (confirmed) {
+                        "Đã theo dõi ${artist.name}"
+                    } else {
+                        "Đã bỏ theo dõi ${artist.name}"
+                    }
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(msg))
+                }
+                .onFailure { error ->
+                    localFollowOverrides.update { it - artist.id }
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            error.message ?: "Không thể cập nhật trạng thái theo dõi"
+                        )
+                    )
+                }
+        }
+    }
+
     fun addToQueue(song: Song) {
-        playbackController.addToQueue(song)
-        _events.tryEmit(PlayerUiEvent.ShowMessage("Đã thêm \"${song.title}\" vào hàng đợi"))
+        when (playbackController.enqueueSong(song)) {
+            QueueAddResult.ADDED_TO_QUEUE ->
+                _events.tryEmit(PlayerUiEvent.ShowMessage("Đã thêm vào hàng đợi"))
+            QueueAddResult.STARTED_PLAYBACK ->
+                _events.tryEmit(PlayerUiEvent.ShowMessage("Đang phát \"${song.title}\""))
+            QueueAddResult.ALREADY_IN_QUEUE ->
+                _events.tryEmit(PlayerUiEvent.ShowMessage("\"${song.title}\" đã có trong hàng đợi"))
+        }
     }
 
     fun playNextInQueue(song: Song) {
