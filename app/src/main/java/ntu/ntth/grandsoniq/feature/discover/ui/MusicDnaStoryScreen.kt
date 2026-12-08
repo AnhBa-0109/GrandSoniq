@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MusicNote
@@ -1314,45 +1315,114 @@ private fun SummaryStorySlide(
         }
     }
 }
-
 @Composable
 private fun DnaStatCard(
     icon: ImageVector,
     accent: Color,
     label: String,
-    value: String
+    value: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
+    val cardShape = RoundedCornerShape(18.dp)
+    val badgeShape = RoundedCornerShape(12.dp)
+
+    val cardBackground = Brush.horizontalGradient(
+        colors = listOf(
+            accent.copy(alpha = 0.12f),
+            Color.White.copy(alpha = 0.06f)
+        )
+    )
+
+    val cardBorder = Brush.horizontalGradient(
+        colors = listOf(
+            accent.copy(alpha = 0.40f),
+            Color.White.copy(alpha = 0.10f)
+        )
+    )
+
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.09f))
-            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .clip(cardShape)
+            .background(cardBackground)
+            .border(width = 1.dp, brush = cardBorder, shape = cardShape)
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Icon container nổi khối
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.18f)),
+                .size(40.dp)
+                .clip(badgeShape)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.28f),
+                            accent.copy(alpha = 0.12f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    color = accent.copy(alpha = 0.35f),
+                    shape = badgeShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = label,
                 tint = accent,
                 modifier = Modifier.size(20.dp)
             )
         }
+
+        // Nội dung chính
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, color = GrandSoniqTextMuted, fontSize = 12.sp)
+            Text(
+                text = label,
+                color = GrandSoniqTextMuted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = value,
                 color = GrandSoniqTextPrimary,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = accent.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Mũi tên chỉ hiển thị khi card có thể bấm vào
+        if (onClick != null) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = GrandSoniqTextMuted.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }
