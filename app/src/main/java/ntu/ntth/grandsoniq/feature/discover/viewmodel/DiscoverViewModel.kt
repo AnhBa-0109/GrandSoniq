@@ -130,25 +130,17 @@ internal class DiscoverViewModel @Inject constructor(
 
     fun loadGenres() {
         viewModelScope.launch {
-            val catalogSongs = repository.loadCachedHome()?.songs.orEmpty()
             loadSectionWithCache(
                 readCache = {
-                    val base = repository.readCachedGenres()
-                    enrichGenresWithArtwork(base, catalogSongs)
+                    repository.readCachedGenreShowcase().map { (id, name, coverUrl) ->
+                        DiscoverGenre(id = id, name = name, coverUrl = coverUrl)
+                    }
                 },
                 refresh = {
-                    repository.refreshGenres().map { pairs ->
-                        val fallbackPairs = if (pairs.isNotEmpty()) {
-                            pairs
-                        } else {
-                            catalogSongs
-                                .filter { it.genre.isNotBlank() }
-                                .distinctBy { it.genre.trim().lowercase() }
-                                .map { song ->
-                                    song.genreID.ifBlank { song.genre.trim().lowercase() } to song.genre.trim()
-                                }
+                    repository.refreshGenreShowcase().map { list ->
+                        list.map { (id, name, coverUrl) ->
+                            DiscoverGenre(id = id, name = name, coverUrl = coverUrl)
                         }
-                        enrichGenresWithArtwork(fallbackPairs, catalogSongs)
                     }
                 },
                 currentState = { genres },
@@ -169,23 +161,6 @@ internal class DiscoverViewModel @Inject constructor(
                 updateState = { genreSongs = it }
             )
         }
-    }
-
-    private fun enrichGenresWithArtwork(
-        pairs: List<Pair<String, String>>,
-        catalogSongs: List<Song>
-    ): List<DiscoverGenre> = pairs.map { (id, name) ->
-        val cleanName = name.trim()
-        val cover = catalogSongs
-            .filter { song ->
-                (id.isNotBlank() && song.genreID.equals(id, ignoreCase = true)) ||
-                    song.genre.trim().equals(cleanName, ignoreCase = true)
-            }
-            .sortedWith(compareByDescending<Song> { it.coverUrl.isNotBlank() }.thenByDescending { it.playCount })
-            .firstOrNull { it.coverUrl.isNotBlank() }
-            ?.coverUrl
-            .orEmpty()
-        DiscoverGenre(id = id, name = cleanName, coverUrl = cover)
     }
 
     private suspend fun <T : Any> loadSectionWithCache(

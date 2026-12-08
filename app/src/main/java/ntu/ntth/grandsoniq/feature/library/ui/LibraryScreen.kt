@@ -396,10 +396,18 @@ internal fun LibraryContent(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+
                     IconButton(onClick = onToggleSearch) {
                         Icon(
                             imageVector = if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
                             contentDescription = "Tìm trong thư viện",
+                            tint = GrandSoniqTextPrimary
+                        )
+                    }
+                    IconButton(onClick = onOpenCreatePlaylist) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Tạo playlist mới",
                             tint = GrandSoniqTextPrimary
                         )
                     }
@@ -543,9 +551,7 @@ internal fun LibraryContent(
             }
         }
 
-        if ((showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) &&
-            (filteredPlaylists.isNotEmpty() || state.isSignedIn || state.selectedFilter == LibraryFilter.PLAYLISTS)
-        ) {
+        if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
             item {
                 LibrarySectionHeader(
                     title = "Playlist",
@@ -559,7 +565,7 @@ internal fun LibraryContent(
                         if (query.isNotBlank()) {
                             "Không tìm thấy playlist cá nhân phù hợp."
                         } else {
-                            "Bạn chưa có playlist cá nhân nào. Nhấn Tạo mới để bắt đầu."
+                            "Bạn chưa có playlist cá nhân nào. Nhấn Tạo playlist mới để bắt đầu."
                         }
                     )
                 }
@@ -939,7 +945,7 @@ private fun LocalMusicPermissionCard(
                 ),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Cấp quyền ngay", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Cấp quyền", fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = onOpenSettings,

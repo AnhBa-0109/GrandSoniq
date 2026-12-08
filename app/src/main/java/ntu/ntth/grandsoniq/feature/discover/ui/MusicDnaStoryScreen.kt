@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -86,6 +87,9 @@ import ntu.ntth.grandsoniq.core.ui.FeedbackType
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedArtist
+import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedGenre
+import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedSong
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.MusicDnaViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -93,6 +97,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.cos
@@ -257,6 +262,7 @@ internal fun MusicDnaStoryRoute(
 internal fun MusicDnaStoryScreen(
     dna: WeeklyMusicDna,
     isSharingImage: Boolean = false,
+    initialPage: Int = 0,
     onBack: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onPlaySong: (Song, List<Song>) -> Unit,
@@ -277,7 +283,10 @@ internal fun MusicDnaStoryScreen(
         }
     }
 
-    val pagerState = rememberPagerState(pageCount = { slides.size })
+    val pagerState = rememberPagerState(
+        initialPage = initialPage.coerceIn(0, (slides.size - 1).coerceAtLeast(0)),
+        pageCount = { slides.size }
+    )
     val scope = rememberCoroutineScope()
     val slideProgress = remember { Animatable(0f) }
     var isHoldingStory by remember { mutableStateOf(false) }
@@ -532,29 +541,38 @@ private fun VibrantAuroraBackdrop(theme: SlideColorTheme) {
 
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(theme.primary.copy(alpha = 0.40f), Color.Transparent),
+                colors = listOf(
+                    theme.primary.copy(alpha = 0.42f),
+                    theme.primary.copy(alpha = 0f)
+                ),
                 center = Offset(w * 0.18f + shiftX, h * 0.18f + shiftY),
-                radius = w * 0.65f
+                radius = w * 0.68f
             ),
-            radius = w * 0.65f,
+            radius = w * 0.68f,
             center = Offset(w * 0.18f + shiftX, h * 0.18f + shiftY)
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(theme.secondary.copy(alpha = 0.38f), Color.Transparent),
-                center = Offset(w * 0.85f - shiftX, h * 0.34f - shiftY),
-                radius = w * 0.7f
-            ),
-            radius = w * 0.7f,
-            center = Offset(w * 0.85f - shiftX, h * 0.34f - shiftY)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(theme.tertiary.copy(alpha = 0.28f), Color.Transparent),
-                center = Offset(w * 0.45f + shiftX * 0.5f, h * 0.78f + shiftY),
+                colors = listOf(
+                    theme.secondary.copy(alpha = 0.40f),
+                    theme.secondary.copy(alpha = 0f)
+                ),
+                center = Offset(w * 0.85f - shiftX, h * 0.36f - shiftY),
                 radius = w * 0.72f
             ),
             radius = w * 0.72f,
+            center = Offset(w * 0.85f - shiftX, h * 0.36f - shiftY)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    theme.tertiary.copy(alpha = 0.32f),
+                    theme.tertiary.copy(alpha = 0f)
+                ),
+                center = Offset(w * 0.45f + shiftX * 0.5f, h * 0.78f + shiftY),
+                radius = w * 0.74f
+            ),
+            radius = w * 0.74f,
             center = Offset(w * 0.45f + shiftX * 0.5f, h * 0.78f + shiftY)
         )
     }
@@ -1049,77 +1067,90 @@ private fun SummaryStorySlide(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Thẻ xem trước giống ảnh chia sẻ Spotify Wrapped
-        Column(
+        // Thẻ xem trước liền mạch giống ảnh chia sẻ Spotify Wrapped (không bị vệt đen ngăn cách)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(cardBg)
                 .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(22.dp))
         ) {
-            // Header cầu vồng sặc sỡ + ảnh hero trung tâm
-            Box(
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(232.dp)
+                    .height(290.dp)
+                    .align(Alignment.TopCenter)
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    val h = size.height
-                    drawRect(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                Color(0xFFFF3CAC),
-                                Color(0xFFFF9A3C),
-                                Color(0xFFD5F47A),
-                                Color(0xFF00F5A0),
-                                Color(0xFF00D9F5),
-                                Color(0xFF784BA0),
-                                Color(0xFFFF3CAC)
-                            ),
-                            center = Offset(w * 0.5f, h * 0.45f)
-                        )
+                val w = size.width
+                val h = size.height
+                val artCenterY = 112.dp.toPx()
+                drawRect(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color(0xFFFF3CAC),
+                            Color(0xFFFF9A3C),
+                            Color(0xFFD5F47A),
+                            Color(0xFF00F5A0),
+                            Color(0xFF00D9F5),
+                            Color(0xFF784BA0),
+                            Color(0xFFFF3CAC)
+                        ),
+                        center = Offset(w * 0.5f, artCenterY)
                     )
-                    listOf(
-                        Color(0x90D5F47A) to 95.dp.toPx(),
-                        Color(0x9000F5A0) to 125.dp.toPx(),
-                        Color(0x88FF3CAC) to 155.dp.toPx(),
-                        Color(0x882B86C5) to 185.dp.toPx()
-                    ).forEach { (col, radius) ->
-                        drawCircle(
-                            color = col,
-                            radius = radius,
-                            center = Offset(w * 0.5f, h * 0.46f),
-                            style = Stroke(width = 12.dp.toPx())
-                        )
-                    }
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, cardBg),
-                            startY = h * 0.45f,
-                            endY = h
-                        )
+                )
+                listOf(
+                    Color(0x95D5F47A) to 86.dp.toPx(),
+                    Color(0x9000F5A0) to 116.dp.toPx(),
+                    Color(0x88FF3CAC) to 146.dp.toPx(),
+                    Color(0x882B86C5) to 176.dp.toPx()
+                ).forEach { (col, radius) ->
+                    drawCircle(
+                        color = col,
+                        radius = radius,
+                        center = Offset(w * 0.5f, artCenterY),
+                        style = Stroke(width = 11.dp.toPx())
                     )
                 }
-
-                GrandSoniqArtwork(
-                    url = heroImageUrl,
-                    modifier = Modifier
-                        .size(164.dp)
-                        .align(Alignment.Center)
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
-                    shape = RoundedCornerShape(12.dp),
-                    fallbackIcon = Icons.Rounded.MusicNote
+                // Pha alpha từ chính màu nền cardBg (0f -> 1f) để hòa mượt, không tạo vệt đen
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to cardBg.copy(alpha = 0f),
+                        0.42f to cardBg.copy(alpha = 0f),
+                        0.76f to cardBg.copy(alpha = 0.68f),
+                        1.0f to cardBg,
+                        startY = 0f,
+                        endY = h
+                    )
                 )
             }
 
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 28.dp, bottom = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    GrandSoniqArtwork(
+                        url = heroImageUrl,
+                        modifier = Modifier
+                            .size(164.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp)),
+                        shape = RoundedCornerShape(12.dp),
+                        fallbackIcon = Icons.Rounded.MusicNote
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
                 // 2 cột Top Nghệ sĩ & Top Bài hát
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1253,6 +1284,7 @@ private fun SummaryStorySlide(
                     )
                 }
             }
+            }
         }
 
         Button(
@@ -1277,7 +1309,7 @@ private fun SummaryStorySlide(
             } else {
                 Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Chia sẻ ảnh Music DNA", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Chia sẻ Music DNA", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
     }
@@ -1336,3 +1368,88 @@ private fun formatStatsLine(plays: Int, minutes: Long): String = buildString {
         append("$minutes phút")
     }
 }.ifBlank { "Đã thêm vào yêu thích" }
+
+private fun samplePreviewDna(): WeeklyMusicDna = WeeklyMusicDna(
+    userDisplayName = "Minh Anh",
+    weekRangeLabel = "01/12 – 08/12",
+    totalListenedMs = 4_320L * 60_000L,
+    totalPlays = 128,
+    uniqueSongsCount = 46,
+    uniqueArtistsCount = 14,
+    favoriteSongsCount = 19,
+    selectedFavoriteArtistsCount = 5,
+    peakHourBucket = "Buổi tối (18h–22h)",
+    listenerPersona = "Tín đồ V-Pop",
+    topArtists = listOf(
+        DnaRankedArtist("a1", "H2O Remix", "", 42, 1_450L * 60_000L),
+        DnaRankedArtist("a2", "Thazh", "", 28, 920L * 60_000L),
+        DnaRankedArtist("a3", "Inso", "", 19, 640L * 60_000L),
+        DnaRankedArtist("a4", "HIEUTHUHAI", "", 15, 510L * 60_000L),
+        DnaRankedArtist("a5", "Minh Vương M4U", "", 11, 380L * 60_000L)
+    ),
+    topSongs = listOf(
+        DnaRankedSong(Song(id = "s1", title = "Mở Lòng Vì Ai", artistName = "H2O Remix", genre = "V-Pop"), 24, 960L * 60_000L, true),
+        DnaRankedSong(Song(id = "s2", title = "Lỡ Một Lời Thương", artistName = "Thazh", genre = "V-Pop"), 18, 720L * 60_000L, true),
+        DnaRankedSong(Song(id = "s3", title = "Người Im Lặng Gặp...", artistName = "Inso", genre = "Ballad"), 15, 540L * 60_000L, false),
+        DnaRankedSong(Song(id = "s4", title = "Đơn Phương Mình...", artistName = "HIEUTHUHAI", genre = "Rap Việt"), 12, 420L * 60_000L, false),
+        DnaRankedSong(Song(id = "s5", title = "Và Thế Giới Đã Mất...", artistName = "Minh Vương M4U", genre = "V-Pop"), 9, 310L * 60_000L, false)
+    ),
+    topGenres = listOf(
+        DnaRankedGenre("V-Pop", 72, 2_580L * 60_000L, 58),
+        DnaRankedGenre("Ballad", 26, 980L * 60_000L, 22),
+        DnaRankedGenre("Rap Việt", 18, 490L * 60_000L, 13),
+        DnaRankedGenre("Indie", 12, 270L * 60_000L, 7)
+    )
+)
+
+@Preview(name = "Music DNA - Tổng quan", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun MusicDnaStoryOverviewPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        MusicDnaStoryScreen(
+            dna = samplePreviewDna(),
+            initialPage = 0,
+            onBack = {},
+            onOpenArtist = {},
+            onPlaySong = { _, _ -> },
+            onExploreMusic = {},
+            onShareCardImage = {}
+        )
+    }
+}
+
+@Preview(name = "Music DNA - Thẻ tổng kết", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun MusicDnaSummaryCardPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        MusicDnaStoryScreen(
+            dna = samplePreviewDna(),
+            initialPage = 4,
+            onBack = {},
+            onOpenArtist = {},
+            onPlaySong = { _, _ -> },
+            onExploreMusic = {},
+            onShareCardImage = {}
+        )
+    }
+}
+
+@Preview(name = "Music DNA - Chưa có dữ liệu", showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun MusicDnaStoryEmptyPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        MusicDnaStoryScreen(
+            dna = WeeklyMusicDna(
+                userDisplayName = "Minh Anh",
+                weekRangeLabel = "01/12 – 08/12",
+                selectedFavoriteArtistsCount = 3,
+                favoriteSongsCount = 5
+            ),
+            onBack = {},
+            onOpenArtist = {},
+            onPlaySong = { _, _ -> },
+            onExploreMusic = {},
+            onShareCardImage = {}
+        )
+    }
+}

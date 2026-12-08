@@ -130,6 +130,189 @@ internal class DiscoverRepository @Inject constructor(
             }
     }
 
+    suspend fun readCachedGenreShowcase(): List<Triple<String, String, String>> =
+        cacheStore.readGenreShowcase().ifEmpty {
+            val cachedGenres = cacheStore.readGenres()
+            if (cachedGenres.isEmpty()) {
+                emptyList()
+            } else {
+                val cachedHome = cacheStore.readHomeSnapshot()
+                val songs = (cachedHome?.songs.orEmpty() +
+                    cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART) +
+                    cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES))
+                    .distinctBy { it.id }
+                val artistsById = cachedHome?.artists.orEmpty().associateBy { it.id }
+                cachedGenres.map { (id, name) ->
+                    Triple(
+                        id,
+                        name,
+                        resolveRepresentativeGenreImage(
+                            genreId = id,
+                            genreName = name,
+                            docCoverUrl = "",
+                            songs = songs,
+                            artistsById = artistsById
+                        )
+                    )
+                }
+            }
+        }
+
+    suspend fun refreshGenreShowcase(): Result<List<Triple<String, String, String>>> = coroutineScope {
+        fetchAndCache(
+            save = { list ->
+                cacheStore.saveGenreShowcase(list)
+                cacheStore.saveGenres(list.map { it.first to it.second })
+            }
+        ) {
+            val genresDeferred = async {
+                firestore.collection("genres").get(Source.SERVER).await().documents
+            }
+            val cachedHome = cacheStore.readHomeSnapshot()
+            val songsDeferred = async {
+                runCatching {
+                    firestore.collection("songs")
+                        .orderBy("playCount", Query.Direction.DESCENDING)
+                        .limit(80)
+                        .get(Source.SERVER)
+                        .await()
+                        .mapNotNull { it.toSongSafe() }
+                }.getOrDefault(emptyList())
+            }
+            val artistsDeferred = async {
+                runCatching {
+                    firestore.collection("artists")
+                        .orderBy("followerCount", Query.Direction.DESCENDING)
+                        .limit(60)
+                        .get(Source.SERVER)
+                        .await()
+                        .mapNotNull { it.toArtistSafe() }
+                }.getOrDefault(emptyList())
+            }
+
+            val genreDocs = genresDeferred.await()
+            val allSongs = (songsDeferred.await() + cachedHome?.songs.orEmpty()).distinctBy { it.id }
+            val artistsById = (artistsDeferred.await() + cachedHome?.artists.orEmpty())
+                .distinctBy { it.id }
+                .associateBy { it.id }
+                .toMutableMap()
+
+            val rawGenres = if (genreDocs.isNotEmpty()) {
+                genreDocs.mapNotNull { doc ->
+                    val name = (doc.data?.get("name") as? String)?.trim().orEmpty()
+                    if (name.isBlank()) null else Triple(
+                        doc.id,
+                        name,
+                        (doc.data?.get("coverUrl") as? String)?.trim()
+                            ?: (doc.data?.get("imageUrl") as? String)?.trim().orEmpty()
+                    )
+                }
+            } else {
+                allSongs
+                    .filter { it.genre.isNotBlank() }
+                    .distinctBy { it.genre.trim().lowercase() }
+                    .map { song ->
+                        val gName = song.genre.trim()
+                        val gId = song.genreID.ifBlank { gName.lowercase() }
+                        Triple(gId, gName, "")
+                    }
+            }
+
+            rawGenres.map { (genreId, genreName, docCoverUrl) ->
+                val resolved = resolveRepresentativeGenreImage(
+                    genreId = genreId,
+                    genreName = genreName,
+                    docCoverUrl = docCoverUrl,
+                    songs = allSongs,
+                    artistsById = artistsById
+                )
+                if (resolved.isNotBlank()) {
+                    Triple(genreId, genreName, resolved)
+                } else {
+                    // Fallback truy vấn trực tiếp theo genreId/genre nếu top 80 bài hát chưa phủ đủ thể loại này
+                    val remoteGenreSongs = runCatching {
+                        loadTopGenreSongs(genreId = genreId, genreName = genreName).getOrDefault(emptyList())
+                    }.getOrDefault(emptyList())
+                    val missingArtistIds = remoteGenreSongs
+                        .flatMap { it.resolvedArtistIds() }
+                        .filter { it.isNotBlank() && it !in artistsById }
+                        .distinct()
+                        .take(10)
+                    if (missingArtistIds.isNotEmpty()) {
+                        runCatching {
+                            firestore.collection("artists")
+                                .whereIn(com.google.firebase.firestore.FieldPath.documentId(), missingArtistIds)
+                                .get(Source.SERVER)
+                                .await()
+                                .documents
+                                .mapNotNull { it.toArtistSafe() }
+                                .forEach { artist -> artistsById[artist.id] = artist }
+                        }
+                    }
+                    val finalUrl = resolveRepresentativeGenreImage(
+                        genreId = genreId,
+                        genreName = genreName,
+                        docCoverUrl = docCoverUrl,
+                        songs = remoteGenreSongs,
+                        artistsById = artistsById
+                    )
+                    Triple(genreId, genreName, finalUrl)
+                }
+            }
+        }
+    }
+
+    private fun resolveRepresentativeGenreImage(
+        genreId: String,
+        genreName: String,
+        docCoverUrl: String,
+        songs: List<Song>,
+        artistsById: Map<String, ntu.ntth.grandsoniq.core.model.Artist>
+    ): String {
+        val cleanId = genreId.trim().lowercase()
+        val cleanName = genreName.trim().lowercase()
+        val nameTokens = cleanName
+            .split("/", ",", "&", "-")
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+
+        val matchingSongs = songs
+            .filter { song ->
+                val sId = song.genreID.trim().lowercase()
+                val sName = song.genre.trim().lowercase()
+                (cleanId.isNotBlank() && sId == cleanId) ||
+                    (cleanName.isNotBlank() && sName == cleanName) ||
+                    (sName.isNotBlank() && nameTokens.any { token -> sName.contains(token) || cleanName.contains(sName) })
+            }
+            .sortedWith(
+                compareByDescending<Song> { it.playCount }
+                    .thenByDescending { it.coverUrl.isNotBlank() }
+                    .thenByDescending { it.createdAt }
+            )
+
+        // Ưu tiên ảnh đại diện nghệ sĩ tiêu biểu của thể loại đó (hợp khung tròn),
+        // sau đó tới ảnh bìa bài hát tiêu biểu có lượt nghe cao nhất, rồi mới tới coverUrl trên doc genres.
+        val representativeArtistImage = matchingSongs
+            .asSequence()
+            .flatMap { it.resolvedArtistIds().asSequence() }
+            .mapNotNull { artistId -> artistsById[artistId] }
+            .sortedWith(
+                compareByDescending<ntu.ntth.grandsoniq.core.model.Artist> { it.isVerified }
+                    .thenByDescending { it.followerCount }
+            )
+            .map { it.avatarUrl.trim().ifBlank { it.coverUrl.trim() } }
+            .firstOrNull { it.isNotBlank() }
+
+        val representativeSongCover = matchingSongs
+            .firstOrNull { it.coverUrl.isNotBlank() }
+            ?.coverUrl
+            ?.trim()
+
+        return representativeArtistImage?.takeIf { it.isNotBlank() }
+            ?: representativeSongCover?.takeIf { it.isNotBlank() }
+            ?: docCoverUrl.trim()
+    }
+
     suspend fun readCachedGenreSongs(genreId: String): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.genreSongsKey(genreId))
             .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
