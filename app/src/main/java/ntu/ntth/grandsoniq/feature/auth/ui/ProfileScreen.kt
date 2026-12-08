@@ -105,6 +105,7 @@ fun ProfileRoute(
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
     onOpenPersonalData: () -> Unit = {},
+    onOpenMusicDna: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -151,7 +152,8 @@ fun ProfileRoute(
             onSelectRecentTab = viewModel::selectRecentTab,
             onToggleShowAllRecent = viewModel::toggleShowAllRecent,
             onArtistClick = onOpenArtist,
-            onPlayRecentSong = viewModel::playRecentSong
+            onPlayRecentSong = viewModel::playRecentSong,
+            onOpenMusicDna = onOpenMusicDna
         )
 
         GrandSoniqSnackbarHost(
@@ -197,11 +199,12 @@ internal fun ProfileScreenContent(
     onToggleShowAllRecent: () -> Unit,
     onArtistClick: (String) -> Unit,
     onPlayRecentSong: (Song) -> Unit,
+    onOpenMusicDna: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val user = state.user
     val displayName = user?.displayName?.ifBlank { "Tài khoản GrandSoniq" } ?: "Tài khoản GrandSoniq"
-    val followingCount = (user?.followingArtistIds?.size ?: 0) + (user?.followingUserIds?.size ?: 0)
+    val followingCount = (user?.preferredArtistIds?.size ?: 0) + (user?.followingUserIds?.size ?: 0)
 
     val visibleArtists = if (state.showAllRecent) {
         state.recentArtists
@@ -298,6 +301,20 @@ internal fun ProfileScreenContent(
                     Text(
                         text = "Chỉnh sửa",
                         color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenMusicDna,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.65f)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Music DNA",
+                        color = GrandSoniqAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -421,7 +438,7 @@ internal fun ProfileScreenContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${playlist.songIds.size} bài hát",
+                            text = "${playlist.songIds.size} bài hát · ${if (playlist.isPublic) "Công khai" else "Riêng tư"}",
                             color = GrandSoniqTextMuted,
                             fontSize = 13.sp
                         )

@@ -93,7 +93,7 @@ fun SwipeToQueueRow(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = "Thêm vào hàng đợi",
+                    contentDescription = "",
                     tint = if (thresholdReached) GrandSoniqOnAccent else GrandSoniqAccent,
                     modifier = Modifier
                         .size(22.dp)
@@ -101,7 +101,7 @@ fun SwipeToQueueRow(
                 )
                 if (fraction >= 0.45f) {
                     Text(
-                        text = if (thresholdReached) "Thả để thêm" else "Hàng đợi",
+                        text = "",
                         color = if (thresholdReached) GrandSoniqOnAccent else GrandSoniqAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold

@@ -22,6 +22,7 @@ data class PlaylistDetailUiState(
     val canEditMetadata: Boolean = false,
     val canManageMembers: Boolean = false,
     val canDelete: Boolean = false,
+    val canShare: Boolean = false,
     val isReorderingSongs: Boolean = false,
     val addingSongIds: Set<String> = emptySet(),
     val showMembersSheet: Boolean = false,
