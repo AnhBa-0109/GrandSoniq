@@ -75,6 +75,17 @@ class CatalogCacheStore @Inject constructor(
         upsertPayload(KEY_DISCOVER_GENRES, CatalogCacheCodec.encodeGenres(genres), updatedAt)
     }
 
+    suspend fun readGenreShowcase(): List<Triple<String, String, String>> = withContext(Dispatchers.IO) {
+        readList(KEY_DISCOVER_GENRES_SHOWCASE, CatalogCacheCodec::decodeGenreShowcase)
+    }
+
+    suspend fun saveGenreShowcase(
+        genres: List<Triple<String, String, String>>,
+        updatedAt: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        upsertPayload(KEY_DISCOVER_GENRES_SHOWCASE, CatalogCacheCodec.encodeGenreShowcase(genres), updatedAt)
+    }
+
     private suspend fun <T> readList(
         key: String,
         decode: (String) -> List<T>
@@ -101,6 +112,7 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_DISCOVER_CHART = "discover_chart"
         const val KEY_DISCOVER_RELEASES = "discover_releases"
         const val KEY_DISCOVER_GENRES = "discover_genres"
+        const val KEY_DISCOVER_GENRES_SHOWCASE = "discover_genres_showcase"
 
         fun genreSongsKey(genreId: String): String = "discover_genre_${genreId.trim()}"
     }

@@ -18,7 +18,11 @@ import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
 
-internal data class DiscoverGenre(val id: String, val name: String)
+internal data class DiscoverGenre(
+    val id: String,
+    val name: String,
+    val coverUrl: String = ""
+)
 
 internal data class DiscoverList<T>(
     val items: List<T> = emptyList(),
@@ -128,11 +132,15 @@ internal class DiscoverViewModel @Inject constructor(
         viewModelScope.launch {
             loadSectionWithCache(
                 readCache = {
-                    repository.readCachedGenres().map { (id, name) -> DiscoverGenre(id, name) }
+                    repository.readCachedGenreShowcase().map { (id, name, coverUrl) ->
+                        DiscoverGenre(id = id, name = name, coverUrl = coverUrl)
+                    }
                 },
                 refresh = {
-                    repository.refreshGenres().map { pairs ->
-                        pairs.map { (id, name) -> DiscoverGenre(id, name) }
+                    repository.refreshGenreShowcase().map { list ->
+                        list.map { (id, name, coverUrl) ->
+                            DiscoverGenre(id = id, name = name, coverUrl = coverUrl)
+                        }
                     }
                 },
                 currentState = { genres },
@@ -144,10 +152,11 @@ internal class DiscoverViewModel @Inject constructor(
     fun loadGenre(genreId: String) {
         genreLoad?.cancel()
         genreSongsId = genreId
+        val genreName = genres.items.firstOrNull { it.id == genreId }?.name.orEmpty()
         genreLoad = viewModelScope.launch {
             loadSectionWithCache(
                 readCache = { repository.readCachedGenreSongs(genreId) },
-                refresh = { repository.refreshGenreSongs(genreId) },
+                refresh = { repository.loadTopGenreSongs(genreId = genreId, genreName = genreName) },
                 currentState = { genreSongs },
                 updateState = { genreSongs = it }
             )

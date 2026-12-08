@@ -96,6 +96,7 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         avatarUrl = data.str("avatarUrl"),
         favoriteSongIds = data.strList("favoriteSongIds"),
         recentSongIds = data.strList("recentSongIds"),
+        favoriteArtistIds = data.strList("favoriteArtistIds"),
         followingArtistIds = data.strList("followingArtistIds"),
         followingUserIds = data.strList("followingUserIds"),
         savedAlbumIds = data.strList("savedAlbumIds"),
@@ -145,6 +146,7 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
         albumId = data.str("albumId"),
         playlistIds = data.strList("playlistIds").filter { it.isNotBlank() }.distinct(),
         genre = data.str("genre"),
+        genreID = data.str("genreId").ifBlank { data.str("genreID") },
         mood = data.str("mood"),
         audioUrl = data.str("audioUrl"),
         audioUrls = AudioUrls(

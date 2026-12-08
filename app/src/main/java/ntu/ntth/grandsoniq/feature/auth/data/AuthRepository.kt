@@ -596,6 +596,7 @@ class AuthRepositoryImpl @Inject constructor(
         if (isNewDoc) {
             payload["favoriteSongIds"] = emptyList<String>()
             payload["recentSongIds"] = emptyList<String>()
+            payload["favoriteArtistIds"] = emptyList<String>()
             payload["followingArtistIds"] = emptyList<String>()
             payload["followingUserIds"] = emptyList<String>()
             payload["savedAlbumIds"] = emptyList<String>()

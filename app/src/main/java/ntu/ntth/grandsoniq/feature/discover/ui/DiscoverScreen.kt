@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,7 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
@@ -75,6 +78,7 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 private val Background = Color(0xFF101311)
 private val Panel = Color(0xFF191E1B)
@@ -338,17 +342,25 @@ private fun DiscoverSearchEntry(
     }
 }
 
+private val GenreCardColors = listOf(
+    Color(0xFF7D7262),
+    Color(0xFF148380),
+    Color(0xFFC48B11),
+    Color(0xFF183B66),
+    Color(0xFF2F363D),
+    Color(0xFF7E9A92),
+    Color(0xFFC9338F),
+    Color(0xFFD13B34),
+    Color(0xFF9E3C1A),
+    Color(0xFF47203E)
+)
+
 @Composable
 internal fun DiscoverGenreGrid(
     state: DiscoverList<DiscoverGenre>,
     onRetry: () -> Unit,
     onSelect: (DiscoverGenre) -> Unit
 ) {
-    val gradient = Brush.verticalGradient(
-        0f to Tile,
-        0.5f to Color(0xFF1C211E),
-        1f to Color(0xFF121513)
-    )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DiscoverHeading(stringResource(R.string.discover_genres))
         DiscoverListStatus(
@@ -358,25 +370,92 @@ internal fun DiscoverGenreGrid(
             errorMessage = R.string.discover_genres_load_failed,
             loadingSkeleton = { DiscoverGenresSkeleton() }
         )
-        state.items.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { genre ->
-                    Box(
-                        Modifier.weight(1f).height(108.dp).clip(RoundedCornerShape(12.dp))
-                            .background(gradient).clickable(role = Role.Button) { onSelect(genre) }
-                            .padding(12.dp),
-                        contentAlignment = Alignment.BottomStart
-                    ) {
-                        Text(
-                            genre.name, color = Foreground, fontSize = 18.sp,
-                            lineHeight = 26.sp, fontWeight = FontWeight.Medium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
-                    }
+        state.items.chunked(2).forEachIndexed { rowIndex, row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEachIndexed { colIndex, genre ->
+                    val paletteIndex = rowIndex * 2 + colIndex
+                    val cardColor = GenreCardColors[paletteIndex % GenreCardColors.size]
+                    GenreShowcaseCard(
+                        genre = genre,
+                        backgroundColor = cardColor,
+                        onClick = { onSelect(genre) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun GenreShowcaseCard(
+    genre: DiscoverGenre,
+    backgroundColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(94.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(backgroundColor)
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
+        // Vòng sóng đồng tâm tỏa nhẹ từ bên phải giống mẫu tham khảo
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val rippleCenter = Offset(w * 0.78f, h * 0.50f)
+            val baseRadius = h * 0.42f
+            listOf(1.9f, 1.45f, 1.05f).forEachIndexed { idx, scale ->
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.055f + idx * 0.015f),
+                    radius = baseRadius * scale,
+                    center = rippleCenter
+                )
+            }
+        }
+
+        // Ảnh thể loại bo tròn đặt bên phải
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 3.dp)
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (genre.coverUrl.isNotBlank()) {
+                Artwork(
+                    url = genre.coverUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = CircleShape
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+        }
+
+        // Tên thể loại màu trắng nổi bật ở góc trên bên trái
+        Text(
+            text = genre.name,
+            color = Color.White,
+            fontSize = 15.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 12.dp, top = 12.dp, end = 86.dp)
+        )
     }
 }
 
@@ -693,4 +772,34 @@ private fun DiscoverHeading(title: String, modifier: Modifier = Modifier) {
 @Composable
 private fun SongDivider() {
     HorizontalDivider(color = Border.copy(alpha = 0.4f))
+}
+
+@Preview(name = "Khám phá thể loại", showBackground = true, backgroundColor = 0xFF101311, widthDp = 390)
+@Composable
+private fun DiscoverGenreGridPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        Box(
+            modifier = Modifier
+                .background(Background)
+                .padding(16.dp)
+        ) {
+            DiscoverGenreGrid(
+                state = DiscoverList(
+                    items = listOf(
+                        DiscoverGenre("gen_z", "Gen Z Hits"),
+                        DiscoverGenre("tiktok", "TikTok Thịnh Hành"),
+                        DiscoverGenre("kpop", "K-Pop"),
+                        DiscoverGenre("cpop", "Nhạc Trung"),
+                        DiscoverGenre("hiphop_vn", "Hip-Hop Việt"),
+                        DiscoverGenre("vpop", "V-Pop Thịnh Hành"),
+                        DiscoverGenre("remix", "Remix Việt"),
+                        DiscoverGenre("us_uk", "Nhạc Âu Mỹ")
+                    ),
+                    isLoading = false
+                ),
+                onRetry = {},
+                onSelect = {}
+            )
+        }
+    }
 }

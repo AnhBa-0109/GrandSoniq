@@ -24,6 +24,12 @@ const {
   buildAlbumDoc,
   buildPlaylistDoc
 } = require("../lib/helpers");
+const {
+  extractSongNotificationInput,
+  extractAlbumNotificationInput,
+  notifyReleaseToFollowers,
+  handleNotifyReleaseHttpRequest
+} = require("../lib/releaseNotifier");
 
 test("slugify removes Vietnamese diacritics and symbols cleanly", () => {
   assert.equal(slugify("Đêm Mưa Phố"), "dem_mua_pho");
@@ -415,4 +421,218 @@ test("buildSongDoc preserves 3 distinct audioUrls and optional replayGainDb", ()
   assert.equal(twoQualityDoc.data.audioUrls.normal, "https://cdn/128.mp3");
   assert.equal(twoQualityDoc.data.audioUrls.high, "https://cdn/320.mp3");
   assert.equal(twoQualityDoc.data.audioUrls.lossless, "");
+});
+
+function createMockDb(users = [], existingLogs = new Set()) {
+  const removedTokenUpdates = [];
+  const logs = new Set(existingLogs);
+
+  function matchWhere(user, field, values) {
+    const arr = Array.isArray(user[field]) ? user[field] : [];
+    return values.some((val) => arr.includes(val));
+  }
+
+  return {
+    removedTokenUpdates,
+    logs,
+    collection(name) {
+      if (name === "users") {
+        return {
+          where(field, _op, values) {
+            return {
+              async get() {
+                const docs = users
+                  .filter((u) => matchWhere(u, field, values))
+                  .map((u) => ({
+                    id: u.uid,
+                    data: () => u,
+                    ref: {
+                      async update(payload) {
+                        removedTokenUpdates.push({ uid: u.uid, payload });
+                      }
+                    }
+                  }));
+                return { docs };
+              }
+            };
+          }
+        };
+      }
+      if (name === "notification_logs") {
+        return {
+          doc(key) {
+            return { id: key };
+          }
+        };
+      }
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+    async runTransaction(fn) {
+      const pendingWrites = [];
+      const tx = {
+        async get(ref) {
+          return { exists: logs.has(ref.id) };
+        },
+        set(ref) {
+          pendingWrites.push(ref.id);
+        }
+      };
+      await fn(tx);
+      pendingWrites.forEach((id) => logs.add(id));
+    }
+  };
+}
+
+test("extractSongNotificationInput & extractAlbumNotificationInput build expected PushNotificationParser payload", () => {
+  const songInput = extractSongNotificationInput("song_test_1", {
+    title: "Âm Thầm Bên Em",
+    artistIds: ["art_mtp", "art_guest"],
+    artistNames: ["Sơn Tùng M-TP", "Guest"],
+    albumId: "alb_sky"
+  });
+  assert.equal(songInput.dedupKey, "new_song_song_test_1");
+  assert.deepEqual(songInput.artistIds, ["art_mtp", "art_guest"]);
+  assert.equal(songInput.payload.type, "new_song");
+  assert.equal(songInput.payload.songId, "song_test_1");
+  assert.equal(songInput.payload.albumId, "alb_sky");
+  assert.equal(songInput.payload.artistId, "art_mtp");
+
+  const albumInput = extractAlbumNotificationInput("alb_test_1", {
+    title: "m-tp M-TP",
+    artistId: "art_mtp",
+    artistName: "Sơn Tùng M-TP"
+  });
+  assert.equal(albumInput.dedupKey, "new_album_alb_test_1");
+  assert.deepEqual(albumInput.artistIds, ["art_mtp"]);
+  assert.equal(albumInput.payload.type, "new_album");
+  assert.equal(albumInput.payload.albumId, "alb_test_1");
+});
+
+test("notifyReleaseToFollowers deduplicates users across followingArtistIds/favoriteArtistIds, respects muted setting, and cleans invalid tokens", async () => {
+  const users = [
+    {
+      uid: "u_follower",
+      followingArtistIds: ["art_1"],
+      favoriteArtistIds: ["art_1"],
+      fcmTokens: ["tok_valid", "tok_stale"],
+      notificationSettings: { newReleases: true }
+    },
+    {
+      uid: "u_favorite_only",
+      followingArtistIds: [],
+      favoriteArtistIds: ["art_1"],
+      fcmTokens: ["tok_fav"],
+      notificationSettings: { newReleases: true }
+    },
+    {
+      uid: "u_muted",
+      followingArtistIds: ["art_1"],
+      fcmTokens: ["tok_muted"],
+      notificationSettings: { newReleases: false }
+    },
+    {
+      uid: "u_duplicate_log",
+      followingArtistIds: ["art_1"],
+      fcmTokens: ["tok_dup"],
+      notificationSettings: { newReleases: true }
+    }
+  ];
+  const mockDb = createMockDb(users, new Set(["u_duplicate_log_new_song_song_1"]));
+  const sentMessages = [];
+  const mockMessaging = {
+    async sendEachForMulticast(msg) {
+      sentMessages.push(msg);
+      if (msg.tokens.includes("tok_stale")) {
+        return {
+          successCount: 1,
+          failureCount: 1,
+          responses: [
+            { success: true },
+            { success: false, error: { code: "messaging/registration-token-not-registered" } }
+          ]
+        };
+      }
+      return {
+        successCount: msg.tokens.length,
+        failureCount: 0,
+        responses: msg.tokens.map(() => ({ success: true }))
+      };
+    }
+  };
+
+  const songInput = extractSongNotificationInput("song_1", {
+    title: "Bài Mới",
+    artistIds: ["art_1"],
+    artistNames: ["Ca Sĩ 1"]
+  });
+  const stats = await notifyReleaseToFollowers({
+    db: mockDb,
+    messaging: mockMessaging,
+    artistIds: songInput.artistIds,
+    payload: songInput.payload,
+    dedupKey: songInput.dedupKey
+  });
+
+  assert.equal(stats.followersMatched, 4);
+  assert.equal(stats.sent, 2);
+  assert.equal(stats.failed, 1);
+  assert.equal(stats.skippedMuted, 1);
+  assert.equal(stats.skippedDuplicate, 1);
+  assert.equal(sentMessages.length, 2);
+  assert.equal(sentMessages[0].data.notificationId, "new_song_song_1");
+  assert.equal(sentMessages[0].android.notification.channelId, "grandsoniq_music_releases");
+  assert.equal(mockDb.removedTokenUpdates.length, 1);
+  assert.equal(mockDb.removedTokenUpdates[0].uid, "u_follower");
+});
+
+test("handleNotifyReleaseHttpRequest enforces secret auth and validates method", async () => {
+  const createRes = () => {
+    const out = { statusCode: 200, body: null };
+    return {
+      out,
+      status(code) {
+        out.statusCode = code;
+        return this;
+      },
+      json(data) {
+        out.body = data;
+        return out;
+      }
+    };
+  };
+
+  const getRes = createRes();
+  await handleNotifyReleaseHttpRequest(
+    { method: "GET", headers: {} },
+    getRes,
+    { db: createMockDb(), secret: "topsecret" }
+  );
+  assert.equal(getRes.out.statusCode, 405);
+
+  const unauthRes = createRes();
+  await handleNotifyReleaseHttpRequest(
+    { method: "POST", headers: { authorization: "Bearer wrong" }, body: {} },
+    unauthRes,
+    { db: createMockDb(), secret: "topsecret" }
+  );
+  assert.equal(unauthRes.out.statusCode, 401);
+
+  const okRes = createRes();
+  await handleNotifyReleaseHttpRequest(
+    { method: "POST", headers: { authorization: "Bearer topsecret" }, body: { songId: "missing" } },
+    okRes,
+    {
+      db: {
+        collection() {
+          return {
+            doc() {
+              return { async get() { return { exists: false }; } };
+            }
+          };
+        }
+      },
+      secret: "topsecret"
+    }
+  );
+  assert.equal(okRes.out.statusCode, 400);
 });

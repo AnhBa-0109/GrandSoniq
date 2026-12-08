@@ -50,6 +50,19 @@ internal object CatalogCacheCodec {
         if (id.isBlank() || name.isBlank()) null else id to name
     }
 
+    fun encodeGenreShowcase(genres: List<Triple<String, String, String>>): String = SimpleJson.stringify(
+        genres.map { (id, name, coverUrl) ->
+            mapOf("id" to id, "name" to name, "coverUrl" to coverUrl)
+        }
+    )
+
+    fun decodeGenreShowcase(json: String): List<Triple<String, String, String>> = decodeObjects(json).mapNotNull { map ->
+        val id = (map["id"] as? String)?.trim().orEmpty()
+        val name = (map["name"] as? String)?.trim().orEmpty()
+        val coverUrl = (map["coverUrl"] as? String)?.trim().orEmpty()
+        if (id.isBlank() || name.isBlank()) null else Triple(id, name, coverUrl)
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun decodeObjects(json: String): List<Map<String, Any?>> {
         if (json.isBlank()) return emptyList()
@@ -68,6 +81,7 @@ internal object CatalogCacheCodec {
         "albumId" to albumId,
         "playlistIds" to playlistIds,
         "genre" to genre,
+        "genreId" to genreID,
         "mood" to mood,
         "audioUrl" to audioUrl,
         "audioUrls" to mapOf(

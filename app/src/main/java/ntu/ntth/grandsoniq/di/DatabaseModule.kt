@@ -10,6 +10,7 @@ import dagger.hilt.components.SingletonComponent
 import ntu.ntth.grandsoniq.core.database.AppDatabase
 import ntu.ntth.grandsoniq.core.database.dao.CachedFeedDao
 import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
+import ntu.ntth.grandsoniq.core.database.dao.ListeningEventDao
 import ntu.ntth.grandsoniq.core.database.dao.LocalDeviceSongDao
 import ntu.ntth.grandsoniq.core.database.dao.PlaybackCacheDao
 import ntu.ntth.grandsoniq.core.database.dao.PlayerPreferencesDao
@@ -29,7 +30,7 @@ object DatabaseModule {
         AppDatabase::class.java,
         AppDatabase.DATABASE_NAME
     )
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .build()
 
@@ -56,4 +57,8 @@ object DatabaseModule {
     @Provides
     fun provideRecognitionHistoryDao(database: AppDatabase): RecognitionHistoryDao =
         database.recognitionHistoryDao()
+
+    @Provides
+    fun provideListeningEventDao(database: AppDatabase): ListeningEventDao =
+        database.listeningEventDao()
 }

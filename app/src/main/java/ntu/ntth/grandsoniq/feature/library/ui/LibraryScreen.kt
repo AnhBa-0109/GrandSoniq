@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Album
@@ -395,10 +396,18 @@ internal fun LibraryContent(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+
                     IconButton(onClick = onToggleSearch) {
                         Icon(
                             imageVector = if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
                             contentDescription = "Tìm trong thư viện",
+                            tint = GrandSoniqTextPrimary
+                        )
+                    }
+                    IconButton(onClick = onOpenCreatePlaylist) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Tạo playlist mới",
                             tint = GrandSoniqTextPrimary
                         )
                     }
@@ -542,7 +551,7 @@ internal fun LibraryContent(
             }
         }
 
-        if ((showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) && filteredPlaylists.isNotEmpty()) {
+        if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
             item {
                 LibrarySectionHeader(
                     title = "Playlist",
@@ -550,11 +559,23 @@ internal fun LibraryContent(
                     onTrailingClick = onOpenCreatePlaylist
                 )
             }
-            items(filteredPlaylists, key = { "pl_${it.id}" }) { playlist ->
-                PlaylistRowItem(
-                    playlist = playlist,
-                    onClick = { onPlaylistClick(playlist.id) }
-                )
+            if (filteredPlaylists.isEmpty()) {
+                item {
+                    EmptyFilterMessage(
+                        if (query.isNotBlank()) {
+                            "Không tìm thấy playlist cá nhân phù hợp."
+                        } else {
+                            "Bạn chưa có playlist cá nhân nào. Nhấn Tạo playlist mới để bắt đầu."
+                        }
+                    )
+                }
+            } else {
+                items(filteredPlaylists, key = { "pl_${it.id}" }) { playlist ->
+                    PlaylistRowItem(
+                        playlist = playlist,
+                        onClick = { onPlaylistClick(playlist.id) }
+                    )
+                }
             }
         }
 
@@ -924,7 +945,7 @@ private fun LocalMusicPermissionCard(
                 ),
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Cấp quyền ngay", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Cấp quyền", fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = onOpenSettings,
@@ -1147,8 +1168,14 @@ private fun PlaylistRowItem(
                         modifier = Modifier.size(14.dp)
                     )
                 }
+                Icon(
+                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                    contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                    tint = GrandSoniqTextMuted,
+                    modifier = Modifier.size(13.dp)
+                )
                 Text(
-                    text = "Playlist · ${playlist.ownerName} · ${playlist.songIds.size} bài",
+                    text = "${if (playlist.isPublic) "Công khai" else "Riêng tư"} · ${playlist.songIds.size} bài",
                     color = GrandSoniqTextMuted,
                     fontSize = 12.sp,
                     maxLines = 1,

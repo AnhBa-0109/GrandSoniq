@@ -13,7 +13,7 @@
     <string name="discover_search_hint">Bài hát, nghệ sĩ, album…</string>
     <string name="discover_recognize">Nhận diện bài hát xung quanh</string>
     <string name="header_notifications">Thông báo</string>
-    <string name="discover_genres">Thể loại</string>
+    <string name="discover_genres">Khám phá thể loại</string>
     <string name="discover_genres_empty">Chưa có thể loại.</string>
     <string name="discover_genres_load_failed">Không tải được thể loại.</string>
     <string name="discover_chart">Bảng xếp hạng</string>
