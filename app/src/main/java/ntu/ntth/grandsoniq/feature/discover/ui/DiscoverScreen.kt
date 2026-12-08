@@ -364,14 +364,38 @@ internal fun DiscoverGenreGrid(
                     Box(
                         Modifier.weight(1f).height(108.dp).clip(RoundedCornerShape(12.dp))
                             .background(gradient).clickable(role = Role.Button) { onSelect(genre) }
-                            .padding(12.dp),
-                        contentAlignment = Alignment.BottomStart
+                            .padding(12.dp)
                     ) {
-                        Text(
-                            genre.name, color = Foreground, fontSize = 18.sp,
-                            lineHeight = 26.sp, fontWeight = FontWeight.Medium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
+                        if (genre.coverUrl.isNotBlank()) {
+                            Artwork(
+                                url = genre.coverUrl,
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .align(Alignment.TopEnd)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomStart),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                genre.name,
+                                color = Foreground,
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Top 50 tiêu biểu",
+                                color = Muted,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))

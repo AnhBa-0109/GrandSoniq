@@ -216,7 +216,11 @@ internal class OnboardingViewModel @Inject constructor(
         val fields = mutableMapOf<String, Any>("profileSetupCompleted" to true)
         val availableIds = _state.value.artists.map { it.id }.toSet()
         val selected = artistIds.intersect(availableIds)
-        if (selected.isNotEmpty()) fields["favoriteArtistIds"] = FieldValue.arrayUnion(*selected.toTypedArray())
+        if (selected.isNotEmpty()) {
+            val artistArray = selected.toTypedArray()
+            fields["favoriteArtistIds"] = FieldValue.arrayUnion(*artistArray)
+            fields["followingArtistIds"] = FieldValue.arrayUnion(*artistArray)
+        }
         runAction(uid, OnboardingRequest.Saving) {
             saveProgress(uid, AccountStep.FavoriteArtists, fields)
         }

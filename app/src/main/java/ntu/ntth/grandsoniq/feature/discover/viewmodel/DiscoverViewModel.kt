@@ -18,7 +18,11 @@ import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
 
-internal data class DiscoverGenre(val id: String, val name: String)
+internal data class DiscoverGenre(
+    val id: String,
+    val name: String,
+    val coverUrl: String = ""
+)
 
 internal data class DiscoverList<T>(
     val items: List<T> = emptyList(),
@@ -126,13 +130,25 @@ internal class DiscoverViewModel @Inject constructor(
 
     fun loadGenres() {
         viewModelScope.launch {
+            val catalogSongs = repository.loadCachedHome()?.songs.orEmpty()
             loadSectionWithCache(
                 readCache = {
-                    repository.readCachedGenres().map { (id, name) -> DiscoverGenre(id, name) }
+                    val base = repository.readCachedGenres()
+                    enrichGenresWithArtwork(base, catalogSongs)
                 },
                 refresh = {
                     repository.refreshGenres().map { pairs ->
-                        pairs.map { (id, name) -> DiscoverGenre(id, name) }
+                        val fallbackPairs = if (pairs.isNotEmpty()) {
+                            pairs
+                        } else {
+                            catalogSongs
+                                .filter { it.genre.isNotBlank() }
+                                .distinctBy { it.genre.trim().lowercase() }
+                                .map { song ->
+                                    song.genreID.ifBlank { song.genre.trim().lowercase() } to song.genre.trim()
+                                }
+                        }
+                        enrichGenresWithArtwork(fallbackPairs, catalogSongs)
                     }
                 },
                 currentState = { genres },
@@ -144,14 +160,32 @@ internal class DiscoverViewModel @Inject constructor(
     fun loadGenre(genreId: String) {
         genreLoad?.cancel()
         genreSongsId = genreId
+        val genreName = genres.items.firstOrNull { it.id == genreId }?.name.orEmpty()
         genreLoad = viewModelScope.launch {
             loadSectionWithCache(
                 readCache = { repository.readCachedGenreSongs(genreId) },
-                refresh = { repository.refreshGenreSongs(genreId) },
+                refresh = { repository.loadTopGenreSongs(genreId = genreId, genreName = genreName) },
                 currentState = { genreSongs },
                 updateState = { genreSongs = it }
             )
         }
+    }
+
+    private fun enrichGenresWithArtwork(
+        pairs: List<Pair<String, String>>,
+        catalogSongs: List<Song>
+    ): List<DiscoverGenre> = pairs.map { (id, name) ->
+        val cleanName = name.trim()
+        val cover = catalogSongs
+            .filter { song ->
+                (id.isNotBlank() && song.genreID.equals(id, ignoreCase = true)) ||
+                    song.genre.trim().equals(cleanName, ignoreCase = true)
+            }
+            .sortedWith(compareByDescending<Song> { it.coverUrl.isNotBlank() }.thenByDescending { it.playCount })
+            .firstOrNull { it.coverUrl.isNotBlank() }
+            ?.coverUrl
+            .orEmpty()
+        DiscoverGenre(id = id, name = cleanName, coverUrl = cover)
     }
 
     private suspend fun <T : Any> loadSectionWithCache(

@@ -72,14 +72,12 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
         val openAuth = openAuthAction(context, uriSuffix = "dna_auth")
         val openDnaAction = openAppAction(
             context = context,
-            destination = WidgetDeepLinks.DEST_PROFILE,
-            noticeMessage = context.getString(R.string.widget_dna_developing_notice),
+            destination = WidgetDeepLinks.DEST_MUSIC_DNA,
             uriSuffix = "music_dna_open"
         )
         val shareDnaAction = openAppAction(
             context = context,
-            destination = WidgetDeepLinks.DEST_PROFILE,
-            noticeMessage = context.getString(R.string.widget_dna_share_developing_notice),
+            destination = WidgetDeepLinks.DEST_MUSIC_DNA,
             uriSuffix = "music_dna_share"
         )
 
@@ -138,29 +136,33 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
 
                     GlanceSpacer(modifier = GlanceModifier.glanceHeight(6.dp))
 
+                    val topArtistValue = state.dnaTopArtist.ifBlank { "Chưa có" }
+                    val minutesValue = if (state.dnaMinutes > 0L) "${state.dnaMinutes} phút" else "0 phút"
+                    val topGenreValue = state.dnaTopGenre.ifBlank { "Chưa có" }
+
                     if (isWide) {
                         GlanceRow(modifier = GlanceModifier.glanceFillMaxWidth()) {
                             DnaMetricTile(
                                 label = context.getString(R.string.widget_dna_top_artist),
-                                value = context.getString(R.string.widget_developing_badge),
+                                value = topArtistValue,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
                             DnaMetricTile(
                                 label = context.getString(R.string.widget_dna_minutes),
-                                value = context.getString(R.string.widget_developing_badge),
+                                value = minutesValue,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
                             DnaMetricTile(
                                 label = context.getString(R.string.widget_dna_top_genre),
-                                value = context.getString(R.string.widget_developing_badge),
+                                value = topGenreValue,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                         }
                     } else {
                         GlanceText(
-                            text = "${context.getString(R.string.widget_dna_top_artist)}: ${context.getString(R.string.widget_developing_badge)}",
+                            text = "${context.getString(R.string.widget_dna_top_artist)}: $topArtistValue",
                             style = GlanceTextStyle(
                                 color = WidgetColors.textPrimary,
                                 fontSize = 10.sp
@@ -168,7 +170,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
                             maxLines = 1
                         )
                         GlanceText(
-                            text = "${context.getString(R.string.widget_dna_minutes)}: ${context.getString(R.string.widget_developing_badge)}",
+                            text = "${context.getString(R.string.widget_dna_minutes)}: $minutesValue",
                             style = GlanceTextStyle(
                                 color = WidgetColors.textMuted,
                                 fontSize = 10.sp
@@ -176,7 +178,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
                             maxLines = 1
                         )
                         GlanceText(
-                            text = "${context.getString(R.string.widget_dna_top_genre)}: ${context.getString(R.string.widget_developing_badge)}",
+                            text = "${context.getString(R.string.widget_dna_top_genre)}: $topGenreValue",
                             style = GlanceTextStyle(
                                 color = WidgetColors.textMuted,
                                 fontSize = 10.sp

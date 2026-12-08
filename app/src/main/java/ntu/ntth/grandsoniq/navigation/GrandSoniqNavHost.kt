@@ -74,6 +74,7 @@ import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.HomeScreen
+import ntu.ntth.grandsoniq.feature.discover.ui.MusicDnaStoryRoute
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
@@ -175,7 +176,8 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
-            currentRoute == AppDestination.PersonalData.route
+            currentRoute == AppDestination.PersonalData.route ||
+            currentRoute == AppDestination.MusicDna.route
 
     LaunchedEffect(pendingAuthMessage) {
         val message = pendingAuthMessage ?: return@LaunchedEffect
@@ -223,6 +225,7 @@ internal fun GrandSoniqNavHost(
             }
             WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
             WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
+            WidgetDeepLinks.DEST_MUSIC_DNA -> AppDestination.MusicDna.route
             WidgetDeepLinks.DEST_AUTH -> AppDestination.Auth.route
             WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) {
                 AppDestination.Profile.route
@@ -483,14 +486,10 @@ internal fun GrandSoniqNavHost(
                         resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
                         onOfflineSongBlocked = notifyOfflineSongBlocked,
-                        onOpenGenreTop50 = home::openGenreTop50,
-                        onDismissGenreTop50 = home::closeGenreTop50,
-                        onPlayGenreQueue = { song, queue ->
-                            playerViewModel.playQueue(
-                                songs = queue,
-                                startSong = song,
-                                sourceTitle = home.state.selectedGenreTitle?.let { "Top 50 $it" } ?: "Thể loại"
-                            )
+                        onOpenMusicDna = {
+                            navController.navigate(AppDestination.MusicDna.route) {
+                                launchSingleTop = true
+                            }
                         },
                         onAddToQueue = { song ->
                             val result = playbackController.enqueueSong(song)
@@ -499,9 +498,7 @@ internal fun GrandSoniqNavHost(
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
-                        },
-                        onEnqueueSong = playbackController::enqueueSong,
-                        onUndoEnqueue = playbackController::removeLastFromQueueIfMatches
+                        }
                     )
                 }
 
@@ -602,6 +599,11 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenPersonalData = {
                             navController.navigate(AppDestination.PersonalData.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenMusicDna = {
+                            navController.navigate(AppDestination.MusicDna.route) {
                                 launchSingleTop = true
                             }
                         }
@@ -726,6 +728,25 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Offline.route) {
                     OfflineRoute(
                         onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(AppDestination.MusicDna.route) {
+                    MusicDnaStoryRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPlaySong = { song, queue ->
+                            playerViewModel.playQueue(
+                                songs = queue,
+                                startSong = song,
+                                sourceTitle = "Music DNA Tuần"
+                            )
+                        },
+                        onExploreMusic = {
+                            navController.popBackStack(AppDestination.Home.route, inclusive = false)
+                        }
                     )
                 }
 

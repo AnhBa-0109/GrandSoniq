@@ -94,7 +94,7 @@ class GrandSoniqApp : Application() {
                 settingsRepository.updatePlayerPreferences { it.copy(autoplayEnabled = enabled) }
             }
         }
-        appScope.launch {
+        appScope.launch(Dispatchers.IO) {
             val prefs = runCatching { settingsRepository.observePlayerPreferences().first() }.getOrNull()
             val quality = runCatching { settingsRepository.audioQuality.first() }.getOrNull()
             val dataSaver = runCatching { settingsRepository.dataSaver.first() }.getOrDefault(false)
