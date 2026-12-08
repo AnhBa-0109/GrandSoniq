@@ -165,6 +165,24 @@
     <string name="premium_payment_reauthenticate">Đăng nhập lại</string>
     <string name="premium_payment_check_again">Kiểm tra lại</string>
     <string name="premium_payment_retry">Thử lại</string>
+    <string name="premium_management_title">Quản lý Premium</string>
+    <string name="premium_management_active">Đang hoạt động</string>
+    <string name="premium_management_expired">Đã hết hạn</string>
+    <string name="premium_management_expiry">Ngày hết hạn: %1$s</string>
+    <string name="premium_management_days_left">Còn %1$d ngày</string>
+    <string name="premium_management_expires_today">Hết hạn hôm nay</string>
+    <string name="premium_management_days_unknown">Chưa có thông tin số ngày còn lại</string>
+    <string name="premium_management_note">Gói không tự động gia hạn và sẽ kết thúc vào %1$s.</string>
+    <string name="premium_management_new_expiry">Hạn mới sau khi gia hạn: %1$s</string>
+    <string name="premium_management_restart_expiry">Hạn mới sau khi nâng cấp lại: %1$s</string>
+    <string name="premium_management_renew">Gia hạn</string>
+    <string name="premium_management_upgrade_again">Nâng cấp lại</string>
+    <string name="premium_management_history">Lịch sử thanh toán</string>
+    <string name="premium_management_history_empty">Chưa có giao dịch nào</string>
+    <string name="premium_management_history_error">Không tải được lịch sử thanh toán. Kiểm tra kết nối rồi thử lại.</string>
+    <string name="premium_management_history_retry">Thử tải lại</string>
+    <string name="premium_management_amount">%1$sđ</string>
+    <string name="premium_management_transaction">Mã giao dịch: %1$s</string>
 
     <!-- Chuẩn hóa Cài đặt & Thông báo -->
     <string name="settings_title">Cài đặt</string>

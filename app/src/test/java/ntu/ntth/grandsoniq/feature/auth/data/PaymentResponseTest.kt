@@ -35,6 +35,18 @@ class PaymentResponseTest {
         assertNull(parsePaymentOrderStatus("not JSON"))
     }
 
+    @Test
+    fun parsesPaymentHistoryAndRejectsMalformedRecords() {
+        val orders = parsePaymentHistory(
+            """{"orders":[{"orderId":"order-123","amount":29000,"paidAt":1796284778294,"vnpTransactionNo":"14253678"}]}"""
+        )
+        assertEquals(listOf(PaidPayment("order-123", 29_000, 1_796_284_778_294L, "14253678")), orders)
+        assertEquals(emptyList<PaidPayment>(), parsePaymentHistory("""{"orders":[]}"""))
+        assertNull(parsePaymentHistory("""{"orders":[{"orderId":"../x","amount":29000,"paidAt":10,"vnpTransactionNo":"1"}]}"""))
+        assertNull(parsePaymentHistory("""{"orders":[{"orderId":"order-123","amount":0,"paidAt":10,"vnpTransactionNo":"1"}]}"""))
+        assertNull(parsePaymentHistory("not JSON"))
+    }
+
     private fun response(url: String, orderId: String = "order-123", amount: String = "29000"): String =
         """{"orderId":"$orderId","amount":$amount,"paymentUrl":"$url"}"""
 }

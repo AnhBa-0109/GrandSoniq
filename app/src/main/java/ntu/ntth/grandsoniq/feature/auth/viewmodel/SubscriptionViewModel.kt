@@ -16,6 +16,7 @@ import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrderStatus
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentRepository
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentResult
 import ntu.ntth.grandsoniq.feature.auth.data.PendingPayment
+import ntu.ntth.grandsoniq.feature.auth.data.PaidPayment
 import javax.inject.Inject
 
 internal enum class PaymentStep {
@@ -32,7 +33,16 @@ internal data class SubscriptionPaymentState(
     val uid: String? = null,
     val order: PendingPayment? = null,
     val step: PaymentStep = PaymentStep.READY,
-    val canRetryOrder: Boolean = false
+    val canRetryOrder: Boolean = false,
+    val activatedByPayment: Boolean = false
+)
+
+internal data class PaymentHistoryState(
+    val uid: String? = null,
+    val isLoading: Boolean = false,
+    val loaded: Boolean = false,
+    val orders: List<PaidPayment> = emptyList(),
+    val error: PaymentError? = null
 )
 
 internal class CheckoutLaunch(val uid: String, val url: String)
@@ -43,8 +53,11 @@ class SubscriptionViewModel @Inject constructor(
     private val payments: PaymentRepository
 ) : ViewModel() {
     internal val premiumAccount = billing.premiumAccount
+    internal val accessSummary = billing.accessSummary
     private val _payment = MutableStateFlow(SubscriptionPaymentState())
     internal val payment = _payment.asStateFlow()
+    private val _paymentHistory = MutableStateFlow(PaymentHistoryState())
+    internal val paymentHistory = _paymentHistory.asStateFlow()
     private val pollingMutex = Mutex()
     private val _checkout = MutableStateFlow<CheckoutLaunch?>(null)
     internal val checkout = _checkout.asStateFlow()
@@ -60,7 +73,6 @@ class SubscriptionViewModel @Inject constructor(
         val canReplaceOrder = current.uid == uid && current.order == pendingOrder && current.canRetryOrder
         if (current.step == PaymentStep.CREATING || current.step == PaymentStep.CHECKING ||
             _checkout.value != null ||
-            premiumAccount.value?.let { it.uid == uid && it.premiumFlag } == true ||
             (pendingOrder != null && !canReplaceOrder)
         ) return
 
@@ -106,7 +118,7 @@ class SubscriptionViewModel @Inject constructor(
                     PaymentOrderStatus.PAID -> {
                         if (billing.refreshPremiumFlag(uid)) {
                             payments.clearPendingOrder(uid)
-                            SubscriptionPaymentState(uid)
+                            SubscriptionPaymentState(uid, activatedByPayment = true)
                         } else {
                             checking.copy(step = PaymentStep.SYNCING, canRetryOrder = false)
                         }
@@ -136,6 +148,31 @@ class SubscriptionViewModel @Inject constructor(
         } finally {
             val idleStep = if (canRetry) PaymentStep.UNFINISHED else PaymentStep.PENDING
             _payment.compareAndSet(checking, checking.copy(step = idleStep))
+        }
+    }
+
+    internal suspend fun loadPaymentHistory(uid: String) {
+        _paymentHistory.value = _paymentHistory.value
+            .takeIf { it.uid == uid }
+            ?.copy(isLoading = true, error = null)
+            ?: PaymentHistoryState(uid = uid, isLoading = true)
+        try {
+            when (val result = payments.getPaymentHistory(uid)) {
+                is PaymentResult.Success -> _paymentHistory.value = PaymentHistoryState(
+                    uid = uid,
+                    loaded = true,
+                    orders = result.value
+                )
+                is PaymentResult.Failure -> _paymentHistory.value = _paymentHistory.value.copy(
+                    isLoading = false,
+                    loaded = true,
+                    error = result.error
+                )
+            }
+        } finally {
+            if (_paymentHistory.value.uid == uid && _paymentHistory.value.isLoading) {
+                _paymentHistory.value = _paymentHistory.value.copy(isLoading = false)
+            }
         }
     }
 }

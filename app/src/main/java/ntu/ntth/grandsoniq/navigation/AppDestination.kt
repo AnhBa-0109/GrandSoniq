@@ -22,6 +22,7 @@ sealed class AppDestination(val route: String) {
     }
 
     data object Premium : AppDestination("premium")
+    data object PremiumManagement : AppDestination("premium_management")
     data object Player : AppDestination("player")
     data object Lyrics : AppDestination("lyrics")
     data object Auth : AppDestination("auth")

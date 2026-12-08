@@ -95,6 +95,8 @@ class SubscriptionScreenTest {
         }
         compose.onNodeWithText("Premium đã được kích hoạt").assertDoesNotExist()
         compose.runOnIdle { isPremium = true }
+        compose.onNodeWithText("Premium đã được kích hoạt").assertDoesNotExist()
+        compose.runOnIdle { payment = payment.copy(activatedByPayment = true) }
         compose.onNodeWithText("Premium đã được kích hoạt").assertExists()
         compose.onNodeWithText("Nghe tiếp").performClick()
         assertEquals(1, creations)
