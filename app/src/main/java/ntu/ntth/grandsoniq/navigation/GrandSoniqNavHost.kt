@@ -69,6 +69,7 @@ import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
+import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -174,7 +175,8 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
-            currentRoute == AppDestination.PersonalData.route
+            currentRoute == AppDestination.PersonalData.route ||
+            currentRoute == AppDestination.PremiumManagement.route
 
     LaunchedEffect(pendingAuthMessage) {
         val message = pendingAuthMessage ?: return@LaunchedEffect
@@ -188,7 +190,11 @@ internal fun GrandSoniqNavHost(
         val shouldOpenPayment = shouldRestorePayment || paymentReturnRequest != null
         shouldRestorePayment = false
         if (shouldOpenPayment && hasPendingPayment(uid)) {
-            if (navController.currentDestination?.route != AppDestination.Premium.route) openPremium()
+            if (navController.currentDestination?.route !in setOf(
+                    AppDestination.Premium.route,
+                    AppDestination.PremiumManagement.route
+                )
+            ) openPremium()
         } else {
             paymentReturnRequest?.let(onPaymentReturnHandled)
         }
@@ -429,7 +435,10 @@ internal fun GrandSoniqNavHost(
                 },
                 onUpgradeClick = {
                     coroutineScope.launch { drawerState.close() }
-                    openPremium()
+                    navController.navigate(
+                        if (sessionUser?.isPremium == true) AppDestination.PremiumManagement.route
+                        else AppDestination.Premium.route
+                    ) { launchSingleTop = true }
                 },
                 onSettingsClick = {
                     coroutineScope.launch { drawerState.close() }
@@ -673,6 +682,18 @@ internal fun GrandSoniqNavHost(
 
                 composable(AppDestination.Premium.route) {
                     SubscriptionScreen(
+                        accountId = accountUid,
+                        paymentReturnRequest = paymentReturnRequest,
+                        onPaymentReturnHandled = onPaymentReturnHandled,
+                        onBack = { navController.popBackStack() },
+                        onSignIn = {
+                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                        }
+                    )
+                }
+
+                composable(AppDestination.PremiumManagement.route) {
+                    PremiumManagementScreen(
                         accountId = accountUid,
                         paymentReturnRequest = paymentReturnRequest,
                         onPaymentReturnHandled = onPaymentReturnHandled,

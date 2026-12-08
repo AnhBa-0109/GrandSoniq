@@ -41,6 +41,8 @@ internal enum class PaymentOrderStatus { PENDING, PAID, FAILED }
 
 internal data class PendingPayment(val orderId: String, val amount: Long)
 
+internal data class PaidPayment(val orderId: String, val amount: Long, val paidAt: Long, val vnpTransactionNo: String)
+
 internal class PaymentCheckout(val order: PendingPayment, val paymentUrl: String)
 
 private val OrderIdPattern = Regex("[A-Za-z0-9_-]{1,128}")
@@ -93,6 +95,13 @@ class PaymentRepository @Inject constructor(
         if (!OrderIdPattern.matches(orderId)) return PaymentResult.Failure(PaymentError.NOT_FOUND)
         val url = PaymentBaseUrl.newBuilder().addPathSegments("api/orders").addPathSegment(orderId).build()
         return authorizedRequest(uid, notFoundIsOrder = true, ::parsePaymentOrderStatus) { builder ->
+            builder.url(url).get()
+        }
+    }
+
+    internal suspend fun getPaymentHistory(uid: String): PaymentResult<List<PaidPayment>> {
+        val url = PaymentBaseUrl.newBuilder().addPathSegments("api/orders").build()
+        return authorizedRequest(uid, notFoundIsOrder = false, ::parsePaymentHistory) { builder ->
             builder.url(url).get()
         }
     }
@@ -198,6 +207,22 @@ internal fun parsePaymentOrderStatus(body: String): PaymentOrderStatus? =
         "FAILED" -> PaymentOrderStatus.FAILED
         else -> null
     }
+
+internal fun parsePaymentHistory(body: String): List<PaidPayment>? {
+    val orders = parsePaymentJson(body)?.get("orders")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+    return orders.map { element ->
+        val order = element.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val orderId = order.string("orderId")?.takeIf(OrderIdPattern::matches) ?: return null
+        val amount = order.get("amount")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+            ?.asString?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val paidAt = order.get("paidAt")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+            ?.asString?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
+        val transaction = order.get("vnpTransactionNo")
+            ?.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isString || it.asJsonPrimitive.isNumber) }
+            ?.asString?.takeIf { it.isNotBlank() } ?: return null
+        PaidPayment(orderId, amount, paidAt, transaction)
+    }
+}
 
 private fun parsePaymentJson(body: String): JsonObject? = try {
     JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
