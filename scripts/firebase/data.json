@@ -435,6 +435,46 @@
       "bio": "Hồ sơ nghệ sĩ Đen.",
       "followerCount": 1000,
       "isVerified": true
+    },
+    {
+      "id": "art_rhymastic",
+      "name": "Rhymastic",
+      "nameLowercase": "rhymastic",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722182/grandsoniq/artists/art_rhymastic_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722183/grandsoniq/artists/art_rhymastic_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Rhymastic.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_duy_khanh",
+      "name": "Duy Khánh 周周",
+      "nameLowercase": "duy khánh 周周",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722184/grandsoniq/artists/art_duy_khanh_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722186/grandsoniq/artists/art_duy_khanh_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ Duy Khánh 周周.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_ngoc_thanh_tam",
+      "name": "Ngọc Thanh Tâm",
+      "nameLowercase": "ngọc thanh tâm",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722181/grandsoniq/covers/cover_song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722181/grandsoniq/covers/cover_song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam.webp",
+      "bio": "Hồ sơ nghệ sĩ Ngọc Thanh Tâm.",
+      "followerCount": 1000,
+      "isVerified": true
+    },
+    {
+      "id": "art_s_trong",
+      "name": "S)TRONG",
+      "nameLowercase": "s)trong",
+      "avatarUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722681/grandsoniq/artists/art_s_trong_avatar.webp",
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722682/grandsoniq/artists/art_s_trong_cover.webp",
+      "bio": "Hồ sơ nghệ sĩ S)TRONG.",
+      "followerCount": 1000,
+      "isVerified": true
     }
   ],
   "albums": [
@@ -2005,6 +2045,70 @@
       },
       "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796651556/grandsoniq/covers/cover_song_vi_nha_den.webp",
       "lyricsFile": "lyrics/song_vi_nha_den.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam",
+      "title": "Những Ngày Trời Bao La",
+      "artistIds": [
+        "art_jun_pham",
+        "art_bui_cong_nam",
+        "art_rhymastic",
+        "art_duy_khanh",
+        "art_ngoc_thanh_tam"
+      ],
+      "artistNames": [
+        "Jun Phạm",
+        "Bùi Công Nam",
+        "Rhymastic",
+        "Duy Khánh 周周",
+        "Ngọc Thanh Tâm"
+      ],
+      "artistName": "Jun Phạm, Bùi Công Nam, Rhymastic, Duy Khánh 周周, Ngọc Thanh Tâm",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "Chill",
+      "genreId": "chill",
+      "mood": "Chill",
+      "duration": 238184,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796722174/grandsoniq/songs/song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam_high.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796722172/grandsoniq/songs/song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam_normal.mp3",
+        "high": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796722174/grandsoniq/songs/song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam_high.mp3",
+        "lossless": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796722180/grandsoniq/songs/song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam_lossless.flac"
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722181/grandsoniq/covers/cover_song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam.webp",
+      "lyricsFile": "lyrics/song_nhung_ngay_troi_bao_la_jun_pham_bui_cong_nam_rhymastic_duy_khanh_ngoc_thanh_tam.lrc",
+      "isPremium": false
+    },
+    {
+      "id": "song_kho_bau_s_trong_rhymastic",
+      "title": "Kho Báu",
+      "artistIds": [
+        "art_s_trong",
+        "art_rhymastic"
+      ],
+      "artistNames": [
+        "S)TRONG",
+        "Rhymastic"
+      ],
+      "artistName": "S)TRONG, Rhymastic",
+      "albumId": "",
+      "playlistIds": [],
+      "genre": "Ballad",
+      "genreId": "ballad",
+      "mood": "Chill",
+      "duration": 217704,
+      "playCount": 0,
+      "audioUrl": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796722678/grandsoniq/songs/song_kho_bau_s_trong_rhymastic_normal.mp3",
+      "audioUrls": {
+        "normal": "https://res.cloudinary.com/is5xhlkn/video/upload/v1796722678/grandsoniq/songs/song_kho_bau_s_trong_rhymastic_normal.mp3",
+        "high": "",
+        "lossless": ""
+      },
+      "coverUrl": "https://res.cloudinary.com/is5xhlkn/image/upload/v1796722679/grandsoniq/covers/cover_song_kho_bau_s_trong_rhymastic.webp",
+      "lyricsFile": "lyrics/song_kho_bau_s_trong_rhymastic.lrc",
       "isPremium": false
     }
   ],
