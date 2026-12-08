@@ -96,6 +96,7 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         avatarUrl = data.str("avatarUrl"),
         favoriteSongIds = data.strList("favoriteSongIds"),
         recentSongIds = data.strList("recentSongIds"),
+        favoriteArtistIds = data.strList("favoriteArtistIds"),
         followingArtistIds = data.strList("followingArtistIds"),
         followingUserIds = data.strList("followingUserIds"),
         savedAlbumIds = data.strList("savedAlbumIds"),

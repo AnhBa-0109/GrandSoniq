@@ -73,6 +73,7 @@ internal object WidgetDeepLinks {
     const val DEST_LIBRARY = "library"
     const val DEST_HOME = "home"
     const val DEST_PROFILE = "profile"
+    const val DEST_MUSIC_DNA = "music_dna"
     const val DEST_AUTH = "auth"
 }
 
