@@ -13,6 +13,7 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.notifications.FollowedArtistReleaseMonitor
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
@@ -49,6 +50,9 @@ class GrandSoniqApp : Application() {
 
     @Inject
     lateinit var notificationManager: GrandSoniqNotificationManager
+
+    @Inject
+    lateinit var followedArtistReleaseMonitor: FollowedArtistReleaseMonitor
 
     @Suppress("DEPRECATION")
     override fun onCreate() {
@@ -137,5 +141,6 @@ class GrandSoniqApp : Application() {
             }
         }
         widgetSyncManager.startObserving()
+        followedArtistReleaseMonitor.startObserving()
     }
 }

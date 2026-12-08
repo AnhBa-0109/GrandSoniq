@@ -26,6 +26,7 @@ const {
   buildPlaylistDoc,
   initFirestore
 } = require("./lib/helpers");
+const { notifyNewSongData, notifyNewAlbumData } = require("./lib/releaseNotifier");
 
 const BASE_DIR = __dirname;
 const INBOX_DIR = path.join(BASE_DIR, "inbox");
@@ -359,6 +360,8 @@ async function run() {
   const autoQualitiesMode = args.includes("--auto-qualities") || args.includes("--transcode");
   const noLosslessMode = args.includes("--no-lossless");
   const noFfmpegMode = args.includes("--no-ffmpeg") || args.includes("--cloudinary-eager");
+  const forceNotify = args.includes("--notify");
+  const noNotify = args.includes("--no-notify");
   if (args.includes("--single-url")) {
     throw new Error(
       "Cờ --single-url đã được bỏ để tránh tạo chất lượng trùng/ảo.\n" +
@@ -513,6 +516,9 @@ async function run() {
           : "đúng theo từng hậu tố chất lượng thật ([128], [320], .flac)"
       }).`
   );
+
+  const newlyPublishedSongs = [];
+  const newlyPublishedAlbums = new Map();
 
   for (const track of trackGroups) {
     const audioPath = track.primaryPath;
@@ -937,6 +943,9 @@ async function run() {
         } else {
           await albumRef.set(albumDoc.data, { merge: true });
         }
+        if (!existingAlbum.exists || forceNotify) {
+          newlyPublishedAlbums.set(albumDoc.id, { ...albumDoc.data });
+        }
       }
 
       const songRef = db.collection("songs").doc(songDoc.id);
@@ -967,6 +976,9 @@ async function run() {
       }
       await songRef.set(songWritePayload, { merge: true });
       console.log(`  ✓ Đã lưu Firestore: songs/${songDoc.id} (${artistIds.length} nghệ sĩ)`);
+      if (!existingSongSnap.exists || forceNotify) {
+        newlyPublishedSongs.push({ id: songDoc.id, data: { ...songDoc.data } });
+      }
 
       if (!skipDataJsonSync) {
         let lyricsFileRel = "";
@@ -1180,13 +1192,29 @@ async function run() {
     console.log(`\n✓ Đã đồng bộ lại scripts/firebase/data.json cho cả nhóm.`);
   }
 
+  if (!isDryRun && !noNotify && (newlyPublishedSongs.length > 0 || newlyPublishedAlbums.size > 0)) {
+    console.log("\n Đang gửi thông báo FCM phát hành mới tới follower...");
+    for (const [pubAlbumId, pubAlbumData] of newlyPublishedAlbums.entries()) {
+      const stats = await notifyNewAlbumData(db, pubAlbumId, pubAlbumData);
+      console.log(
+        `  ✓ FCM album/${pubAlbumId}: followers=${stats.followersMatched}, sent=${stats.sent}, dup=${stats.skippedDuplicate}`
+      );
+    }
+    for (const item of newlyPublishedSongs) {
+      const stats = await notifyNewSongData(db, item.id, item.data);
+      console.log(
+        `  ✓ FCM songs/${item.id}: followers=${stats.followersMatched}, sent=${stats.sent}, dup=${stats.skippedDuplicate}`
+      );
+    }
+  }
+
   if (!isDryRun && !keepFiles) {
     for (const filePath of new Set(processedFilesToMove)) {
       if (fs.existsSync(filePath)) {
         moveToUploaded(filePath);
       }
     }
-    console.log(`✓ Đã chuyển các file vừa xử lý sang scripts/firebase/uploaded/.`);
+    console.log(`Đã chuyển các file vừa xử lý sang scripts/firebase/uploaded/.`);
   }
 }
 
