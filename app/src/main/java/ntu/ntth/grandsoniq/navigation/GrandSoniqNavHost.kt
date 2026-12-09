@@ -76,12 +76,14 @@ import ntu.ntth.grandsoniq.core.ui.SongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
+import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -125,7 +127,7 @@ internal fun GrandSoniqNavHost(
     paymentReturnRequest: Long? = null,
     restorePendingPayment: Boolean = false,
     onPaymentReturnHandled: (Long) -> Unit = {},
-    hasPendingPayment: (String) -> Boolean = { false },
+    pendingPaymentOrigin: (String) -> PaymentOrigin? = { null },
     playerViewModel: PlayerViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
 ) {
@@ -200,20 +202,23 @@ internal fun GrandSoniqNavHost(
         pendingAuthMessage = null
     }
 
+    val openPaymentOrigin: (PaymentOrigin) -> Unit = { origin ->
+        val route = origin.destinationForPayment().route
+        if (navController.currentDestination?.route != route && !navController.popBackStack(route, inclusive = false)) {
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
     var shouldRestorePayment by remember { mutableStateOf(restorePendingPayment) }
+    val paymentDestination = remember(accountUid, paymentReturnRequest) {
+        if (paymentReturnRequest == null) null else accountUid?.let(pendingPaymentOrigin)?.destinationForPayment()
+    }
     LaunchedEffect(accountUid, paymentReturnRequest) {
         val uid = accountUid ?: return@LaunchedEffect
         val shouldOpenPayment = shouldRestorePayment || paymentReturnRequest != null
         shouldRestorePayment = false
-        if (shouldOpenPayment && hasPendingPayment(uid)) {
-            if (navController.currentDestination?.route !in setOf(
-                    AppDestination.Premium.route,
-                    AppDestination.PremiumManagement.route
-                )
-            ) openPremium()
-        } else {
-            paymentReturnRequest?.let(onPaymentReturnHandled)
-        }
+        val origin = if (shouldOpenPayment) pendingPaymentOrigin(uid) else null
+        if (origin == null) paymentReturnRequest?.let(onPaymentReturnHandled)
+        else openPaymentOrigin(origin)
     }
 
     LaunchedEffect(openPlayerTrigger) {
@@ -454,10 +459,15 @@ internal fun GrandSoniqNavHost(
             )
         }
     ) {
+        val backdrop = if (currentRoute == AppDestination.PremiumManagement.route) {
+            Modifier.premiumManagementBackdrop()
+        } else {
+            Modifier.background(Color(0xFF101311))
+        }
         SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF101311))
+                .then(backdrop)
                 .safeDrawingPadding()
         ) {
             Column(
@@ -703,8 +713,9 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Premium.route) {
                     SubscriptionScreen(
                         accountId = accountUid,
-                        paymentReturnRequest = paymentReturnRequest,
+                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.Premium },
                         onPaymentReturnHandled = onPaymentReturnHandled,
+                        onOpenOrderOrigin = openPaymentOrigin,
                         onBack = { navController.popBackStack() },
                         onSignIn = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
@@ -715,8 +726,10 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.PremiumManagement.route) {
                     PremiumManagementScreen(
                         accountId = accountUid,
-                        paymentReturnRequest = paymentReturnRequest,
+                        isOnline = playerUiState.isOnline,
+                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.PremiumManagement },
                         onPaymentReturnHandled = onPaymentReturnHandled,
+                        onOpenOrderOrigin = openPaymentOrigin,
                         onBack = { navController.popBackStack() },
                         onSignIn = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }

@@ -74,6 +74,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import java.text.NumberFormat
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentStep
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionPaymentState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionViewModel
@@ -97,9 +98,12 @@ internal fun SubscriptionScreen(
     onSignIn: () -> Unit,
     paymentReturnRequest: Long? = null,
     onPaymentReturnHandled: (Long) -> Unit = {},
+    onOpenOrderOrigin: (PaymentOrigin) -> Unit,
     viewModel: SubscriptionViewModel = hiltViewModel()
 ) {
-    val paymentFlow = rememberPremiumPaymentFlow(accountId, paymentReturnRequest, onPaymentReturnHandled, viewModel)
+    val paymentFlow = rememberPremiumPaymentFlow(
+        accountId, PaymentOrigin.UPGRADE, paymentReturnRequest, onPaymentReturnHandled, onOpenOrderOrigin, viewModel
+    )
     SubscriptionContent(
         isPremium = paymentFlow.isPremium,
         onCreatePayment = paymentFlow.onCreatePayment,
@@ -228,7 +232,7 @@ internal fun SubscriptionContent(
                     PaymentStep.NETWORK -> R.string.premium_payment_network_error
                     PaymentStep.SIGN_IN -> R.string.premium_payment_sign_in_again
                     PaymentStep.SYSTEM -> R.string.premium_payment_system_error
-                    PaymentStep.BROWSER_UNAVAILABLE -> R.string.premium_payment_browser_error
+                    PaymentStep.CANCELED -> R.string.premium_payment_canceled
                     else -> null
                 }
                 if (notice != null) {
