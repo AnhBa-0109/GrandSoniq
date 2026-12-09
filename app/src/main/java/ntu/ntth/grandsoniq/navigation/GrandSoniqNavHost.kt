@@ -144,6 +144,7 @@ internal fun GrandSoniqNavHost(
         navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
     }
     val context = LocalContext.current
+    val songNeedsNetworkMessage = stringResource(R.string.song_needs_network)
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -419,7 +420,7 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(playbackSnapshot.offlinePlaybackNotice) {
         if (playbackSnapshot.offlinePlaybackNotice == OfflinePlaybackNotice.NETWORK_REQUIRED) {
-            snackbarHostState.showFeedback(context.getString(R.string.song_needs_network))
+            snackbarHostState.showFeedback(songNeedsNetworkMessage)
         }
     }
 
@@ -494,7 +495,7 @@ internal fun GrandSoniqNavHost(
                     },
                     onNeedsNetwork = {
                         coroutineScope.launch {
-                            snackbarHostState.showFeedback(context.getString(R.string.song_needs_network))
+                            snackbarHostState.showFeedback(songNeedsNetworkMessage)
                         }
                     }
                 )
