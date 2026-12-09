@@ -24,6 +24,21 @@ import org.mockito.Mockito.`when`
 
 class VnPayNavigationTest {
     @Test
+    fun diagnosticsKeepOnlySafeUrlPartsAndConsoleCategories() {
+        assertEquals(
+            "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            checkoutLogUrl("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?card=4111111111111111#Sample+Name")
+        )
+        assertEquals(
+            "https://example.com/[path redacted]",
+            checkoutLogUrl("https://person:secret@user-input.example.com/4111111111111111?name=Sample")
+        )
+        assertEquals("[non-http URL redacted]", checkoutLogUrl("intent://bank?card=4111111111111111#Intent;end"))
+        assertEquals("mixed-content", checkoutConsoleCategory("Mixed Content: Sample Name 4111111111111111"))
+        assertEquals("other", checkoutConsoleCategory("Sample Name 4111111111111111"))
+    }
+
+    @Test
     fun returnAddressNeverUsesTheResultParameters() {
         val callback = "https://grandsonic-sepia.vercel.app/api/vnpay-return"
         assertTrue(isVnPayWebReturn(callback))

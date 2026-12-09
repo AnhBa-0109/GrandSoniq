@@ -25,13 +25,18 @@ class SubscriptionScreenTest {
     fun checkoutRejectsUnexpectedHostAndCloseRequiresConfirmation() {
         var visible by mutableStateOf(true)
         var returns = 0
+        var browserAttempts = 0
         compose.setContent {
             GrandSoniqTheme(darkTheme = true) {
                 if (visible) {
                     VnPayCheckoutScreen(
                         paymentUrl = "https://example.invalid/payment",
                         onReturn = { returns++ },
-                        onCancel = { visible = false }
+                        onCancel = { visible = false },
+                        onOpenBrowser = {
+                            browserAttempts++
+                            false
+                        }
                     )
                 }
             }
@@ -39,6 +44,9 @@ class SubscriptionScreenTest {
 
         compose.onNodeWithText("Không thể mở địa chỉ này trong trang thanh toán.").assertIsDisplayed()
         compose.onNodeWithText("Thử lại").assertIsEnabled()
+        compose.onNodeWithText("Mở bằng trình duyệt").assertIsEnabled().performClick()
+        compose.onNodeWithText("Không mở được trình duyệt. Hãy kiểm tra trình duyệt trên thiết bị.").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, browserAttempts) }
         compose.onNodeWithContentDescription("Đóng trang thanh toán").performClick()
         compose.onNodeWithText("Hủy thanh toán?").assertIsDisplayed()
         compose.onNodeWithText("Tiếp tục thanh toán").performClick()

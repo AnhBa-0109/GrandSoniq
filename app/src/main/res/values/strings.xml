@@ -167,6 +167,8 @@
     <string name="premium_management_renewed">Gia hạn thành công.</string>
     <string name="premium_checkout_title">Thanh toán VNPay</string>
     <string name="premium_checkout_close">Đóng trang thanh toán</string>
+    <string name="premium_checkout_open_browser">Mở bằng trình duyệt</string>
+    <string name="premium_checkout_browser_unavailable">Không mở được trình duyệt. Hãy kiểm tra trình duyệt trên thiết bị.</string>
     <string name="premium_checkout_cancel_title">Hủy thanh toán?</string>
     <string name="premium_checkout_cancel_confirm">Hủy thanh toán</string>
     <string name="premium_checkout_continue">Tiếp tục thanh toán</string>
