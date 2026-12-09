@@ -69,8 +69,8 @@ class OfflineMusicRepository internal constructor(
         mutex.withLock { refreshIds() }
     }
 
-    fun playbackUrl(songId: String): String? {
-        if (!hasPremium() || songId.isBlank()) return null
+    fun localPlaybackUrl(songId: String): String? {
+        if (songId.isBlank()) return null
         return songFile(songId).takeIf { it.isFile && it.length() > 0L }?.toURI()?.toString()
     }
 

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
+internal val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "grandsoniq_user_preferences"
 )
 

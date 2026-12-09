@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,6 +73,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
@@ -644,11 +649,14 @@ private fun RecentSongRow(
     song: Song,
     onClick: () -> Unit
 ) {
+    val availability = songPlaybackAvailability(song)
+    val playClick = songPlaybackAvailabilityClick(song, onPlay = onClick)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = playClick)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -684,6 +692,7 @@ private fun RecentSongRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        SongPlaybackStatusIcon(availability)
     }
 }
 

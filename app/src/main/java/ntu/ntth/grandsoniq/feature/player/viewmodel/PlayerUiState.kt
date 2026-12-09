@@ -4,6 +4,8 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerState
 import ntu.ntth.grandsoniq.core.audio.ReplayGainState
 import ntu.ntth.grandsoniq.core.audio.SleepTimerState
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -51,7 +53,9 @@ data class PlayerUiState(
     val outputDeviceLabel: String = "Điện thoại này",
     val isExternalOutputDevice: Boolean = false,
     val isBluetoothOutputDevice: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val offlinePlaybackNotice: OfflinePlaybackNotice? = null,
+    val offlinePlaybackAccess: OfflinePlaybackAccess? = null
 )
 
 /**

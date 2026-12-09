@@ -611,7 +611,6 @@ internal fun LibraryContent(
                         song = song,
                         isPlaying = song.id == currentPlayingSongId,
                         isDownloaded = downloaded,
-                        isPlayable = !state.isOfflineMode || downloaded,
                         onClick = { onPlaySong(song, filteredFavorites) },
                         onMoreClick = { onToggleFavoriteSong(song) }
                     )
@@ -648,7 +647,6 @@ internal fun LibraryContent(
                     song = song,
                     isPlaying = song.id == currentPlayingSongId,
                     isDownloaded = downloaded,
-                    isPlayable = !state.isOfflineMode || downloaded,
                     onClick = { onPlaySong(song, filteredRecent) },
                     onMoreClick = { onToggleFavoriteSong(song) }
                 )

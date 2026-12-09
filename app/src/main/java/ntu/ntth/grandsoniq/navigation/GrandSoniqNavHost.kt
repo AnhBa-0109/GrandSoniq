@@ -18,11 +18,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +54,8 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
@@ -62,6 +69,10 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
@@ -94,6 +105,7 @@ import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
+import ntu.ntth.grandsoniq.R
 
 private val AvailableTabs = MainTab.entries.toSet()
 
@@ -143,6 +155,7 @@ internal fun GrandSoniqNavHost(
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
+    var lockedSongNotice by remember { mutableStateOf<OfflinePlaybackNotice?>(null) }
 
     val askGuestToSignIn: (String) -> Unit = { message ->
         val next = PermissionCheckResult.Denied(
@@ -391,19 +404,17 @@ internal fun GrandSoniqNavHost(
             launchSingleTop = true
         }
     }
-    val notifyOfflineSongBlocked: (Song) -> Unit = { blockedSong ->
-        coroutineScope.launch {
-            snackbarHostState.showFeedback(
-                "\"${blockedSong.title}\" chưa được tải xuống. Bật mạng hoặc mở Nhạc đã tải xuống."
-            )
-        }
-    }
-
      LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
         val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
         if (!isFullScreenPlayerRoute) {
             snackbarHostState.showFeedback(errorMsg)
             playbackController.clearError()
+        }
+    }
+
+    LaunchedEffect(playbackSnapshot.offlinePlaybackNotice) {
+        if (playbackSnapshot.offlinePlaybackNotice == OfflinePlaybackNotice.NETWORK_REQUIRED) {
+            snackbarHostState.showFeedback(context.getString(R.string.song_needs_network))
         }
     }
 
@@ -460,6 +471,24 @@ internal fun GrandSoniqNavHost(
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            CompositionLocalProvider(
+                LocalSongPlaybackEnvironment provides SongPlaybackEnvironment(
+                    isOnline = playerUiState.isOnline,
+                    downloadedSongIds = playerUiState.downloadedSongIds,
+                    offlinePlaybackAccess = playerUiState.offlinePlaybackAccess
+                ),
+                LocalSongPlaybackActions provides SongPlaybackActions(
+                    onPermissionLocked = {
+                        lockedSongNotice = playerUiState.offlinePlaybackAccess?.let(::offlinePlaybackNotice)
+                            ?: OfflinePlaybackNotice.REAUTHENTICATE
+                    },
+                    onNeedsNetwork = {
+                        coroutineScope.launch {
+                            snackbarHostState.showFeedback(context.getString(R.string.song_needs_network))
+                        }
+                    }
+                )
+            ) {
             NavHost(
                 navController = navController,
                 startDestination = AppDestination.Home.route,
@@ -494,7 +523,6 @@ internal fun GrandSoniqNavHost(
                         },
                         resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOfflineSongBlocked = notifyOfflineSongBlocked,
                         onOpenMusicDna = {
                             navController.navigate(AppDestination.MusicDna.route) {
                                 launchSingleTop = true
@@ -530,7 +558,6 @@ internal fun GrandSoniqNavHost(
                         onAvatarClick = openUserDrawer,
                         resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOfflineSongBlocked = notifyOfflineSongBlocked,
                         openRecognitionTrigger = discoverRecognitionTrigger,
                         onOpenPlayer = {
                             navController.navigate(AppDestination.Player.route) {
@@ -748,7 +775,12 @@ internal fun GrandSoniqNavHost(
 
                 composable(AppDestination.Offline.route) {
                     OfflineRoute(
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onOpenPremiumManagement = {
+                            navController.navigate(AppDestination.PremiumManagement.route) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -805,6 +837,7 @@ internal fun GrandSoniqNavHost(
                         }
                     )
                 }
+            }
             }
 
             if (!isFullScreenPlayerRoute) {
@@ -878,6 +911,35 @@ internal fun GrandSoniqNavHost(
         }
             }
         }
+    }
+
+    lockedSongNotice?.let { notice ->
+        val messageId = when (notice) {
+            OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
+            OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
+            OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
+            OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
+            OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
+            OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
+        }
+        AlertDialog(
+            onDismissRequest = { lockedSongNotice = null },
+            title = { Text(stringResource(R.string.offline_locked_dialog_title)) },
+            text = { Text(stringResource(messageId)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    lockedSongNotice = null
+                    if (notice == OfflinePlaybackNotice.PREMIUM_EXPIRED) openPremium()
+                }) {
+                    Text(
+                        stringResource(
+                            if (notice == OfflinePlaybackNotice.PREMIUM_EXPIRED) R.string.offline_renew_premium
+                            else R.string.common_close
+                        )
+                    )
+                }
+            }
+        )
     }
 
     selectedHomeSongForSheet?.let { sheetSong ->

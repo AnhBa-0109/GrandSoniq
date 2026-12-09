@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
@@ -85,6 +87,7 @@ import ntu.ntth.grandsoniq.feature.auth.viewmodel.AccountStep
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingRequest
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingUiState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.OnboardingViewModel
+import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -131,6 +134,12 @@ internal fun AccountGate(
         AccountAccess.SignedOut -> content(null)
         AccountAccess.Checking -> AccountStatus()
         AccountAccess.Unavailable -> AccountStatus(onRetry = viewModel::retryAccess, onSignOut = viewModel::signOut)
+        is AccountAccess.OfflineLimited -> OfflineLimitedAccount(onSignOut = viewModel::signOut)
+        is AccountAccess.NeedsNetworkForSetup -> AccountStatus(
+            message = stringResource(R.string.account_setup_requires_network),
+            onRetry = viewModel::retryAccess,
+            onSignOut = viewModel::signOut
+        )
         is AccountAccess.SignedIn -> {
             if (account.step == AccountStep.Home) {
                 content(account.uid)
@@ -193,7 +202,31 @@ internal fun AccountGate(
 }
 
 @Composable
-private fun AccountStatus(onRetry: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null) {
+private fun OfflineLimitedAccount(onSignOut: () -> Unit) {
+    var showSignOutConfirmation by rememberSaveable { mutableStateOf(false) }
+    BackHandler { showSignOutConfirmation = true }
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        OfflineRoute(onBack = { showSignOutConfirmation = true })
+    }
+    if (showSignOutConfirmation) {
+        GrandSoniqConfirmDialog(
+            title = "Đăng xuất khỏi chế độ ngoại tuyến?",
+            message = "Bạn có thể đăng nhập lại khi có kết nối mạng.",
+            confirmText = "Đăng xuất",
+            dismissText = "Ở lại",
+            isDestructive = true,
+            onConfirm = onSignOut,
+            onDismiss = { showSignOutConfirmation = false }
+        )
+    }
+}
+
+@Composable
+private fun AccountStatus(
+    message: String = "Chưa tải được trạng thái tài khoản.",
+    onRetry: (() -> Unit)? = null,
+    onSignOut: (() -> Unit)? = null
+) {
     Box(Modifier.fillMaxSize().background(GrandSoniqBackground).safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.padding(24.dp),
@@ -204,7 +237,7 @@ private fun AccountStatus(onRetry: (() -> Unit)? = null, onSignOut: (() -> Unit)
                 CircularProgressIndicator(color = GrandSoniqAccent)
                 Text("Đang kiểm tra tài khoản…", color = GrandSoniqTextMuted, textAlign = TextAlign.Center)
             } else {
-                Text("Chưa tải được trạng thái tài khoản.", color = GrandSoniqTextPrimary, textAlign = TextAlign.Center)
+                Text(message, color = GrandSoniqTextPrimary, textAlign = TextAlign.Center)
                 TextButton(onClick = onRetry) { Text("Thử lại", color = GrandSoniqAccent) }
                 if (onSignOut != null) TextButton(onClick = onSignOut) { Text("Đăng xuất", color = GrandSoniqTextMuted) }
             }

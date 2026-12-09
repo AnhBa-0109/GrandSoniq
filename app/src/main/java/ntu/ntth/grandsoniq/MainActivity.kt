@@ -24,6 +24,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
@@ -63,6 +64,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var payments: PaymentRepository
+
+    @Inject
+    lateinit var billingRepository: BillingRepository
 
     @Inject
     lateinit var fcmTokenManager: FcmTokenManager
@@ -138,6 +142,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         paymentReturnRequest?.let { outState.putLong("paymentReturnRequest", it) }
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        billingRepository.onAppForegrounded()
     }
 
     override fun onNewIntent(intent: Intent) {

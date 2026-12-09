@@ -66,6 +66,14 @@ import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
+import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
+import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
 import ntu.ntth.grandsoniq.core.ui.DiscoverGenresSkeleton
 import ntu.ntth.grandsoniq.core.ui.DiscoverReleasesSkeleton
@@ -101,7 +109,6 @@ internal fun DiscoverScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
-    onOfflineSongBlocked: ((Song) -> Unit)? = null,
     openRecognitionTrigger: Int = 0,
     onOpenPlayer: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null
@@ -135,13 +142,18 @@ internal fun DiscoverScreen(
             showRecognitionSheet = true
         }
     }
+    val playbackEnvironment = LocalSongPlaybackEnvironment.current
+    val playbackActions = LocalSongPlaybackActions.current
     val handleSongTap: (Song, List<Song>) -> Unit = { song, queue ->
-        val playable = !viewModel.isOfflineMode || song.id in viewModel.downloadedSongIds
-        if (!playable && onOfflineSongBlocked != null) {
-            onOfflineSongBlocked(song)
-        } else {
-            onPlaySong(song, queue)
-        }
+        dispatchSongPlaybackAction(
+            resolveSongPlaybackAvailability(
+                isOnline = playbackEnvironment.isOnline,
+                isDownloaded = song.id in playbackEnvironment.downloadedSongIds ||
+                    song.id in viewModel.downloadedSongIds,
+                offlineResult = playbackEnvironment.offlinePlaybackAccess?.result
+            ),
+            playbackActions
+        ) { onPlaySong(song, queue) }
     }
 
     BackHandler(enabled = showSearch) { showSearch = false }
@@ -501,7 +513,6 @@ private fun ChartPreview(
                         song = song,
                         rank = index + 1,
                         isDownloaded = downloaded,
-                        isPlayable = !isOfflineMode || downloaded,
                         onClick = { onSongClick(song) }
                     )
                 }
@@ -510,7 +521,6 @@ private fun ChartPreview(
                     song = song,
                     rank = index + 1,
                     isDownloaded = downloaded,
-                    isPlayable = !isOfflineMode || downloaded,
                     onClick = { onSongClick(song) }
                 )
             }
@@ -537,19 +547,23 @@ private fun NewReleases(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.items.forEach { song ->
                     val downloaded = song.id in downloadedSongIds
-                    val playable = !isOfflineMode || downloaded
+                    val availability = songPlaybackAvailability(song, downloaded)
+                    val playClick = songPlaybackAvailabilityClick(song, downloaded) { onSongClick(song) }
                     Column(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSongClick(song) }
-                            .alpha(if (playable) 1f else 0.45f),
+                            .clickable(onClick = playClick)
+                            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Artwork(
                             song.coverUrl, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(8.dp)
                         )
-                        DiscoverSongText(song, isDownloaded = downloaded)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DiscoverSongText(song, modifier = Modifier.weight(1f), isDownloaded = downloaded)
+                            SongPlaybackStatusIcon(availability)
+                        }
                     }
                 }
                 if (state.items.size == 1) Spacer(Modifier.weight(1f))
@@ -643,7 +657,6 @@ private fun SongListDetail(
                             song = song,
                             rank = if (ranked) index + 1 else null,
                             isDownloaded = downloaded,
-                            isPlayable = !isOfflineMode || downloaded,
                             onClick = { onSongClick(song) }
                         )
                     }
@@ -652,7 +665,6 @@ private fun SongListDetail(
                         song = song,
                         rank = if (ranked) index + 1 else null,
                         isDownloaded = downloaded,
-                        isPlayable = !isOfflineMode || downloaded,
                         onClick = { onSongClick(song) }
                     )
                 }
@@ -666,15 +678,17 @@ private fun DiscoverSongRow(
     song: Song,
     rank: Int?,
     isDownloaded: Boolean = false,
-    isPlayable: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
+    val availability = songPlaybackAvailability(song, isDownloaded)
+    val playClick = songPlaybackAvailabilityClick(song, isDownloaded) { onClick?.invoke() }
+    val effectiveAvailability = availability
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .alpha(if (isPlayable) 1f else 0.45f)
+            .then(if (onClick != null) Modifier.clickable(onClick = playClick) else Modifier)
+            .alpha(if (effectiveAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -693,6 +707,7 @@ private fun DiscoverSongRow(
             emphasized = rank == null || rank == 1,
             isDownloaded = isDownloaded
         )
+        SongPlaybackStatusIcon(effectiveAvailability)
     }
 }
 

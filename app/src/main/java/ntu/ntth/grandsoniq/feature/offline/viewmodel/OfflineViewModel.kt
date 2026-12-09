@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
@@ -20,6 +22,8 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.NetworkStatus
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
+import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import java.io.File
@@ -34,7 +38,9 @@ class OfflineViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val storageManager: StorageManager,
     private val networkMonitor: NetworkMonitor,
-    private val playbackController: PlaybackController
+    private val playbackController: PlaybackController,
+    private val billingRepository: BillingRepository,
+    private val libraryRepository: LibraryRepository
 ) : ViewModel() {
 
     private val showQualityDialog = MutableStateFlow(false)
@@ -64,8 +70,9 @@ class OfflineViewModel @Inject constructor(
         offlineRepository.observeDownloadedSongs(),
         offlineRepository.downloadingSongIds,
         storageAndSettingsFlow,
-        dialogAndPlaybackFlow
-    ) { songs, downloadingIds, storagePrefs, dialogAndPlaying ->
+        dialogAndPlaybackFlow,
+        billingRepository.offlinePlaybackAccess
+    ) { songs, downloadingIds, storagePrefs, dialogAndPlaying, offlineAccess ->
         OfflineUiState(
             downloadedSongs = songs,
             downloadingSongIds = downloadingIds,
@@ -78,7 +85,8 @@ class OfflineViewModel @Inject constructor(
             isWifiConnected = storagePrefs.networkStatus.isWifi,
             currentPlayingSongId = dialogAndPlaying.third,
             showQualityDialog = dialogAndPlaying.first,
-            showClearAllDialog = dialogAndPlaying.second
+            showClearAllDialog = dialogAndPlaying.second,
+            offlinePlaybackAccess = offlineAccess
         )
     }.stateIn(
         scope = viewModelScope,
@@ -88,6 +96,14 @@ class OfflineViewModel @Inject constructor(
             totalDeviceBytes = storageManager.totalDeviceBytes()
         )
     )
+
+    init {
+        viewModelScope.launch {
+            networkMonitor.status.map { it.isOnline }.distinctUntilChanged().collect {
+                billingRepository.refreshOfflinePlaybackAccess()
+            }
+        }
+    }
 
     fun toggleWifiOnly(enabled: Boolean) {
         viewModelScope.launch {
@@ -112,13 +128,25 @@ class OfflineViewModel @Inject constructor(
 
     fun playDownloadedSong(target: DownloadedSong) {
         val currentList = uiState.value.downloadedSongs
-        val queue = currentList.map { it.toOfflinePlayableSong() }
-        val targetSong = target.toOfflinePlayableSong()
-        playbackController.playSong(
-            song = targetSong,
-            queue = queue.ifEmpty { listOf(targetSong) },
-            sourceTitle = "Đã tải xuống"
-        )
+        viewModelScope.launch {
+            val streamSongs = if (networkMonitor.currentStatus().isOnline) {
+                runCatching { libraryRepository.loadSongsByIds(currentList.map { it.songId }) }
+                    .getOrDefault(emptyList())
+                    .associateBy { it.id }
+            } else emptyMap()
+            val queue = currentList.map { downloaded ->
+                val local = downloaded.toOfflinePlayableSong()
+                streamSongs[downloaded.songId]?.let { remote ->
+                    local.copy(audioUrl = remote.audioUrl, audioUrls = remote.audioUrls)
+                } ?: local
+            }
+            val targetSong = queue.firstOrNull { it.id == target.songId } ?: target.toOfflinePlayableSong()
+            playbackController.playSong(
+                song = targetSong,
+                queue = queue.ifEmpty { listOf(targetSong) },
+                sourceTitle = "Đã tải xuống"
+            )
+        }
     }
 
     fun deleteDownloadedSong(item: DownloadedSong) {

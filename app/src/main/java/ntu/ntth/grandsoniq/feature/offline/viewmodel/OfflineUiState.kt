@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.offline.viewmodel
 
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 
 /**
  * StateFlow UiState cho màn hình Quản lý tải xuống / Offline & Quản lý dung lượng.
@@ -18,7 +19,8 @@ data class OfflineUiState(
     val isWifiConnected: Boolean = false,
     val currentPlayingSongId: String? = null,
     val showQualityDialog: Boolean = false,
-    val showClearAllDialog: Boolean = false
+    val showClearAllDialog: Boolean = false,
+    val offlinePlaybackAccess: OfflinePlaybackAccess? = null
 )
 
 sealed interface OfflineUiEvent {

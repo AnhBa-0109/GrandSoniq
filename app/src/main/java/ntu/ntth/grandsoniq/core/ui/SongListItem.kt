@@ -57,7 +57,6 @@ fun SongListItem(
     isPlaying: Boolean,
     isPlaybackActive: Boolean = isPlaying,
     isDownloaded: Boolean = false,
-    isPlayable: Boolean = true,
     trackNumber: Int? = null,
     subtitleOverride: String? = null,
     showArtwork: Boolean = trackNumber == null,
@@ -65,11 +64,14 @@ fun SongListItem(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val availability = songPlaybackAvailability(song, isDownloaded)
+    val playbackActions = LocalSongPlaybackActions.current
+    val handleClick = { dispatchSongPlaybackAction(availability, playbackActions, onClick) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .alpha(if (isPlayable) 1f else 0.45f)
+            .clickable(onClick = handleClick)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -151,6 +153,8 @@ fun SongListItem(
                 )
             }
         }
+
+        SongPlaybackStatusIcon(availability, Modifier.size(18.dp))
 
         IconButton(
             onClick = onMoreClick,

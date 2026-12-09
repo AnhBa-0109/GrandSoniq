@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -58,6 +59,10 @@ import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.QuickEntityItem
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchResultTab
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
@@ -556,13 +561,17 @@ private fun SectionTitle(title: String) {
 }
 @Composable
 private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
+    val song = (item as? QuickEntityItem.SongItem)?.song
+    val availability = song?.let { songPlaybackAvailability(it) } ?: SongPlaybackAvailability.AVAILABLE
+    val effectiveClick = song?.let { songPlaybackAvailabilityClick(it) { onClick() } } ?: onClick
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Panel)
             .border(1.dp, Border, RoundedCornerShape(16.dp))
-            .clickable { onClick() }
+            .clickable(onClick = effectiveClick)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -608,12 +617,16 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
                 .background(Accent),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Default.PlayArrow,
-                contentDescription = "Phát",
-                tint = Color(0xFF101311),
-                modifier = Modifier.size(26.dp)
-            )
+            if (availability == SongPlaybackAvailability.AVAILABLE) {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = "Phát",
+                    tint = Color(0xFF101311),
+                    modifier = Modifier.size(26.dp)
+                )
+            } else {
+                SongPlaybackStatusIcon(availability)
+            }
         }
     }
 }
@@ -624,13 +637,16 @@ private fun LyricsMatchCard(
     query: String,
     onClick: () -> Unit
 ) {
+    val availability = songPlaybackAvailability(song)
+    val playClick = songPlaybackAvailabilityClick(song, onPlay = onClick)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(Panel)
             .border(1.dp, Border, RoundedCornerShape(14.dp))
-            .clickable { onClick() }
+            .clickable(onClick = playClick)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -656,6 +672,7 @@ private fun LyricsMatchCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            SongPlaybackStatusIcon(availability)
         }
         if (snippet.isNotBlank()) {
             val annotatedSnippet = remember(snippet, query) {
@@ -822,10 +839,13 @@ private fun EmptyTabMessage(message: String) {
 }
 @Composable
 private fun SearchSongItemRow(song: Song, onClick: () -> Unit) {
+    val availability = songPlaybackAvailability(song)
+    val playClick = songPlaybackAvailabilityClick(song, onPlay = onClick)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(onClick = playClick)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -850,5 +870,6 @@ private fun SearchSongItemRow(song: Song, onClick: () -> Unit) {
                 )
             }
         }
+        SongPlaybackStatusIcon(availability)
     }
 }

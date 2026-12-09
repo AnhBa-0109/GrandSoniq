@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">GrandSoniq</string>
+    <string name="auth_login_network_required">Cần kết nối mạng để đăng nhập.</string>
+    <string name="auth_google_network_error">Không thể kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="facebook_app_id">1130818186627490</string>
     <string name="facebook_client_token">945e4ad4e291ee6c4a973eb7f5397368</string>
     <string name="fb_login_protocol_scheme">fb1130818186627490</string>
@@ -183,6 +185,18 @@
     <string name="premium_management_history_retry">Thử tải lại</string>
     <string name="premium_management_amount">%1$sđ</string>
     <string name="premium_management_transaction">Mã giao dịch: %1$s</string>
+    <string name="offline_notice_not_signed_in">Hãy đăng nhập để nghe nhạc đã tải.</string>
+    <string name="offline_notice_reauthenticate">Cần kết nối mạng để xác thực lại tài khoản trước khi nghe nhạc đã tải.</string>
+    <string name="offline_notice_premium_may_expire">Gói Premium của bạn có thể đã hết hạn. Hãy kết nối mạng để cập nhật nếu bạn đã gia hạn.</string>
+    <string name="offline_notice_premium_expired">Gói Premium đã hết hạn. Gia hạn để tiếp tục nghe nhạc đã tải.</string>
+    <string name="offline_notice_stream_unavailable">Không tìm thấy đường phát trực tuyến cho bài hát này.</string>
+    <string name="song_needs_network">Bài hát này chưa được tải. Cần kết nối mạng để nghe.</string>
+    <string name="song_availability_premium_locked">Bài hát đã tải bị khóa do trạng thái Premium</string>
+    <string name="song_availability_needs_network">Cần kết nối mạng để nghe bài hát này</string>
+    <string name="offline_locked_dialog_title">Không thể phát bài đã tải</string>
+    <string name="offline_renew_premium">Gia hạn</string>
+    <string name="offline_expired_streaming_hint">Gói Premium đã hết hạn. Bài hát sẽ phát trực tuyến khi có mạng.</string>
+    <string name="account_setup_requires_network">Cần kết nối mạng để hoàn tất thiết lập tài khoản</string>
 
     <!-- Chuẩn hóa Cài đặt & Thông báo -->
     <string name="settings_title">Cài đặt</string>

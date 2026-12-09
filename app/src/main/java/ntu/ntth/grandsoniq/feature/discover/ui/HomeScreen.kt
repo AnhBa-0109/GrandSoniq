@@ -75,6 +75,14 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
+import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
+import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.EqualizerWaveBars
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -119,11 +127,12 @@ internal fun HomeScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
-    onOfflineSongBlocked: ((Song) -> Unit)? = null,
     onOpenMusicDna: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
+    val playbackEnvironment = LocalSongPlaybackEnvironment.current
+    val playbackActions = LocalSongPlaybackActions.current
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > 0) {
             listState.animateScrollToItem(0)
@@ -250,7 +259,6 @@ internal fun HomeScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 songs.forEach { song ->
                                     val downloaded = song.id in state.downloadedSongIds
-                                    val playable = !state.isOfflineMode || downloaded
                                     if (onAddToQueue != null) {
                                         SwipeToQueueRow(
                                             onSwipeToQueue = { onAddToQueue(song) },
@@ -261,9 +269,7 @@ internal fun HomeScreen(
                                                 current = currentSongId == song.id,
                                                 isPlaying = isPlaying,
                                                 isDownloaded = downloaded,
-                                                isPlayable = playable,
                                                 onPlaySong = onPlaySong,
-                                                onOfflineSongBlocked = onOfflineSongBlocked,
                                                 onMoreClick = onMoreClick
                                             )
                                         }
@@ -273,9 +279,7 @@ internal fun HomeScreen(
                                             current = currentSongId == song.id,
                                             isPlaying = isPlaying,
                                             isDownloaded = downloaded,
-                                            isPlayable = playable,
                                             onPlaySong = onPlaySong,
-                                            onOfflineSongBlocked = onOfflineSongBlocked,
                                             onMoreClick = onMoreClick
                                         )
                                     }
@@ -675,26 +679,25 @@ private fun AllAlbumsBottomSheet(
     }
 }
 
+
 @Composable
 private fun SongTile(
     song: Song,
     current: Boolean,
     isPlaying: Boolean,
     isDownloaded: Boolean = false,
-    isPlayable: Boolean = true,
     onPlaySong: ((Song) -> Unit)?,
-    onOfflineSongBlocked: ((Song) -> Unit)? = null,
     onMoreClick: ((Song) -> Unit)? = null
 ) {
     val playing = current && isPlaying
     val titleColor by animateColorAsState(if (current) Accent else Color.White, label = "Song title")
     val playbackDescription = stringResource(if (playing) R.string.home_now_playing else R.string.home_paused)
-    val effectivePlayHandler = if (!isPlayable && onOfflineSongBlocked != null) {
-        onOfflineSongBlocked
-    } else {
-        onPlaySong
-    }
-    val clickModifier = if (effectivePlayHandler != null) Modifier.clickable { effectivePlayHandler(song) } else Modifier
+    val availability = songPlaybackAvailability(song, isDownloaded)
+    val effectiveAvailability = availability
+    val playClick = songPlaybackAvailabilityClick(song, isDownloaded) { onPlaySong?.invoke(song) }
+    val clickModifier = if (onPlaySong != null || effectiveAvailability != SongPlaybackAvailability.AVAILABLE) {
+        Modifier.clickable(onClick = playClick)
+    } else Modifier
     val moreModifier = if (onMoreClick != null) {
         Modifier
             .clip(CircleShape)
@@ -714,13 +717,14 @@ private fun SongTile(
     ) {
         Artwork(
             url = song.coverUrl,
-            modifier = Modifier.size(48.dp).alpha(if (isPlayable) 1f else 0.45f),
+            modifier = Modifier.size(48.dp).alpha(if (effectiveAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f),
             shape = RoundedCornerShape(7.dp),
             fallbackIcon = Icons.Rounded.MusicNote
         )
-        Box(Modifier.weight(1f).alpha(if (isPlayable) 1f else 0.45f)) {
+        Box(Modifier.weight(1f).alpha(if (effectiveAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)) {
             MediaText(song.title, song.artistName, titleColor, isDownloaded = isDownloaded)
         }
+        SongPlaybackStatusIcon(effectiveAvailability)
         Box(modifier = moreModifier) {
             PlaybackIndicator(playing)
         }
