@@ -33,10 +33,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.CrossfadeCurve
 import ntu.ntth.grandsoniq.core.audio.ReplayGainCalculator
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.integration.auto.AutoMediaLibraryManager
@@ -69,6 +76,9 @@ class PlaybackService : MediaLibraryService() {
 
     @Inject
     lateinit var autoMediaLibraryManager: AutoMediaLibraryManager
+
+    @Inject
+    lateinit var notificationManager: GrandSoniqNotificationManager
 
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -267,6 +277,32 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceScope.launch {
+            playbackController.snapshot.map { it.offlinePlaybackNotice }.distinctUntilChanged().collect { notice ->
+                notice ?: return@collect
+                val message = getString(notice.messageResourceId())
+                val targetRoute = when (notice) {
+                    OfflinePlaybackNotice.NOT_SIGNED_IN -> AppDestination.Auth.route
+                    OfflinePlaybackNotice.PREMIUM_EXPIRED -> AppDestination.PremiumManagement.route
+                    else -> AppDestination.Offline.route
+                }
+                val category = when (notice) {
+                    OfflinePlaybackNotice.NOT_SIGNED_IN -> PushNotificationCategory.ACCOUNT
+                    OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED,
+                    OfflinePlaybackNotice.PREMIUM_EXPIRED -> PushNotificationCategory.PREMIUM
+                    else -> PushNotificationCategory.SYSTEM
+                }
+                notificationManager.handleIncomingMessage(
+                    data = mapOf(
+                        PushNotificationParser.EXTRA_NOTIF_ID to "offline_playback:${notice.name}",
+                        PushNotificationParser.EXTRA_NOTIF_TYPE to category.wireKey,
+                        PushNotificationParser.EXTRA_TITLE to getString(R.string.offline_locked_dialog_title),
+                        PushNotificationParser.EXTRA_BODY to message,
+                        PushNotificationParser.EXTRA_TARGET_ROUTE to targetRoute
+                    )
+                )
+            }
+        }
         val initialPlayer = buildExoPlayer(handleAudioFocus = true).also {
             it.addListener(activePlayerListener)
         }
@@ -588,6 +624,15 @@ class PlaybackService : MediaLibraryService() {
             widgetPlaybackCache.setPlaying(false)
             MusicAppWidget.updateAllWidgets(applicationContext)
         }
+    }
+
+    private fun OfflinePlaybackNotice.messageResourceId(): Int = when (this) {
+        OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
+        OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
+        OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
+        OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
+        OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
+        OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
     }
 
     private suspend fun playQuickCollection(kind: String, playlistId: String) {

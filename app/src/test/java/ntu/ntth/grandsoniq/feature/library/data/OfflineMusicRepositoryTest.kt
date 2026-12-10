@@ -41,12 +41,12 @@ class OfflineMusicRepositoryTest {
         val song = Song(id = "song", audioUrl = "https://")
 
         assertEquals(DownloadResult.Failed, repository.toggle(listOf(song)))
-        assertNull(repository.playbackUrl(song.id))
+        assertNull(repository.localPlaybackUrl(song.id))
         assertEquals(emptySet<String>(), repository.downloadedSongIds.value)
     }
 
     @Test
-    fun completedFilesAreRestoredAndOnlyPlayableWithPremium() = runBlocking {
+    fun completedFilesAreRestoredAndResolvedIndependentlyOfPremiumGate() = runBlocking {
         var premium = true
         val saved = File(temporary.root, "album%2Fsong.audio").apply { writeBytes(byteArrayOf(1)) }
         File(temporary.root, "unfinished.audio.part").writeBytes(byteArrayOf(2))
@@ -54,10 +54,10 @@ class OfflineMusicRepositoryTest {
 
         repository.refresh()
         assertEquals(setOf("album/song"), repository.downloadedSongIds.value)
-        assertNotNull(repository.playbackUrl("album/song"))
+        assertNotNull(repository.localPlaybackUrl("album/song"))
 
         premium = false
-        assertNull(repository.playbackUrl("album/song"))
+        assertNotNull(repository.localPlaybackUrl("album/song"))
         assertEquals(DownloadResult.Removed, repository.toggle(listOf(Song(id = "album/song"))))
         assertFalse(saved.exists())
         assertEquals(emptySet<String>(), repository.downloadedSongIds.value)

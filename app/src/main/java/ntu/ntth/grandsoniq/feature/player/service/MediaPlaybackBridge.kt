@@ -20,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -55,7 +54,6 @@ interface MediaPlaybackBridge {
 @Singleton
 class Media3PlaybackBridge @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val offlineMusic: OfflineMusicRepository,
     private val audioEngineHost: AudioEngineHost
 ) : MediaPlaybackBridge {
 
@@ -136,7 +134,7 @@ class Media3PlaybackBridge @Inject constructor(
             audioEngineHost.onTrackStarted(song)
             val mediaItem = buildMediaItem(
                 song = song,
-                resolvedUri = offlineMusic.playbackUrl(song.id) ?: audioUrl
+                resolvedUri = audioUrl
             )
             controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
             controller.prepare()
@@ -149,7 +147,7 @@ class Media3PlaybackBridge @Inject constructor(
 
     override fun prepareNext(song: Song, audioUrl: String) {
         withController { controller ->
-            val resolvedUri = offlineMusic.playbackUrl(song.id) ?: audioUrl
+            val resolvedUri = audioUrl
             if (resolvedUri.isBlank()) return@withController
 
             val cfConfig = audioEngineHost.crossfadeController.config.value

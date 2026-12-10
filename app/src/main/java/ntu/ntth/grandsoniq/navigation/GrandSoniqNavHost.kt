@@ -18,11 +18,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +54,8 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.Song
@@ -62,15 +69,21 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
+import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -94,6 +107,7 @@ import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
+import ntu.ntth.grandsoniq.R
 
 private val AvailableTabs = MainTab.entries.toSet()
 
@@ -113,7 +127,7 @@ internal fun GrandSoniqNavHost(
     paymentReturnRequest: Long? = null,
     restorePendingPayment: Boolean = false,
     onPaymentReturnHandled: (Long) -> Unit = {},
-    hasPendingPayment: (String) -> Boolean = { false },
+    pendingPaymentOrigin: (String) -> PaymentOrigin? = { null },
     playerViewModel: PlayerViewModel = hiltViewModel(),
     authViewModel: AuthViewModel = hiltViewModel()
 ) {
@@ -130,6 +144,7 @@ internal fun GrandSoniqNavHost(
         navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
     }
     val context = LocalContext.current
+    val songNeedsNetworkMessage = stringResource(R.string.song_needs_network)
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -143,6 +158,7 @@ internal fun GrandSoniqNavHost(
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
+    var lockedSongNotice by remember { mutableStateOf<OfflinePlaybackNotice?>(null) }
 
     val askGuestToSignIn: (String) -> Unit = { message ->
         val next = PermissionCheckResult.Denied(
@@ -187,20 +203,23 @@ internal fun GrandSoniqNavHost(
         pendingAuthMessage = null
     }
 
+    val openPaymentOrigin: (PaymentOrigin) -> Unit = { origin ->
+        val route = origin.destinationForPayment().route
+        if (navController.currentDestination?.route != route && !navController.popBackStack(route, inclusive = false)) {
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
     var shouldRestorePayment by remember { mutableStateOf(restorePendingPayment) }
+    val paymentDestination = remember(accountUid, paymentReturnRequest) {
+        if (paymentReturnRequest == null) null else accountUid?.let(pendingPaymentOrigin)?.destinationForPayment()
+    }
     LaunchedEffect(accountUid, paymentReturnRequest) {
         val uid = accountUid ?: return@LaunchedEffect
         val shouldOpenPayment = shouldRestorePayment || paymentReturnRequest != null
         shouldRestorePayment = false
-        if (shouldOpenPayment && hasPendingPayment(uid)) {
-            if (navController.currentDestination?.route !in setOf(
-                    AppDestination.Premium.route,
-                    AppDestination.PremiumManagement.route
-                )
-            ) openPremium()
-        } else {
-            paymentReturnRequest?.let(onPaymentReturnHandled)
-        }
+        val origin = if (shouldOpenPayment) pendingPaymentOrigin(uid) else null
+        if (origin == null) paymentReturnRequest?.let(onPaymentReturnHandled)
+        else openPaymentOrigin(origin)
     }
 
     LaunchedEffect(openPlayerTrigger) {
@@ -391,19 +410,17 @@ internal fun GrandSoniqNavHost(
             launchSingleTop = true
         }
     }
-    val notifyOfflineSongBlocked: (Song) -> Unit = { blockedSong ->
-        coroutineScope.launch {
-            snackbarHostState.showFeedback(
-                "\"${blockedSong.title}\" chưa được tải xuống. Bật mạng hoặc mở Nhạc đã tải xuống."
-            )
-        }
-    }
-
      LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
         val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
         if (!isFullScreenPlayerRoute) {
             snackbarHostState.showFeedback(errorMsg)
             playbackController.clearError()
+        }
+    }
+
+    LaunchedEffect(playbackSnapshot.offlinePlaybackNotice) {
+        if (playbackSnapshot.offlinePlaybackNotice == OfflinePlaybackNotice.NETWORK_REQUIRED) {
+            snackbarHostState.showFeedback(songNeedsNetworkMessage)
         }
     }
 
@@ -443,10 +460,15 @@ internal fun GrandSoniqNavHost(
             )
         }
     ) {
+        val backdrop = if (currentRoute == AppDestination.PremiumManagement.route) {
+            Modifier.premiumManagementBackdrop()
+        } else {
+            Modifier.background(Color(0xFF101311))
+        }
         SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF101311))
+                .then(backdrop)
                 .safeDrawingPadding()
         ) {
             Column(
@@ -460,6 +482,24 @@ internal fun GrandSoniqNavHost(
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            CompositionLocalProvider(
+                LocalSongPlaybackEnvironment provides SongPlaybackEnvironment(
+                    isOnline = playerUiState.isOnline,
+                    downloadedSongIds = playerUiState.downloadedSongIds,
+                    offlinePlaybackAccess = playerUiState.offlinePlaybackAccess
+                ),
+                LocalSongPlaybackActions provides SongPlaybackActions(
+                    onPermissionLocked = {
+                        lockedSongNotice = playerUiState.offlinePlaybackAccess?.let(::offlinePlaybackNotice)
+                            ?: OfflinePlaybackNotice.REAUTHENTICATE
+                    },
+                    onNeedsNetwork = {
+                        coroutineScope.launch {
+                            snackbarHostState.showFeedback(songNeedsNetworkMessage)
+                        }
+                    }
+                )
+            ) {
             NavHost(
                 navController = navController,
                 startDestination = AppDestination.Home.route,
@@ -494,7 +534,6 @@ internal fun GrandSoniqNavHost(
                         },
                         resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOfflineSongBlocked = notifyOfflineSongBlocked,
                         onOpenMusicDna = {
                             navController.navigate(AppDestination.MusicDna.route) {
                                 launchSingleTop = true
@@ -530,7 +569,6 @@ internal fun GrandSoniqNavHost(
                         onAvatarClick = openUserDrawer,
                         resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOfflineSongBlocked = notifyOfflineSongBlocked,
                         openRecognitionTrigger = discoverRecognitionTrigger,
                         onOpenPlayer = {
                             navController.navigate(AppDestination.Player.route) {
@@ -676,8 +714,9 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Premium.route) {
                     SubscriptionScreen(
                         accountId = accountUid,
-                        paymentReturnRequest = paymentReturnRequest,
+                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.Premium },
                         onPaymentReturnHandled = onPaymentReturnHandled,
+                        onOpenOrderOrigin = openPaymentOrigin,
                         onBack = { navController.popBackStack() },
                         onSignIn = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
@@ -688,8 +727,10 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.PremiumManagement.route) {
                     PremiumManagementScreen(
                         accountId = accountUid,
-                        paymentReturnRequest = paymentReturnRequest,
+                        isOnline = playerUiState.isOnline,
+                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.PremiumManagement },
                         onPaymentReturnHandled = onPaymentReturnHandled,
+                        onOpenOrderOrigin = openPaymentOrigin,
                         onBack = { navController.popBackStack() },
                         onSignIn = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
@@ -748,7 +789,12 @@ internal fun GrandSoniqNavHost(
 
                 composable(AppDestination.Offline.route) {
                     OfflineRoute(
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onOpenPremiumManagement = {
+                            navController.navigate(AppDestination.PremiumManagement.route) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -805,6 +851,7 @@ internal fun GrandSoniqNavHost(
                         }
                     )
                 }
+            }
             }
 
             if (!isFullScreenPlayerRoute) {
@@ -878,6 +925,35 @@ internal fun GrandSoniqNavHost(
         }
             }
         }
+    }
+
+    lockedSongNotice?.let { notice ->
+        val messageId = when (notice) {
+            OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
+            OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
+            OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
+            OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
+            OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
+            OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
+        }
+        AlertDialog(
+            onDismissRequest = { lockedSongNotice = null },
+            title = { Text(stringResource(R.string.offline_locked_dialog_title)) },
+            text = { Text(stringResource(messageId)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    lockedSongNotice = null
+                    if (notice == OfflinePlaybackNotice.PREMIUM_EXPIRED) openPremium()
+                }) {
+                    Text(
+                        stringResource(
+                            if (notice == OfflinePlaybackNotice.PREMIUM_EXPIRED) R.string.offline_renew_premium
+                            else R.string.common_close
+                        )
+                    )
+                }
+            }
+        )
     }
 
     selectedHomeSongForSheet?.let { sheetSong ->

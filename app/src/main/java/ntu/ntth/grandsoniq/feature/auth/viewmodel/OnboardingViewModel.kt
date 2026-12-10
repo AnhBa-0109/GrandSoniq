@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -21,11 +22,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.auth.data.EmailVerificationApi
 import ntu.ntth.grandsoniq.feature.auth.data.EmailVerificationFailure
@@ -40,7 +44,8 @@ internal class OnboardingViewModel @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val authRepository: AuthRepository,
-    private val emailApi: EmailVerificationApi
+    private val emailApi: EmailVerificationApi,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
     private val _access = MutableStateFlow<AccountAccess>(AccountAccess.Checking)
     val access = _access.asStateFlow()
@@ -60,6 +65,20 @@ internal class OnboardingViewModel @Inject constructor(
 
     init {
         auth.addIdTokenListener(authListener)
+        viewModelScope.launch {
+            var wasOnline = networkMonitor.currentStatus().isOnline
+            networkMonitor.status.map { it.isOnline }.collect { isOnline ->
+                if (!isOnline && wasOnline && _access.value == AccountAccess.Checking) {
+                    auth.currentUser?.let { user ->
+                        val provider = observedProvider
+                        if (provider != null) startProfileWait(user, provider, OFFLINE_ACCOUNT_WAIT_MILLIS)
+                    }
+                } else if (shouldRetryAccountAfterNetworkRestore(wasOnline, isOnline) && auth.currentUser != null) {
+                    resolveAccount(retry = true)
+                }
+                wasOnline = isOnline
+            }
+        }
     }
 
     fun retryAccess() = resolveAccount(retry = true)
@@ -119,19 +138,21 @@ internal class OnboardingViewModel @Inject constructor(
 
         if (provider == null) {
             Log.w("EmailVerification", "step=resolve-provider code=PROVIDER_UNAVAILABLE")
-            _access.value = AccountAccess.Unavailable
+            _access.value = if (!networkMonitor.currentStatus().isOnline) {
+                AccountAccess.OfflineLimited(user.uid)
+            } else {
+                AccountAccess.Unavailable
+            }
             return
         }
 
         val uid = user.uid
         _access.value = AccountAccess.Checking
-        checkTimeout = viewModelScope.launch {
-            delay(10_000)
-            if (auth.currentUser?.uid == uid && _access.value == AccountAccess.Checking) {
-                Log.w("EmailVerification", "step=profile-read code=PROFILE_TIMEOUT")
-                _access.value = AccountAccess.Unavailable
-            }
-        }
+        startProfileWait(user, provider, if (networkMonitor.currentStatus().isOnline) {
+            ONLINE_ACCOUNT_WAIT_MILLIS
+        } else {
+            OFFLINE_ACCOUNT_WAIT_MILLIS
+        })
 
         profileListener = userDocument(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (auth.currentUser?.uid != uid) return@addSnapshotListener
@@ -139,12 +160,78 @@ internal class OnboardingViewModel @Inject constructor(
                 val code = error?.code?.name ?: "PROFILE_UNAVAILABLE"
                 Log.w("EmailVerification", "step=profile-read code=$code")
                 checkTimeout?.cancel()
-                _access.value = AccountAccess.Unavailable
+                if (error != null && isRecoverableProfileReadError(error)) {
+                    loadCachedProfile(user, provider)
+                } else {
+                    _access.value = AccountAccess.Unavailable
+                }
             } else if (!snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
                 checkTimeout?.cancel()
+                if (isAuthoritativeMissingProfile(snapshot.metadata.isFromCache, snapshot.exists())) {
+                    Log.i("EmailVerification", "step=profile-read source=server outcome=missing")
+                }
                 applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), snapshot)
             }
         }
+    }
+
+    private fun startProfileWait(user: FirebaseUser, provider: String, waitMillis: Long) {
+        checkTimeout?.cancel()
+        checkTimeout = viewModelScope.launch {
+            delay(waitMillis)
+            if (auth.currentUser?.uid == user.uid && _access.value == AccountAccess.Checking) {
+                Log.w("EmailVerification", "step=profile-read code=PROFILE_TIMEOUT")
+                loadCachedProfile(user, provider)
+            }
+        }
+    }
+
+    private fun loadCachedProfile(user: FirebaseUser, provider: String) {
+        checkTimeout?.cancel()
+        viewModelScope.launch {
+            if (auth.currentUser?.uid != user.uid) return@launch
+            val profile = try {
+                userDocument(user.uid).get(Source.CACHE).await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (auth.currentUser?.uid != user.uid) return@launch
+            if (profile == null) {
+                _access.value = AccountAccess.OfflineLimited(user.uid)
+                return@launch
+            }
+            when (cachedAccountDecision(
+                exists = profile.exists(),
+                provider = provider,
+                emailVerified = profile.get("emailVerified") as? Boolean,
+                profileDetailsCompleted = profile.get("profileDetailsCompleted") as? Boolean,
+                profileSetupCompleted = profile.get("profileSetupCompleted") as? Boolean,
+                hasPendingWrites = profile.metadata.hasPendingWrites()
+            )) {
+                CachedAccountDecision.IGNORE -> _access.value = AccountAccess.OfflineLimited(user.uid)
+                CachedAccountDecision.NEEDS_NETWORK -> _access.value = AccountAccess.NeedsNetworkForSetup(user.uid)
+                CachedAccountDecision.ENTER_APP -> applyProfile(
+                    user.uid,
+                    user.email.orEmpty(),
+                    user.displayName.orEmpty(),
+                    profile
+                )
+            }
+        }
+    }
+
+    private fun isRecoverableProfileReadError(error: Throwable): Boolean {
+        var current: Throwable? = error
+        repeat(6) {
+            when (current) {
+                is FirebaseFirestoreException -> if (isNetworkProfileReadCode(current.code.name)) return true
+                is FirebaseNetworkException, is IOException -> return true
+            }
+            current = current?.cause
+        }
+        return false
     }
 
     private fun applyProfile(uid: String, email: String, name: String, profile: DocumentSnapshot) {

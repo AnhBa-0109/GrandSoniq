@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentError
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrderStatus
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentRepository
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentResult
 import ntu.ntth.grandsoniq.feature.auth.data.PendingPayment
@@ -20,7 +21,7 @@ import ntu.ntth.grandsoniq.feature.auth.data.PaidPayment
 import javax.inject.Inject
 
 internal enum class PaymentStep {
-    READY, CREATING, CHECKING, PENDING, UNFINISHED, SYNCING, FAILED, NETWORK, SIGN_IN, SYSTEM, BROWSER_UNAVAILABLE
+    READY, CREATING, CHECKING, PENDING, UNFINISHED, SYNCING, FAILED, NETWORK, SIGN_IN, SYSTEM, CANCELED
 }
 
 internal enum class PaymentCheckMode(val attempts: Int, val timeoutMillis: Long) {
@@ -34,7 +35,8 @@ internal data class SubscriptionPaymentState(
     val order: PendingPayment? = null,
     val step: PaymentStep = PaymentStep.READY,
     val canRetryOrder: Boolean = false,
-    val activatedByPayment: Boolean = false
+    val activatedByPayment: Boolean = false,
+    val activatedUntilMs: Long? = null
 )
 
 internal data class PaymentHistoryState(
@@ -67,7 +69,7 @@ class SubscriptionViewModel @Inject constructor(
         return SubscriptionPaymentState(uid, order, if (order == null) PaymentStep.READY else PaymentStep.PENDING)
     }
 
-    internal fun createPayment(uid: String) {
+    internal fun createPayment(uid: String, origin: PaymentOrigin) {
         val current = _payment.value
         val pendingOrder = payments.pendingOrder(uid)
         val canReplaceOrder = current.uid == uid && current.order == pendingOrder && current.canRetryOrder
@@ -80,10 +82,10 @@ class SubscriptionViewModel @Inject constructor(
         _payment.value = creating
         viewModelScope.launch {
             try {
-                when (val result = payments.createPayment(uid)) {
+                when (val result = payments.createPayment(uid, origin)) {
                     is PaymentResult.Success -> {
-                        _checkout.value = CheckoutLaunch(uid, result.value.paymentUrl)
                         _payment.value = SubscriptionPaymentState(uid, result.value.order, PaymentStep.PENDING)
+                        _checkout.value = CheckoutLaunch(uid, result.value.paymentUrl)
                     }
                     is PaymentResult.Failure -> {
                         _payment.value = creating.copy(step = result.error.toPaymentStep())
@@ -95,16 +97,14 @@ class SubscriptionViewModel @Inject constructor(
         }
     }
 
-    internal fun checkoutOpened(launch: CheckoutLaunch, opened: Boolean) {
-        if (!_checkout.compareAndSet(launch, null)) return
-        if (!opened) {
-            payments.clearPendingOrder(launch.uid)
-            _payment.value = SubscriptionPaymentState(launch.uid, step = PaymentStep.BROWSER_UNAVAILABLE)
-        }
+    internal fun finishCheckout(launch: CheckoutLaunch, canceled: Boolean = false): Boolean {
+        if (!_checkout.compareAndSet(launch, null)) return false
+        if (canceled) _payment.value = _payment.value.copy(step = PaymentStep.CANCELED)
+        return true
     }
 
-    internal suspend fun checkPendingOrder(uid: String, mode: PaymentCheckMode) = pollingMutex.withLock {
-        val order = payments.pendingOrder(uid) ?: return@withLock
+    internal suspend fun checkPendingOrder(uid: String, mode: PaymentCheckMode, origin: PaymentOrigin) = pollingMutex.withLock {
+        val order = payments.pendingOrder(uid)?.takeIf { it.origin == origin } ?: return@withLock
         val current = _payment.value
         if (_checkout.value?.uid == uid || current.step == PaymentStep.CREATING) return@withLock
 
@@ -118,7 +118,11 @@ class SubscriptionViewModel @Inject constructor(
                     PaymentOrderStatus.PAID -> {
                         if (billing.refreshPremiumFlag(uid)) {
                             payments.clearPendingOrder(uid)
-                            SubscriptionPaymentState(uid, activatedByPayment = true)
+                            SubscriptionPaymentState(
+                                uid,
+                                activatedByPayment = true,
+                                activatedUntilMs = billing.accessSummary.value.premiumUntil
+                            )
                         } else {
                             checking.copy(step = PaymentStep.SYNCING, canRetryOrder = false)
                         }
@@ -128,8 +132,8 @@ class SubscriptionViewModel @Inject constructor(
                         SubscriptionPaymentState(uid, step = PaymentStep.FAILED)
                     }
                     PaymentOrderStatus.PENDING -> {
-                        val unfinished = mode == PaymentCheckMode.RESUME ||
-                            (mode == PaymentCheckMode.MANUAL && canRetry)
+                        val unfinished = mode != PaymentCheckMode.MANUAL ||
+                            canRetry || current.step == PaymentStep.CANCELED
                         checking.copy(
                             step = if (unfinished) PaymentStep.UNFINISHED else PaymentStep.PENDING,
                             canRetryOrder = unfinished

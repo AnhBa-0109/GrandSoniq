@@ -6,6 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import ntu.ntth.grandsoniq.feature.auth.ui.accountStep
 import ntu.ntth.grandsoniq.feature.auth.ui.onboardingProvider
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.CachedAccountDecision
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.cachedAccountDecision
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.isAuthoritativeMissingProfile
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.isNetworkProfileReadCode
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.OFFLINE_ACCOUNT_WAIT_MILLIS
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ONLINE_ACCOUNT_WAIT_MILLIS
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.shouldRetryAccountAfterNetworkRestore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -89,5 +96,71 @@ class AccountStepTest {
         assertNull(onboardingProvider(providers))
         assertNull(onboardingProvider(setOf("firebase")))
         assertNull(onboardingProvider(providers, "unknown"))
+    }
+
+    @Test
+    fun offlineCompletedCachedProfileCanOpenTheApp() {
+        assertEquals(
+            CachedAccountDecision.ENTER_APP,
+            cachedAccountDecision(true, "password", true, true, true)
+        )
+    }
+
+    @Test
+    fun offlineCachedPasswordProfileWithoutEmailVerificationNeedsNetwork() {
+        assertEquals(
+            CachedAccountDecision.NEEDS_NETWORK,
+            cachedAccountDecision(true, "password", false, true, true)
+        )
+    }
+
+    @Test
+    fun offlineCachedProfileWithoutCompletedSetupNeedsNetwork() {
+        assertEquals(
+            CachedAccountDecision.NEEDS_NETWORK,
+            cachedAccountDecision(true, "google.com", null, true, false)
+        )
+    }
+
+    @Test
+    fun offlineCachedProfileWithUncommittedWritesNeedsNetwork() {
+        assertEquals(
+            CachedAccountDecision.NEEDS_NETWORK,
+            cachedAccountDecision(true, "google.com", null, true, true, hasPendingWrites = true)
+        )
+    }
+
+    @Test
+    fun nonexistentCacheSnapshotIsIgnoredAndCannotStartNewProfileFlow() {
+        assertEquals(
+            CachedAccountDecision.IGNORE,
+            cachedAccountDecision(false, "google.com", null, null, null)
+        )
+        assertFalse(isAuthoritativeMissingProfile(isFromCache = true, exists = false))
+        assertTrue(isAuthoritativeMissingProfile(isFromCache = false, exists = false))
+    }
+
+    @Test
+    fun onlineWaitsTenSecondsAndOfflineWaitsThreeAndHalfSeconds() {
+        assertEquals(10_000L, ONLINE_ACCOUNT_WAIT_MILLIS)
+        assertEquals(3_500L, OFFLINE_ACCOUNT_WAIT_MILLIS)
+    }
+
+    @Test
+    fun permissionDeniedDoesNotUseOfflineFallbackButUnavailableDoes() {
+        assertTrue(isNetworkProfileReadCode("UNAVAILABLE"))
+        assertFalse(isNetworkProfileReadCode("PERMISSION_DENIED"))
+        assertFalse(isNetworkProfileReadCode("NOT_FOUND"))
+        assertFalse(isNetworkProfileReadCode("ABORTED"))
+    }
+
+    @Test
+    fun networkRestorationTriggersAccountRefresh() {
+        val online = MutableStateFlow(false)
+        var previousOnline = online.value
+        online.value = true
+        assertTrue(shouldRetryAccountAfterNetworkRestore(previousOnline, online.value))
+        previousOnline = online.value
+        assertFalse(shouldRetryAccountAfterNetworkRestore(previousOnline, online.value))
     }
 }

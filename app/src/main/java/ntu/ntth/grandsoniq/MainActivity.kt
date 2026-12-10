@@ -24,12 +24,14 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentRepository
+import ntu.ntth.grandsoniq.feature.auth.data.isVnPayAppReturn
 import ntu.ntth.grandsoniq.feature.auth.ui.AccountGate
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
@@ -65,6 +67,9 @@ class MainActivity : ComponentActivity() {
     lateinit var payments: PaymentRepository
 
     @Inject
+    lateinit var billingRepository: BillingRepository
+
+    @Inject
     lateinit var fcmTokenManager: FcmTokenManager
 
     @Inject
@@ -83,7 +88,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         paymentReturnRequest = savedInstanceState?.getLong("paymentReturnRequest")?.takeIf { it != 0L }
         handleIntent(intent)
-        val restorePendingPayment = savedInstanceState == null && paymentReturnRequest == null &&
+        val restorePendingPayment = lastNonConfigurationInstance == null && paymentReturnRequest == null &&
             widgetNavigationRequest == null && shareDeepLinkRequest == null &&
             pushNavigationRequest == null && openPlayerTrigger == 0
         enableEdgeToEdge(
@@ -122,7 +127,7 @@ class MainActivity : ComponentActivity() {
                                 onPaymentReturnHandled = { request ->
                                     if (paymentReturnRequest == request) paymentReturnRequest = null
                                 },
-                                hasPendingPayment = { payments.pendingOrder(it) != null }
+                                pendingPaymentOrigin = { payments.pendingOrder(it)?.origin }
                             )
                         }
                     }
@@ -138,6 +143,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         paymentReturnRequest?.let { outState.putLong("paymentReturnRequest", it) }
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        billingRepository.onAppForegrounded()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -164,7 +174,7 @@ class MainActivity : ComponentActivity() {
             }
          }
         val data = intent?.data
-        if (intent?.action == Intent.ACTION_VIEW && data?.scheme == "myapp" && data.host == "vnpay-return") {
+        if (intent?.action == Intent.ACTION_VIEW && data?.toString()?.let(::isVnPayAppReturn) == true) {
             intent.data = null
             paymentReturnRequest = SystemClock.elapsedRealtimeNanos()
             return

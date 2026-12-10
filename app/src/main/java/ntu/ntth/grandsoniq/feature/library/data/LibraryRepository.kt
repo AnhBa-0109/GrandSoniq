@@ -90,6 +90,8 @@ class LibraryRepository @Inject constructor(
 ) {
     fun currentUid(): String = auth.currentUser?.uid.orEmpty()
 
+    suspend fun loadSongsByIds(ids: List<String>): List<Song> = fetchSongsByIds(ids)
+
     private fun guestUserFallback(): User = User(
         uid = "",
         displayName = "Khách",

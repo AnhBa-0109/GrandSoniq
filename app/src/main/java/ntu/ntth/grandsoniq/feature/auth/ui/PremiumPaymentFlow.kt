@@ -1,14 +1,17 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
 import android.content.ActivityNotFoundException
-import android.net.Uri
+import android.content.Context
+import androidx.core.net.toUri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -22,9 +25,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
+import ntu.ntth.grandsoniq.feature.auth.data.isVnPayCheckoutPage
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentCheckMode
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionPaymentState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionViewModel
+
+private const val USE_IN_APP_WEBVIEW = true
 
 internal data class PremiumPaymentFlowState(
     val isPremium: Boolean,
@@ -36,8 +43,10 @@ internal data class PremiumPaymentFlowState(
 @Composable
 internal fun rememberPremiumPaymentFlow(
     accountId: String?,
+    origin: PaymentOrigin,
     paymentReturnRequest: Long?,
     onPaymentReturnHandled: (Long) -> Unit,
+    onOpenOrderOrigin: (PaymentOrigin) -> Unit,
     viewModel: SubscriptionViewModel
 ): PremiumPaymentFlowState {
     val premiumAccount by viewModel.premiumAccount.collectAsStateWithLifecycle()
@@ -45,41 +54,53 @@ internal fun rememberPremiumPaymentFlow(
     val payment by viewModel.payment.collectAsStateWithLifecycle()
     val initialPayment = remember(viewModel, accountId) { viewModel.initialState(accountId) }
     val accountPayment = payment.takeIf { it.uid == accountId } ?: initialPayment
-    val context = LocalContext.current
+    val checkout by viewModel.checkout.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val manualChecks = remember(accountId) { Channel<Unit>(Channel.CONFLATED) }
+    val context = LocalContext.current
+    val checks = remember(accountId) { Channel<PaymentCheckMode>(Channel.CONFLATED) }
     val returnRequest by rememberUpdatedState(paymentReturnRequest)
     val onReturnHandled by rememberUpdatedState(onPaymentReturnHandled)
 
-    LaunchedEffect(viewModel, accountId, lifecycle, manualChecks) {
+    LaunchedEffect(viewModel, accountId, lifecycle, checks, origin) {
         val uid = accountId ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             merge(
                 snapshotFlow { returnRequest }.filterNotNull()
                     .map { PaymentCheckRequest(PaymentCheckMode.DEEP_LINK, it) },
-                manualChecks.receiveAsFlow().map { PaymentCheckRequest(PaymentCheckMode.MANUAL) }
+                checks.receiveAsFlow().map { PaymentCheckRequest(it) }
             ).onStart {
                 if (returnRequest == null) emit(PaymentCheckRequest(PaymentCheckMode.RESUME))
             }.collectLatest { request ->
-                request.returnRequest?.let(onReturnHandled)
-                viewModel.checkPendingOrder(uid, request.mode)
+                request.returnRequest?.let {
+                    viewModel.checkout.value?.takeIf { it.uid == uid }?.let { viewModel.finishCheckout(it) }
+                    onReturnHandled(it)
+                }
+                viewModel.checkPendingOrder(uid, request.mode, origin)
             }
         }
     }
-    LaunchedEffect(viewModel, accountId, lifecycle, context) {
-        if (accountId == null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.checkout.collect { launch ->
-                if (launch?.uid != accountId) return@collect
-                val opened = try {
-                    CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(launch.url))
-                    true
-                } catch (_: ActivityNotFoundException) {
-                    false
-                } catch (_: SecurityException) {
-                    false
+    checkout?.takeIf { it.uid == accountId }?.let { launch ->
+        key(launch) {
+            var showWebView by remember { mutableStateOf(USE_IN_APP_WEBVIEW) }
+            fun openBrowser(): Boolean {
+                if (!openVnPayCustomTab(context, launch.url)) return false
+                viewModel.finishCheckout(launch)
+                return true
+            }
+            if (!USE_IN_APP_WEBVIEW) {
+                LaunchedEffect(launch) {
+                    if (!openBrowser()) showWebView = true
                 }
-                viewModel.checkoutOpened(launch, opened)
+            }
+            if (showWebView) {
+                VnPayCheckoutScreen(
+                    paymentUrl = launch.url,
+                    onReturn = {
+                        if (viewModel.finishCheckout(launch)) checks.trySend(PaymentCheckMode.DEEP_LINK)
+                    },
+                    onCancel = { viewModel.finishCheckout(launch, canceled = true) },
+                    onOpenBrowser = ::openBrowser
+                )
             }
         }
     }
@@ -90,10 +111,26 @@ internal fun rememberPremiumPaymentFlow(
                 it.uid == accountId && accessSummary.hasEffectivePremium
             } == true,
             payment = accountPayment,
-            onCreatePayment = { accountId?.let(viewModel::createPayment) },
-            onCheckPayment = { manualChecks.trySend(Unit) }
+            onCreatePayment = { accountId?.let { viewModel.createPayment(it, origin) } },
+            onCheckPayment = {
+                val savedOrigin = viewModel.initialState(accountId).order?.origin
+                if (savedOrigin != null && savedOrigin != origin) onOpenOrderOrigin(savedOrigin)
+                else checks.trySend(PaymentCheckMode.MANUAL)
+            }
         )
     }
 }
 
 private data class PaymentCheckRequest(val mode: PaymentCheckMode, val returnRequest: Long? = null)
+
+private fun openVnPayCustomTab(context: Context, url: String): Boolean {
+    if (!isVnPayCheckoutPage(url)) return false
+    return try {
+        CustomTabsIntent.Builder().build().launchUrl(context, url.toUri())
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+}

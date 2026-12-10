@@ -127,12 +127,11 @@ fun AuthRoute(
     val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
     val launchGoogleLogin: () -> Unit = {
-        if (!state.isLoading) {
+        if (viewModel.onGoogleLoginStarted()) {
             val resourceId = resources.getIdentifier("default_web_client_id", "string", context.packageName)
             if (resourceId == 0) {
                 viewModel.onGoogleLoginFinished("Bản cài đặt này chưa được cấu hình đăng nhập Google.")
             } else {
-                viewModel.onGoogleLoginStarted()
                 coroutineScope.launch {
                     try {
                         val option = GetSignInWithGoogleOption.Builder(resources.getString(resourceId)).build()
@@ -194,7 +193,7 @@ fun AuthRoute(
             onSubmitRegister = viewModel::submitRegister,
 
             onGoogleClick = launchGoogleLogin,
-            onFacebookClick = launchFacebookLogin,
+            onFacebookClick = { if (viewModel.canStartSocialLogin()) launchFacebookLogin() },
             onDemoAccountClick = viewModel::loginWithDemoAccount,
             onContinueAsGuest = viewModel::continueAsGuest
         )

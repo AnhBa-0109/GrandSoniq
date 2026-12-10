@@ -10,7 +10,6 @@ import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
-import java.net.URI
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,7 +38,19 @@ internal sealed interface PaymentResult<out T> {
 
 internal enum class PaymentOrderStatus { PENDING, PAID, FAILED }
 
-internal data class PendingPayment(val orderId: String, val amount: Long)
+internal enum class PaymentOrigin {
+    UPGRADE, MANAGEMENT;
+
+    companion object {
+        fun fromStored(value: String?): PaymentOrigin = entries.firstOrNull { it.name == value } ?: UPGRADE
+    }
+}
+
+internal data class PendingPayment(
+    val orderId: String,
+    val amount: Long,
+    val origin: PaymentOrigin = PaymentOrigin.UPGRADE
+)
 
 internal data class PaidPayment(val orderId: String, val amount: Long, val paidAt: Long, val vnpTransactionNo: String)
 
@@ -63,32 +74,39 @@ class PaymentRepository @Inject constructor(
     internal fun pendingOrder(uid: String): PendingPayment? {
         val orderId = preferences.getString("order:$uid", null) ?: return null
         val amount = preferences.getLong("amount:$uid", 0)
-        return PendingPayment(orderId, amount)
+        return PendingPayment(orderId, amount, PaymentOrigin.fromStored(preferences.getString("origin:$uid", null)))
     }
+
+    internal fun savePendingOrder(uid: String, order: PendingPayment): Boolean =
+        preferences.edit()
+            .putString("order:$uid", order.orderId)
+            .putLong("amount:$uid", order.amount)
+            .putString("origin:$uid", order.origin.name)
+            .commit()
 
     internal fun clearPendingOrder(uid: String) {
         preferences.edit {
             remove("order:$uid")
             remove("amount:$uid")
+            remove("origin:$uid")
         }
     }
 
-    internal suspend fun createPayment(uid: String): PaymentResult<PaymentCheckout> {
+    internal suspend fun createPayment(uid: String, origin: PaymentOrigin): PaymentResult<PaymentCheckout> {
         val url = PaymentBaseUrl.newBuilder().addPathSegments("api/create-payment").build()
         val result = authorizedRequest(uid, notFoundIsOrder = false, ::parsePaymentCheckout) { builder ->
             builder.url(url).post(ByteArray(0).toRequestBody())
         }
-        if (result is PaymentResult.Success) {
-            // Persist before opening the browser, including when Android kills the process during checkout.
-            val saved = withContext(Dispatchers.IO) {
-                preferences.edit()
-                    .putString("order:$uid", result.value.order.orderId)
-                    .putLong("amount:$uid", result.value.order.amount)
-                    .commit()
-            }
-            if (!saved) return PaymentResult.Failure(PaymentError.SYSTEM)
+        val checkout = when (result) {
+            is PaymentResult.Success -> result.value
+            is PaymentResult.Failure -> return result
         }
-        return result
+        val order = checkout.order.copy(origin = origin)
+        // Persist the destination with the order before showing checkout.
+        if (!withContext(Dispatchers.IO) { savePendingOrder(uid, order) }) {
+            return PaymentResult.Failure(PaymentError.SYSTEM)
+        }
+        return PaymentResult.Success(PaymentCheckout(order, checkout.paymentUrl))
     }
 
     internal suspend fun getOrderStatus(uid: String, orderId: String): PaymentResult<PaymentOrderStatus> {
@@ -182,7 +200,7 @@ class PaymentRepository @Inject constructor(
     private data class PaymentHttpResponse(val status: Int, val body: String)
 
     private companion object {
-        val PaymentBaseUrl = "https://grandsonic-sepia.vercel.app/".toHttpUrl()
+        val PaymentBaseUrl = "https://$PAYMENT_BACKEND_HOST/".toHttpUrl()
     }
 }
 
@@ -192,11 +210,7 @@ internal fun parsePaymentCheckout(body: String): PaymentCheckout? {
     val amount = json.get("amount")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
         ?.asString?.toLongOrNull()?.takeIf { it > 0 } ?: return null
     val paymentUrl = json.string("paymentUrl") ?: return null
-    val uri = runCatching { URI(paymentUrl) }.getOrNull() ?: return null
-    if (!uri.scheme.equals("https", ignoreCase = true) ||
-        !uri.host.equals("sandbox.vnpayment.vn", ignoreCase = true) ||
-        uri.userInfo != null || uri.port !in listOf(-1, 443)
-    ) return null
+    if (strictHttpsUri(paymentUrl)?.host?.equals("sandbox.vnpayment.vn", ignoreCase = true) != true) return null
     return PaymentCheckout(PendingPayment(orderId, amount), paymentUrl)
 }
 

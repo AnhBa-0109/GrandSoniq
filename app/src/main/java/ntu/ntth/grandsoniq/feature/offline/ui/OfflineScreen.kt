@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.offline.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,10 +43,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
@@ -54,11 +59,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.offline.viewmodel.OfflineUiEvent
@@ -81,6 +94,7 @@ import java.io.File
 @Composable
 fun OfflineRoute(
     onBack: () -> Unit,
+    onOpenPremiumManagement: () -> Unit = {},
     viewModel: OfflineViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -110,7 +124,8 @@ fun OfflineRoute(
             onDismissClearAllDialog = { viewModel.setClearAllDialogVisible(false) },
             onConfirmClearAll = viewModel::clearAllDownloads,
             onPlaySong = viewModel::playDownloadedSong,
-            onDeleteSong = viewModel::deleteDownloadedSong
+            onDeleteSong = viewModel::deleteDownloadedSong,
+            onOpenPremiumManagement = onOpenPremiumManagement
         )
 
         GrandSoniqSnackbarHost(
@@ -138,8 +153,14 @@ fun OfflineScreen(
     onConfirmClearAll: () -> Unit,
     onPlaySong: (DownloadedSong) -> Unit,
     onDeleteSong: (DownloadedSong) -> Unit,
+    onOpenPremiumManagement: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var showLockedSongDialog by remember { mutableStateOf(false) }
+    val access = state.offlinePlaybackAccess
+    val accessNotice = access?.let(::offlinePlaybackNotice)
+    val shouldShowAccessHint = accessNotice != null &&
+        (!state.isOnline || access?.result == OfflinePlaybackResult.PremiumExpired)
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -184,6 +205,22 @@ fun OfflineScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (shouldShowAccessHint) {
+                item {
+                    OfflinePlaybackBanner(
+                        message = stringResource(
+                            if (state.isOnline && access?.result == OfflinePlaybackResult.PremiumExpired) {
+                                R.string.offline_expired_streaming_hint
+                            } else {
+                                accessNotice.stringResourceId()
+                            }
+                        ),
+                        showRenew = state.isOnline && accessNotice == OfflinePlaybackNotice.PREMIUM_EXPIRED,
+                        onRenew = onOpenPremiumManagement
+                    )
+                }
+            }
+
             item {
                 StorageSummaryCard(
                     usedBytes = state.usedBytes,
@@ -328,10 +365,16 @@ fun OfflineScreen(
                 }
             } else {
                 items(state.downloadedSongs, key = { it.songId }) { song ->
+                    val isLocked = resolveSongPlaybackAvailability(
+                        isOnline = state.isOnline,
+                        isDownloaded = true,
+                        offlineResult = access?.result
+                    ) == SongPlaybackAvailability.PERMISSION_LOCKED
                     DownloadedSongRow(
                         song = song,
                         isPlaying = song.songId == state.currentPlayingSongId,
-                        onPlay = { onPlaySong(song) },
+                        isLocked = isLocked,
+                        onPlay = { if (isLocked) showLockedSongDialog = true else onPlaySong(song) },
                         onDelete = { onDeleteSong(song) }
                     )
                 }
@@ -339,6 +382,33 @@ fun OfflineScreen(
 
             item { Spacer(Modifier.height(12.dp)) }
         }
+    }
+
+    if (showLockedSongDialog) {
+        val notice = accessNotice ?: OfflinePlaybackNotice.REAUTHENTICATE
+        AlertDialog(
+            onDismissRequest = { showLockedSongDialog = false },
+            containerColor = GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted,
+            title = { Text(stringResource(R.string.offline_locked_dialog_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(notice.stringResourceId())) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLockedSongDialog = false
+                    if (notice == OfflinePlaybackNotice.PREMIUM_EXPIRED) onOpenPremiumManagement()
+                }) {
+                    Text(
+                        text = stringResource(
+                            if (notice == OfflinePlaybackNotice.PREMIUM_EXPIRED) R.string.offline_renew_premium
+                            else R.string.common_close
+                        ),
+                        color = GrandSoniqAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
     }
 
     if (state.showQualityDialog) {
@@ -504,6 +574,7 @@ private fun NetworkConstraintBanner(
 private fun DownloadedSongRow(
     song: DownloadedSong,
     isPlaying: Boolean,
+    isLocked: Boolean,
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -519,6 +590,7 @@ private fun DownloadedSongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (isLocked) 0.55f else 1f)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onPlay)
             .padding(vertical = 6.dp, horizontal = 4.dp),
@@ -579,7 +651,47 @@ private fun DownloadedSongRow(
                 tint = GrandSoniqTextMuted
             )
         }
+        SongPlaybackStatusIcon(
+            if (isLocked) SongPlaybackAvailability.PERMISSION_LOCKED else SongPlaybackAvailability.AVAILABLE,
+            Modifier.size(20.dp)
+        )
     }
+}
+
+@Composable
+private fun OfflinePlaybackBanner(message: String, showRenew: Boolean, onRenew: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(GrandSoniqPanel)
+            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = message,
+            color = GrandSoniqTextMuted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (showRenew) {
+            TextButton(onClick = onRenew) {
+                Text(stringResource(R.string.offline_renew_premium), color = GrandSoniqAccent, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@StringRes
+private fun OfflinePlaybackNotice.stringResourceId(): Int = when (this) {
+    OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
+    OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
+    OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
+    OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
+    OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
+    OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
 }
 
 @Composable

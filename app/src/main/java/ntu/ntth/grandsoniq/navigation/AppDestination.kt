@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.navigation
 
 import android.net.Uri
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 
 sealed class AppDestination(val route: String) {
     data object Home : AppDestination("home")
@@ -31,4 +32,9 @@ sealed class AppDestination(val route: String) {
     data object PersonalData : AppDestination("personal_data")
     data object Offline : AppDestination("offline")
     data object MusicDna : AppDestination("music_dna")
+}
+
+internal fun PaymentOrigin.destinationForPayment(): AppDestination = when (this) {
+    PaymentOrigin.UPGRADE -> AppDestination.Premium
+    PaymentOrigin.MANAGEMENT -> AppDestination.PremiumManagement
 }
