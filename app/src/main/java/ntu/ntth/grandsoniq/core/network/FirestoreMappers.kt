@@ -74,8 +74,9 @@ fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubs
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")
-    val isPremiumFlag = data.bool("isPremium")
-    val rawTier = data.str("listeningTier")
+    val normalizedTier = data["listening_tier"] as? String
+    val isPremiumFlag = normalizedTier?.equals("premium", ignoreCase = true) ?: data.bool("isPremium")
+    val rawTier = normalizedTier ?: data.str("listeningTier")
         .ifBlank { data.str("plan") }
         .ifBlank { if (isPremiumFlag) "premium" else "free" }
     val explicitRoles = data.strList("adminRoles")
@@ -86,14 +87,14 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         .map { it.trim().lowercase() }
         .filter { it.isNotBlank() }
         .distinct()
-    val rawStatus = data.str("accountStatus")
+    val rawStatus = data.str("account_status", data.str("accountStatus"))
         .ifBlank { if (data.bool("isLocked") || data.bool("disabled")) "locked" else "active" }
 
     return User(
         uid = data.str("uid", docId),
-        displayName = data.str("displayName"),
+        displayName = data.str("display_name", data.str("displayName")),
         email = data.str("email"),
-        avatarUrl = data.str("avatarUrl"),
+        avatarUrl = (data.schemaValue("avatar_url", "avatarUrl") as? String).orEmpty(),
         favoriteSongIds = data.strList("favoriteSongIds"),
         recentSongIds = data.strList("recentSongIds"),
         favoriteArtistIds = data.strList("favoriteArtistIds"),
@@ -101,21 +102,24 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         followingUserIds = data.strList("followingUserIds"),
         savedAlbumIds = data.strList("savedAlbumIds"),
         isPremium = isPremiumFlag || rawTier.equals("premium", ignoreCase = true),
-        premiumUntil = data["premiumUntil"].toEpochMillisOrNull(),
+        premiumUntil = data.schemaValue("premium_until", "premiumUntil").toEpochMillisOrNull(),
         listeningTier = rawTier.lowercase(),
         adminRoles = mergedRoles.mapNotNull(AdminRole::fromKey),
         managedArtistIds = data.strList("managedArtistIds"),
         accountStatus = rawStatus.lowercase(),
-        lockReason = data.str("lockReason"),
-        lockedAt = data["lockedAt"].toEpochMillisOrNull(),
+        lockReason = (data.schemaValue("lock_reason", "lockReason") as? String).orEmpty(),
+        lockedAt = data.schemaValue("locked_at", "lockedAt").toEpochMillisOrNull(),
         settings = UserSettings(
             audioQuality = rawSettings.str("audioQuality", "high"),
             wifiOnlyDownload = rawSettings.bool("wifiOnlyDownload", true),
             dataSaver = rawSettings.bool("dataSaver", false)
         ),
-        createdAt = data["createdAt"].toEpochMillis()
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
     )
 }
+
+private fun Map<String, Any?>.schemaValue(current: String, legacy: String): Any? =
+    if (containsKey(current)) this[current] else this[legacy]
 
 internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
     val rawUrls = data.subMap("audioUrls")
@@ -234,12 +238,15 @@ internal fun mapToListeningRoom(docId: String, data: Map<String, Any?>): Listeni
 
 internal fun mapToSubscription(docId: String, data: Map<String, Any?>): Subscription = Subscription(
     id = data.str("id", docId),
-    userId = data.str("userId"),
+    userId = data.str("user_id", data.str("userId")),
     planType = data.str("planType", "monthly"),
     amount = data.numLong("amount"),
     currency = data.str("currency", "VND"),
     provider = data.str("provider", "google_play"),
     status = data.str("status", "active"),
-    startDate = data["startDate"].toEpochMillis(),
-    endDate = data["endDate"].toEpochMillis()
+    startDate = data.schemaValue("start_date", "startDate").toEpochMillis(),
+    endDate = data.schemaValue("end_date", "endDate").toEpochMillis(),
+    orderId = data.str("order_id", data.str("orderId")),
+    cancelledAt = data.schemaValue("cancelled_at", "cancelledAt").toEpochMillisOrNull(),
+    cancellationReason = data.schemaValue("cancellation_reason", "cancellationReason") as? String
 )

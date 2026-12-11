@@ -30,7 +30,9 @@ class PaymentResponseTest {
         assertEquals(PaymentOrderStatus.PENDING, parsePaymentOrderStatus("""{"status":"PENDING"}"""))
         assertEquals(PaymentOrderStatus.PAID, parsePaymentOrderStatus("""{"status":"PAID"}"""))
         assertEquals(PaymentOrderStatus.FAILED, parsePaymentOrderStatus("""{"status":"FAILED"}"""))
-        assertNull(parsePaymentOrderStatus("""{"status":"paid"}"""))
+        assertEquals(PaymentOrderStatus.EXPIRED, parsePaymentOrderStatus("""{"status":"EXPIRED"}"""))
+        assertEquals(PaymentOrderStatus.EXPIRED, parsePaymentOrderStatus("""{"status":"CANCELLED"}"""))
+        assertNull(parsePaymentOrderStatus("""{"status":"unknown"}"""))
         assertNull(parsePaymentOrderStatus("""{"status":null}"""))
         assertNull(parsePaymentOrderStatus("not JSON"))
     }
@@ -45,6 +47,17 @@ class PaymentResponseTest {
         assertNull(parsePaymentHistory("""{"orders":[{"orderId":"../x","amount":29000,"paidAt":10,"vnpTransactionNo":"1"}]}"""))
         assertNull(parsePaymentHistory("""{"orders":[{"orderId":"order-123","amount":0,"paidAt":10,"vnpTransactionNo":"1"}]}"""))
         assertNull(parsePaymentHistory("not JSON"))
+    }
+
+    @Test
+    fun keepsPaidOrdersWithMissingGatewayDetails() {
+        val orders = parsePaymentHistory(
+            """{"orders":[{"orderId":"order-123","amount":29000,"paidAt":null,"vnpTransactionNo":null}]}"""
+        )
+        assertEquals(listOf(PaidPayment("order-123", 29_000, null, null)), orders)
+        assertNull(parsePaymentHistory(
+            """{"orders":[{"orderId":"order-123","amount":29000,"paidAt":"invalid"}]}"""
+        ))
     }
 
     private fun response(url: String, orderId: String = "order-123", amount: String = "29000"): String =

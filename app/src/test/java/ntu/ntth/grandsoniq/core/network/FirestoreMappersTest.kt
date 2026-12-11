@@ -112,6 +112,53 @@ class FirestoreMappersTest {
     }
 
     @Test
+    fun `normalized user fields supersede stale legacy Premium values`() {
+        val user = mapToUser("uid", mapOf(
+            "display_name" to "Tên mới",
+            "displayName" to "Tên cũ",
+            "listening_tier" to "free",
+            "listeningTier" to "premium",
+            "isPremium" to true,
+            "premium_until" to null,
+            "premiumUntil" to 2_000L,
+            "account_status" to "locked"
+        ))
+        assertEquals("Tên mới", user.displayName)
+        assertEquals(false, user.isPremium)
+        assertEquals("free", user.listeningTier)
+        assertNull(user.premiumUntil)
+        assertEquals("locked", user.accountStatus)
+
+        val renewed = mapToUser("uid", mapOf(
+            "listening_tier" to "premium",
+            "premium_until" to Timestamp(3_000L, 0)
+        ))
+        assertEquals(true, renewed.isPremium)
+        assertEquals(3_000_000L, renewed.premiumUntil)
+    }
+
+    @Test
+    fun `maps normalized subscription and its originating order`() {
+        val subscription = mapToSubscription("sub-id", mapOf(
+            "user_id" to "uid",
+            "order_id" to "order-id",
+            "amount" to 29_000L,
+            "status" to "cancelled",
+            "start_date" to Timestamp(1_000L, 0),
+            "end_date" to Timestamp(3_000L, 0),
+            "cancelled_at" to Timestamp(2_000L, 0),
+            "cancellation_reason" to "admin"
+        ))
+        assertEquals("sub-id", subscription.id)
+        assertEquals("uid", subscription.userId)
+        assertEquals("order-id", subscription.orderId)
+        assertEquals(1_000_000L, subscription.startDate)
+        assertEquals(3_000_000L, subscription.endDate)
+        assertEquals(2_000_000L, subscription.cancelledAt)
+        assertEquals("admin", subscription.cancellationReason)
+    }
+
+    @Test
     fun `mapToPlaylist parses memberRoles version updatedAt and lastEditedBy safely`() {
         val updatedTs = Timestamp(1_732_700_000L, 0)
         val raw = mapOf(

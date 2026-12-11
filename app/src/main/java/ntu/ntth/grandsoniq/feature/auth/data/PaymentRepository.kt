@@ -36,7 +36,7 @@ internal sealed interface PaymentResult<out T> {
     data class Failure(val error: PaymentError) : PaymentResult<Nothing>
 }
 
-internal enum class PaymentOrderStatus { PENDING, PAID, FAILED }
+internal enum class PaymentOrderStatus { PENDING, PAID, FAILED, EXPIRED }
 
 internal enum class PaymentOrigin {
     UPGRADE, MANAGEMENT;
@@ -52,7 +52,7 @@ internal data class PendingPayment(
     val origin: PaymentOrigin = PaymentOrigin.UPGRADE
 )
 
-internal data class PaidPayment(val orderId: String, val amount: Long, val paidAt: Long, val vnpTransactionNo: String)
+internal data class PaidPayment(val orderId: String, val amount: Long, val paidAt: Long?, val vnpTransactionNo: String?)
 
 internal class PaymentCheckout(val order: PendingPayment, val paymentUrl: String)
 
@@ -219,6 +219,7 @@ internal fun parsePaymentOrderStatus(body: String): PaymentOrderStatus? =
         "PENDING" -> PaymentOrderStatus.PENDING
         "PAID" -> PaymentOrderStatus.PAID
         "FAILED" -> PaymentOrderStatus.FAILED
+        "EXPIRED", "CANCELLED" -> PaymentOrderStatus.EXPIRED
         else -> null
     }
 
@@ -229,11 +230,14 @@ internal fun parsePaymentHistory(body: String): List<PaidPayment>? {
         val orderId = order.string("orderId")?.takeIf(OrderIdPattern::matches) ?: return null
         val amount = order.get("amount")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
             ?.asString?.toLongOrNull()?.takeIf { it > 0 } ?: return null
-        val paidAt = order.get("paidAt")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
-            ?.asString?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
-        val transaction = order.get("vnpTransactionNo")
-            ?.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isString || it.asJsonPrimitive.isNumber) }
-            ?.asString?.takeIf { it.isNotBlank() } ?: return null
+        val paidAt = order.get("paidAt")?.takeUnless { it.isJsonNull }?.let {
+            it.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                ?.asString?.toLongOrNull()?.takeIf { time -> time >= 0 } ?: return null
+        }
+        val transaction = order.get("vnpTransactionNo")?.takeUnless { it.isJsonNull }?.let {
+            it.takeIf { it.isJsonPrimitive && (it.asJsonPrimitive.isString || it.asJsonPrimitive.isNumber) }
+                ?.asString?.takeIf { value -> value.isNotBlank() } ?: return null
+        }
         PaidPayment(orderId, amount, paidAt, transaction)
     }
 }
