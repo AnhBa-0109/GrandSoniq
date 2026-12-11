@@ -207,7 +207,7 @@ internal fun HomeScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().homeScrollBlur(),
-            contentPadding = PaddingValues(top = headerHeight + 22.dp, bottom = HomeDesign.DockFade),
+            contentPadding = PaddingValues(top = headerHeight + 22.dp, bottom = HomeDesign.DockContentPadding),
             verticalArrangement = Arrangement.spacedBy(28.dp)
         ) {
             if (state.isLoading && !state.hasAnyContent) {

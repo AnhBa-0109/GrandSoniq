@@ -8,20 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -84,22 +76,16 @@ internal fun GrandSoniqBottomBar(
                     verticalArrangement = Arrangement.spacedBy(if (homeStyle) 3.dp else 4.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (homeStyle) {
-                        Box(
-                            Modifier.width(60.dp).height(32.dp)
-                                .background(if (selected) color.copy(alpha = 0.16f) else Color.Transparent, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val icon = when (tab) {
-                                MainTab.Home -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                MainTab.Discover -> Icons.Outlined.Explore
-                                MainTab.Library -> Icons.Outlined.LibraryMusic
-                                MainTab.Friends -> Icons.Outlined.Group
-                            }
-                            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-                        }
+                    val iconSize = if (homeStyle) 22.dp else 24.dp
+                    if (tab == MainTab.Home) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_home_new),
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(iconSize)
+                        )
                     } else {
-                        AssetSvgIcon("discover/${tab.icon}.svg", 24.dp, tint = color)
+                        AssetSvgIcon("discover/${tab.icon}.svg", iconSize, tint = color)
                     }
                     Text(
                         stringResource(tab.label), color = color, fontSize = if (homeStyle) 11.sp else 12.sp,

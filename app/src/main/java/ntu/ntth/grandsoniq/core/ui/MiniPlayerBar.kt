@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.rounded.MusicNote
@@ -68,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -83,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
@@ -377,15 +378,18 @@ fun MiniPlayerBar(
                     }
                 }
                 IconButton(onClick = onTogglePlayPause) {
-                    Box(
-                        Modifier.size(if (homeStyle) 44.dp else 24.dp)
-                            .then(if (homeStyle) Modifier.background(controls, CircleShape) else Modifier),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (isPlaying) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Tạm dừng" else "Phát",
-                            tint = if (homeStyle) HomeDesign.OnLime else GrandSoniqTextPrimary,
+                            imageVector = Icons.Filled.Pause,
+                            contentDescription = "Tạm dừng",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_play),
+                            contentDescription = "Phát",
+                            tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
                     }

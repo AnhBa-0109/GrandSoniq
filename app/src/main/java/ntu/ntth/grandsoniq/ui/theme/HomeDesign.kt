@@ -22,7 +22,8 @@ internal object HomeDesign {
     val Gutter = 20.dp
     val Header = 100.dp
     val HeaderFade = 132.dp
-    val DockFade = 190.dp
+    val DockFade = 100.dp
+    val DockContentPadding = 150.dp
     val NavHeight = 62.dp
     val GlowHeight = 420.dp
     val DnaHeight = 100.dp
