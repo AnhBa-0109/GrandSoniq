@@ -124,6 +124,7 @@ class PlaybackController internal constructor(
     private var queuePreparationId: Long = 0L
     private var offlinePlaybackCheckJob: Job? = null
     private var activeTrackUsesLocalFile = false
+    private var activeTrackUsesDeviceFile = false
 
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
@@ -357,7 +358,7 @@ class PlaybackController internal constructor(
                 playWhenReady = true
             )
         } else {
-            val previewLimit = previewLimitMsProvider?.invoke()
+            val previewLimit = effectivePreviewLimitMs()
             if (previewLimit != null && current.currentPositionMs >= previewLimit) {
                 seekTo(0L)
             }
@@ -395,6 +396,7 @@ class PlaybackController internal constructor(
         autoplayJob?.cancel()
         offlinePlaybackCheckJob?.cancel()
         activeTrackUsesLocalFile = false
+        activeTrackUsesDeviceFile = false
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
         pendingSeekTargetMs = null
@@ -415,7 +417,7 @@ class PlaybackController internal constructor(
         } else {
             (current.currentSong?.duration ?: 0L).coerceAtLeast(0L)
         }
-        val previewLimit = previewLimitMsProvider?.invoke()
+        val previewLimit = effectivePreviewLimitMs()
         val hitPreviewCeiling = previewLimit != null && positionMs >= previewLimit
         val maxAllowed = previewLimit?.let { (it - 500L).coerceAtLeast(0L) } ?: duration
         val effectiveCeiling = if (duration > 0L) minOf(duration, maxAllowed) else maxAllowed
@@ -567,7 +569,7 @@ class PlaybackController internal constructor(
     }
 
     override fun onPositionTick(currentPositionMs: Long, durationMs: Long) {
-        val previewLimit = previewLimitMsProvider?.invoke()
+        val previewLimit = effectivePreviewLimitMs()
         val shouldCapPreview = previewLimit != null &&
             currentPositionMs >= previewLimit &&
             _snapshot.value.isPlaying
@@ -788,23 +790,30 @@ class PlaybackController internal constructor(
         queuePreparationJob?.cancel()
         val requestId = ++queuePreparationId
         queuePreparationJob = scope.launch {
+            val deviceIds = queue.filter { isDeviceLocalSong(it) && hasLocalAudio(it) }.mapTo(mutableSetOf()) { it.id }
             val localIds = queue.filter { hasLocalAudio(it) }.mapTo(mutableSetOf()) { it.id }
-            val access = offlinePlaybackAccessChecker(System.currentTimeMillis())
+            val downloadedIds = localIds - deviceIds
+            val access = if (downloadedIds.isNotEmpty()) {
+                offlinePlaybackAccessChecker(System.currentTimeMillis())
+            } else {
+                null
+            }
             if (requestId != queuePreparationId) return@launch
             if (isNetworkOnline()) {
                 startTrackAt(queue, requestedIndex, sourceTitle)
                 return@launch
             }
-            val playableIds = if (access == null || access.result == OfflinePlaybackResult.Allowed) {
-                localIds
+            val allowedDownloadedIds = if (access == null || access.result == OfflinePlaybackResult.Allowed) {
+                downloadedIds
             } else {
                 emptySet()
             }
+            val playableIds = deviceIds + allowedDownloadedIds
             val playableQueue = filterPlayableQueue(queue, isOnline = false, locallyAvailableIds = playableIds)
             if (playableQueue.isEmpty()) {
                 stopForUnavailableQueue(
                     notice = when {
-                        localIds.isNotEmpty() && access != null -> offlinePlaybackNotice(access)
+                        downloadedIds.isNotEmpty() && access != null -> offlinePlaybackNotice(access)
                         else -> OfflinePlaybackNotice.NETWORK_REQUIRED
                     } ?: OfflinePlaybackNotice.REAUTHENTICATE
                 )
@@ -831,19 +840,26 @@ class PlaybackController internal constructor(
         queuePreparationJob?.cancel()
         val requestId = ++queuePreparationId
         queuePreparationJob = scope.launch {
+            val deviceIds = queue.filter { isDeviceLocalSong(it) && hasLocalAudio(it) }.mapTo(mutableSetOf()) { it.id }
             val localIds = queue.filter { hasLocalAudio(it) }.mapTo(mutableSetOf()) { it.id }
-            val access = offlinePlaybackAccessChecker(System.currentTimeMillis())
+            val downloadedIds = localIds - deviceIds
+            val access = if (downloadedIds.isNotEmpty()) {
+                offlinePlaybackAccessChecker(System.currentTimeMillis())
+            } else {
+                null
+            }
             if (requestId != queuePreparationId) return@launch
             if (isNetworkOnline()) {
                 val next = if (direction > 0) current.currentIndex + 1 else current.currentIndex - 1
                 if (next in queue.indices) startTrackAt(queue, next, current.sourceTitle)
                 return@launch
             }
-            val playableIds = if (access == null || access.result == OfflinePlaybackResult.Allowed) {
-                localIds
+            val allowedDownloadedIds = if (access == null || access.result == OfflinePlaybackResult.Allowed) {
+                downloadedIds
             } else {
                 emptySet()
             }
+            val playableIds = deviceIds + allowedDownloadedIds
             val nextIndex = nextPlayableIndex(
                 queueSize = queue.size,
                 currentIndex = current.currentIndex,
@@ -854,7 +870,7 @@ class PlaybackController internal constructor(
             if (nextIndex == null) {
                 if (playableIds.isEmpty()) {
                     stopForUnavailableQueue(
-                        notice = if (localIds.isNotEmpty() && access != null) {
+                        notice = if (downloadedIds.isNotEmpty() && access != null) {
                             offlinePlaybackNotice(access) ?: OfflinePlaybackNotice.REAUTHENTICATE
                         } else {
                             OfflinePlaybackNotice.NETWORK_REQUIRED
@@ -947,6 +963,7 @@ class PlaybackController internal constructor(
         )
         offlinePlaybackCheckJob?.cancel()
         activeTrackUsesLocalFile = false
+        activeTrackUsesDeviceFile = false
 
         _snapshot.update {
             it.copy(
@@ -1005,6 +1022,7 @@ class PlaybackController internal constructor(
                 return@launch
             }
             activeTrackUsesLocalFile = source.isLocal
+            activeTrackUsesDeviceFile = source.isDeviceFile
             _snapshot.update { it.copy(offlinePlaybackNotice = source.notice) }
             mediaBridge.loadAndPlay(
                 song = song,
@@ -1013,7 +1031,7 @@ class PlaybackController internal constructor(
                 playWhenReady = playWhenReady
             )
             if (playWhenReady) {
-                if (source.isLocal) {
+                if (source.isLocal && !source.isDeviceFile) {
                     startOfflinePlaybackChecks(song, fallbackUrl, requestId)
                 }
                 schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
@@ -1023,7 +1041,13 @@ class PlaybackController internal constructor(
         }
     }
 
+    private fun effectivePreviewLimitMs(): Long? =
+        if (activeTrackUsesDeviceFile) null else previewLimitMsProvider?.invoke()
+
     private suspend fun resolvePlaybackSource(song: Song, fallbackUrl: String): PlaybackSource {
+        if (isDeviceLocalSong(song, fallbackUrl) && isLocalPlayableUri(fallbackUrl)) {
+            return PlaybackSource(fallbackUrl, isLocal = true, isDeviceFile = true)
+        }
         val directLocalUrl = fallbackUrl.takeIf(::isLocalPlayableUri)
         val roomPath = if (directLocalUrl == null) {
             runCatching { localAudioPathResolver(song.id) }.getOrNull()
@@ -1089,6 +1113,7 @@ class PlaybackController internal constructor(
     private data class PlaybackSource(
         val url: String,
         val isLocal: Boolean,
+        val isDeviceFile: Boolean = false,
         val notice: OfflinePlaybackNotice? = null,
         val blocked: Boolean = false
     )
@@ -1115,6 +1140,12 @@ class PlaybackController internal constructor(
         internal fun computeProgress(positionMs: Long, durationMs: Long): Float {
             if (durationMs <= 0L) return 0f
             return (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        }
+
+        internal fun isDeviceLocalSong(song: Song, fallbackUrl: String = song.audioUrl): Boolean {
+            if (song.id.startsWith("local_")) return true
+            val lower = fallbackUrl.trim().lowercase()
+            return lower.startsWith("content:")
         }
 
         internal fun isLocalPlayableUri(uri: String): Boolean {

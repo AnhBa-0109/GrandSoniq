@@ -51,6 +51,9 @@ class LibraryViewModel @Inject constructor(
         observeOfflineDownloads()
         observeNetworkChanges()
         refresh()
+        if (localMusicScanner.hasPermission()) {
+            scanLocalMusic(showFeedback = false)
+        }
     }
 
     private fun observeAuthUser() {
@@ -232,7 +235,7 @@ class LibraryViewModel @Inject constructor(
                 userPreferences.setLocalMusicPermissionDenied(false)
             }
             if (!wasGranted || (_uiState.value.selectedFilter == LibraryFilter.LOCAL && !_uiState.value.hasScannedLocal)) {
-                scanLocalMusic()
+                scanLocalMusic(showFeedback = !wasGranted)
             }
         }
     }
@@ -400,12 +403,12 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun scanLocalMusic() {
+    fun scanLocalMusic(showFeedback: Boolean = true) {
         if (!localMusicScanner.hasPermission()) {
             _uiState.update {
                 it.copy(
                     hasLocalAudioPermission = false,
-                    showLocalPermissionDialog = true
+                    showLocalPermissionDialog = showFeedback
                 )
             }
             return
@@ -418,7 +421,7 @@ class LibraryViewModel @Inject constructor(
                     isScanningLocal = false,
                     hasScannedLocal = true,
                     localDeviceSongs = songs,
-                    feedbackMessage = "Tìm thấy ${songs.size} bài nhạc trên thiết bị"
+                    feedbackMessage = if (showFeedback) "Tìm thấy ${songs.size} bài nhạc trên thiết bị" else it.feedbackMessage
                 )
             }
         }

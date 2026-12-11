@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
@@ -18,10 +19,10 @@ import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
-import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
-import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
+import ntu.ntth.grandsoniq.feature.offline.data.BatchDownloadOutcome
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
@@ -31,6 +32,7 @@ class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
+    private val offlineRepository: OfflineRepository,
     private val offlineMusic: OfflineMusicRepository,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
     private val networkMonitor: NetworkMonitor
@@ -51,9 +53,13 @@ class PlaylistDetailViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             offlineMusic.refresh()
-            offlineMusic.downloadedSongIds.collect { ids ->
-                _uiState.update { it.copy(downloadedSongIds = ids) }
-            }
+            combine(
+                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
+                offlineMusic.downloadedSongIds
+            ) { roomIds, legacyIds -> roomIds + legacyIds }
+                .collect { ids ->
+                    _uiState.update { it.copy(downloadedSongIds = ids) }
+                }
         }
         if (playlistId.isNotBlank()) {
             load(playlistId)
@@ -199,11 +205,23 @@ class PlaylistDetailViewModel @Inject constructor(
     private fun toggleDownloads(songs: List<Song>, onPremiumRequired: () -> Unit) {
         if (songs.isEmpty()) return
         viewModelScope.launch {
-            val result = offlineMusic.toggle(songs)
-            if (result == DownloadResult.PremiumRequired) {
-                onPremiumRequired()
-            } else {
-                _uiState.update { it.copy(feedbackMessage = result.feedbackMessage()) }
+            val unique = songs.filter { it.id.isNotBlank() }.distinctBy { it.id }
+            val legacyToRemove = unique.filter {
+                it.id in offlineMusic.downloadedSongIds.value &&
+                    offlineRepository.getLocalAudioPathIfDownloaded(it.id) == null
+            }
+            if (legacyToRemove.size == unique.size && unique.isNotEmpty()) {
+                offlineMusic.toggle(legacyToRemove)
+                _uiState.update { it.copy(feedbackMessage = "Đã xóa bản tải xuống") }
+                return@launch
+            }
+            when (val outcome = offlineRepository.toggleDownloads(unique)) {
+                is BatchDownloadOutcome.PremiumRequired -> onPremiumRequired()
+                BatchDownloadOutcome.Removed -> {
+                    if (legacyToRemove.isNotEmpty()) offlineMusic.toggle(legacyToRemove)
+                    _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
+                }
+                else -> _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
             }
         }
     }

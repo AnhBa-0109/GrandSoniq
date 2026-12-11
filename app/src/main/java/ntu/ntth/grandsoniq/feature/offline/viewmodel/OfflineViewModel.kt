@@ -52,7 +52,7 @@ class OfflineViewModel @Inject constructor(
     private val storageAndSettingsFlow = combine(
         offlineRepository.observeTotalSizeBytes(),
         settingsRepository.wifiOnlyDownload,
-        settingsRepository.audioQuality,
+        settingsRepository.downloadAudioQuality,
         networkMonitor.status
     ) { usedBytes, wifiOnly, quality, netStatus ->
         StoragePrefsBundle(usedBytes, wifiOnly, quality, netStatus)
@@ -113,7 +113,7 @@ class OfflineViewModel @Inject constructor(
 
     fun selectAudioQuality(quality: AudioQuality) {
         viewModelScope.launch {
-            settingsRepository.setAudioQuality(quality)
+            settingsRepository.setDownloadAudioQuality(quality)
             showQualityDialog.value = false
         }
     }
@@ -137,7 +137,19 @@ class OfflineViewModel @Inject constructor(
             val queue = currentList.map { downloaded ->
                 val local = downloaded.toOfflinePlayableSong()
                 streamSongs[downloaded.songId]?.let { remote ->
-                    local.copy(audioUrl = remote.audioUrl, audioUrls = remote.audioUrls)
+                    local.copy(
+                        artistId = remote.artistId,
+                        artistIds = remote.artistIds,
+                        artistName = remote.artistName.ifBlank { local.artistName },
+                        artistNames = remote.artistNames,
+                        albumId = remote.albumId,
+                        duration = remote.duration,
+                        isPremium = remote.isPremium,
+                        moderationStatus = remote.moderationStatus,
+                        audioUrl = remote.audioUrl,
+                        audioUrls = remote.audioUrls,
+                        coverUrl = remote.coverUrl.ifBlank { local.coverUrl }
+                    )
                 } ?: local
             }
             val targetSong = queue.firstOrNull { it.id == target.songId } ?: target.toOfflinePlayableSong()
