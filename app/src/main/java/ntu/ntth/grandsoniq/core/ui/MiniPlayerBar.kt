@@ -1,8 +1,5 @@
 package ntu.ntth.grandsoniq.core.ui
 
-import android.app.WallpaperColors
-import android.os.Build
-import android.util.LruCache
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -50,7 +47,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,8 +61,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,13 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
@@ -122,7 +110,12 @@ fun MiniPlayerBar(
     homeStyle: Boolean = false
 ) {
     val shape = if (homeStyle) CircleShape else RoundedCornerShape(14.dp)
-    val homeColor = if (homeStyle) rememberHomePlayerColor(song) else HomeDesign.PlayerDefault
+    val homeColor = if (homeStyle) {
+        val cover = rememberCoverColor(song, HomeDesign.PlayerDefault)
+        remember(cover) {
+            if (cover == HomeDesign.PlayerDefault) cover else accessiblePlayerColor(cover.toArgb())
+        }
+    } else HomeDesign.PlayerDefault
     val animatedColor by animateColorAsState(homeColor, tween(400), label = "Home player artwork color")
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -423,32 +416,6 @@ fun MiniPlayerBar(
             }
         }
     }
-}
-
-private val homePlayerPalette = LruCache<String, Color>(48)
-
-@Composable
-private fun rememberHomePlayerColor(song: Song): Color {
-    val context = LocalContext.current
-    val inspection = LocalInspectionMode.current
-    val key = "${song.id}:${song.coverUrl}"
-    val color by produceState(HomeDesign.PlayerDefault, key, inspection) {
-        val cached = homePlayerPalette.get(key)
-        value = cached ?: if (song.coverUrl.isBlank() || inspection || Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
-            HomeDesign.PlayerDefault
-        } else {
-            val request = ImageRequest.Builder(context).data(song.coverUrl).size(48)
-                .allowHardware(false).build()
-            val result = context.imageLoader.execute(request) as? SuccessResult
-            if (result == null) HomeDesign.PlayerDefault else withContext(Dispatchers.Default) {
-                val palette = WallpaperColors.fromBitmap(result.drawable.toBitmap(48, 48))
-                val color = accessiblePlayerColor(palette.primaryColor.toArgb())
-                homePlayerPalette.put(key, color)
-                color
-            }
-        }
-    }
-    return color
 }
 
 private fun accessiblePlayerColor(argb: Int): Color {

@@ -243,4 +243,11 @@
     <string name="common_delete">Xóa</string>
     <string name="common_close">Đóng</string>
     <string name="common_retry">Thử lại</string>
+    <string name="now_playing_output">Thiết bị đang phát · %1$s</string>
+    <string name="now_playing_expand_lyrics">Mở rộng lời bài hát</string>
+    <string name="now_playing_credits">Tham gia thực hiện</string>
+    <string name="now_playing_credits_all">Xem tất cả</string>
+    <string name="now_playing_performer">Nghệ sĩ trình bày</string>
+    <string name="now_playing_follow">Theo dõi</string>
+    <string name="now_playing_following">Đang theo dõi</string>
 </resources>
