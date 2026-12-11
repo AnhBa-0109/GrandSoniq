@@ -14,6 +14,14 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.audio.resolveEffectiveQuality
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackRoute
+import ntu.ntth.grandsoniq.core.auth.chooseOfflinePlaybackRoute
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
+import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
@@ -60,7 +68,8 @@ data class PlaybackUiSnapshot(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val dataSaverEnabled: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val offlinePlaybackNotice: OfflinePlaybackNotice? = null
 ) {
     val effectiveStreamQuality: AudioQuality
         get() = AudioQuality.effectiveStreamQuality(audioQuality, dataSaverEnabled)
@@ -79,7 +88,9 @@ class PlaybackController internal constructor(
     private val sleepTimerManager: SleepTimerManager,
     private val scope: CoroutineScope,
     private val localAudioPathResolver: suspend (String) -> String? = { null },
-    private val isNetworkOnline: () -> Boolean = { true }
+    private val isNetworkOnline: () -> Boolean = { true },
+    private val legacyLocalAudioPathResolver: (String) -> String? = { null },
+    private val offlinePlaybackAccessChecker: suspend (Long) -> OfflinePlaybackAccess? = { null }
 ) : MediaPlaybackBridge.Listener {
 
     @Inject
@@ -87,13 +98,17 @@ class PlaybackController internal constructor(
         mediaBridge: MediaPlaybackBridge,
         sleepTimerManager: SleepTimerManager,
         offlineRepository: OfflineRepository,
-        networkMonitor: NetworkMonitor
+        networkMonitor: NetworkMonitor,
+        offlineMusic: OfflineMusicRepository,
+        billingRepository: BillingRepository
     ) : this(
         mediaBridge = mediaBridge,
         sleepTimerManager = sleepTimerManager,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         localAudioPathResolver = offlineRepository::getLocalAudioPathIfDownloaded,
-        isNetworkOnline = { networkMonitor.currentStatus().isOnline }
+        isNetworkOnline = { networkMonitor.currentStatus().isOnline },
+        legacyLocalAudioPathResolver = offlineMusic::localPlaybackUrl,
+        offlinePlaybackAccessChecker = billingRepository::refreshOfflinePlaybackAccess
     )
 
     private val _snapshot = MutableStateFlow(PlaybackUiSnapshot())
@@ -105,6 +120,10 @@ class PlaybackController internal constructor(
     private var trackLoadJob: Job? = null
     private var preloadNextJob: Job? = null
     private var autoplayJob: Job? = null
+    private var queuePreparationJob: Job? = null
+    private var queuePreparationId: Long = 0L
+    private var offlinePlaybackCheckJob: Job? = null
+    private var activeTrackUsesLocalFile = false
 
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
@@ -131,11 +150,13 @@ class PlaybackController internal constructor(
     ) {
         val effectiveQueue = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
         val index = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
-        startTrackAt(
-            queue = effectiveQueue,
-            index = index,
-            sourceTitle = sourceTitle.ifBlank { _snapshot.value.sourceTitle }
-        )
+        val title = sourceTitle.ifBlank { _snapshot.value.sourceTitle }
+        if (isNetworkOnline()) {
+            queuePreparationJob?.cancel()
+            queuePreparationId++
+            startTrackAt(effectiveQueue, index, title)
+        }
+        else prepareOfflineQueue(effectiveQueue, index, title)
     }
 
     fun playList(
@@ -147,21 +168,13 @@ class PlaybackController internal constructor(
         val playQueue = if (shuffle) songs.shuffled() else songs
         _snapshot.update { it.copy(isShuffle = shuffle) }
         onPlaybackModesChanged?.invoke(_snapshot.value.repeatMode, shuffle)
-        startTrackAt(
-            queue = playQueue,
-            index = 0,
-            sourceTitle = sourceTitle.ifBlank { _snapshot.value.sourceTitle }
-        )
+        playSong(playQueue.first(), playQueue, sourceTitle)
     }
 
     fun playQueueAt(index: Int) {
         val currentQueue = _snapshot.value.queue
         if (index !in currentQueue.indices) return
-        startTrackAt(
-            queue = currentQueue,
-            index = index,
-            sourceTitle = _snapshot.value.sourceTitle
-        )
+        playSong(currentQueue[index], currentQueue, _snapshot.value.sourceTitle)
     }
 
     fun addToQueue(song: Song) {
@@ -348,12 +361,25 @@ class PlaybackController internal constructor(
             if (previewLimit != null && current.currentPositionMs >= previewLimit) {
                 seekTo(0L)
             }
-            _snapshot.update { it.copy(errorMessage = null) }
-            mediaBridge.play()
+            if (activeTrackUsesLocalFile) {
+                val idx = current.currentIndex.takeIf { it in current.queue.indices } ?: 0
+                loadResolvedTrack(
+                    song = song,
+                    queue = current.queue.ifEmpty { listOf(song) },
+                    index = idx,
+                    sourceTitle = current.sourceTitle,
+                    startPositionMs = current.currentPositionMs,
+                    playWhenReady = true
+                )
+            } else {
+                _snapshot.update { it.copy(errorMessage = null, offlinePlaybackNotice = null) }
+                mediaBridge.play()
+            }
         }
     }
 
     fun pause() {
+        offlinePlaybackCheckJob?.cancel()
         mediaBridge.pause()
         _snapshot.update { it.copy(isPlaying = false, isBuffering = false) }
     }
@@ -367,6 +393,8 @@ class PlaybackController internal constructor(
         val current = _snapshot.value
         ++trackRequestId
         autoplayJob?.cancel()
+        offlinePlaybackCheckJob?.cancel()
+        activeTrackUsesLocalFile = false
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
         pendingSeekTargetMs = null
@@ -478,6 +506,12 @@ class PlaybackController internal constructor(
             _snapshot.update { it.copy(errorMessage = skipGate.message) }
             return
         }
+        if (!isNetworkOnline()) {
+            advanceOfflineQueue(direction = 1, wrap = true)
+            return
+        }
+        queuePreparationJob?.cancel()
+        queuePreparationId++
         val nextIdx = if (current.isShuffle && q.size > 1) {
             q.indices.filter { it != current.currentIndex }.random()
         } else {
@@ -494,6 +528,12 @@ class PlaybackController internal constructor(
             seekTo(0L)
             return
         }
+        if (!isNetworkOnline()) {
+            advanceOfflineQueue(direction = -1, wrap = true)
+            return
+        }
+        queuePreparationJob?.cancel()
+        queuePreparationId++
         val skipGate = skipPermissionGate?.invoke()
         if (skipGate is PermissionCheckResult.Denied) {
             _snapshot.update { it.copy(errorMessage = skipGate.message) }
@@ -504,7 +544,7 @@ class PlaybackController internal constructor(
     }
 
     fun clearError() {
-        _snapshot.update { it.copy(errorMessage = null) }
+        _snapshot.update { it.copy(errorMessage = null, offlinePlaybackNotice = null) }
     }
 
     override fun onPlaybackStateChanged(
@@ -618,15 +658,14 @@ class PlaybackController internal constructor(
         }
         val nextQuality = nextSong.resolveEffectiveQuality(snapshot.audioQuality, snapshot.dataSaverEnabled)
         val fallbackUrl = nextSong.resolveAudioUrl(nextQuality)
-        val alreadyLocal = isLocalPlayableUri(fallbackUrl)
         preloadNextJob = scope.launch {
-            val localPath = if (alreadyLocal) null else runCatching { localAudioPathResolver(nextSong.id) }.getOrNull()
             if (requestId != trackRequestId) return@launch
-            val resolvedUrl = resolveLocalUri(localPath) ?: fallbackUrl
-            if (resolvedUrl.isNotBlank() && (isLocalPlayableUri(resolvedUrl) || isNetworkOnline())) {
-                mediaBridge.prepareNext(nextSong, resolvedUrl)
-            } else {
+            val source = resolvePlaybackSource(nextSong, fallbackUrl)
+            if (requestId != trackRequestId) return@launch
+            if (source.blocked || source.url.isBlank() || (!source.isLocal && !isNetworkOnline())) {
                 mediaBridge.clearPreparedNext()
+            } else {
+                mediaBridge.prepareNext(nextSong, source.url)
             }
         }
     }
@@ -653,6 +692,10 @@ class PlaybackController internal constructor(
             }
             RepeatMode.OFF -> {
                 if (current.currentIndex in 0 until q.lastIndex) {
+                    if (!isNetworkOnline()) {
+                        advanceOfflineQueue(direction = 1, wrap = false)
+                        return
+                    }
                     val nextIdx = if (current.isShuffle && q.size > 1) {
                         q.indices.filter { it != current.currentIndex }.random()
                     } else {
@@ -726,6 +769,7 @@ class PlaybackController internal constructor(
     }
 
     override fun onPlaybackError(message: String) {
+        offlinePlaybackCheckJob?.cancel()
         val friendly = if (!isNetworkOnline()) {
             OFFLINE_UNAVAILABLE_MESSAGE
         } else {
@@ -736,6 +780,124 @@ class PlaybackController internal constructor(
                 isPlaying = false,
                 isBuffering = false,
                 errorMessage = friendly
+            )
+        }
+    }
+
+    private fun prepareOfflineQueue(queue: List<Song>, requestedIndex: Int, sourceTitle: String) {
+        queuePreparationJob?.cancel()
+        val requestId = ++queuePreparationId
+        queuePreparationJob = scope.launch {
+            val localIds = queue.filter { hasLocalAudio(it) }.mapTo(mutableSetOf()) { it.id }
+            val access = offlinePlaybackAccessChecker(System.currentTimeMillis())
+            if (requestId != queuePreparationId) return@launch
+            if (isNetworkOnline()) {
+                startTrackAt(queue, requestedIndex, sourceTitle)
+                return@launch
+            }
+            val playableIds = if (access == null || access.result == OfflinePlaybackResult.Allowed) {
+                localIds
+            } else {
+                emptySet()
+            }
+            val playableQueue = filterPlayableQueue(queue, isOnline = false, locallyAvailableIds = playableIds)
+            if (playableQueue.isEmpty()) {
+                stopForUnavailableQueue(
+                    notice = when {
+                        localIds.isNotEmpty() && access != null -> offlinePlaybackNotice(access)
+                        else -> OfflinePlaybackNotice.NETWORK_REQUIRED
+                    } ?: OfflinePlaybackNotice.REAUTHENTICATE
+                )
+                return@launch
+            }
+            val selectedId = queue.getOrNull(requestedIndex)?.id
+                ?.takeIf { it in playableIds }
+                ?: nextPlayableIndex(
+                    queueSize = queue.size,
+                    currentIndex = requestedIndex.coerceIn(queue.indices),
+                    playableIndices = queue.indices.filterTo(mutableSetOf()) { queue[it].id in playableIds },
+                    direction = 1,
+                    wrap = true
+                )?.let { queue[it].id }
+                ?: playableQueue.first().id
+            startTrackAt(playableQueue, playableQueue.indexOfFirst { it.id == selectedId }, sourceTitle)
+        }
+    }
+
+    private fun advanceOfflineQueue(direction: Int, wrap: Boolean) {
+        val current = _snapshot.value
+        val queue = current.queue
+        if (queue.isEmpty() || current.currentIndex !in queue.indices) return
+        queuePreparationJob?.cancel()
+        val requestId = ++queuePreparationId
+        queuePreparationJob = scope.launch {
+            val localIds = queue.filter { hasLocalAudio(it) }.mapTo(mutableSetOf()) { it.id }
+            val access = offlinePlaybackAccessChecker(System.currentTimeMillis())
+            if (requestId != queuePreparationId) return@launch
+            if (isNetworkOnline()) {
+                val next = if (direction > 0) current.currentIndex + 1 else current.currentIndex - 1
+                if (next in queue.indices) startTrackAt(queue, next, current.sourceTitle)
+                return@launch
+            }
+            val playableIds = if (access == null || access.result == OfflinePlaybackResult.Allowed) {
+                localIds
+            } else {
+                emptySet()
+            }
+            val nextIndex = nextPlayableIndex(
+                queueSize = queue.size,
+                currentIndex = current.currentIndex,
+                playableIndices = queue.indices.filterTo(mutableSetOf()) { queue[it].id in playableIds },
+                direction = direction,
+                wrap = wrap
+            )
+            if (nextIndex == null) {
+                if (playableIds.isEmpty()) {
+                    stopForUnavailableQueue(
+                        notice = if (localIds.isNotEmpty() && access != null) {
+                            offlinePlaybackNotice(access) ?: OfflinePlaybackNotice.REAUTHENTICATE
+                        } else {
+                            OfflinePlaybackNotice.NETWORK_REQUIRED
+                        }
+                    )
+                } else if (!wrap) {
+                    stopAtQueueEnd()
+                }
+                return@launch
+            }
+            val filteredQueue = filterPlayableQueue(queue, isOnline = false, locallyAvailableIds = playableIds)
+            val nextSongId = queue[nextIndex].id
+            val filteredIndex = filteredQueue.indexOfFirst { it.id == nextSongId }
+            startTrackAt(filteredQueue, filteredIndex, current.sourceTitle)
+        }
+    }
+
+    private suspend fun hasLocalAudio(song: Song): Boolean {
+        val current = _snapshot.value
+        val url = song.resolveAudioUrl(song.resolveEffectiveQuality(current.audioQuality, current.dataSaverEnabled))
+        if (isLocalPlayableUri(url)) return true
+        if (runCatching { localAudioPathResolver(song.id) }.getOrNull().isNullOrBlank().not()) return true
+        return !runCatching { legacyLocalAudioPathResolver(song.id) }.getOrNull().isNullOrBlank()
+    }
+
+    private fun stopForUnavailableQueue(notice: OfflinePlaybackNotice) {
+        trackLoadJob?.cancel()
+        preloadNextJob?.cancel()
+        offlinePlaybackCheckJob?.cancel()
+        mediaBridge.stop()
+        activeTrackUsesLocalFile = false
+        _snapshot.update {
+            it.copy(
+                currentSong = null,
+                queue = emptyList(),
+                currentIndex = -1,
+                isPlaying = false,
+                isBuffering = false,
+                currentPositionMs = 0L,
+                durationMs = 0L,
+                progress = 0f,
+                errorMessage = null,
+                offlinePlaybackNotice = notice
             )
         }
     }
@@ -783,7 +945,8 @@ class PlaybackController internal constructor(
         val fallbackUrl = song.resolveAudioUrl(
             song.resolveEffectiveQuality(currentSnapshot.audioQuality, currentSnapshot.dataSaverEnabled)
         )
-        val alreadyLocal = isLocalPlayableUri(fallbackUrl)
+        offlinePlaybackCheckJob?.cancel()
+        activeTrackUsesLocalFile = false
 
         _snapshot.update {
             it.copy(
@@ -796,29 +959,41 @@ class PlaybackController internal constructor(
                 currentPositionMs = startPositionMs,
                 durationMs = duration,
                 progress = computeProgress(startPositionMs, duration),
-                errorMessage = null
+                errorMessage = null,
+                offlinePlaybackNotice = null
             )
         }
 
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
         trackLoadJob = scope.launch {
-            val localPath = if (alreadyLocal) null else runCatching { localAudioPathResolver(song.id) }.getOrNull()
+            val source = resolvePlaybackSource(song, fallbackUrl)
             if (requestId != trackRequestId) return@launch
-
-            val resolvedUrl = resolveLocalUri(localPath) ?: fallbackUrl
+            if (source.blocked) {
+                mediaBridge.stop()
+                _snapshot.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        offlinePlaybackNotice = source.notice
+                    )
+                }
+                return@launch
+            }
+            val resolvedUrl = source.url
             if (resolvedUrl.isBlank()) {
                 mediaBridge.stop()
                 _snapshot.update {
                     it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        errorMessage = MISSING_AUDIO_URL_MESSAGE
+                        errorMessage = MISSING_AUDIO_URL_MESSAGE,
+                        offlinePlaybackNotice = source.notice
                     )
                 }
                 return@launch
             }
-            if (!isLocalPlayableUri(resolvedUrl) && !isNetworkOnline()) {
+            if (!source.isLocal && !isNetworkOnline()) {
                 mediaBridge.stop()
                 _snapshot.update {
                     it.copy(
@@ -829,6 +1004,8 @@ class PlaybackController internal constructor(
                 }
                 return@launch
             }
+            activeTrackUsesLocalFile = source.isLocal
+            _snapshot.update { it.copy(offlinePlaybackNotice = source.notice) }
             mediaBridge.loadAndPlay(
                 song = song,
                 audioUrl = resolvedUrl,
@@ -836,12 +1013,85 @@ class PlaybackController internal constructor(
                 playWhenReady = playWhenReady
             )
             if (playWhenReady) {
+                if (source.isLocal) {
+                    startOfflinePlaybackChecks(song, fallbackUrl, requestId)
+                }
                 schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
             } else {
                 mediaBridge.clearPreparedNext()
             }
         }
     }
+
+    private suspend fun resolvePlaybackSource(song: Song, fallbackUrl: String): PlaybackSource {
+        val directLocalUrl = fallbackUrl.takeIf(::isLocalPlayableUri)
+        val roomPath = if (directLocalUrl == null) {
+            runCatching { localAudioPathResolver(song.id) }.getOrNull()
+        } else null
+        val legacyPath = if (directLocalUrl == null && roomPath == null) {
+            runCatching { legacyLocalAudioPathResolver(song.id) }.getOrNull()
+        } else null
+        val localUrl = directLocalUrl ?: resolveLocalUri(roomPath) ?: resolveLocalUri(legacyPath)
+            ?: return PlaybackSource(fallbackUrl, isLocal = false)
+        val access = offlinePlaybackAccessChecker(System.currentTimeMillis())
+            ?: return PlaybackSource(localUrl, isLocal = true)
+        return when (chooseOfflinePlaybackRoute(access.result, access.isOnline)) {
+            OfflinePlaybackRoute.LOCAL_FILE -> PlaybackSource(localUrl, isLocal = true)
+            OfflinePlaybackRoute.STREAM -> {
+                if (fallbackUrl.isNotBlank() && !isLocalPlayableUri(fallbackUrl)) {
+                    PlaybackSource(fallbackUrl, isLocal = false, notice = offlinePlaybackNotice(access))
+                } else {
+                    PlaybackSource("", isLocal = false, notice = OfflinePlaybackNotice.STREAM_UNAVAILABLE)
+                }
+            }
+            OfflinePlaybackRoute.BLOCK -> PlaybackSource(
+                url = "",
+                isLocal = false,
+                notice = offlinePlaybackNotice(access),
+                blocked = true
+            )
+        }
+    }
+
+    private fun startOfflinePlaybackChecks(song: Song, streamUrl: String, requestId: Long) {
+        offlinePlaybackCheckJob?.cancel()
+        offlinePlaybackCheckJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(ntu.ntth.grandsoniq.core.auth.LAST_SEEN_UPDATE_INTERVAL_MILLIS)
+                val current = _snapshot.value
+                if (requestId != trackRequestId || current.currentSong?.id != song.id) return@launch
+                if (!current.isPlaying) continue
+                val access = offlinePlaybackAccessChecker(System.currentTimeMillis()) ?: continue
+                val route = chooseOfflinePlaybackRoute(access.result, access.isOnline)
+                if (route == OfflinePlaybackRoute.LOCAL_FILE) continue
+
+                val notice = offlinePlaybackNotice(access)
+                if (route == OfflinePlaybackRoute.STREAM && streamUrl.isNotBlank() &&
+                    !isLocalPlayableUri(streamUrl)
+                ) {
+                    _snapshot.update { it.copy(isBuffering = true, errorMessage = null, offlinePlaybackNotice = notice) }
+                    activeTrackUsesLocalFile = false
+                    mediaBridge.clearPreparedNext()
+                    mediaBridge.loadAndPlay(song, streamUrl, current.currentPositionMs, playWhenReady = true)
+                } else {
+                    offlinePlaybackCheckJob = null
+                    mediaBridge.stop()
+                    activeTrackUsesLocalFile = false
+                    _snapshot.update {
+                        it.copy(isPlaying = false, isBuffering = false, offlinePlaybackNotice = notice)
+                    }
+                }
+                return@launch
+            }
+        }
+    }
+
+    private data class PlaybackSource(
+        val url: String,
+        val isLocal: Boolean,
+        val notice: OfflinePlaybackNotice? = null,
+        val blocked: Boolean = false
+    )
 
     private fun resolveEffectivePosition(reportedPositionMs: Long, fallbackPositionMs: Long): Long {
         val target = pendingSeekTargetMs ?: return reportedPositionMs

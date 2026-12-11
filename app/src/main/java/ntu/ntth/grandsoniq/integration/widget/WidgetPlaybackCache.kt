@@ -37,7 +37,10 @@ data class WidgetPlaybackState(
     val nextLyricLine: String = "",
     val favoriteSongs: List<Song> = emptyList(),
     val recentSongs: List<Song> = emptyList(),
-    val libraryPlaylists: List<WidgetQuickPlaylist> = emptyList()
+    val libraryPlaylists: List<WidgetQuickPlaylist> = emptyList(),
+    val dnaTopArtist: String = "",
+    val dnaMinutes: Long = 0L,
+    val dnaTopGenre: String = ""
 )
 
 @Singleton
@@ -175,6 +178,19 @@ class WidgetPlaybackCache @Inject constructor(
         )
     }
 
+    fun saveWeeklyDna(
+        topArtist: String,
+        totalMinutes: Long,
+        topGenre: String
+    ) {
+        prefs.edit {
+            putString(KEY_DNA_TOP_ARTIST, topArtist.trim())
+            putLong(KEY_DNA_MINUTES, totalMinutes.coerceAtLeast(0L))
+            putString(KEY_DNA_TOP_GENRE, topGenre.trim())
+        }
+        publishSnapshot()
+    }
+
     private fun publishSnapshot() {
         liveState.value = read()
     }
@@ -210,7 +226,10 @@ class WidgetPlaybackCache @Inject constructor(
             nextLyricLine = prefs.getString(KEY_NEXT_LYRIC, "").orEmpty(),
             favoriteSongs = parseSongArray(prefs.getString(KEY_FAVORITE_SONGS, null)),
             recentSongs = parseSongArray(prefs.getString(KEY_RECENT_SONGS, null)),
-            libraryPlaylists = parseQuickPlaylists(prefs.getString(KEY_LIBRARY_PLAYLISTS, null))
+            libraryPlaylists = parseQuickPlaylists(prefs.getString(KEY_LIBRARY_PLAYLISTS, null)),
+            dnaTopArtist = prefs.getString(KEY_DNA_TOP_ARTIST, "").orEmpty(),
+            dnaMinutes = prefs.getLong(KEY_DNA_MINUTES, 0L).coerceAtLeast(0L),
+            dnaTopGenre = prefs.getString(KEY_DNA_TOP_GENRE, "").orEmpty()
         )
     }
 
@@ -332,6 +351,9 @@ class WidgetPlaybackCache @Inject constructor(
         private const val KEY_RECOGNIZED_ARTIST = "recognized_artist"
         private const val KEY_RECOGNIZED_COVER_URL = "recognized_cover_url"
         private const val KEY_RECOGNIZED_AT = "recognized_at"
+        private const val KEY_DNA_TOP_ARTIST = "dna_top_artist"
+        private const val KEY_DNA_MINUTES = "dna_minutes"
+        private const val KEY_DNA_TOP_GENRE = "dna_top_genre"
 
         private val liveStateLock = Any()
         private val liveState = MutableStateFlow<WidgetPlaybackState?>(null)

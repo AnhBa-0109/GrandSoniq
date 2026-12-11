@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
@@ -34,7 +35,8 @@ class WidgetSyncManager @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val libraryRepository: LibraryRepository,
     private val authRepository: AuthRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val musicDnaRepository: MusicDnaRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
@@ -48,6 +50,9 @@ class WidgetSyncManager @Inject constructor(
     private var lastQuickAccessSongId: String? = null
     private var lastQuickAccessFavCount: Int = -1
     private var lastLoggedInState: Boolean? = null
+    private var activeListeningSongId: String? = null
+    private var activeListeningSessionId: Long = -1L
+    private var lastPlayingTickElapsedMs: Long = 0L
 
     private data class RenderKey(
         val songId: String?,
@@ -70,6 +75,19 @@ class WidgetSyncManager @Inject constructor(
         started = true
 
         registerLockScreenReceiver()
+
+        scope.launch {
+            musicDnaRepository.observeWeeklyMusicDna()
+                .catch { /* keep existing widget cache on transient read errors */ }
+                .collect { dna ->
+                    widgetPlaybackCache.saveWeeklyDna(
+                        topArtist = dna.topArtist?.artistName.orEmpty(),
+                        totalMinutes = dna.totalMinutes,
+                        topGenre = dna.topGenre?.genre.orEmpty()
+                    )
+                    MusicDnaAppWidget.updateAllWidgets(context)
+                }
+        }
 
         scope.launch {
             combine(
@@ -170,6 +188,33 @@ class WidgetSyncManager @Inject constructor(
                         nextLyric = nextLyric
                     )
                     val now = System.currentTimeMillis()
+                    if (song != null && snap.isPlaying) {
+                        if (song.id != activeListeningSongId || activeListeningSessionId <= 0L) {
+                            activeListeningSongId = song.id
+                            activeListeningSessionId = musicDnaRepository.recordTrackStart(song)
+                            lastPlayingTickElapsedMs = now
+                        } else if (lastPlayingTickElapsedMs > 0L) {
+                            val delta = (now - lastPlayingTickElapsedMs).coerceAtLeast(0L)
+                            if (delta >= 1_000L) {
+                                musicDnaRepository.addListeningDuration(activeListeningSessionId, delta)
+                                lastPlayingTickElapsedMs = now
+                            }
+                        } else {
+                            lastPlayingTickElapsedMs = now
+                        }
+                    } else {
+                        if (activeListeningSessionId > 0L && lastPlayingTickElapsedMs > 0L) {
+                            val delta = (now - lastPlayingTickElapsedMs).coerceIn(0L, 15_000L)
+                            if (delta >= 1_000L) {
+                                musicDnaRepository.addListeningDuration(activeListeningSessionId, delta)
+                            }
+                        }
+                        lastPlayingTickElapsedMs = 0L
+                        if (song == null) {
+                            activeListeningSongId = null
+                            activeListeningSessionId = -1L
+                        }
+                    }
                     val keyChanged = currentKey != lastRenderedKey
                     val lyricsChanged =
                         currentKey.currentLyric != lastRenderedKey?.currentLyric ||

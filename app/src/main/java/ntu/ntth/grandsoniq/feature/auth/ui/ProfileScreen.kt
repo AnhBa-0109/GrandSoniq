@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,8 +76,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiEvent
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
@@ -106,6 +113,7 @@ fun ProfileRoute(
     onOpenSettings: () -> Unit,
     onOpenAuth: () -> Unit,
     onOpenPersonalData: () -> Unit = {},
+    onOpenMusicDna: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,7 +141,7 @@ fun ProfileRoute(
 
     LaunchedEffect(state.feedbackMessage) {
         val message = state.feedbackMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
+        snackbarHostState.showFeedback(message)
         viewModel.clearFeedback()
     }
 
@@ -152,10 +160,11 @@ fun ProfileRoute(
             onSelectRecentTab = viewModel::selectRecentTab,
             onToggleShowAllRecent = viewModel::toggleShowAllRecent,
             onArtistClick = onOpenArtist,
-            onPlayRecentSong = viewModel::playRecentSong
+            onPlayRecentSong = viewModel::playRecentSong,
+            onOpenMusicDna = onOpenMusicDna
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -198,6 +207,7 @@ internal fun ProfileScreenContent(
     onToggleShowAllRecent: () -> Unit,
     onArtistClick: (String) -> Unit,
     onPlayRecentSong: (Song) -> Unit,
+    onOpenMusicDna: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val user = state.user
@@ -330,6 +340,20 @@ internal fun ProfileScreenContent(
                     )
                 }
 
+                OutlinedButton(
+                    onClick = onOpenMusicDna,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.65f)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Music DNA",
+                        color = GrandSoniqAccent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
                 IconButton(onClick = onSettingsClick) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
@@ -448,7 +472,7 @@ internal fun ProfileScreenContent(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${playlist.songIds.size} bài hát",
+                            text = "${playlist.songIds.size} bài hát · ${if (playlist.isPublic) "Công khai" else "Riêng tư"}",
                             color = GrandSoniqTextMuted,
                             fontSize = 13.sp
                         )
@@ -654,11 +678,14 @@ private fun RecentSongRow(
     song: Song,
     onClick: () -> Unit
 ) {
+    val availability = songPlaybackAvailability(song)
+    val playClick = songPlaybackAvailabilityClick(song, onPlay = onClick)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = playClick)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -694,6 +721,7 @@ private fun RecentSongRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        SongPlaybackStatusIcon(availability)
     }
 }
 

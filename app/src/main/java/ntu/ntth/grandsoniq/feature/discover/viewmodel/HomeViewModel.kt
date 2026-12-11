@@ -8,13 +8,16 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
+import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
+import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
 
@@ -22,18 +25,54 @@ import javax.inject.Inject
 internal class HomeViewModel @Inject constructor(
     private val repository: DiscoverRepository,
     private val networkMonitor: NetworkMonitor,
-    private val offlineRepository: OfflineRepository
+    private val offlineRepository: OfflineRepository,
+    private val authRepository: AuthRepository,
+    private val musicDnaRepository: MusicDnaRepository
 ) : ViewModel() {
     var state by mutableStateOf(HomeUiState())
         private set
 
     private var loadJob: Job? = null
-    private var genreLoadJob: Job? = null
 
     init {
         observeDownloads()
+        observePersonalization()
         observeNetworkChanges()
         reload()
+    }
+
+    private fun observePersonalization() {
+        viewModelScope.launch {
+            combine(
+                authRepository.observeCurrentUser().catch { emit(null) },
+                musicDnaRepository.observeWeeklyMusicDna().catch { emit(musicDnaRepository.loadWeeklyMusicDna()) }
+            ) { user, dna ->
+                val weeklyArtistPlays = dna.topArtists
+                    .filter { it.artistId.isNotBlank() && it.playCount > 0 }
+                    .associate { it.artistId to it.playCount }
+                val weeklyGenrePlays = dna.topGenres
+                    .filter { it.genre.isNotBlank() && it.playCount > 0 }
+                    .associate { it.genre to it.playCount }
+                val weeklySongPlays = dna.topSongs
+                    .filter { it.song.id.isNotBlank() && it.playCount > 0 }
+                    .associate { it.song.id to it.playCount }
+
+                HomePersonalizationSignals(
+                    preferredArtistIds = user?.preferredArtistIds?.toSet().orEmpty(),
+                    favoriteSongIds = user?.favoriteSongIds?.toSet().orEmpty(),
+                    recentSongIds = user?.recentSongIds.orEmpty(),
+                    savedAlbumIds = user?.savedAlbumIds?.toSet().orEmpty(),
+                    weeklyArtistPlayCounts = weeklyArtistPlays,
+                    weeklyGenrePlayCounts = weeklyGenrePlays,
+                    weeklySongPlayCounts = weeklySongPlays
+                ) to dna
+            }.collect { (signals, dna) ->
+                state = state.copy(
+                    personalizationSignals = signals,
+                    musicDnaSummary = dna
+                )
+            }
+        }
     }
 
     private fun observeDownloads() {
@@ -132,53 +171,5 @@ internal class HomeViewModel @Inject constructor(
                     )
                 }
         }
-    }
-
-    fun openGenreTop50(genreId: String, genreName: String) {
-        val displayGenre = genreName.ifBlank { genreId }.trim()
-        if (displayGenre.isBlank()) return
-        genreLoadJob?.cancel()
-
-        val cleanId = genreId.trim()
-        val localTop = state.songs
-            .filter { song ->
-                (cleanId.isNotBlank() && song.genreID.equals(cleanId, ignoreCase = true)) ||
-                    song.genre.trim().equals(displayGenre, ignoreCase = true)
-            }
-            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
-            .take(50)
-
-        state = state.copy(
-            selectedGenreTitle = displayGenre,
-            selectedGenreSongs = localTop,
-            isLoadingGenreSongs = networkMonitor.currentStatus().isOnline
-        )
-
-        genreLoadJob = viewModelScope.launch {
-            repository.loadTopGenreSongs(genreId = cleanId, genreName = displayGenre)
-                .onSuccess { remoteTop ->
-                    if (state.selectedGenreTitle == displayGenre) {
-                        val merged = remoteTop.ifEmpty { localTop }
-                        state = state.copy(
-                            selectedGenreSongs = merged,
-                            isLoadingGenreSongs = false
-                        )
-                    }
-                }
-                .onFailure {
-                    if (state.selectedGenreTitle == displayGenre) {
-                        state = state.copy(isLoadingGenreSongs = false)
-                    }
-                }
-        }
-    }
-
-    fun closeGenreTop50() {
-        genreLoadJob?.cancel()
-        state = state.copy(
-            selectedGenreTitle = null,
-            selectedGenreSongs = emptyList(),
-            isLoadingGenreSongs = false
-        )
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -123,6 +125,9 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
 import ntu.ntth.grandsoniq.core.ui.MainNavTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
@@ -169,7 +174,7 @@ fun PlaylistDetailScreen(
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage
         if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+            snackbarHostState.showFeedback(msg)
             viewModel.clearFeedback()
         }
     }
@@ -214,7 +219,7 @@ fun PlaylistDetailScreen(
             }
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -265,7 +270,7 @@ fun PlaylistDetailScreen(
         )
     }
 
-    if (state.showShareSheet) {
+    if (state.showShareSheet && state.canShare) {
         PlaylistShareBottomSheet(
             state = state,
             onDismiss = { viewModel.setShareSheetVisible(false) },
@@ -347,32 +352,13 @@ fun PlaylistDetailScreen(
     }
 
     if (state.showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.setDeleteConfirmVisible(false) },
-            containerColor = GrandSoniqPanel,
-            titleContentColor = GrandSoniqTextPrimary,
-            textContentColor = GrandSoniqTextMuted,
-            title = { Text("Xoá danh sách phát?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Bạn có chắc muốn xoá playlist \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = viewModel::deletePlaylist,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF6B6B),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Xoá", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.setDeleteConfirmVisible(false) }) {
-                    Text("Hủy", color = GrandSoniqTextMuted)
-                }
-            }
+        GrandSoniqConfirmDialog(
+            title = "Xóa danh sách phát?",
+            message = "Bạn có chắc muốn xóa playlist \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.",
+            confirmText = "Xóa",
+            isDestructive = true,
+            onConfirm = viewModel::deletePlaylist,
+            onDismiss = { viewModel.setDeleteConfirmVisible(false) }
         )
     }
 
@@ -477,7 +463,7 @@ fun PlaylistDetailScreen(
                 )
                 SheetActionRow(
                     icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
-                    label = if (isDown) "Xóa bản tải xuống" else "Tải về nghe offline",
+                    label = if (isDown) "Xóa bản tải xuống" else "Tải xuống nghe ngoại tuyến",
                     tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
                     onClick = {
                         viewModel.toggleDownloadSong(song, onPremiumRequired)
@@ -771,16 +757,26 @@ internal fun PlaylistDetailContent(
                                 )
                             }
                         }
-                        IconButton(onClick = onShare) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = "Chia sẻ liên kết",
-                                tint = GrandSoniqTextMuted,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        if (state.canShare || state.canEditMetadata) {
+                            IconButton(onClick = onShare) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Share,
+                                    contentDescription = if (state.canShare) {
+                                        "Chia sẻ liên kết"
+                                    } else {
+                                        "Không thể chia sẻ playlist riêng tư"
+                                    },
+                                    tint = if (state.canShare) {
+                                        GrandSoniqTextMuted
+                                    } else {
+                                        GrandSoniqTextMuted.copy(alpha = 0.35f)
+                                    },
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                         Text(
-                            text = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                            text = if (playlist.isPublic) "Công khai · Có thể chia sẻ" else "Riêng tư · Không thể chia sẻ",
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp
                         )
@@ -956,10 +952,37 @@ internal fun PlaylistDetailContent(
                     }
 
                     Row(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (state.canEditMetadata) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(GrandSoniqElevated)
+                                    .clickable(onClick = onTogglePublic)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                                    contentDescription = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    tint = if (playlist.isPublic) GrandSoniqAccent else GrandSoniqTextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (playlist.isPublic) "Công khai" else "Riêng tư",
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                         if (state.canManageMembers) {
                             Row(
                                 modifier = Modifier
@@ -1074,13 +1097,23 @@ internal fun PlaylistDetailContent(
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
-                            IconButton(onClick = onShare) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Share,
-                                    contentDescription = "Chia sẻ",
-                                    tint = GrandSoniqTextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            if (state.canShare || state.canEditMetadata) {
+                                IconButton(onClick = onShare) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Share,
+                                        contentDescription = if (state.canShare) {
+                                            "Chia sẻ"
+                                        } else {
+                                            "Không thể chia sẻ playlist riêng tư"
+                                        },
+                                        tint = if (state.canShare) {
+                                            GrandSoniqTextPrimary
+                                        } else {
+                                            GrandSoniqTextMuted.copy(alpha = 0.38f)
+                                        },
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -1538,7 +1571,7 @@ private fun PlaylistEditDetailsSheet(
             if (canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Xoá danh sách phát",
+                    label = "Xóa danh sách phát",
                     onClick = { if (!isSaving) onRequestDelete() }
                 )
             }
@@ -1615,11 +1648,13 @@ private fun PlaylistMenuBottomSheet(
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
-            SheetActionRow(
-                icon = Icons.Outlined.Share,
-                label = "Chia sẻ",
-                onClick = onShare
-            )
+            if (state.canShare || state.canEditMetadata) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Share,
+                    label = if (state.canShare) "Chia sẻ" else "Chia sẻ (cần bật Công khai)",
+                    onClick = onShare
+                )
+            }
             if (state.canEditMetadata) {
                 SheetActionRow(
                     icon = Icons.Outlined.Edit,
@@ -1630,7 +1665,7 @@ private fun PlaylistMenuBottomSheet(
             if (state.canDelete) {
                 SheetActionRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Xoá danh sách phát",
+                    label = "Xóa danh sách phát",
                     onClick = onDelete
                 )
             }
@@ -1665,7 +1700,7 @@ private fun PlaylistMenuBottomSheet(
             if (!state.isOwner) {
                 SheetActionRow(
                     icon = if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
-                    label = if (state.isSaved) "Xoá khỏi thư viện" else "Thêm vào thư viện",
+                    label = if (state.isSaved) "Xóa khỏi thư viện" else "Thêm vào thư viện",
                     onClick = onToggleSave
                 )
             }

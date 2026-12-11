@@ -13,6 +13,8 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.notifications.FollowedArtistReleaseMonitor
+import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -46,9 +48,16 @@ class GrandSoniqApp : Application() {
     @Inject
     lateinit var sleepTimerManager: SleepTimerManager
 
+    @Inject
+    lateinit var notificationManager: GrandSoniqNotificationManager
+
+    @Inject
+    lateinit var followedArtistReleaseMonitor: FollowedArtistReleaseMonitor
+
     @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
+        notificationManager.ensureNotificationChannels()
         val appId = getString(R.string.facebook_app_id).trim()
         val clientToken = getString(R.string.facebook_client_token).trim()
         if (
@@ -89,7 +98,7 @@ class GrandSoniqApp : Application() {
                 settingsRepository.updatePlayerPreferences { it.copy(autoplayEnabled = enabled) }
             }
         }
-        appScope.launch {
+        appScope.launch(Dispatchers.IO) {
             val prefs = runCatching { settingsRepository.observePlayerPreferences().first() }.getOrNull()
             val quality = runCatching { settingsRepository.audioQuality.first() }.getOrNull()
             val dataSaver = runCatching { settingsRepository.dataSaver.first() }.getOrDefault(false)
@@ -132,5 +141,6 @@ class GrandSoniqApp : Application() {
             }
         }
         widgetSyncManager.startObserving()
+        followedArtistReleaseMonitor.startObserving()
     }
 }

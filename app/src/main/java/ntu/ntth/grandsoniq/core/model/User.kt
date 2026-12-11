@@ -16,6 +16,7 @@ data class User(
     val favoriteSongIds: List<String> = emptyList(),
     val recentSongIds: List<String> = emptyList(),
     val uploadedSongIds: List<String> = emptyList(),
+    val favoriteArtistIds: List<String> = emptyList(),
     val followingArtistIds: List<String> = emptyList(),
     val followingUserIds: List<String> = emptyList(),
     val savedAlbumIds: List<String> = emptyList(),
@@ -29,7 +30,11 @@ data class User(
     val lockedAt: Long? = null,
     val settings: UserSettings = UserSettings(),
     val createdAt: Long = 0L
-)
+) {
+    /** Hợp nhất nghệ sĩ yêu thích đã chọn khi đăng ký và nghệ sĩ đang theo dõi. */
+    val preferredArtistIds: List<String>
+        get() = (favoriteArtistIds + followingArtistIds).filter { it.isNotBlank() }.distinct()
+}
 
 /**
  * Cấu hình đồng bộ của người dùng (`users.settings`).

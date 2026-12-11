@@ -4,6 +4,8 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
+import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 
 internal data class HomeUiState(
     val isLoading: Boolean = true,
@@ -17,9 +19,8 @@ internal data class HomeUiState(
     val isOfflineEmpty: Boolean = false,
     val isShowingCachedData: Boolean = false,
     val downloadedSongIds: Set<String> = emptySet(),
-    val selectedGenreTitle: String? = null,
-    val selectedGenreSongs: List<Song> = emptyList(),
-    val isLoadingGenreSongs: Boolean = false
+    val personalizationSignals: HomePersonalizationSignals = HomePersonalizationSignals(),
+    val musicDnaSummary: WeeklyMusicDna? = null
 ) {
     val hasAnyContent: Boolean
         get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() || playlists.isNotEmpty()

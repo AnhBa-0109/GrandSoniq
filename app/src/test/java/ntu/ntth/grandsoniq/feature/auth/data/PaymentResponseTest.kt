@@ -30,9 +30,34 @@ class PaymentResponseTest {
         assertEquals(PaymentOrderStatus.PENDING, parsePaymentOrderStatus("""{"status":"PENDING"}"""))
         assertEquals(PaymentOrderStatus.PAID, parsePaymentOrderStatus("""{"status":"PAID"}"""))
         assertEquals(PaymentOrderStatus.FAILED, parsePaymentOrderStatus("""{"status":"FAILED"}"""))
-        assertNull(parsePaymentOrderStatus("""{"status":"paid"}"""))
+        assertEquals(PaymentOrderStatus.EXPIRED, parsePaymentOrderStatus("""{"status":"EXPIRED"}"""))
+        assertEquals(PaymentOrderStatus.EXPIRED, parsePaymentOrderStatus("""{"status":"CANCELLED"}"""))
+        assertNull(parsePaymentOrderStatus("""{"status":"unknown"}"""))
         assertNull(parsePaymentOrderStatus("""{"status":null}"""))
         assertNull(parsePaymentOrderStatus("not JSON"))
+    }
+
+    @Test
+    fun parsesPaymentHistoryAndRejectsMalformedRecords() {
+        val orders = parsePaymentHistory(
+            """{"orders":[{"orderId":"order-123","amount":29000,"paidAt":1796284778294,"vnpTransactionNo":"14253678"}]}"""
+        )
+        assertEquals(listOf(PaidPayment("order-123", 29_000, 1_796_284_778_294L, "14253678")), orders)
+        assertEquals(emptyList<PaidPayment>(), parsePaymentHistory("""{"orders":[]}"""))
+        assertNull(parsePaymentHistory("""{"orders":[{"orderId":"../x","amount":29000,"paidAt":10,"vnpTransactionNo":"1"}]}"""))
+        assertNull(parsePaymentHistory("""{"orders":[{"orderId":"order-123","amount":0,"paidAt":10,"vnpTransactionNo":"1"}]}"""))
+        assertNull(parsePaymentHistory("not JSON"))
+    }
+
+    @Test
+    fun keepsPaidOrdersWithMissingGatewayDetails() {
+        val orders = parsePaymentHistory(
+            """{"orders":[{"orderId":"order-123","amount":29000,"paidAt":null,"vnpTransactionNo":null}]}"""
+        )
+        assertEquals(listOf(PaidPayment("order-123", 29_000, null, null)), orders)
+        assertNull(parsePaymentHistory(
+            """{"orders":[{"orderId":"order-123","amount":29000,"paidAt":"invalid"}]}"""
+        ))
     }
 
     private fun response(url: String, orderId: String = "order-123", amount: String = "29000"): String =

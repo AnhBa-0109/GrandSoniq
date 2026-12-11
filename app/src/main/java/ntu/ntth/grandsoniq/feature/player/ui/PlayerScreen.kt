@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,8 +87,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtist
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerSurface
@@ -171,7 +176,7 @@ fun PlayerRoute(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is PlayerUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is PlayerUiEvent.ShowMessage -> snackbarHostState.showFeedback(event.message)
                 is PlayerUiEvent.ShareSong -> {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -185,7 +190,7 @@ fun PlayerRoute(
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = { GrandSoniqSnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         PlayerScreen(
             state = state,
@@ -449,7 +454,20 @@ fun PlayerScreen(
             onOpenMenu = onOpenMenu
         )
 
-        if (!state.errorMessage.isNullOrBlank()) {
+        val offlineMessage = state.offlinePlaybackNotice?.let { notice ->
+            stringResource(
+                when (notice) {
+                    OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
+                    OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
+                    OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
+                    OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
+                    OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
+                    OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
+                }
+            )
+        }
+        val visibleError = state.errorMessage ?: offlineMessage
+        if (!visibleError.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(6.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -459,7 +477,7 @@ fun PlayerScreen(
                     .clickable(onClick = onDismissError)
             ) {
                 Text(
-                    text = state.errorMessage,
+                    text = visibleError,
                     color = GrandSoniqError,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)

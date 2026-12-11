@@ -1,5 +1,10 @@
 package ntu.ntth.grandsoniq.feature.settings.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,8 +35,13 @@ import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ManageAccounts
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,14 +67,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsUiEvent
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsUiState
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsViewModel
@@ -88,11 +104,26 @@ fun SettingsRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+    val ensurePostNotificationPermission: (Boolean) -> Unit = { enabling ->
+        if (enabling && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is SettingsUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is SettingsUiEvent.ShowMessage -> snackbarHostState.showFeedback(event.message)
             }
         }
     }
@@ -120,12 +151,28 @@ fun SettingsRoute(
             onDismissEqDialog = { viewModel.setEqPresetDialogVisible(false) },
             onSelectEqPreset = viewModel::selectEqPreset,
             onCrossfadeChange = viewModel::setCrossfadeSeconds,
+            onToggleAccountSecurityNotif = { enabled ->
+                ensurePostNotificationPermission(enabled)
+                viewModel.setAccountSecurityNotifications(enabled)
+            },
+            onToggleNewReleaseNotif = { enabled ->
+                ensurePostNotificationPermission(enabled)
+                viewModel.setNewReleaseNotifications(enabled)
+            },
+            onTogglePremiumNotif = { enabled ->
+                ensurePostNotificationPermission(enabled)
+                viewModel.setPremiumNotifications(enabled)
+            },
+            onToggleSystemNotif = { enabled ->
+                ensurePostNotificationPermission(enabled)
+                viewModel.setSystemNotifications(enabled)
+            },
             onOpenAuth = onOpenAuth,
             onOpenPersonalData = onOpenPersonalData,
             onSignOut = viewModel::signOut
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -158,6 +205,10 @@ fun SettingsScreen(
     onToggleAutoplay: (Boolean) -> Unit = {},
     onToggleGapless: (Boolean) -> Unit = {},
     onToggleReplayGain: (Boolean) -> Unit = {},
+    onToggleAccountSecurityNotif: (Boolean) -> Unit = {},
+    onToggleNewReleaseNotif: (Boolean) -> Unit = {},
+    onTogglePremiumNotif: (Boolean) -> Unit = {},
+    onToggleSystemNotif: (Boolean) -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
@@ -180,7 +231,7 @@ fun SettingsScreen(
                 )
             }
             Text(
-                text = "Cài đặt",
+                text = stringResource(R.string.settings_title),
                 color = GrandSoniqTextPrimary,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
@@ -218,7 +269,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Speed,
                         title = "Tiết kiệm dữ liệu",
-                        subtitle = "Giới hạn phát trực tuyến tối đa 128 kbps khi dùng mạng di động hoặc phát online",
+                        subtitle = "Giới hạn phát trực tuyến tối đa 128 kbps khi dùng mạng di động hoặc phát trực tuyến",
                         checked = state.dataSaverEnabled,
                         onCheckedChange = onToggleDataSaver
                     )
@@ -226,7 +277,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Wifi,
                         title = "Chỉ tải xuống qua Wi-Fi",
-                        subtitle = "Chỉ tải nhạc offline khi đang kết nối Wi-Fi",
+                        subtitle = "Chỉ tải nhạc ngoại tuyến khi đang kết nối Wi-Fi",
                         checked = state.wifiOnlyDownload,
                         onCheckedChange = onToggleWifiOnlyDownload
                     )
@@ -305,6 +356,42 @@ fun SettingsScreen(
                             )
                         )
                     }
+                }
+            }
+
+            item {
+                SettingsSection(title = stringResource(R.string.settings_notifications_section)) {
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Security,
+                        title = stringResource(R.string.settings_notif_account_title),
+                        subtitle = stringResource(R.string.settings_notif_account_subtitle),
+                        checked = state.notifAccountSecurityEnabled,
+                        onCheckedChange = onToggleAccountSecurityNotif
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.LibraryMusic,
+                        title = stringResource(R.string.settings_notif_releases_title),
+                        subtitle = stringResource(R.string.settings_notif_releases_subtitle),
+                        checked = state.notifNewReleasesEnabled,
+                        onCheckedChange = onToggleNewReleaseNotif
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.WorkspacePremium,
+                        title = stringResource(R.string.settings_notif_premium_title),
+                        subtitle = stringResource(R.string.settings_notif_premium_subtitle),
+                        checked = state.notifPremiumUpdatesEnabled,
+                        onCheckedChange = onTogglePremiumNotif
+                    )
+                    SectionDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Outlined.Campaign,
+                        title = stringResource(R.string.settings_notif_system_title),
+                        subtitle = stringResource(R.string.settings_notif_system_subtitle),
+                        checked = state.notifSystemAnnouncementsEnabled,
+                        onCheckedChange = onToggleSystemNotif
+                    )
                 }
             }
 

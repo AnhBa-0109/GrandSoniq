@@ -1,10 +1,13 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import android.content.Context
 import android.util.Patterns
 import androidx.lifecycle.ViewModel
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage
@@ -23,6 +27,7 @@ import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import javax.inject.Inject
@@ -39,7 +44,9 @@ sealed interface AuthUiEvent {
 class AuthViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val accessControlManager: AccessControlManager,
-    val governanceService: AdminGovernanceService
+    val governanceService: AdminGovernanceService,
+    private val networkMonitor: NetworkMonitor,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     val currentUser: StateFlow<User?> = authRepository.observeCurrentUser()
@@ -252,11 +259,16 @@ class AuthViewModel @Inject constructor(
         _uiState.update { it.copy(isLoading = false, errorMessage = message) }
     }
 
-    fun onGoogleLoginStarted() {
+    fun canStartSocialLogin(): Boolean = !_uiState.value.isLoading && requireLoginNetwork()
+
+    fun onGoogleLoginStarted(): Boolean {
+        if (!canStartSocialLogin()) return false
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        return true
     }
 
     fun onGoogleTokenReceived(idToken: String) {
+        if (!requireLoginNetwork()) return
         viewModelScope.launch {
             authRepository.signInWithGoogle(idToken)
                 .onSuccess { user ->
@@ -264,18 +276,29 @@ class AuthViewModel @Inject constructor(
                     _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
                 }
                 .onFailure { error ->
-                    val message = if (error is FirebaseAuthUserCollisionException) {
-                        "Email này đã được đăng ký bằng phương thức khác. Hãy dùng phương thức đăng nhập trước đây."
-                    } else {
-                        "Không đăng nhập được bằng Google. Hãy thử lại."
+                    when (error) {
+                        is FirebaseNetworkException -> {
+                            onGoogleLoginFinished()
+                            _events.emit(AuthUiEvent.ShowMessage(context.getString(R.string.auth_google_network_error)))
+                        }
+                        is FirebaseAuthUserCollisionException -> onGoogleLoginFinished(
+                            "Email này đã được đăng ký bằng phương thức khác. Hãy dùng phương thức đăng nhập trước đây."
+                        )
+                        else -> onGoogleLoginFinished("Không đăng nhập được bằng Google. Hãy thử lại.")
                     }
-                    onGoogleLoginFinished(message)
                 }
         }
     }
 
     fun onGoogleLoginFinished(message: String? = null) {
         _uiState.update { it.copy(isLoading = false, errorMessage = message) }
+    }
+
+    private fun requireLoginNetwork(): Boolean {
+        if (networkMonitor.currentStatus().isOnline) return true
+        onGoogleLoginFinished()
+        emitMessage(context.getString(R.string.auth_login_network_required))
+        return false
     }
 
     fun signOut() {

@@ -47,6 +47,8 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
+import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
@@ -62,6 +64,8 @@ class PlayerViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val sleepTimerManager: SleepTimerManager,
     private val offlineRepository: OfflineRepository,
+    private val offlineMusicRepository: OfflineMusicRepository,
+    private val billingRepository: BillingRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
     private val accessControlManager: AccessControlManager,
@@ -71,6 +75,8 @@ class PlayerViewModel @Inject constructor(
 
     private val musicDnaRepository = MusicDnaRepository()
     private var lastRecordedPlayKey: String? = null
+    val offlinePlaybackAccess = billingRepository.offlinePlaybackAccess
+
     private data class AudioDspUiBundle(
         val eqState: EqualizerState = EqualizerState(),
         val crossfadeConfig: CrossfadeConfig = CrossfadeConfig(),
@@ -156,7 +162,7 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
-    val uiState: StateFlow<PlayerUiState> = combine(
+    private val baseUiState: StateFlow<PlayerUiState> = combine(
         playbackController.snapshot,
         sleepTimerManager.state,
         effectiveFavoriteIdsFlow,
@@ -165,7 +171,10 @@ class PlayerViewModel @Inject constructor(
             combine(
                 userPlaylistsState,
                 isLoadingPlaylistsState,
-                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
+                combine(
+                    offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
+                    offlineMusicRepository.downloadedSongIds
+                ) { roomIds, legacyIds -> roomIds + legacyIds },
                 offlineRepository.downloadingSongIds,
                 networkMonitor.status.map { it.isOnline }.distinctUntilChanged()
             ) { playlists, loading, downloadedIds, downloadingIds, isOnline ->
@@ -248,8 +257,20 @@ class PlayerViewModel @Inject constructor(
             outputDeviceLabel = aux.dsp.outputDevice.label,
             isExternalOutputDevice = aux.dsp.outputDevice.isExternal,
             isBluetoothOutputDevice = aux.dsp.outputDevice.isBluetooth,
-            errorMessage = snapshot.errorMessage
+            errorMessage = snapshot.errorMessage,
+            offlinePlaybackNotice = snapshot.offlinePlaybackNotice
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = PlayerUiState()
+    )
+
+    val uiState: StateFlow<PlayerUiState> = combine(
+        baseUiState,
+        billingRepository.offlinePlaybackAccess
+    ) { state, access ->
+        state.copy(offlinePlaybackAccess = access)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -633,7 +654,7 @@ class PlayerViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            _events.tryEmit(PlayerUiEvent.ShowMessage("Đang tải \"${song.title}\" để nghe offline..."))
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Đang tải \"${song.title}\" để nghe ngoại tuyến..."))
             offlineRepository.downloadSong(song)
                 .onSuccess {
                     _events.tryEmit(PlayerUiEvent.ShowMessage("Đã tải xong \"${song.title}\""))

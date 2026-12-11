@@ -90,6 +90,8 @@ class LibraryRepository @Inject constructor(
 ) {
     fun currentUid(): String = auth.currentUser?.uid.orEmpty()
 
+    suspend fun loadSongsByIds(ids: List<String>): List<Song> = fetchSongsByIds(ids)
+
     private fun guestUserFallback(): User = User(
         uid = "",
         displayName = "Khách",
@@ -778,7 +780,7 @@ class LibraryRepository @Inject constructor(
         return firestore.runTransaction { tx ->
             val existing = tx.get(docRef).toPlaylistSafe()
                 ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!existing.isCollaborative) return@runTransaction false
+            if (!existing.isPublic || !existing.isCollaborative) return@runTransaction false
             if (existing.ownerId == uid) return@runTransaction false
             if (PlaylistPermissionChecker.resolveRole(existing, uid) != PlaylistRole.NONE) {
                 return@runTransaction false

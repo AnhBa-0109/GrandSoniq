@@ -108,6 +108,11 @@ class PlaylistDetailViewModel @Inject constructor(
                         uid,
                         PlaylistAction.DELETE_PLAYLIST
                     )
+                    val canShare = PlaylistPermissionChecker.canPerform(
+                        data.playlist,
+                        uid,
+                        PlaylistAction.SHARE_PLAYLIST
+                    )
                     val distinctServerSongs = data.songs.distinctBy { it.id }
                     val serverIds = distinctServerSongs.map { it.id }.toSet()
 
@@ -136,6 +141,8 @@ class PlaylistDetailViewModel @Inject constructor(
                             canEditMetadata = canEditMeta,
                             canManageMembers = canManageMembers,
                             canDelete = canDelete,
+                            canShare = canShare,
+                            showShareSheet = state.showShareSheet && canShare,
                             isReorderingSongs = state.isReorderingSongs && canEditSongs && mergedSongs.size > 1
                         )
                     }
@@ -222,6 +229,15 @@ class PlaylistDetailViewModel @Inject constructor(
         if (!state.canManageMembers) {
             _uiState.update {
                 it.copy(feedbackMessage = "Chỉ chủ playlist mới có quyền mời cộng sự")
+            }
+            return
+        }
+        if (!state.playlist.isPublic) {
+            _uiState.update {
+                it.copy(
+                    showShareSheet = false,
+                    feedbackMessage = "Playlist đang ở chế độ riêng tư nên không thể chia sẻ liên kết mời. Hãy chuyển sang Công khai để chia sẻ."
+                )
             }
             return
         }
@@ -321,6 +337,22 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun setShareSheetVisible(visible: Boolean) {
+        if (visible) {
+            val state = _uiState.value
+            if (!PlaylistPermissionChecker.canSharePlaylist(state.playlist)) {
+                _uiState.update {
+                    it.copy(
+                        showShareSheet = false,
+                        feedbackMessage = if (state.canEditMetadata) {
+                            "Playlist đang ở chế độ riêng tư nên không thể chia sẻ. Hãy chuyển sang Công khai để chia sẻ."
+                        } else {
+                            "Playlist riêng tư không hỗ trợ chia sẻ."
+                        }
+                    )
+                }
+                return
+            }
+        }
         _uiState.update { it.copy(showShareSheet = visible) }
     }
 
@@ -355,6 +387,8 @@ class PlaylistDetailViewModel @Inject constructor(
             }.onSuccess {
                 _uiState.update {
                     it.copy(
+                        canShare = nextPublic,
+                        showShareSheet = it.showShareSheet && nextPublic,
                         feedbackMessage = if (nextPublic) "Đã đặt thành danh sách phát công khai" else "Đã đặt thành riêng tư"
                     )
                 }
@@ -470,6 +504,8 @@ class PlaylistDetailViewModel @Inject constructor(
                                 isCollaborative = isCollaborative,
                                 coverUrl = uploadedCoverUrl ?: current.playlist.coverUrl
                             ),
+                            canShare = isPublic,
+                            showShareSheet = current.showShareSheet && isPublic,
                             isUpdatingPlaylist = false,
                             showEditDialog = false,
                             editErrorMessage = null,

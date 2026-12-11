@@ -64,6 +64,8 @@ import ntu.ntth.grandsoniq.core.model.AccountDeletionResult
 import ntu.ntth.grandsoniq.core.model.PersonalDataExportResult
 import ntu.ntth.grandsoniq.core.model.PersonalDataExportSummary
 import ntu.ntth.grandsoniq.core.model.PersonalDataSecurityGuard
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.privacy.viewmodel.PersonalDataUiState
 import ntu.ntth.grandsoniq.feature.privacy.viewmodel.PersonalDataViewModel
@@ -94,7 +96,7 @@ fun PersonalDataRoute(
 
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        snackbarHostState.showFeedback(msg)
         viewModel.clearFeedback()
     }
 
@@ -148,7 +150,7 @@ fun PersonalDataRoute(
             }
         )
 
-        SnackbarHost(
+        GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

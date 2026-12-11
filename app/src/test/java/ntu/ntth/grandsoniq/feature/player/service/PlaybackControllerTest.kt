@@ -7,6 +7,8 @@ import kotlinx.coroutines.cancel
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
+import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
@@ -348,7 +350,81 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `playSong stops un-downloaded remote track cleanly when offline`() {
+    fun `offline playlist queue keeps only downloaded songs and skips unavailable entries`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope,
+            localAudioPathResolver = { songId ->
+                if (songId == "saved-1" || songId == "saved-2") "/offline/$songId.mp3" else null
+            },
+            isNetworkOnline = { false }
+        )
+        val songs = listOf(song("stream"), song("saved-1"), song("saved-2"))
+
+        controller.playSong(songs[0], songs)
+
+        assertEquals("saved-1", controller.snapshot.value.currentSong?.id)
+        assertEquals(listOf("saved-1", "saved-2"), controller.snapshot.value.queue.map { it.id })
+        controller.skipNext()
+        assertEquals("saved-2", controller.snapshot.value.currentSong?.id)
+        assertTrue(bridge.loadedTracks.last().audioUrl.startsWith("file:"))
+        scope.cancel()
+    }
+
+    @Test
+    fun `expired downloaded song streams when online`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope,
+            localAudioPathResolver = { "/data/user/0/app/files/offline_music/s1.mp3" },
+            isNetworkOnline = { true },
+            offlinePlaybackAccessChecker = {
+                OfflinePlaybackAccess(OfflinePlaybackResult.PremiumExpired, isOnline = true, serverVerified = true)
+            }
+        )
+
+        controller.playSong(song("s1"))
+
+        assertEquals("https://cdn/s1.mp3", bridge.loadedTracks.last().audioUrl)
+        assertTrue(controller.snapshot.value.isPlaying)
+        assertEquals(ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_EXPIRED,
+            controller.snapshot.value.offlinePlaybackNotice)
+        scope.cancel()
+    }
+
+    @Test
+    fun `expired downloaded song is blocked when offline`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope,
+            localAudioPathResolver = { "/data/user/0/app/files/offline_music/s1.mp3" },
+            isNetworkOnline = { false },
+            offlinePlaybackAccessChecker = {
+                OfflinePlaybackAccess(OfflinePlaybackResult.PremiumExpired, isOnline = false, serverVerified = false)
+            }
+        )
+
+        controller.playSong(song("s1"))
+
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertTrue(bridge.loadedTracks.isEmpty())
+        assertEquals(1, bridge.stopCalls)
+        assertEquals(ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED,
+            controller.snapshot.value.offlinePlaybackNotice)
+        scope.cancel()
+    }
+
+    @Test
+    fun `playSong reports network required for un-downloaded track when offline`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val bridge = FakeMediaPlaybackBridge()
         val sleepTimer = SleepTimerManager(scope)
@@ -364,7 +440,11 @@ class PlaybackControllerTest {
 
         val snap = controller.snapshot.value
         assertFalse(snap.isPlaying)
-        assertEquals(PlaybackController.OFFLINE_UNAVAILABLE_MESSAGE, snap.errorMessage)
+        assertNull(snap.errorMessage)
+        assertEquals(
+            ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice.NETWORK_REQUIRED,
+            snap.offlinePlaybackNotice
+        )
         assertEquals(1, bridge.stopCalls)
         assertTrue(bridge.loadedTracks.isEmpty())
         scope.cancel()

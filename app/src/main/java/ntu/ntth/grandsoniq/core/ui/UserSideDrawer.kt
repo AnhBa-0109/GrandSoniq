@@ -59,14 +59,14 @@ internal fun UserSideDrawerSheet(
     val summary = PermissionChecker.summarize(user)
     val displayName = when {
         user != null -> user.displayName.ifBlank { "Tài khoản GrandSoniq" }
-        else -> "Đăng nhập (Khách / Demo)"
+        else -> "Khách (Chưa đăng nhập)"
     }
     val email = user?.email?.trim().orEmpty()
     val roleLine = buildList {
         add(
             when {
-                summary.isLocked -> "Bị khóa"
-                summary.isPremiumExpired -> "Premium (Hết hạn → Free)"
+                summary.isLocked -> "Tài khoản bị khóa"
+                summary.isPremiumExpired -> "Premium (Hết hạn → Miễn phí)"
                 else -> "Gói ${summary.effectiveTier.displayName}"
             }
         )

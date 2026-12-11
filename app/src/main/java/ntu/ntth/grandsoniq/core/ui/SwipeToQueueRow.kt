@@ -93,7 +93,7 @@ fun SwipeToQueueRow(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = "Thêm vào hàng đợi",
+                    contentDescription = "",
                     tint = if (thresholdReached) GrandSoniqOnAccent else GrandSoniqAccent,
                     modifier = Modifier
                         .size(22.dp)
@@ -101,7 +101,7 @@ fun SwipeToQueueRow(
                 )
                 if (fraction >= 0.45f) {
                     Text(
-                        text = if (thresholdReached) "Thả để thêm" else "Hàng đợi",
+                        text = "",
                         color = if (thresholdReached) GrandSoniqOnAccent else GrandSoniqAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -159,17 +159,15 @@ suspend fun showQueueAddedSnackbar(
     result: QueueAddResult,
     onUndo: () -> Unit
 ) {
-    val (message, actionLabel) = when (result) {
-        QueueAddResult.ADDED_TO_QUEUE -> "Đã thêm vào hàng đợi" to "Hoàn tác"
-        QueueAddResult.STARTED_PLAYBACK -> "Đang phát \"${song.title}\"" to null
-        QueueAddResult.ALREADY_IN_QUEUE -> "\"${song.title}\" đã có trong hàng đợi" to null
+    val (message, type, actionLabel) = when (result) {
+        QueueAddResult.ADDED_TO_QUEUE -> Triple("Đã thêm vào hàng đợi", FeedbackType.SUCCESS, "Hoàn tác")
+        QueueAddResult.STARTED_PLAYBACK -> Triple("Đang phát \"${song.title}\"", FeedbackType.INFO, null)
+        QueueAddResult.ALREADY_IN_QUEUE -> Triple("\"${song.title}\" đã có trong hàng đợi", FeedbackType.WARNING, null)
     }
-    snackbarHostState.currentSnackbarData?.dismiss()
-    val snackbarResult = snackbarHostState.showSnackbar(
+    val snackbarResult = snackbarHostState.showFeedback(
         message = message,
-        actionLabel = actionLabel,
-        withDismissAction = true,
-        duration = SnackbarDuration.Short
+        type = type,
+        actionLabel = actionLabel
     )
     if (snackbarResult == SnackbarResult.ActionPerformed && result == QueueAddResult.ADDED_TO_QUEUE) {
         onUndo()

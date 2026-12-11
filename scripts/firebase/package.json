@@ -10,6 +10,8 @@
     "seed:roles:dry": "node seed_roles_demo.js --dry-run",
     "upload": "node auto-upload.js",
     "upload:dry": "node auto-upload.js --dry-run",
+    "notify": "node notify_releases.js",
+    "notify:dry": "node notify_releases.js --dry-run",
     "test": "node --test test/helpers.test.js"
   },
   "dependencies": {

@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
+internal val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "grandsoniq_user_preferences"
 )
 
@@ -57,6 +57,29 @@ class UserPreferences @Inject constructor(
 
     val hideFriendsWidgetOnLockScreen: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_HIDE_FRIENDS_LOCK_SCREEN] ?: true
+    }
+
+    val notificationPreferences: Flow<NotificationPreferences> = dataStore.data.map { prefs ->
+        NotificationPreferences(
+            accountSecurityEnabled = prefs[KEY_NOTIF_ACCOUNT_SECURITY] ?: true,
+            newReleasesEnabled = prefs[KEY_NOTIF_NEW_RELEASES] ?: true,
+            premiumUpdatesEnabled = prefs[KEY_NOTIF_PREMIUM] ?: true,
+            systemAnnouncementsEnabled = prefs[KEY_NOTIF_SYSTEM] ?: true
+        )
+    }
+
+    suspend fun updateNotificationSettings(
+        accountSecurityEnabled: Boolean? = null,
+        newReleasesEnabled: Boolean? = null,
+        premiumUpdatesEnabled: Boolean? = null,
+        systemAnnouncementsEnabled: Boolean? = null
+    ) {
+        dataStore.edit { prefs ->
+            accountSecurityEnabled?.let { prefs[KEY_NOTIF_ACCOUNT_SECURITY] = it }
+            newReleasesEnabled?.let { prefs[KEY_NOTIF_NEW_RELEASES] = it }
+            premiumUpdatesEnabled?.let { prefs[KEY_NOTIF_PREMIUM] = it }
+            systemAnnouncementsEnabled?.let { prefs[KEY_NOTIF_SYSTEM] = it }
+        }
     }
 
     suspend fun setLocalMusicPermissionDenied(denied: Boolean) {
@@ -105,5 +128,20 @@ class UserPreferences @Inject constructor(
         private val KEY_PRIVATE_LISTENING = booleanPreferencesKey("private_listening")
         private val KEY_HIDE_FRIENDS_LOCK_SCREEN =
             booleanPreferencesKey("hide_friends_widget_on_lock_screen")
+        private val KEY_NOTIF_ACCOUNT_SECURITY =
+            booleanPreferencesKey("notif_account_security_enabled")
+        private val KEY_NOTIF_NEW_RELEASES =
+            booleanPreferencesKey("notif_new_releases_enabled")
+        private val KEY_NOTIF_PREMIUM =
+            booleanPreferencesKey("notif_premium_enabled")
+        private val KEY_NOTIF_SYSTEM =
+            booleanPreferencesKey("notif_system_enabled")
     }
 }
+
+data class NotificationPreferences(
+    val accountSecurityEnabled: Boolean = true,
+    val newReleasesEnabled: Boolean = true,
+    val premiumUpdatesEnabled: Boolean = true,
+    val systemAnnouncementsEnabled: Boolean = true
+)

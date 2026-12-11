@@ -1,9 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
-import android.content.ActivityNotFoundException
 import android.graphics.BlurMaskFilter
-import android.net.Uri
-import androidx.browser.customtabs.CustomTabsIntent
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -48,12 +45,8 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -68,7 +61,6 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -79,21 +71,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.receiveAsFlow
 import java.text.NumberFormat
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
-import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentCheckMode
+import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.PaymentStep
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionPaymentState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.SubscriptionViewModel
@@ -110,8 +91,6 @@ private val PremiumWaveLine = Color(0xFFE8F47F)
 private val PremiumWaveGlow = Color(0xFFB4D86B)
 private val PremiumWaveSpill = Color(0xFF79AC45)
 
-private data class PaymentCheckRequest(val mode: PaymentCheckMode, val returnRequest: Long? = null)
-
 @Composable
 internal fun SubscriptionScreen(
     accountId: String?,
@@ -119,63 +98,21 @@ internal fun SubscriptionScreen(
     onSignIn: () -> Unit,
     paymentReturnRequest: Long? = null,
     onPaymentReturnHandled: (Long) -> Unit = {},
+    onOpenOrderOrigin: (PaymentOrigin) -> Unit,
     viewModel: SubscriptionViewModel = hiltViewModel()
 ) {
-    val premiumAccount by viewModel.premiumAccount.collectAsStateWithLifecycle()
-    val payment by viewModel.payment.collectAsStateWithLifecycle()
-    val initialPayment = remember(viewModel, accountId) { viewModel.initialState(accountId) }
-    val accountPayment = payment.takeIf { it.uid == accountId } ?: initialPayment
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val manualChecks = remember(accountId) { Channel<Unit>(Channel.CONFLATED) }
-    val returnRequest by rememberUpdatedState(paymentReturnRequest)
-    val onReturnHandled by rememberUpdatedState(onPaymentReturnHandled)
-
-    LaunchedEffect(viewModel, accountId, lifecycle, manualChecks) {
-        val uid = accountId ?: return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            merge(
-                snapshotFlow { returnRequest }.filterNotNull()
-                    .map { PaymentCheckRequest(PaymentCheckMode.DEEP_LINK, it) },
-                manualChecks.receiveAsFlow().map { PaymentCheckRequest(PaymentCheckMode.MANUAL) }
-            ).onStart {
-                if (returnRequest == null) emit(PaymentCheckRequest(PaymentCheckMode.RESUME))
-            }.collectLatest { request ->
-                request.returnRequest?.let(onReturnHandled)
-                viewModel.checkPendingOrder(uid, request.mode)
-            }
-        }
-    }
-    LaunchedEffect(viewModel, accountId, lifecycle, context) {
-        if (accountId == null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.checkout.collect { launch ->
-                if (launch?.uid != accountId) return@collect
-                val opened = try {
-                    CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(launch.url))
-                    true
-                } catch (_: ActivityNotFoundException) {
-                    false
-                } catch (_: SecurityException) {
-                    false
-                }
-                viewModel.checkoutOpened(launch, opened)
-            }
-        }
-    }
-
-    key(accountId) {
-        SubscriptionContent(
-            isPremium = accountPayment.order == null &&
-                premiumAccount?.let { it.uid == accountId && (it.premiumFlag || it.isPremium) } == true,
-            onCreatePayment = { accountId?.let(viewModel::createPayment) },
-            onBack = onBack,
-            signedIn = accountId != null,
-            onSignIn = onSignIn,
-            state = accountPayment,
-            onCheckPayment = { manualChecks.trySend(Unit) }
-        )
-    }
+    val paymentFlow = rememberPremiumPaymentFlow(
+        accountId, PaymentOrigin.UPGRADE, paymentReturnRequest, onPaymentReturnHandled, onOpenOrderOrigin, viewModel
+    )
+    SubscriptionContent(
+        isPremium = paymentFlow.isPremium,
+        onCreatePayment = paymentFlow.onCreatePayment,
+        onBack = onBack,
+        signedIn = accountId != null,
+        onSignIn = onSignIn,
+        state = paymentFlow.payment,
+        onCheckPayment = paymentFlow.onCheckPayment
+    )
 }
 
 @Composable
@@ -189,17 +126,18 @@ internal fun SubscriptionContent(
     onCheckPayment: () -> Unit = {}
 ) {
     val planScroll = rememberScrollState()
-    val waveBackground = if (isPremium) Modifier else Modifier.premiumWaveBackground(planScroll)
+    val showActivationSuccess = isPremium && state.activatedByPayment
+    val waveBackground = if (showActivationSuccess) Modifier else Modifier.premiumWaveBackground(planScroll)
 
     Column(Modifier.fillMaxSize().background(GrandSoniqBackground).then(waveBackground)) {
-        if (!isPremium) {
+        if (!showActivationSuccess) {
             Box(Modifier.height(PremiumToolbarHeight).padding(start = 8.dp), contentAlignment = Alignment.BottomStart) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.premium_back), tint = GrandSoniqTextPrimary)
                 }
             }
         }
-        if (isPremium) {
+        if (showActivationSuccess) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -294,7 +232,7 @@ internal fun SubscriptionContent(
                     PaymentStep.NETWORK -> R.string.premium_payment_network_error
                     PaymentStep.SIGN_IN -> R.string.premium_payment_sign_in_again
                     PaymentStep.SYSTEM -> R.string.premium_payment_system_error
-                    PaymentStep.BROWSER_UNAVAILABLE -> R.string.premium_payment_browser_error
+                    PaymentStep.CANCELED -> R.string.premium_payment_canceled
                     else -> null
                 }
                 if (notice != null) {

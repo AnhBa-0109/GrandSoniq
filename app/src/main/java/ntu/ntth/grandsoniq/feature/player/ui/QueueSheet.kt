@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -61,6 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -246,6 +251,8 @@ internal fun QueueSheetContent(
         } else {
             val activeSong = queue.getOrNull(currentIndex)
             if (activeSong != null) {
+                val activeAvailability = songPlaybackAvailability(activeSong)
+                val activeClick = songPlaybackAvailabilityClick(activeSong) { onPlayAt(currentIndex) }
                 Text(
                     text = "Đang phát",
                     color = GrandSoniqAccent,
@@ -254,10 +261,12 @@ internal fun QueueSheetContent(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    onClick = { onPlayAt(currentIndex) },
+                    onClick = activeClick,
                     shape = RoundedCornerShape(12.dp),
                     color = GrandSoniqElevated,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().alpha(
+                        if (activeAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f
+                    )
                 ) {
                     Row(
                         modifier = Modifier.padding(10.dp),
@@ -294,6 +303,7 @@ internal fun QueueSheetContent(
                             tint = GrandSoniqAccent,
                             modifier = Modifier.padding(horizontal = 6.dp)
                         )
+                        SongPlaybackStatusIcon(activeAvailability)
                     }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
@@ -328,6 +338,8 @@ internal fun QueueSheetContent(
                     key = { index, _ -> occurrenceCounts.getOrElse(index) { index.toString() } }
                 ) { index, song ->
                     val isDragging = index == draggedIndex
+                    val availability = songPlaybackAvailability(song)
+                    val playClick = songPlaybackAvailabilityClick(song) { onPlayAt(index) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -344,6 +356,7 @@ internal fun QueueSheetContent(
                             }
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isDragging) GrandSoniqElevated else GrandSoniqPanel)
+                            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
                             .pointerInput(index, queue.size) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
@@ -358,7 +371,7 @@ internal fun QueueSheetContent(
                                     }
                                 )
                             }
-                            .clickable { onPlayAt(index) }
+                            .clickable(onClick = playClick)
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -413,6 +426,7 @@ internal fun QueueSheetContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        SongPlaybackStatusIcon(availability)
                         if (index != currentIndex) {
                             IconButton(onClick = { onPlayAt(index) }) {
                                 Text(

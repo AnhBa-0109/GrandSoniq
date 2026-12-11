@@ -6,12 +6,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import ntu.ntth.grandsoniq.core.database.dao.CachedFeedDao
 import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
+import ntu.ntth.grandsoniq.core.database.dao.ListeningEventDao
 import ntu.ntth.grandsoniq.core.database.dao.LocalDeviceSongDao
 import ntu.ntth.grandsoniq.core.database.dao.PlaybackCacheDao
 import ntu.ntth.grandsoniq.core.database.dao.PlayerPreferencesDao
 import ntu.ntth.grandsoniq.core.database.dao.RecognitionHistoryDao
 import ntu.ntth.grandsoniq.core.database.entity.CachedFeedEntity
 import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
+import ntu.ntth.grandsoniq.core.database.entity.ListeningEventEntity
 import ntu.ntth.grandsoniq.core.database.entity.LocalDeviceSongEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlaybackCacheEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlayerPreferencesEntity
@@ -27,9 +29,10 @@ import ntu.ntth.grandsoniq.core.database.entity.RecognitionHistoryEntity
         PlaybackCacheEntity::class,
         PlayerPreferencesEntity::class,
         CachedFeedEntity::class,
-        RecognitionHistoryEntity::class
+        RecognitionHistoryEntity::class,
+        ListeningEventEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun playerPreferencesDao(): PlayerPreferencesDao
     abstract fun cachedFeedDao(): CachedFeedDao
     abstract fun recognitionHistoryDao(): RecognitionHistoryDao
+    abstract fun listeningEventDao(): ListeningEventDao
 
     companion object {
         const val DATABASE_NAME = "grandsoniq_local.db"
@@ -72,6 +76,31 @@ abstract class AppDatabase : RoomDatabase() {
                         "`matchSource` TEXT NOT NULL, " +
                         "`confidence` REAL NOT NULL, " +
                         "`recognizedAt` INTEGER NOT NULL)"
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `listening_events` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`userId` TEXT NOT NULL, " +
+                        "`songId` TEXT NOT NULL, " +
+                        "`songTitle` TEXT NOT NULL, " +
+                        "`artistId` TEXT NOT NULL, " +
+                        "`artistIdsCsv` TEXT NOT NULL, " +
+                        "`artistName` TEXT NOT NULL, " +
+                        "`albumId` TEXT NOT NULL, " +
+                        "`genre` TEXT NOT NULL, " +
+                        "`coverUrl` TEXT NOT NULL, " +
+                        "`durationMs` INTEGER NOT NULL, " +
+                        "`listenedMs` INTEGER NOT NULL, " +
+                        "`playedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_listening_events_userId_playedAt` " +
+                        "ON `listening_events` (`userId`, `playedAt`)"
                 )
             }
         }

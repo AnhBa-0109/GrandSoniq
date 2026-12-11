@@ -25,16 +25,26 @@ class CollaborativePlaylistPermissionTest {
     )
 
     @Test
-    fun `owner has full permissions on collaborative playlist`() {
-        val pl = sampleCollaborativePlaylist()
+    fun `owner has full permissions on public collaborative playlist and cannot share private playlist`() {
+        val privatePl = sampleCollaborativePlaylist(isPublic = false)
 
-        assertEquals(PlaylistRole.OWNER, PlaylistPermissionChecker.resolveRole(pl, "owner_uid"))
+        assertEquals(PlaylistRole.OWNER, PlaylistPermissionChecker.resolveRole(privatePl, "owner_uid"))
+        PlaylistAction.entries
+            .filter { it != PlaylistAction.SHARE_PLAYLIST }
+            .forEach { action ->
+                assertTrue(PlaylistPermissionChecker.canPerform(privatePl, "owner_uid", action))
+            }
+        assertFalse(PlaylistPermissionChecker.canPerform(privatePl, "owner_uid", PlaylistAction.SHARE_PLAYLIST))
+        assertFalse(PlaylistPermissionChecker.canSharePlaylist(privatePl))
+
+        val publicPl = sampleCollaborativePlaylist(isPublic = true)
         PlaylistAction.entries.forEach { action ->
-            assertTrue(PlaylistPermissionChecker.canPerform(pl, "owner_uid", action))
+            assertTrue(PlaylistPermissionChecker.canPerform(publicPl, "owner_uid", action))
         }
+        assertTrue(PlaylistPermissionChecker.canSharePlaylist(publicPl))
         assertTrue(
             PlaylistPermissionChecker.canChangeMemberRole(
-                pl,
+                privatePl,
                 actorUid = "owner_uid",
                 targetUid = "viewer_uid",
                 newRole = PlaylistRole.EDITOR
@@ -42,7 +52,7 @@ class CollaborativePlaylistPermissionTest {
         )
         assertTrue(
             PlaylistPermissionChecker.canRemoveMember(
-                pl,
+                privatePl,
                 actorUid = "owner_uid",
                 targetUid = "editor_uid"
             )
@@ -131,5 +141,44 @@ class CollaborativePlaylistPermissionTest {
         val publicPl = legacyPrivate.copy(isPublic = true)
         assertTrue(PlaylistPermissionChecker.canPerform(publicPl, "stranger", PlaylistAction.VIEW_AND_LISTEN))
         assertFalse(PlaylistPermissionChecker.canPerform(publicPl, "stranger", PlaylistAction.EDIT_SONGS))
+    }
+
+    @Test
+    fun `share permission follows public flag and personal playlists stay off home`() {
+        val publicPersonal = Playlist(
+            id = "pl_user_pub",
+            name = "Nhạc Chill Của Tôi",
+            ownerId = "u1",
+            category = "user",
+            isPublic = true
+        )
+        val privatePersonal = publicPersonal.copy(id = "pl_user_priv", isPublic = false)
+        val blankCategoryPersonal = publicPersonal.copy(id = "pl_blank_cat", category = "")
+        val curatedHome = Playlist(
+            id = "pl_editorial",
+            name = "Top Hits 2010",
+            ownerName = "GrandSoniq",
+            category = "mood",
+            isPublic = true
+        )
+
+        assertTrue(publicPersonal.isPersonalUserPlaylist)
+        assertFalse(publicPersonal.isCuratedForHome)
+        assertTrue(PlaylistPermissionChecker.canSharePlaylist(publicPersonal))
+        assertTrue(PlaylistPermissionChecker.canPerform(publicPersonal, "other_user", PlaylistAction.SHARE_PLAYLIST))
+
+        assertTrue(privatePersonal.isPersonalUserPlaylist)
+        assertFalse(privatePersonal.isCuratedForHome)
+        assertFalse(PlaylistPermissionChecker.canSharePlaylist(privatePersonal))
+        assertFalse(PlaylistPermissionChecker.canPerform(privatePersonal, "u1", PlaylistAction.SHARE_PLAYLIST))
+        assertThrows(SecurityException::class.java) {
+            PlaylistPermissionChecker.requireCanPerform(privatePersonal, "u1", PlaylistAction.SHARE_PLAYLIST)
+        }
+
+        assertTrue(blankCategoryPersonal.isPersonalUserPlaylist)
+        assertFalse(blankCategoryPersonal.isCuratedForHome)
+
+        assertFalse(curatedHome.isPersonalUserPlaylist)
+        assertTrue(curatedHome.isCuratedForHome)
     }
 }

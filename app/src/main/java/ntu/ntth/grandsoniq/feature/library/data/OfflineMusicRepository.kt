@@ -29,7 +29,7 @@ import javax.inject.Singleton
 enum class DownloadResult { Saved, Removed, PremiumRequired, WifiRequired, Failed }
 
 internal fun DownloadResult.feedbackMessage(): String? = when (this) {
-    DownloadResult.Saved -> "Đã lưu để nghe offline."
+    DownloadResult.Saved -> "Đã lưu để nghe ngoại tuyến."
     DownloadResult.Removed -> "Đã xóa bản tải xuống."
     DownloadResult.WifiRequired -> "Hãy kết nối Wi-Fi để tải nhạc."
     DownloadResult.Failed -> "Không thể hoàn tất thao tác tải nhạc."
@@ -69,8 +69,8 @@ class OfflineMusicRepository internal constructor(
         mutex.withLock { refreshIds() }
     }
 
-    fun playbackUrl(songId: String): String? {
-        if (!hasPremium() || songId.isBlank()) return null
+    fun localPlaybackUrl(songId: String): String? {
+        if (songId.isBlank()) return null
         return songFile(songId).takeIf { it.isFile && it.length() > 0L }?.toURI()?.toString()
     }
 
