@@ -1,7 +1,9 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.FirebaseNetworkException
@@ -17,6 +19,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -45,12 +48,15 @@ internal class OnboardingViewModel @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val authRepository: AuthRepository,
     private val emailApi: EmailVerificationApi,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    @ApplicationContext context: Context
 ) : ViewModel() {
     private val _access = MutableStateFlow<AccountAccess>(AccountAccess.Checking)
     val access = _access.asStateFlow()
     private val _state = MutableStateFlow(OnboardingUiState())
     val state = _state.asStateFlow()
+
+    private val onboardingProgress = context.getSharedPreferences("onboarding_progress", Context.MODE_PRIVATE)
 
     private var observedUid: String? = null
     private var observedProvider: String? = null
@@ -205,9 +211,9 @@ internal class OnboardingViewModel @Inject constructor(
             when (cachedAccountDecision(
                 exists = profile.exists(),
                 provider = provider,
-                emailVerified = profile.get("emailVerified") as? Boolean,
-                profileDetailsCompleted = profile.get("profileDetailsCompleted") as? Boolean,
-                profileSetupCompleted = profile.get("profileSetupCompleted") as? Boolean,
+                emailVerified = profile.emailIsVerified(),
+                profileDetailsCompleted = profile.personalDetailsAreComplete(),
+                profileSetupCompleted = profile.onboardingIsComplete(),
                 hasPendingWrites = profile.metadata.hasPendingWrites()
             )) {
                 CachedAccountDecision.IGNORE -> _access.value = AccountAccess.OfflineLimited(user.uid)
@@ -241,7 +247,8 @@ internal class OnboardingViewModel @Inject constructor(
         if (previous != null && previous.step != step) {
             _state.update { it.copy(error = null, notice = null) }
         }
-        _access.value = AccountAccess.SignedIn(uid, email, profile.getString("displayName") ?: name, step, requiresEmailCode(provider))
+        val displayName = profile.getString("display_name") ?: profile.getString("displayName") ?: name
+        _access.value = AccountAccess.SignedIn(uid, email, displayName, step, requiresEmailCode(provider))
     }
 
     fun sendCode(uid: String, automatic: Boolean = false) {
@@ -267,9 +274,9 @@ internal class OnboardingViewModel @Inject constructor(
 
     fun savePersonalDetails(uid: String, name: String?, birthDate: String?, gender: String?) {
         if (!isAtStep(uid, AccountStep.PersonalDetails)) return
-        val fields = mutableMapOf<String, Any>("profileDetailsCompleted" to true)
-        name?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["displayName"] = it }
-        birthDate?.let { fields["birthDate"] = it }
+        val fields = mutableMapOf<String, Any>()
+        name?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["display_name"] = it }
+        birthDate?.let { fields["birth_date"] = it }
         gender?.let { fields["gender"] = it }
         runAction(uid, OnboardingRequest.Saving) {
             saveProgress(uid, AccountStep.PersonalDetails, fields)
@@ -300,16 +307,10 @@ internal class OnboardingViewModel @Inject constructor(
 
     fun completeSetup(uid: String, artistIds: Set<String>) {
         if (!isAtStep(uid, AccountStep.FavoriteArtists)) return
-        val fields = mutableMapOf<String, Any>("profileSetupCompleted" to true)
         val availableIds = _state.value.artists.map { it.id }.toSet()
         val selected = artistIds.intersect(availableIds)
-        if (selected.isNotEmpty()) {
-            val artistArray = selected.toTypedArray()
-            fields["favoriteArtistIds"] = FieldValue.arrayUnion(*artistArray)
-            fields["followingArtistIds"] = FieldValue.arrayUnion(*artistArray)
-        }
         runAction(uid, OnboardingRequest.Saving) {
-            saveProgress(uid, AccountStep.FavoriteArtists, fields)
+            saveProgress(uid, AccountStep.FavoriteArtists, mapOf("onboarding_status" to "completed"), selected)
         }
     }
 
@@ -347,15 +348,40 @@ internal class OnboardingViewModel @Inject constructor(
         }
     }
 
-    private suspend fun saveProgress(uid: String, fromStep: AccountStep, fields: Map<String, Any>) {
+    private suspend fun saveProgress(
+        uid: String,
+        fromStep: AccountStep,
+        fields: Map<String, Any>,
+        artistIds: Set<String> = emptySet()
+    ) {
         val document = userDocument(uid)
         val provider = observedProvider ?: return
-        firestore.runTransaction { transaction ->
+        val saved = firestore.runTransaction { transaction ->
             check(auth.currentUser?.uid == uid)
             val profile = transaction.get(document)
-            if (readStep(profile, provider) == fromStep) transaction.set(document, fields, SetOptions.merge())
-            Unit
+            if (!profile.exists() || readStep(profile, provider) != fromStep) return@runTransaction false
+
+            val newFollows = artistIds.map { artistId ->
+                val ref = firestore.collection("user_following_artists").document("${uid}__${artistId}")
+                artistId to transaction.get(ref)
+            }.filterNot { (_, snapshot) -> snapshot.exists() }
+            newFollows.forEach { (artistId, snapshot) ->
+                transaction.set(snapshot.reference, mapOf(
+                    "user_id" to uid,
+                    "artist_id" to artistId,
+                    "created_at" to FieldValue.serverTimestamp()
+                ))
+            }
+            if (fields.isNotEmpty()) transaction.set(document, fields, SetOptions.merge())
+            true
         }.await()
+        if (saved && fromStep == AccountStep.PersonalDetails) {
+            // The cloud schema only tracks overall onboarding completion.
+            onboardingProgress.edit { putBoolean(uid, true) }
+        }
+        if (saved && fromStep == AccountStep.FavoriteArtists) {
+            onboardingProgress.edit { remove(uid) }
+        }
         refreshProfile(uid, fromStep)
     }
 
@@ -405,10 +431,19 @@ internal class OnboardingViewModel @Inject constructor(
 
     private fun readStep(profile: DocumentSnapshot, provider: String): AccountStep = accountStep(
         provider = provider,
-        emailVerified = profile.get("emailVerified") as? Boolean,
-        profileDetailsCompleted = profile.get("profileDetailsCompleted") as? Boolean,
-        profileSetupCompleted = profile.get("profileSetupCompleted") as? Boolean
+        emailVerified = profile.emailIsVerified(),
+        profileDetailsCompleted = profile.personalDetailsAreComplete(),
+        profileSetupCompleted = profile.onboardingIsComplete()
     )
+
+    private fun DocumentSnapshot.emailIsVerified(): Boolean =
+        (get("email_verified") as? Boolean) ?: (get("emailVerified") == true)
+
+    private fun DocumentSnapshot.onboardingIsComplete(): Boolean =
+        getString("onboarding_status") == "completed" || get("profileSetupCompleted") == true
+
+    private fun DocumentSnapshot.personalDetailsAreComplete(): Boolean =
+        onboardingIsComplete() || get("profileDetailsCompleted") == true || onboardingProgress.getBoolean(id, false)
 
     private fun emailError(error: EmailVerificationFailure): String = when (error.code) {
         "INVALID_FORMAT" -> "Mã xác nhận phải gồm đúng 6 chữ số."

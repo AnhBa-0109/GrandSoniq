@@ -131,6 +131,7 @@ class SubscriptionViewModel @Inject constructor(
                         payments.clearPendingOrder(uid)
                         SubscriptionPaymentState(uid, step = PaymentStep.FAILED)
                     }
+                    PaymentOrderStatus.EXPIRED -> checking.copy(step = PaymentStep.UNFINISHED, canRetryOrder = true)
                     PaymentOrderStatus.PENDING -> {
                         val unfinished = mode != PaymentCheckMode.MANUAL ||
                             canRetry || current.step == PaymentStep.CANCELED

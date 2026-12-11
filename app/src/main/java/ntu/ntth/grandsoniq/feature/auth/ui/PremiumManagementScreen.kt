@@ -445,8 +445,9 @@ private fun PaymentHistoryRow(order: PaidPayment) {
     val date = remember(order.paidAt) { premiumDate(order.paidAt) }
     val amount = remember(order.amount) { NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(order.amount) }
     val transaction = remember(order.vnpTransactionNo) {
-        order.vnpTransactionNo.takeIf { it.length <= 12 }
-            ?: "${order.vnpTransactionNo.take(6)}…${order.vnpTransactionNo.takeLast(4)}"
+        order.vnpTransactionNo?.let { number ->
+            number.takeIf { it.length <= 12 } ?: "${number.take(6)}…${number.takeLast(4)}"
+        } ?: "—"
     }
     val receiptBrush = remember { Brush.linearGradient(listOf(GrandSoniqAccent, TransactionGreen)) }
 

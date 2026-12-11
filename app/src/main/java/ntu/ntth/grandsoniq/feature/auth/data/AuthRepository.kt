@@ -10,7 +10,6 @@ import com.facebook.GraphRequest
 import com.facebook.Profile
 import com.facebook.login.LoginManager
 import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -21,10 +20,11 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.SetOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
@@ -383,7 +383,7 @@ class AuthRepositoryImpl @Inject constructor(
         runCatching {
             firestore.collection(COLLECTION_USERS)
                 .document(firebaseUser.uid)
-                .set(mapOf("avatarUrl" to avatar), SetOptions.merge())
+                .update("avatar_url", avatar)
                 .await()
         }
         return avatar
@@ -573,11 +573,7 @@ class AuthRepositoryImpl @Inject constructor(
             )
         )
 
-        val isNewDoc = existingSnap == null || !existingSnap.exists()
-        val isLockedAccount = existingUser?.accountStatus?.equals("locked", ignoreCase = true) == true ||
-            existingUser?.accountStatus?.equals("suspended", ignoreCase = true) == true
-
-        if (isLockedAccount) {
+        if (existingUser?.accountStatus in setOf("locked", "suspended")) {
             return existingUser!!.copy(
                 uid = firebaseUser.uid,
                 displayName = resolvedName,
@@ -586,37 +582,41 @@ class AuthRepositoryImpl @Inject constructor(
             )
         }
 
-        val payload = hashMapOf<String, Any>(
-            "uid" to firebaseUser.uid,
-            "displayName" to resolvedName,
+        val profileFields = mapOf(
+            "display_name" to resolvedName,
             "email" to resolvedEmail,
-            "avatarUrl" to resolvedAvatar
+            "avatar_url" to resolvedAvatar.takeIf { it.isNotBlank() }
         )
-
-        if (isNewDoc) {
-            payload["favoriteSongIds"] = emptyList<String>()
-            payload["recentSongIds"] = emptyList<String>()
-            payload["favoriteArtistIds"] = emptyList<String>()
-            payload["followingArtistIds"] = emptyList<String>()
-            payload["followingUserIds"] = emptyList<String>()
-            payload["savedAlbumIds"] = emptyList<String>()
-            payload["savedPlaylistIds"] = emptyList<String>()
-            payload["listeningTier"] = "free"
-            payload["adminRoles"] = emptyList<String>()
-            payload["managedArtistIds"] = emptyList<String>()
-            payload["accountStatus"] = "active"
-            payload["settings"] = mapOf(
-                "audioQuality" to "high",
-                "wifiOnlyDownload" to true,
-                "dataSaver" to false
-            )
-            payload["createdAt"] = Timestamp.now()
-        }
-
-        withTimeoutOrNull(6_000L) {
-            runCatching {
-                userRef.set(payload, SetOptions.merge()).await()
+        try {
+            withTimeoutOrNull(6_000L) {
+                firestore.runTransaction { transaction ->
+                    val current = transaction.get(userRef)
+                    if (!current.exists()) {
+                        transaction.set(userRef, profileFields + mapOf(
+                            "uid" to firebaseUser.uid,
+                            "email_verified" to false,
+                            "email_verified_at" to null,
+                            "gender" to "unspecified",
+                            "birth_date" to null,
+                            "onboarding_status" to "pending",
+                            "listening_tier" to "free",
+                            "premium_activated_at" to null,
+                            "premium_until" to null,
+                            "account_status" to "active",
+                            "lock_reason" to null,
+                            "locked_at" to null,
+                            "created_at" to FieldValue.serverTimestamp()
+                        ))
+                    } else if (current.toUserSafe()?.accountStatus !in setOf("locked", "suspended")) {
+                        transaction.update(userRef, profileFields)
+                    }
+                    Unit
+                }.await()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "Không đồng bộ được hồ sơ tài khoản", error)
         }
 
         return existingUser?.copy(

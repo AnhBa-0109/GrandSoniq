@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import ntu.ntth.grandsoniq.core.auth.AccountAccessSummary
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
@@ -31,7 +32,7 @@ import ntu.ntth.grandsoniq.core.network.toUserSafe
 import javax.inject.Inject
 import javax.inject.Singleton
 
-internal data class PremiumAccount(val uid: String, val isPremium: Boolean, val premiumFlag: Boolean)
+internal data class PremiumAccount(val uid: String, val isPremium: Boolean)
 
 @Singleton
 class BillingRepository @Inject constructor(
@@ -82,12 +83,12 @@ class BillingRepository @Inject constructor(
                                 _premiumAccount.value = null
                                 _accessSummary.value = PermissionChecker.summarize(null)
                             } else if (snapshot != null && !snapshot.metadata.hasPendingWrites()) {
-                                updatePremiumAccount(uid, snapshot)
+                                val summary = updatePremiumAccount(uid, snapshot)
                                 scope.launch {
                                     if (uid == auth.currentUser?.uid) {
                                         premiumCache.saveVerifiedSnapshot(
                                             uid = uid,
-                                            premiumUntil = snapshot.toUserSafe()?.premiumUntil,
+                                            premiumUntil = summary.offlinePremiumUntil(),
                                             now = System.currentTimeMillis(),
                                             isFromCache = snapshot.metadata.isFromCache,
                                             hasPendingWrites = snapshot.metadata.hasPendingWrites()
@@ -136,11 +137,11 @@ class BillingRepository @Inject constructor(
                 snapshot.metadata.hasPendingWrites()
             ) return@withLock null
 
-            updatePremiumAccount(uid, snapshot)
+            val summary = updatePremiumAccount(uid, snapshot)
             try {
                 premiumCache.saveVerifiedSnapshot(
                     uid = uid,
-                    premiumUntil = snapshot.toUserSafe()?.premiumUntil,
+                    premiumUntil = summary.offlinePremiumUntil(),
                     now = System.currentTimeMillis(),
                     isFromCache = snapshot.metadata.isFromCache,
                     hasPendingWrites = snapshot.metadata.hasPendingWrites()
@@ -150,7 +151,7 @@ class BillingRepository @Inject constructor(
             } catch (_: Exception) {
                 // Premium state is still refreshed; a local cache write can be retried later.
             }
-            snapshot.get("isPremium") == true
+            summary.hasEffectivePremium
         }
     }
 
@@ -173,15 +174,17 @@ class BillingRepository @Inject constructor(
         scope.launch { refreshOfflinePlaybackAccess() }
     }
 
-    private fun updatePremiumAccount(uid: String, snapshot: DocumentSnapshot) {
+    private fun updatePremiumAccount(uid: String, snapshot: DocumentSnapshot): AccountAccessSummary {
         val summary = PermissionChecker.summarize(snapshot.toUserSafe())
         _accessSummary.value = summary
-        _premiumAccount.value = PremiumAccount(
-            uid, summary.hasEffectivePremium, snapshot.get("isPremium") == true
-        )
+        _premiumAccount.value = PremiumAccount(uid, summary.hasEffectivePremium)
+        return summary
     }
 
     private companion object {
         const val PREMIUM_CACHE_REFRESH_INTERVAL_MILLIS = 60L * 60L * 1000L
     }
 }
+
+internal fun AccountAccessSummary.offlinePremiumUntil(): Long? =
+    premiumUntil?.takeIf { accountStatus == AccountStatus.ACTIVE && rawTier == ListeningTier.PREMIUM }

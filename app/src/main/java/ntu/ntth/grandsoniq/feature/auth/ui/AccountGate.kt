@@ -412,7 +412,7 @@ private fun CodeInput(code: String, enabled: Boolean, onChange: (String) -> Unit
     )
 }
 
-private val GenderLabels = mapOf("female" to "Nữ", "male" to "Nam", "other" to "Khác", "undisclosed" to "Không muốn trả lời")
+private val GenderLabels = mapOf("female" to "Nữ", "male" to "Nam", "other" to "Khác", "unspecified" to "Không muốn trả lời")
 
 @Composable
 private fun PersonalDetailsScreen(
