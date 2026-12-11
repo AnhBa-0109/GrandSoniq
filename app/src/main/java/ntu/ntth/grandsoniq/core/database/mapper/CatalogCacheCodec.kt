@@ -15,21 +15,33 @@ internal object CatalogCacheCodec {
 
     fun decodeSongs(json: String): List<Song> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null else mapToSong(id, map)
+        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null
+        else mapToSong(id, map).let { song ->
+            val explicitLower = map["titleLowercase"] as? String
+            if (explicitLower != null) song.copy(titleLowercase = explicitLower) else song
+        }
     }
 
     fun encodeAlbums(albums: List<Album>): String = SimpleJson.stringify(albums.map { it.toCacheMap() })
 
     fun decodeAlbums(json: String): List<Album> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null else mapToAlbum(id, map)
+        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null
+        else mapToAlbum(id, map).let { album ->
+            val explicitLower = map["titleLowercase"] as? String
+            if (explicitLower != null) album.copy(titleLowercase = explicitLower) else album
+        }
     }
 
     fun encodeArtists(artists: List<Artist>): String = SimpleJson.stringify(artists.map { it.toCacheMap() })
 
     fun decodeArtists(json: String): List<Artist> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["name"] as? String).isNullOrBlank()) null else mapToArtist(id, map)
+        if (id.isBlank() && (map["name"] as? String).isNullOrBlank()) null
+        else mapToArtist(id, map).let { artist ->
+            val explicitLower = map["nameLowercase"] as? String
+            if (explicitLower != null) artist.copy(nameLowercase = explicitLower) else artist
+        }
     }
 
     fun encodePlaylists(playlists: List<Playlist>): String =

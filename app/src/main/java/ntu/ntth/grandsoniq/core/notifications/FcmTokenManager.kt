@@ -24,7 +24,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class FcmTokenManager @Inject constructor(
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
     private val firebaseAuth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val userPreferences: UserPreferences
