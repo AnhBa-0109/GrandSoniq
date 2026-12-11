@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.firstOrNull
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 
@@ -57,7 +58,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WidgetPlaybackCache(context).read()
-        val friends = SocialRepository().people.take(3)
+        val friends = SocialRepository().people.firstOrNull()?.take(3).orEmpty()
         val openAuth = openAuthAction(context, uriSuffix = "friends_auth")
         val openFriendsWithNotice = openAppAction(
             context = context,

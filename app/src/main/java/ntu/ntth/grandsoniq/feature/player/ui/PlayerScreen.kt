@@ -97,6 +97,7 @@ import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiState
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardCreatorSheet
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
@@ -132,6 +133,7 @@ fun PlayerRoute(
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
     var showArtistsSheet by remember { mutableStateOf(false) }
+    var showLyricCardSheet by remember { mutableStateOf(false) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -204,6 +206,7 @@ fun PlayerRoute(
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
             onDismissError = viewModel::clearError,
+            onOpenLyricCard = { showLyricCardSheet = true },
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             modifier = Modifier.padding(innerPadding)
@@ -380,6 +383,17 @@ fun PlayerRoute(
             onDismiss = { showArtistsSheet = false }
         )
     }
+    if (showLyricCardSheet && currentSong != null) {
+        LyricCardCreatorSheet(
+            songId = currentSong.id,
+            songTitle = currentSong.title,
+            artistName = currentSong.artistName.ifBlank { "Nghệ sĩ" },
+            allLyricLines = state.lyrics.map { it.text }.ifEmpty {
+                currentSong.lyrics.lines().filter { it.isNotBlank() }
+            },
+            onDismiss = { showLyricCardSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -404,6 +418,7 @@ fun PlayerScreen(
     onOpenEqualizer: () -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
     onDismissError: () -> Unit = {},
+    onOpenLyricCard: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -694,7 +709,8 @@ fun PlayerScreen(
         LyricsPreviewCard(
             lyrics = state.lyrics,
             activeIndex = state.activeLyricIndex,
-            onOpenLyrics = onOpenLyrics
+            onOpenLyrics = onOpenLyrics,
+            onOpenLyricCard = onOpenLyricCard
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1002,7 +1018,8 @@ private fun PlayerUtilityRow(
 private fun LyricsPreviewCard(
     lyrics: List<LyricLine>,
     activeIndex: Int,
-    onOpenLyrics: () -> Unit
+    onOpenLyrics: () -> Unit,
+    onOpenLyricCard: () -> Unit = {}
 ) {
     Surface(
         onClick = onOpenLyrics,
@@ -1044,6 +1061,25 @@ private fun LyricsPreviewCard(
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(14.dp)
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (lyrics.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(GrandSoniqAccent.copy(alpha = 0.16f))
+                                .clickable(onClick = onOpenLyricCard)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Lyric Card",
+                                color = GrandSoniqAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
 

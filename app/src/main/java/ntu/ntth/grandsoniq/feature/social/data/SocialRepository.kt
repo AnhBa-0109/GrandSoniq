@@ -1,8 +1,14 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
 
 internal data class FriendProfile(
     val id: String,
@@ -13,80 +19,230 @@ internal data class FriendProfile(
     val lastListenedMinutesAgo: Int? = null,
     val followerCount: Int = 0,
     val followingCount: Int = 0,
+    val totalViews: Long = 0L,
+    val isPrivateListening: Boolean = false,
+    val currentSongId: String? = null,
+    val currentSongTitle: String? = null,
+    val currentSongArtist: String? = null,
+    val currentSongCover: String? = null,
+    val recentReactionEmoji: String? = null,
+    val listenedTrackCount: Int = 0,
     val publicPlaylists: List<FriendPlaylist> = emptyList()
-)
+) {
+    val trendingScore: Double
+        get() = (followerCount * 1.5) + (totalViews * 0.8)
+
+    val isNowPlaying: Boolean
+        get() = !isPrivateListening && !currentSongTitle.isNullOrBlank()
+
+    val hasEnoughDataForBlend: Boolean
+        get() = listenedTrackCount >= 5
+}
+
 
 internal data class FriendPlaylist(val title: String, val songCount: Int, val coverUrl: String)
 
 internal data class FriendConnections(
-    val friends: Set<String>,
-    val incoming: Set<String>,
-    val sent: Set<String> = emptySet(),
-    val following: Set<String> = emptySet()
-)
+    val following: Set<String> = emptySet(),
+    val followers: Set<String> = emptySet()
+) {
+    val friends: Set<String> get() = following.intersect(followers)
+    val followBackSuggestions: Set<String> get() = followers - following
+}
 
-// shortcut: demo profiles, follows and friend requests live in memory until account-backed social data is available.
-internal class SocialRepository {
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SocialRepository(
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+) {
     val profileAvatar = "file:///android_asset/social/member-avatar.png"
-    private val suggestedAvatar = "file:///android_asset/social/suggested-avatar.png"
+    private val currentUid: String? get() = auth.currentUser?.uid
 
-    private val playlistCover = "file:///android_asset/social/chat-cover.png"
+    val connections: Flow<FriendConnections> = callbackFlow {
+        var followingReg: com.google.firebase.firestore.ListenerRegistration? = null
+        var followersReg: com.google.firebase.firestore.ListenerRegistration? = null
+        var followingSet = emptySet<String>()
+        var followerSet = emptySet<String>()
 
-    val people = listOf(
-        FriendProfile("thu-ha", "Thu Hà", profileAvatar, lastListenedMinutesAgo = 20),
-        FriendProfile("gia-huy", "Gia Huy", profileAvatar, lastListenedMinutesAgo = 120),
-        FriendProfile("phuong-linh", "Phương Linh", profileAvatar),
-        FriendProfile(
-            "minh-anh",
-            "Minh Anh",
-            profileAvatar,
-            username = "minhanh",
-            followerCount = 10_300,
-            followingCount = 1326,
-            publicPlaylists = listOf(
-                FriendPlaylist("List nhạc Chill", 12, playlistCover),
-                FriendPlaylist("List nhạc yêu đời", 5, playlistCover),
-                FriendPlaylist("Những ngày chậm", 15, playlistCover)
-            )
-        ),
-        FriendProfile("nguyen-van-a", "Nguyễn Văn A", suggestedAvatar, mutualFriends = 1),
-        FriendProfile("pham-van-b", "Phạm Văn B", suggestedAvatar, mutualFriends = 4),
-        FriendProfile("huynh-duc-nghia", "Huỳnh Đức Nghĩa", suggestedAvatar, mutualFriends = 2),
-        FriendProfile("mai-anh", "Mai Anh", suggestedAvatar),
-        FriendProfile("bao-nam", "Bảo Nam", suggestedAvatar)
-    )
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            followingReg?.remove()
+            followersReg?.remove()
+            followingSet = emptySet()
+            followerSet = emptySet()
 
-    private val mutableConnections = MutableStateFlow(
-        FriendConnections(
-            friends = setOf("thu-ha", "gia-huy", "phuong-linh", "minh-anh"),
-            incoming = setOf("mai-anh", "bao-nam")
+            val uid = firebaseAuth.currentUser?.uid
+            if (uid == null) {
+                trySend(FriendConnections())
+                return@AuthStateListener
+            }
+
+            followingReg = db.collection("users").document(uid).collection("following")
+                .addSnapshotListener { snapshot, _ ->
+                    followingSet = snapshot?.documents?.map { it.id }?.toSet().orEmpty()
+                    trySend(FriendConnections(following = followingSet, followers = followerSet))
+                }
+
+            followersReg = db.collection("users").document(uid).collection("followers")
+                .addSnapshotListener { snapshot, _ ->
+                    followerSet = snapshot?.documents?.map { it.id }?.toSet().orEmpty()
+                    trySend(FriendConnections(following = followingSet, followers = followerSet))
+                }
+        }
+
+        auth.addAuthStateListener(authListener)
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            followingReg?.remove()
+            followersReg?.remove()
+        }
+    }
+
+    val people: Flow<List<FriendProfile>> = callbackFlow {
+        var latestDocs: List<com.google.firebase.firestore.DocumentSnapshot> = emptyList()
+
+        fun emitFiltered() {
+            val myUid = auth.currentUser?.uid
+            val myEmail = auth.currentUser?.email
+
+            val list = latestDocs
+                .filter { doc ->
+                    val docUid = doc.getString("uid") ?: doc.id
+                    val docEmail = doc.getString("email")
+                    val isMeById = myUid != null && (doc.id == myUid || docUid == myUid)
+                    val isMeByEmail = !myEmail.isNullOrBlank() && docEmail.equals(myEmail, ignoreCase = true)
+                    !isMeById && !isMeByEmail
+                }
+                .mapNotNull { doc ->
+                    val name = doc.getString("name")
+                        ?: doc.getString("displayName")
+                        ?: doc.getString("username")
+                        ?: return@mapNotNull null
+                    FriendProfile(
+                        id = doc.id,
+                        name = name,
+                        avatarUrl = doc.getString("avatarUrl")
+                            .orEmpty()
+                            .ifBlank { doc.getString("photoUrl").orEmpty() }
+                            .ifBlank { profileAvatar },
+                        username = doc.getString("username") ?: doc.id,
+                        followerCount = (doc.getLong("followerCount") ?: 0L).toInt(),
+                        followingCount = (doc.getLong("followingCount") ?: 0L).toInt(),
+                        totalViews = doc.getLong("totalViews") ?: 0L,
+                        isPrivateListening = doc.getBoolean("isPrivateListening") ?: false,
+                        currentSongId = doc.getString("currentSongId"),
+                        currentSongTitle = doc.getString("currentSongTitle"),
+                        currentSongArtist = doc.getString("currentSongArtist"),
+                        currentSongCover = doc.getString("currentSongCover"),
+                        recentReactionEmoji = doc.getString("recentReactionEmoji"),
+                        listenedTrackCount = (doc.getLong("listenedTrackCount") ?: 0L).toInt()
+                    )
+                }
+                .sortedByDescending { it.trendingScore }
+
+            trySend(list)
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { emitFiltered() }
+        auth.addAuthStateListener(authListener)
+
+        val listener = db.collection("users")
+            .limit(100)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                latestDocs = snapshot?.documents.orEmpty()
+                emitFiltered()
+            }
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            listener.remove()
+        }
+    }
+
+    suspend fun toggleFollow(targetUid: String): Result<Unit> = runCatching {
+        val myUid = currentUid ?: return@runCatching
+        if (targetUid == myUid) return@runCatching
+
+        val myFollowingRef = db.collection("users").document(myUid).collection("following").document(targetUid)
+        val targetFollowerRef = db.collection("users").document(targetUid).collection("followers").document(myUid)
+        val myUserRef = db.collection("users").document(myUid)
+        val targetUserRef = db.collection("users").document(targetUid)
+
+        val alreadyFollowing = myFollowingRef.get().await().exists()
+
+        db.runBatch { batch ->
+            if (alreadyFollowing) {
+                batch.delete(myFollowingRef)
+                batch.delete(targetFollowerRef)
+                batch.set(
+                    myUserRef,
+                    mapOf("followingCount" to FieldValue.increment(-1)),
+                    SetOptions.merge()
+                )
+                batch.set(
+                    targetUserRef,
+                    mapOf("followerCount" to FieldValue.increment(-1)),
+                    SetOptions.merge()
+                )
+            } else {
+                val now = mapOf("createdAt" to FieldValue.serverTimestamp())
+                batch.set(myFollowingRef, now)
+                batch.set(targetFollowerRef, now)
+                batch.set(
+                    myUserRef,
+                    mapOf("followingCount" to FieldValue.increment(1)),
+                    SetOptions.merge()
+                )
+                batch.set(
+                    targetUserRef,
+                    mapOf("followerCount" to FieldValue.increment(1)),
+                    SetOptions.merge()
+                )
+            }
+        }.await()
+    }
+
+    suspend fun sendOneTapReaction(targetUid: String, emoji: String): Result<Unit> = runCatching {
+        val myUid = currentUid ?: return@runCatching
+        val reactionData = mapOf(
+            "fromUid" to myUid,
+            "emoji" to emoji,
+            "createdAt" to FieldValue.serverTimestamp()
         )
-    )
-    val connections = mutableConnections.asStateFlow()
+        db.collection("users").document(targetUid)
+            .collection("reactions").add(reactionData).await()
 
-    fun toggleFollow(personId: String) {
-        if (people.none { it.id == personId }) return
-        mutableConnections.update { state ->
-            val following = if (personId in state.following) state.following - personId else state.following + personId
-            state.copy(following = following)
-        }
+        db.collection("users").document(targetUid)
+            .set(mapOf("recentReactionEmoji" to emoji), com.google.firebase.firestore.SetOptions.merge())
+            .await()
     }
 
-    fun sendRequest(personId: String) {
-        if (people.none { it.id == personId }) return
-        mutableConnections.update { state ->
-            if (personId in state.friends || personId in state.incoming) state
-            else state.copy(sent = state.sent + personId)
+    suspend fun setPrivateListening(enabled: Boolean): Result<Unit> = runCatching {
+        val myUid = currentUid ?: return@runCatching
+        val updates = mutableMapOf<String, Any?>(
+            "isPrivateListening" to enabled
+        )
+        if (enabled) {
+            updates["currentSongId"] = null
+            updates["currentSongTitle"] = null
+            updates["currentSongArtist"] = null
         }
+        db.collection("users").document(myUid)
+            .set(updates, com.google.firebase.firestore.SetOptions.merge())
+            .await()
     }
 
-    fun replyToRequest(personId: String, accept: Boolean) {
-        mutableConnections.update { state ->
-            if (personId !in state.incoming) return@update state
-            state.copy(
-                friends = if (accept) state.friends + personId else state.friends,
-                incoming = state.incoming - personId
-            )
+    fun observeMyPrivateListening(): Flow<Boolean> = callbackFlow {
+        val uid = currentUid
+        if (uid == null) {
+            trySend(false)
+            close()
+            return@callbackFlow
         }
+        val reg = db.collection("users").document(uid).addSnapshotListener { snap, _ ->
+            trySend(snap?.getBoolean("isPrivateListening") ?: false)
+        }
+        awaitClose { reg.remove() }
     }
+
 }

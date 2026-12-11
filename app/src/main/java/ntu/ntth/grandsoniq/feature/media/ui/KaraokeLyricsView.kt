@@ -61,6 +61,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +141,7 @@ fun KaraokeLyricsScreen(
     modifier: Modifier = Modifier
 ) {
     val song = state.currentSong
+    var showLyricCardSheet by remember { mutableStateOf(false) }
     var autoScrollPaused by remember(song?.id) { mutableStateOf(false) }
     val hasSyncedLyrics by rememberUpdatedState(state.hasSyncedLyrics)
     val listState = rememberLazyListState()
@@ -271,6 +275,7 @@ fun KaraokeLyricsScreen(
                         LyricLineRow(
                             line = line,
                             isActive = isActive,
+                            currentPositionMs = state.currentPositionMs,
                             onClick = {
                                 if (line.timeMs >= 0L) {
                                     autoScrollPaused = false
@@ -321,6 +326,7 @@ fun KaraokeLyricsScreen(
             durationMs = if (state.durationMs > 0L) state.durationMs else song?.duration ?: 0L,
             progress = state.progress,
             isPlaying = state.isPlaying,
+            hasLyrics = state.lyrics.isNotEmpty(),
             onSeekTo = { positionMs ->
                 autoScrollPaused = false
                 onSeekTo(positionMs)
@@ -328,7 +334,17 @@ fun KaraokeLyricsScreen(
             onTogglePlayPause = onTogglePlayPause,
             onSkipPrevious = onSkipPrevious,
             onSkipNext = onSkipNext,
-            onShare = onShare
+            onShare = onShare,
+            onOpenLyricCard = { showLyricCardSheet = true }
+        )
+    }
+    if (showLyricCardSheet && song != null) {
+        ntu.ntth.grandsoniq.feature.social.ui.LyricCardCreatorSheet(
+            songId = song.id,
+            songTitle = song.title,
+            artistName = song.artistName.ifBlank { "Nghệ sĩ" },
+            allLyricLines = state.lyrics.map { it.text },
+            onDismiss = { showLyricCardSheet = false }
         )
     }
 }
@@ -337,6 +353,7 @@ fun KaraokeLyricsScreen(
 private fun LyricLineRow(
     line: LyricLine,
     isActive: Boolean,
+    currentPositionMs: Long,
     onClick: () -> Unit
 ) {
     Row(
@@ -355,13 +372,38 @@ private fun LyricLineRow(
                 .background(if (isActive) GrandSoniqAccent else Color.Transparent)
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = line.text,
-            color = if (isActive) GrandSoniqTextPrimary else GrandSoniqTextMuted,
-            fontSize = if (isActive) 21.sp else 17.sp,
-            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-            lineHeight = if (isActive) 28.sp else 24.sp
-        )
+
+        if (isActive && line.hasWordSync) {
+            // Chạy chữ từng từ (Word-by-word)
+            val annotatedText = buildAnnotatedString {
+                line.words.forEachIndexed { idx, wordItem ->
+                    val isSung = currentPositionMs >= wordItem.startMs
+                    withStyle(
+                        SpanStyle(
+                            color = if (isSung) GrandSoniqAccent else GrandSoniqTextPrimary.copy(alpha = 0.45f),
+                            fontWeight = if (isSung) FontWeight.ExtraBold else FontWeight.SemiBold
+                        )
+                    ) {
+                        append(wordItem.word)
+                    }
+                    if (idx < line.words.lastIndex) append(" ")
+                }
+            }
+            Text(
+                text = annotatedText,
+                fontSize = 21.sp,
+                lineHeight = 28.sp
+            )
+        } else {
+            // Fallback tự động về highlight cả dòng khi không có timestamp từng từ
+            Text(
+                text = line.text,
+                color = if (isActive) GrandSoniqAccent else GrandSoniqTextMuted,
+                fontSize = if (isActive) 21.sp else 17.sp,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                lineHeight = if (isActive) 28.sp else 24.sp
+            )
+        }
     }
 }
 
@@ -373,11 +415,13 @@ private fun LyricsMiniTransportBar(
     durationMs: Long,
     progress: Float,
     isPlaying: Boolean,
+    hasLyrics: Boolean = false,
     onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    onOpenLyricCard: () -> Unit = {}
 ) {
     var isDragging by remember(songId) { mutableStateOf(false) }
     var dragFraction by remember(songId) { mutableFloatStateOf(0f) }
@@ -533,7 +577,24 @@ private fun LyricsMiniTransportBar(
                 }
             }
 
-            Spacer(modifier = Modifier.width(48.dp))
+//            Spacer(modifier = Modifier.width(48.dp))
+            if (hasLyrics) {
+                Surface(
+                    onClick = onOpenLyricCard,
+                    shape = RoundedCornerShape(50),
+                    color = GrandSoniqAccent.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = "Lyric Card",
+                        color = GrandSoniqAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.width(48.dp))
+            }
         }
     }
 }
