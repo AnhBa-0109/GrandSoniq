@@ -1,12 +1,14 @@
 package ntu.ntth.grandsoniq.core.auth
 
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 
 /**
- * Gói nghe nhạc (tách biệt hoàn toàn với vai trò quản trị).
- * Mỗi tài khoản có đúng một gói nghe; chưa đăng nhập tương ứng [GUEST].
+ * Gói dịch vụ nghe nhạc (tách biệt hoàn toàn với Role quản trị).
+ * Nguồn dữ liệu: `users.listening_tier`, `tier_policies.tier_code`, `subscriptions`.
  */
 enum class ListeningTier(val key: String, val displayName: String) {
     GUEST("guest", "Guest"),
@@ -17,23 +19,25 @@ enum class ListeningTier(val key: String, val displayName: String) {
         fun fromKey(raw: String?): ListeningTier? = when (raw?.trim()?.lowercase()) {
             "guest" -> GUEST
             "free" -> FREE
-            "premium", "pro", "vip" -> PREMIUM
+            "premium", "vip", "pro" -> PREMIUM
             else -> null
         }
     }
 }
 
 /**
- * Vai trò quản trị / sáng tạo nội dung (có thể kết hợp linh hoạt với gói Free hoặc Premium).
+ * Vai trò nghiệp vụ trong bảng `user_roles` (`role_code`: `publisher` | `editor` | `admin`).
+ * - Người nghe thông thường là User mặc định, KHÔNG có bản ghi trong `user_roles`.
+ * - Artist là hồ sơ nghệ sĩ trong `artists`, KHÔNG phải một Role.
  */
 enum class AdminRole(val key: String, val displayName: String) {
-    ARTIST("artist", "Artist"),
-    EDITOR("editor", "Editor"),
-    ADMIN("admin", "Admin");
+    PUBLISHER("publisher", "Nhà phát hành"),
+    EDITOR("editor", "Biên tập viên"),
+    ADMIN("admin", "Quản trị viên");
 
     companion object {
         fun fromKey(raw: String?): AdminRole? = when (raw?.trim()?.lowercase()) {
-            "artist" -> ARTIST
+            "publisher" -> PUBLISHER
             "editor" -> EDITOR
             "admin" -> ADMIN
             else -> null
@@ -42,7 +46,7 @@ enum class AdminRole(val key: String, val displayName: String) {
 }
 
 /**
- * Trạng thái vòng đời tài khoản.
+ * Trạng thái tài khoản trong `users.account_status`.
  */
 enum class AccountStatus(val key: String, val displayName: String) {
     ACTIVE("active", "Đang hoạt động"),
@@ -50,22 +54,22 @@ enum class AccountStatus(val key: String, val displayName: String) {
 
     companion object {
         fun fromKey(raw: String?): AccountStatus = when (raw?.trim()?.lowercase()) {
-            "locked", "suspended", "banned", "disabled" -> LOCKED
+            "locked", "suspended", "disabled", "banned" -> LOCKED
             else -> ACTIVE
         }
     }
 }
 
 /**
- * Các quyền thao tác có thể kiểm tra thống nhất trên toàn ứng dụng.
+ * Ma trận quyền thống nhất toàn hệ thống (User / Tier / Publisher / Editor / Admin).
  */
 enum class AppPermission(val title: String) {
-    // Quyền chung / Guest
-    BROWSE_CATALOG("Tìm kiếm, xem trang nghệ sĩ và album"),
-    STREAM_PREVIEW_30S("Nghe thử 30 giây"),
+    // 1. Quyền công khai & nghe thử
+    BROWSE_CATALOG("Tìm kiếm & duyệt kho nhạc công khai"),
+    STREAM_PREVIEW_30S("Nghe thử theo chính sách preview"),
 
-    // Quyền theo gói nghe
-    STREAM_FULL_TRACK("Nghe nhạc trọn bài không giới hạn thời lượng"),
+    // 2. Quyền User & Chính sách Tier (`tier_policies`)
+    STREAM_FULL_TRACK("Nghe nhạc trọn bài"),
     STREAM_STANDARD("Nghe nhạc chất lượng chuẩn"),
     PLAY_PREMIUM_SONGS("Phát bài hát Premium"),
     STREAM_HIGH_QUALITY("Nghe nhạc chất lượng Cao (320 kbps)"),
@@ -74,52 +78,60 @@ enum class AppPermission(val title: String) {
     UNLIMITED_SKIPS("Bỏ qua bài hát không giới hạn"),
     DOWNLOAD_OFFLINE("Tải nhạc offline"),
     AD_FREE("Nghe nhạc không quảng cáo"),
-    MANAGE_PERSONAL_LIBRARY("Yêu thích bài hát, tạo & chỉnh sửa playlist"),
+    MANAGE_PERSONAL_LIBRARY("Yêu thích bài hát, lưu album/playlist & chỉnh sửa playlist"),
     IMPORT_PLAYLIST("Nhập playlist"),
-    SOCIAL_INTERACT("Kết bạn, theo dõi & tương tác xã hội"),
+    SOCIAL_INTERACT("Theo dõi nghệ sĩ, người dùng & tương tác"),
     USE_BLEND("Sử dụng tính năng Blend"),
     JOIN_LIVE_JAM("Tham gia phòng Live Jam"),
     CREATE_LIVE_JAM("Tạo phòng Live Jam"),
     GENERATE_AI_PLAYLIST("Tạo AI Playlist"),
     USE_MUSIC_DNA("Sử dụng Music DNA"),
     MULTI_DEVICE_SYNC("Đồng bộ đa thiết bị"),
+    SUBMIT_FEEDBACK_REPORT("Gửi góp ý & báo lỗi"),
+    EXPORT_PERSONAL_DATA("Xuất dữ liệu cá nhân"),
 
-    // Quyền theo vai trò quản trị (tách biệt với gói nghe)
-    EDIT_OWN_ARTIST_PROFILE("Chỉnh sửa hồ sơ nghệ sĩ của mình"),
-    MANAGE_OWN_ARTIST_CATALOG("Đăng & chỉnh sửa bài hát, album thuộc sở hữu"),
-    VIEW_OWN_ARTIST_ANALYTICS("Xem thống kê lượt nghe bài hát & album của mình"),
-    EDIT_ANY_ARTIST_PROFILE("Chỉnh sửa hồ sơ bất kỳ nghệ sĩ nào"),
-    REVIEW_SUBMISSIONS("Duyệt bài hát & album nghệ sĩ gửi lên"),
-    MANAGE_EDITORIAL_PLAYLISTS("Quản lý playlist biên tập"),
-    MANAGE_HOME_BANNERS("Quản lý banner trang chủ"),
-    REMOVE_VIOLATING_CONTENT("Duyệt & gỡ nội dung vi phạm"),
-    HANDLE_USER_REPORTS("Xử lý báo cáo từ người dùng"),
+    // 3. Quyền Publisher (`user_roles.role_code = publisher` + `publishers.representative_uid`)
+    MANAGE_OWN_PUBLISHER_PROFILE("Quản lý thông tin đơn vị phát hành đại diện"),
+    SUBMIT_PUBLISHER_CONTENT("Gửi bài hát & album mới lên hệ thống kiểm duyệt"),
+    MANAGE_PUBLISHER_CONTENT("Quản lý bài hát & album thuộc đơn vị phát hành"),
+    VIEW_OWN_PUBLISHER_ANALYTICS("Theo dõi trạng thái kiểm duyệt & thống kê của Publisher"),
+
+    // 4. Quyền Editor (`user_roles.role_code = editor`)
+    REVIEW_SUBMISSIONS("Phê duyệt hoặc từ chối bài hát & album chờ duyệt"),
+    EDIT_ARTIST_PROFILES("Quản lý hồ sơ nghệ sĩ (Artists)"),
     EDIT_PLATFORM_CATALOG("Biên tập kho nhạc & playlist hệ thống"),
+    REMOVE_VIOLATING_CONTENT("Gỡ nội dung vi phạm khỏi danh mục công khai"),
+    HANDLE_FEEDBACK_REPORTS("Tiếp nhận & xử lý phản hồi, báo lỗi"),
     MODERATE_COMMENTS("Kiểm duyệt bình luận"),
-    LOCK_UNLOCK_ACCOUNTS("Khóa & mở khóa tài khoản"),
-    ASSIGN_REVOKE_ROLES("Gán & thu hồi vai trò quản trị"),
-    CONFIGURE_TIER_QUOTAS("Cấu hình gói nghe & hạn mức sử dụng"),
-    VIEW_AUDIT_LOGS("Xem nhật ký thao tác quản trị"),
-    MANAGE_USERS_AND_ROLES("Quản lý người dùng, khóa tài khoản & cấp quyền");
+
+    // 5. Quyền Admin (`user_roles.role_code = admin`)
+    MANAGE_USERS_AND_ROLES("Quản lý danh sách tài khoản User & vai trò"),
+    LOCK_UNLOCK_ACCOUNTS("Khóa & mở khóa tài khoản người dùng"),
+    ASSIGN_REVOKE_ROLES("Cấp & thu hồi Role (Publisher / Editor / Admin)"),
+    MANAGE_PUBLISHERS("Quản lý đơn vị phát hành (Publishers)"),
+    MANAGE_ARTISTS("Quản lý danh mục nghệ sĩ hệ thống"),
+    CONFIGURE_TIER_QUOTAS("Quản lý chính sách gói dịch vụ (Tier Policies)"),
+    VIEW_SUBSCRIPTIONS_AND_ORDERS("Theo dõi giao dịch & thuê bao người dùng");
 
     val isAdminScoped: Boolean
         get() = when (this) {
-            EDIT_OWN_ARTIST_PROFILE,
-            MANAGE_OWN_ARTIST_CATALOG,
-            VIEW_OWN_ARTIST_ANALYTICS,
-            EDIT_ANY_ARTIST_PROFILE,
+            MANAGE_OWN_PUBLISHER_PROFILE,
+            SUBMIT_PUBLISHER_CONTENT,
+            MANAGE_PUBLISHER_CONTENT,
+            VIEW_OWN_PUBLISHER_ANALYTICS,
             REVIEW_SUBMISSIONS,
-            MANAGE_EDITORIAL_PLAYLISTS,
-            MANAGE_HOME_BANNERS,
-            REMOVE_VIOLATING_CONTENT,
-            HANDLE_USER_REPORTS,
+            EDIT_ARTIST_PROFILES,
             EDIT_PLATFORM_CATALOG,
+            REMOVE_VIOLATING_CONTENT,
+            HANDLE_FEEDBACK_REPORTS,
             MODERATE_COMMENTS,
+            MANAGE_USERS_AND_ROLES,
             LOCK_UNLOCK_ACCOUNTS,
             ASSIGN_REVOKE_ROLES,
+            MANAGE_PUBLISHERS,
+            MANAGE_ARTISTS,
             CONFIGURE_TIER_QUOTAS,
-            VIEW_AUDIT_LOGS,
-            MANAGE_USERS_AND_ROLES -> true
+            VIEW_SUBSCRIPTIONS_AND_ORDERS -> true
             else -> false
         }
 }
@@ -169,7 +181,9 @@ data class AccountAccessSummary(
     val rawTier: ListeningTier,
     val effectiveTier: ListeningTier,
     val adminRoles: Set<AdminRole>,
-    val managedArtistIds: Set<String>,
+    val representedPublishers: List<Publisher>,
+    val representedPublisherIds: Set<String>,
+    val activePublisherIds: Set<String>,
     val accountStatus: AccountStatus,
     val isPremiumExpired: Boolean,
     val lockReason: String,
@@ -183,7 +197,8 @@ data class AccountAccessSummary(
 }
 
 /**
- * Bộ kiểm tra phân quyền & hạn mức tập trung, thuần Kotlin để tái sử dụng trên toàn ứng dụng và Unit Test.
+ * Bộ kiểm tra phân quyền, chính sách gói & quy trình kiểm duyệt tập trung toàn hệ thống.
+ * Không viết điều kiện phân quyền rải rác trong UI; mọi tầng UI / ViewModel / Repository đều gọi qua đây.
  */
 object PermissionChecker {
 
@@ -225,11 +240,15 @@ object PermissionChecker {
     fun isLocked(user: User?): Boolean = resolveAccountStatus(user) == AccountStatus.LOCKED
 
     fun summarize(user: User?, nowMs: Long = System.currentTimeMillis()): AccountAccessSummary {
+        val publishers = user?.representedPublishers.orEmpty()
+            .filter { it.id.isNotBlank() && (it.representativeUid.isBlank() || it.representativeUid == user?.uid) }
         return AccountAccessSummary(
             rawTier = resolveRawTier(user),
             effectiveTier = resolveEffectiveTier(user, nowMs),
             adminRoles = resolveAdminRoles(user),
-            managedArtistIds = user?.managedArtistIds?.filter { it.isNotBlank() }?.toSet().orEmpty(),
+            representedPublishers = publishers,
+            representedPublisherIds = publishers.map { it.id }.toSet(),
+            activePublisherIds = publishers.filter { it.isActive }.map { it.id }.toSet(),
             accountStatus = resolveAccountStatus(user),
             isPremiumExpired = isPremiumExpired(user, nowMs),
             lockReason = user?.lockReason?.trim().orEmpty(),
@@ -300,7 +319,11 @@ object PermissionChecker {
         nowMs: Long = System.currentTimeMillis()
     ): Long? {
         val tier = resolveEffectiveTier(user, nowMs)
-        return if (tier == ListeningTier.GUEST) config.guestPreviewLimitMs else null
+        val seconds = config.previewSecondsFor(tier)
+        return when {
+            tier == ListeningTier.GUEST -> seconds.coerceAtLeast(1) * 1_000L
+            else -> null // Người dùng đã đăng nhập được phát theo bài/gói (Premium full hoặc Free tiêu chuẩn)
+        }
     }
 
     fun checkAudioQuality(
@@ -309,6 +332,14 @@ object PermissionChecker {
         config: TierQuotaConfig = TierQuotaConfig(),
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
+        if (user != null && isLocked(user)) {
+            return lockedDenial(summarize(user, nowMs))
+        }
+        val tier = resolveEffectiveTier(user, nowMs)
+        val allowedQualities = config.allowedQualitiesFor(tier)
+        if (quality in allowedQualities) {
+            return PermissionCheckResult.Allowed
+        }
         return when (quality) {
             AudioQuality.NORMAL -> check(user, AppPermission.STREAM_STANDARD, config = config, nowMs = nowMs)
             AudioQuality.HIGH -> check(user, AppPermission.STREAM_HIGH_QUALITY, config = config, nowMs = nowMs)
@@ -319,19 +350,16 @@ object PermissionChecker {
     fun check(
         user: User?,
         permission: AppPermission,
-        targetArtistId: String? = null,
+        targetPublisherId: String? = null,
         config: TierQuotaConfig = TierQuotaConfig(),
         usage: DailyQuotaUsage = DailyQuotaUsage(),
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
         val summary = summarize(user, nowMs)
 
+        // Quy tắc bất biến: tài khoản bị khóa bị từ chối MỌI hành động hoạt động, kể cả Admin/Editor/Publisher.
         if (user != null && summary.isLocked) {
-            val detail = summary.lockReason.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-            return PermissionCheckResult.Denied(
-                reason = PermissionDenialReason.ACCOUNT_LOCKED,
-                message = "Tài khoản đã bị khóa$detail. Mọi thao tác bị tạm dừng."
-            )
+            return lockedDenial(summary)
         }
 
         return when (permission) {
@@ -358,113 +386,122 @@ object PermissionChecker {
             }
 
             AppPermission.PLAY_PREMIUM_SONGS,
-            AppPermission.STREAM_HIGH_QUALITY,
-            AppPermission.STREAM_LOSSLESS,
-            AppPermission.UNLIMITED_SKIPS,
             AppPermission.DOWNLOAD_OFFLINE,
-            AppPermission.AD_FREE,
-            AppPermission.CREATE_LIVE_JAM -> checkPremiumTierPermission(user, summary, permission, config)
+            AppPermission.AD_FREE -> checkPremiumTierPermission(user, summary, permission)
+
+            AppPermission.STREAM_HIGH_QUALITY -> checkAudioQualityPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                quality = AudioQuality.HIGH,
+                config = config
+            )
+
+            AppPermission.STREAM_LOSSLESS -> checkAudioQualityPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                quality = AudioQuality.LOSSLESS,
+                config = config
+            )
+
+            AppPermission.UNLIMITED_SKIPS -> checkPremiumTierPermission(user, summary, permission)
 
             AppPermission.SKIP_SONG -> checkQuotaPermission(user, summary, QuotaType.SKIP_SONG, config, usage, nowMs)
 
             AppPermission.GENERATE_AI_PLAYLIST -> checkQuotaPermission(user, summary, QuotaType.AI_PLAYLIST, config, usage, nowMs)
 
             AppPermission.MANAGE_PERSONAL_LIBRARY,
-            AppPermission.SOCIAL_INTERACT -> {
+            AppPermission.SOCIAL_INTERACT,
+            AppPermission.SUBMIT_FEEDBACK_REPORT,
+            AppPermission.EXPORT_PERSONAL_DATA -> {
                 if (user == null) denyGuest(permission) else PermissionCheckResult.Allowed
             }
 
-            AppPermission.IMPORT_PLAYLIST -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanImportPlaylist)
-            AppPermission.USE_BLEND -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanUseBlend)
-            AppPermission.JOIN_LIVE_JAM -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanJoinLiveJam)
-            AppPermission.USE_MUSIC_DNA -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanUseMusicDna)
-            AppPermission.MULTI_DEVICE_SYNC -> checkFreeOrHigherFlag(user, summary, permission, config.freeCanMultiDeviceSync)
+            AppPermission.IMPORT_PLAYLIST -> checkTierPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                enabledForFree = config.freeCanImportPlaylist,
+                enabledForPremium = true
+            )
 
-            AppPermission.EDIT_OWN_ARTIST_PROFILE,
-            AppPermission.MANAGE_OWN_ARTIST_CATALOG,
-            AppPermission.VIEW_OWN_ARTIST_ANALYTICS -> {
-                if (user == null) {
-                    return PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
-                        message = "Cần đăng nhập tài khoản Artist hoặc Admin để thực hiện '${permission.title}'.",
-                        requiredRoles = setOf(AdminRole.ARTIST, AdminRole.ADMIN)
-                    )
-                }
-                val roles = summary.adminRoles
-                when {
-                    AdminRole.ADMIN in roles || AdminRole.EDITOR in roles -> PermissionCheckResult.Allowed
-                    AdminRole.ARTIST !in roles -> PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Bạn cần vai trò Artist để thực hiện '${permission.title}'.",
-                        requiredRoles = setOf(AdminRole.ARTIST)
-                    )
-                    summary.managedArtistIds.isEmpty() -> PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Tài khoản Artist chưa được gán hồ sơ nghệ sĩ sở hữu.",
-                        requiredRoles = setOf(AdminRole.ARTIST)
-                    )
-                    !targetArtistId.isNullOrBlank() &&
-                        targetArtistId !in summary.managedArtistIds -> PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Nguyên tắc quyền tối thiểu: Artist chỉ được thao tác trên nội dung thuộc sở hữu của mình.",
-                        requiredRoles = setOf(AdminRole.ARTIST)
-                    )
-                    else -> PermissionCheckResult.Allowed
-                }
-            }
+            AppPermission.USE_BLEND -> checkTierPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                enabledForFree = config.freeCanUseBlend,
+                enabledForPremium = true
+            )
 
-            AppPermission.EDIT_ANY_ARTIST_PROFILE,
+            AppPermission.JOIN_LIVE_JAM -> checkTierPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                enabledForFree = config.freeCanJoinLiveJam,
+                enabledForPremium = config.premiumCanJoinLiveJam
+            )
+
+            AppPermission.CREATE_LIVE_JAM -> checkTierPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                enabledForFree = config.freeCanCreateLiveJam,
+                enabledForPremium = config.premiumCanCreateLiveJam
+            )
+
+            AppPermission.USE_MUSIC_DNA -> checkTierPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                enabledForFree = config.freeCanUseMusicDna,
+                enabledForPremium = config.premiumCanUseMusicDna
+            )
+
+            AppPermission.MULTI_DEVICE_SYNC -> checkTierPolicyFlag(
+                user = user,
+                summary = summary,
+                permission = permission,
+                enabledForFree = config.freeCanMultiDeviceSync,
+                enabledForPremium = config.premiumCanMultiDeviceSync
+            )
+
+            // Quyền Publisher: chỉ cấp cho User có Role publisher + liên kết representative_uid hợp lệ & status = active
+            // (hoặc Admin khi giám sát quản trị chung). Editor KHÔNG được dùng quyền này trừ khi kiêm Publisher hợp lệ.
+            AppPermission.MANAGE_OWN_PUBLISHER_PROFILE,
+            AppPermission.SUBMIT_PUBLISHER_CONTENT,
+            AppPermission.MANAGE_PUBLISHER_CONTENT,
+            AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS -> checkPublisherPermission(
+                user = user,
+                summary = summary,
+                permission = permission,
+                targetPublisherId = targetPublisherId
+            )
+
+            // Quyền Editor: kiểm duyệt nội dung, biên tập nghệ sĩ/danh mục, xử lý feedback_reports
             AppPermission.REVIEW_SUBMISSIONS,
-            AppPermission.MANAGE_EDITORIAL_PLAYLISTS,
-            AppPermission.MANAGE_HOME_BANNERS,
-            AppPermission.REMOVE_VIOLATING_CONTENT,
-            AppPermission.HANDLE_USER_REPORTS,
+            AppPermission.EDIT_ARTIST_PROFILES,
             AppPermission.EDIT_PLATFORM_CATALOG,
-            AppPermission.MODERATE_COMMENTS -> {
-                if (user == null) {
-                    return PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
-                        message = "Cần đăng nhập tài khoản Editor hoặc Admin để thực hiện thao tác này.",
-                        requiredRoles = setOf(AdminRole.EDITOR, AdminRole.ADMIN)
-                    )
-                }
-                val allowed = AdminRole.EDITOR in summary.adminRoles || AdminRole.ADMIN in summary.adminRoles
-                if (allowed) {
-                    PermissionCheckResult.Allowed
-                } else {
-                    PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Không đủ quyền: thao tác '${permission.title}' yêu cầu vai trò Editor hoặc Admin.",
-                        requiredRoles = setOf(AdminRole.EDITOR, AdminRole.ADMIN)
-                    )
-                }
-            }
+            AppPermission.REMOVE_VIOLATING_CONTENT,
+            AppPermission.HANDLE_FEEDBACK_REPORTS,
+            AppPermission.MODERATE_COMMENTS -> checkEditorOrAdminPermission(user, summary, permission)
 
+            // Quyền Admin: quản trị user, role, publisher, artist, chính sách gói, giao dịch & thuê bao
+            AppPermission.MANAGE_USERS_AND_ROLES,
             AppPermission.LOCK_UNLOCK_ACCOUNTS,
             AppPermission.ASSIGN_REVOKE_ROLES,
+            AppPermission.MANAGE_PUBLISHERS,
+            AppPermission.MANAGE_ARTISTS,
             AppPermission.CONFIGURE_TIER_QUOTAS,
-            AppPermission.VIEW_AUDIT_LOGS,
-            AppPermission.MANAGE_USERS_AND_ROLES -> {
-                if (user == null) {
-                    return PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
-                        message = "Cần đăng nhập tài khoản Admin để thực hiện thao tác quản trị hệ thống.",
-                        requiredRoles = setOf(AdminRole.ADMIN)
-                    )
-                }
-                if (AdminRole.ADMIN in summary.adminRoles) {
-                    PermissionCheckResult.Allowed
-                } else {
-                    PermissionCheckResult.Denied(
-                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                        message = "Không đủ quyền: chỉ Admin mới được thực hiện '${permission.title}'.",
-                        requiredRoles = setOf(AdminRole.ADMIN)
-                    )
-                }
-            }
+            AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS -> checkAdminOnlyPermission(user, summary, permission)
         }
     }
 
+    /**
+     * Kiểm tra quyền phát bài hát:
+     * - Nội dung chưa `approved` không được phát công khai cho người nghe thông thường / Guest.
+     * - Bài Premium yêu cầu gói Premium (hoặc nghe thử nếu là Guest).
+     */
     fun checkCanPlaySong(
         user: User?,
         song: Song,
@@ -472,13 +509,26 @@ object PermissionChecker {
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
         if (user != null && isLocked(user)) {
-            return check(user, AppPermission.STREAM_STANDARD, config = config, nowMs = nowMs)
+            return lockedDenial(summarize(user, nowMs))
         }
-        val tier = resolveEffectiveTier(user, nowMs)
+        val summary = summarize(user, nowMs)
+        val canPreviewUnapproved = AdminRole.ADMIN in summary.adminRoles ||
+            AdminRole.EDITOR in summary.adminRoles ||
+            (AdminRole.PUBLISHER in summary.adminRoles &&
+                song.publisherId.isNotBlank() &&
+                song.publisherId in summary.activePublisherIds)
+
+        if (!song.isPubliclyApproved && !canPreviewUnapproved) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Bài hát đang ở trạng thái '${song.moderationStatus.displayName}' nên chưa được phát hành công khai."
+            )
+        }
+
+        val tier = summary.effectiveTier
         if (song.isPremium && tier != ListeningTier.PREMIUM) {
-            // Tài khoản Guest/Free có thể nghe thử nếu bật preview hoặc bị chặn nếu bài yêu cầu Premium trọn bài
             return if (tier == ListeningTier.GUEST) {
-                PermissionCheckResult.Allowed // Sẽ tự giới hạn phát thử 30s ở PlaybackController
+                PermissionCheckResult.Allowed // Guest tự động giới hạn thời gian preview
             } else {
                 check(user, AppPermission.PLAY_PREMIUM_SONGS, config = config, nowMs = nowMs)
             }
@@ -486,36 +536,266 @@ object PermissionChecker {
         return PermissionCheckResult.Allowed
     }
 
+    /**
+     * Kiểm tra Publisher có đủ điều kiện gửi bài hát/album mới hay không:
+     * 1. User active & có role `publisher`
+     * 2. Publisher tồn tại, đúng `representative_uid == user.uid`
+     * 3. Publisher có `status == active` (nếu `suspended` thì chặn gửi nội dung mới)
+     */
+    fun checkPublisherCanSubmitContent(
+        user: User?,
+        publisher: Publisher?,
+        nowMs: Long = System.currentTimeMillis()
+    ): PermissionCheckResult {
+        if (user == null) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+                message = "Cần đăng nhập tài khoản Publisher để gửi nội dung.",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        val summary = summarize(user, nowMs)
+        if (summary.isLocked) return lockedDenial(summary)
+        if (AdminRole.PUBLISHER !in summary.adminRoles && AdminRole.ADMIN !in summary.adminRoles) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Chỉ tài khoản được cấp vai trò Publisher mới có thể gửi bài hát/album lên kiểm duyệt.",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        if (publisher == null || publisher.id.isBlank()) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Tài khoản chưa được liên kết với một Publisher hợp lệ.",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        if (publisher.representativeUid != user.uid && AdminRole.ADMIN !in summary.adminRoles) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Bạn không phải người đại diện (representative_uid) của Publisher '${publisher.name}'.",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        if (!publisher.isActive) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Publisher '${publisher.name}' đang bị tạm đình chỉ nên không thể gửi nội dung mới."
+            )
+        }
+        return PermissionCheckResult.Allowed
+    }
+
+    /**
+     * Kiểm tra quy trình kiểm duyệt:
+     * - Chỉ Editor hoặc Admin active mới được duyệt/từ chối.
+     * - Publisher/người gửi KHÔNG ĐƯỢC tự phê duyệt nội dung của chính mình.
+     * - Từ chối (`REJECTED`) bắt buộc phải có `reviewNote`.
+     */
+    fun checkCanReviewSubmission(
+        reviewer: User?,
+        submittedByUid: String,
+        targetPublisherId: String,
+        nextStatus: ModerationStatus,
+        reviewNote: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): PermissionCheckResult {
+        val baseCheck = check(reviewer, AppPermission.REVIEW_SUBMISSIONS, nowMs = nowMs)
+        if (baseCheck is PermissionCheckResult.Denied) return baseCheck
+        val actor = reviewer ?: return denyGuest(AppPermission.REVIEW_SUBMISSIONS)
+        val summary = summarize(actor, nowMs)
+
+        if (submittedByUid.isNotBlank() && submittedByUid == actor.uid) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Người gửi nội dung không được phép tự kiểm duyệt sản phẩm của chính mình."
+            )
+        }
+        if (targetPublisherId.isNotBlank() &&
+            targetPublisherId in summary.representedPublisherIds &&
+            AdminRole.ADMIN !in summary.adminRoles
+        ) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Đại diện Publisher không được tự phê duyệt nội dung thuộc đơn vị phát hành của mình."
+            )
+        }
+        if (nextStatus == ModerationStatus.REJECTED && reviewNote.isBlank()) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Khi từ chối kiểm duyệt, bắt buộc phải nhập lý do (review_note)."
+            )
+        }
+        return PermissionCheckResult.Allowed
+    }
+
     fun require(
         user: User?,
         permission: AppPermission,
-        targetArtistId: String? = null,
+        targetPublisherId: String? = null,
         config: TierQuotaConfig = TierQuotaConfig(),
         usage: DailyQuotaUsage = DailyQuotaUsage(),
         nowMs: Long = System.currentTimeMillis()
-    ): Result<Unit> = when (val result = check(user, permission, targetArtistId, config, usage, nowMs)) {
+    ): Result<Unit> = when (val result = check(user, permission, targetPublisherId, config, usage, nowMs)) {
         PermissionCheckResult.Allowed -> Result.success(Unit)
         is PermissionCheckResult.Denied -> Result.failure(PermissionDeniedException(result))
     }
 
-    private fun checkFreeOrHigherFlag(
+    private fun checkPublisherPermission(
         user: User?,
         summary: AccountAccessSummary,
         permission: AppPermission,
-        enabledForFree: Boolean
+        targetPublisherId: String?
     ): PermissionCheckResult {
-        if (user == null) return denyGuest(permission)
-        if (summary.effectiveTier == ListeningTier.FREE && !enabledForFree) {
+        if (user == null) {
             return PermissionCheckResult.Denied(
-                reason = if (summary.isPremiumExpired) {
-                    PermissionDenialReason.PREMIUM_EXPIRED
-                } else {
-                    PermissionDenialReason.PREMIUM_REQUIRED
-                },
-                message = "Tính năng '${permission.title}' hiện chỉ mở cho gói Premium theo cấu hình hệ thống."
+                reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+                message = "Cần đăng nhập tài khoản Publisher để thực hiện '${permission.title}'.",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        val roles = summary.adminRoles
+        if (AdminRole.ADMIN in roles && targetPublisherId.isNullOrBlank()) {
+            return PermissionCheckResult.Allowed
+        }
+        if (AdminRole.PUBLISHER !in roles) {
+            if (AdminRole.ADMIN in roles) return PermissionCheckResult.Allowed
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Bạn cần vai trò Publisher để thực hiện '${permission.title}'.",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        if (summary.representedPublisherIds.isEmpty()) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Tài khoản Publisher chưa được gán vào đơn vị phát hành nào (publishers.representative_uid).",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
+            )
+        }
+        if (!targetPublisherId.isNullOrBlank()) {
+            if (targetPublisherId !in summary.representedPublisherIds) {
+                return PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Bạn chỉ được thao tác trên nội dung thuộc Publisher do mình đại diện.",
+                    requiredRoles = setOf(AdminRole.PUBLISHER)
+                )
+            }
+            if (targetPublisherId !in summary.activePublisherIds &&
+                permission != AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS
+            ) {
+                return PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Đơn vị phát hành đang bị tạm đình chỉ (suspended), không thể gửi hoặc chỉnh sửa nội dung.",
+                    requiredRoles = setOf(AdminRole.PUBLISHER)
+                )
+            }
+        } else if (summary.activePublisherIds.isEmpty() && permission != AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Các đơn vị phát hành đại diện đều đang bị tạm đình chỉ (suspended).",
+                requiredRoles = setOf(AdminRole.PUBLISHER)
             )
         }
         return PermissionCheckResult.Allowed
+    }
+
+    private fun checkEditorOrAdminPermission(
+        user: User?,
+        summary: AccountAccessSummary,
+        permission: AppPermission
+    ): PermissionCheckResult {
+        if (user == null) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+                message = "Cần đăng nhập tài khoản Editor hoặc Admin để thực hiện '${permission.title}'.",
+                requiredRoles = setOf(AdminRole.EDITOR, AdminRole.ADMIN)
+            )
+        }
+        val allowed = AdminRole.EDITOR in summary.adminRoles || AdminRole.ADMIN in summary.adminRoles
+        return if (allowed) {
+            PermissionCheckResult.Allowed
+        } else {
+            PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Không đủ quyền: thao tác '${permission.title}' yêu cầu vai trò Editor hoặc Admin.",
+                requiredRoles = setOf(AdminRole.EDITOR, AdminRole.ADMIN)
+            )
+        }
+    }
+
+    private fun checkAdminOnlyPermission(
+        user: User?,
+        summary: AccountAccessSummary,
+        permission: AppPermission
+    ): PermissionCheckResult {
+        if (user == null) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+                message = "Cần đăng nhập tài khoản Admin để thực hiện thao tác quản trị hệ thống.",
+                requiredRoles = setOf(AdminRole.ADMIN)
+            )
+        }
+        return if (AdminRole.ADMIN in summary.adminRoles) {
+            PermissionCheckResult.Allowed
+        } else {
+            PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Không đủ quyền: chỉ Admin mới được thực hiện '${permission.title}'.",
+                requiredRoles = setOf(AdminRole.ADMIN)
+            )
+        }
+    }
+
+    private fun checkAudioQualityPolicyFlag(
+        user: User?,
+        summary: AccountAccessSummary,
+        permission: AppPermission,
+        quality: AudioQuality,
+        config: TierQuotaConfig
+    ): PermissionCheckResult {
+        if (user == null) return denyGuest(permission)
+        if (quality in config.allowedQualitiesFor(summary.effectiveTier)) {
+            return PermissionCheckResult.Allowed
+        }
+        return PermissionCheckResult.Denied(
+            reason = if (summary.isPremiumExpired) {
+                PermissionDenialReason.PREMIUM_EXPIRED
+            } else {
+                PermissionDenialReason.PREMIUM_REQUIRED
+            },
+            message = "Chất lượng ${quality.label} không được mở cho gói ${summary.effectiveTier.displayName} theo chính sách hệ thống (tier_policies)."
+        )
+    }
+
+    private fun checkTierPolicyFlag(
+        user: User?,
+        summary: AccountAccessSummary,
+        permission: AppPermission,
+        enabledForFree: Boolean,
+        enabledForPremium: Boolean
+    ): PermissionCheckResult {
+        if (user == null) return denyGuest(permission)
+        val allowed = when (summary.effectiveTier) {
+            ListeningTier.GUEST -> false
+            ListeningTier.FREE -> enabledForFree
+            ListeningTier.PREMIUM -> enabledForPremium
+        }
+        if (allowed) return PermissionCheckResult.Allowed
+        if (summary.effectiveTier == ListeningTier.PREMIUM && !enabledForPremium) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Tính năng '${permission.title}' đang tạm tắt trên cấu hình tier_policies."
+            )
+        }
+        return PermissionCheckResult.Denied(
+            reason = if (summary.isPremiumExpired) {
+                PermissionDenialReason.PREMIUM_EXPIRED
+            } else {
+                PermissionDenialReason.PREMIUM_REQUIRED
+            },
+            message = "Tính năng '${permission.title}' chỉ khả dụng với gói Premium theo cấu hình tier_policies."
+        )
     }
 
     private fun checkQuotaPermission(
@@ -557,22 +837,12 @@ object PermissionChecker {
     private fun checkPremiumTierPermission(
         user: User?,
         summary: AccountAccessSummary,
-        permission: AppPermission,
-        config: TierQuotaConfig
+        permission: AppPermission
     ): PermissionCheckResult {
         if (user == null) {
             return PermissionCheckResult.Denied(
                 reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
                 message = "Tài khoản Guest không thể ${permission.title.lowercase()}. Vui lòng đăng nhập và dùng gói Premium."
-            )
-        }
-        if (summary.effectiveTier == ListeningTier.PREMIUM &&
-            permission == AppPermission.CREATE_LIVE_JAM &&
-            !config.premiumCanCreateLiveJam
-        ) {
-            return PermissionCheckResult.Denied(
-                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                message = "Tính năng tạo phòng Live Jam đang tạm tắt trên cấu hình máy chủ."
             )
         }
         if (summary.isPremiumExpired) {
@@ -588,6 +858,14 @@ object PermissionChecker {
             )
         }
         return PermissionCheckResult.Allowed
+    }
+
+    private fun lockedDenial(summary: AccountAccessSummary): PermissionCheckResult.Denied {
+        val detail = summary.lockReason.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return PermissionCheckResult.Denied(
+            reason = PermissionDenialReason.ACCOUNT_LOCKED,
+            message = "Tài khoản đã bị khóa$detail. Mọi thao tác bị tạm dừng."
+        )
     }
 
     private fun denyGuest(permission: AppPermission): PermissionCheckResult.Denied =
@@ -609,8 +887,8 @@ fun User?.hasAdminRole(role: AdminRole): Boolean =
 
 fun User?.checkPermission(
     permission: AppPermission,
-    targetArtistId: String? = null,
+    targetPublisherId: String? = null,
     config: TierQuotaConfig = TierQuotaConfig(),
     usage: DailyQuotaUsage = DailyQuotaUsage(),
     nowMs: Long = System.currentTimeMillis()
-): PermissionCheckResult = PermissionChecker.check(this, permission, targetArtistId, config, usage, nowMs)
+): PermissionCheckResult = PermissionChecker.check(this, permission, targetPublisherId, config, usage, nowMs)

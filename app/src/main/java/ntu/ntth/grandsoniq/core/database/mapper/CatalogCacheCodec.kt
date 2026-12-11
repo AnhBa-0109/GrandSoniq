@@ -15,21 +15,33 @@ internal object CatalogCacheCodec {
 
     fun decodeSongs(json: String): List<Song> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null else mapToSong(id, map)
+        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null
+        else mapToSong(id, map).let { song ->
+            val explicitLower = map["titleLowercase"] as? String
+            if (explicitLower != null) song.copy(titleLowercase = explicitLower) else song
+        }
     }
 
     fun encodeAlbums(albums: List<Album>): String = SimpleJson.stringify(albums.map { it.toCacheMap() })
 
     fun decodeAlbums(json: String): List<Album> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null else mapToAlbum(id, map)
+        if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null
+        else mapToAlbum(id, map).let { album ->
+            val explicitLower = map["titleLowercase"] as? String
+            if (explicitLower != null) album.copy(titleLowercase = explicitLower) else album
+        }
     }
 
     fun encodeArtists(artists: List<Artist>): String = SimpleJson.stringify(artists.map { it.toCacheMap() })
 
     fun decodeArtists(json: String): List<Artist> = decodeObjects(json).mapNotNull { map ->
         val id = (map["id"] as? String).orEmpty()
-        if (id.isBlank() && (map["name"] as? String).isNullOrBlank()) null else mapToArtist(id, map)
+        if (id.isBlank() && (map["name"] as? String).isNullOrBlank()) null
+        else mapToArtist(id, map).let { artist ->
+            val explicitLower = map["nameLowercase"] as? String
+            if (explicitLower != null) artist.copy(nameLowercase = explicitLower) else artist
+        }
     }
 
     fun encodePlaylists(playlists: List<Playlist>): String =
@@ -79,6 +91,8 @@ internal object CatalogCacheCodec {
         "artistName" to artistName,
         "artistNames" to artistNames,
         "albumId" to albumId,
+        "trackNumber" to trackNumber,
+        "publisherId" to publisherId,
         "playlistIds" to playlistIds,
         "genre" to genre,
         "genreId" to genreID,
@@ -97,6 +111,11 @@ internal object CatalogCacheCodec {
         "lyrics" to lyrics,
         "replayGainDb" to replayGainDb,
         "isPremium" to isPremium,
+        "moderationStatus" to moderationStatus.key,
+        "submittedByUid" to submittedByUid,
+        "reviewedBy" to reviewedBy,
+        "reviewedAt" to reviewedAt,
+        "reviewNote" to reviewNote,
         "createdAt" to createdAt
     )
 
@@ -106,9 +125,16 @@ internal object CatalogCacheCodec {
         "titleLowercase" to titleLowercase,
         "artistId" to artistId,
         "artistName" to artistName,
+        "publisherId" to publisherId,
         "coverUrl" to coverUrl,
         "songIds" to songIds,
-        "releaseDate" to releaseDate
+        "releaseDate" to releaseDate,
+        "moderationStatus" to moderationStatus.key,
+        "submittedByUid" to submittedByUid,
+        "reviewedBy" to reviewedBy,
+        "reviewedAt" to reviewedAt,
+        "reviewNote" to reviewNote,
+        "createdAt" to createdAt
     )
 
     private fun Artist.toCacheMap(): Map<String, Any?> = mapOf(

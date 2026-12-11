@@ -27,8 +27,8 @@ import javax.inject.Singleton
 
 /**
  * Repository quản lý:
- * 1. Cấu hình hạn mức từ Firestore (`app_config/listening_tiers`) — không hardcode cố định.
- * 2. Theo dõi & đồng bộ bộ đếm sử dụng theo ngày (`users/{uid}/daily_usage/{yyyy-MM-dd}`) chống vượt hạn mức.
+ * 1. Chính sách gói dịch vụ từ Firestore (`tier_policies`: `free`, `premium`) — không hardcode trong UI.
+ * 2. Theo dõi & đồng bộ bộ đếm sử dụng theo ngày (`user_daily_usage/{uid}__{yyyy-MM-dd}`) chống vượt hạn mức.
  */
 @Singleton
 class TierConfigAndQuotaRepository @Inject constructor(
@@ -45,7 +45,7 @@ class TierConfigAndQuotaRepository @Inject constructor(
     private val _dailyUsage = MutableStateFlow(DailyQuotaUsage())
     val dailyUsage: StateFlow<DailyQuotaUsage> = _dailyUsage.asStateFlow()
 
-    private var configListener: ListenerRegistration? = null
+    private var policiesListener: ListenerRegistration? = null
     private var usageListener: ListenerRegistration? = null
     private var observedUid: String? = null
     private var observedDateKey: String? = null
@@ -169,20 +169,19 @@ class TierConfigAndQuotaRepository @Inject constructor(
             ?: return Result.success("Guest chưa đăng nhập: không có tài liệu quota để ghi.")
         val todayKey = DailyQuotaUsage.currentUtcDateKey()
         return runCatching {
-            firestore.collection(COLLECTION_USERS)
-                .document(uid)
-                .collection(SUBCOLLECTION_DAILY_USAGE)
-                .document(todayKey)
+            firestore.collection(COLLECTION_USER_DAILY_USAGE)
+                .document(usageDocId(uid, todayKey))
                 .set(
                     mapOf(
-                        "dateKey" to todayKey,
-                        "skipsUsed" to 0,
-                        "aiPlaylistsUsed" to 0
+                        "user_id" to uid,
+                        "date_key" to todayKey,
+                        "skips_used" to 0,
+                        "ai_playlists_used" to 0
                     ),
                     SetOptions.merge()
                 )
                 .await()
-            "CẢNH BÁO: Reset quota thành công — cần deploy firestore.rules mới để chặn client giảm bộ đếm!"
+            "CẢNH BÁO: Reset quota thành công — cần triển khai firestore.rules mới để chặn client giảm bộ đếm!"
         }.recover { err ->
             val msg = err.localizedMessage.orEmpty()
             if (msg.contains("PERMISSION_DENIED", ignoreCase = true) ||
@@ -201,16 +200,18 @@ class TierConfigAndQuotaRepository @Inject constructor(
         expectedLimit: Int?,
         dateKey: String
     ): PermissionCheckResult {
-        val docRef = firestore.collection(COLLECTION_USERS)
-            .document(uid)
-            .collection(SUBCOLLECTION_DAILY_USAGE)
-            .document(dateKey)
+        val docRef = firestore.collection(COLLECTION_USER_DAILY_USAGE)
+            .document(usageDocId(uid, dateKey))
 
         return try {
             val updatedUsage = firestore.runTransaction { tx ->
                 val snap = tx.get(docRef)
-                val skips = (snap.getLong("skipsUsed") ?: 0L).toInt().coerceAtLeast(0)
-                val ai = (snap.getLong("aiPlaylistsUsed") ?: 0L).toInt().coerceAtLeast(0)
+                val skips = ((snap.getLong("skips_used") ?: snap.getLong("skipsUsed")) ?: 0L)
+                    .toInt()
+                    .coerceAtLeast(0)
+                val ai = ((snap.getLong("ai_playlists_used") ?: snap.getLong("aiPlaylistsUsed")) ?: 0L)
+                    .toInt()
+                    .coerceAtLeast(0)
                 val currentCount = if (quotaType == QuotaType.SKIP_SONG) skips else ai
 
                 if (expectedLimit != null && currentCount >= expectedLimit) {
@@ -229,11 +230,11 @@ class TierConfigAndQuotaRepository @Inject constructor(
                 tx.set(
                     docRef,
                     mapOf(
-                        "uid" to uid,
-                        "dateKey" to dateKey,
-                        "skipsUsed" to nextSkips,
-                        "aiPlaylistsUsed" to nextAi,
-                        "updatedAt" to Timestamp.now()
+                        "user_id" to uid,
+                        "date_key" to dateKey,
+                        "ai_playlists_used" to nextAi,
+                        "skips_used" to nextSkips,
+                        "updated_at" to Timestamp.now()
                     ),
                     SetOptions.merge()
                 )
@@ -267,20 +268,25 @@ class TierConfigAndQuotaRepository @Inject constructor(
                     message = "Máy chủ từ chối thao tác do vượt hạn mức ngày hoặc tài khoản không đủ quyền."
                 )
             } else {
-                // Nếu tạm mất kết nối, giữ bộ đếm cục bộ đã kiểm tra nghiêm ngặt theo DailyQuotaUsage
                 PermissionCheckResult.Allowed
             }
         }
     }
 
     private fun startConfigListener() {
-        configListener?.remove()
-        configListener = firestore.collection(COLLECTION_APP_CONFIG)
-            .document(DOC_LISTENING_TIERS)
+        policiesListener?.remove()
+        policiesListener = firestore.collection(COLLECTION_TIER_POLICIES)
             .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-                val data = snapshot.data ?: return@addSnapshotListener
-                val parsed = parseConfigMap(data, isFromServer = true)
+                if (error != null || snapshot == null || snapshot.isEmpty) return@addSnapshotListener
+                val freePolicy = snapshot.documents
+                    .firstOrNull { it.id == "free" || it.getString("tier_code") == "free" }
+                    ?.data
+                    .orEmpty()
+                val premiumPolicy = snapshot.documents
+                    .firstOrNull { it.id == "premium" || it.getString("tier_code") == "premium" }
+                    ?.data
+                    .orEmpty()
+                val parsed = parseTierPolicies(freePolicy, premiumPolicy, isFromServer = true)
                 _config.value = parsed
                 cacheConfigLocally(parsed)
             }
@@ -298,20 +304,19 @@ class TierConfigAndQuotaRepository @Inject constructor(
         }
 
         _dailyUsage.value = loadCachedUsage(uid, dateKey)
-        usageListener = firestore.collection(COLLECTION_USERS)
-            .document(uid)
-            .collection(SUBCOLLECTION_DAILY_USAGE)
-            .document(dateKey)
+        usageListener = firestore.collection(COLLECTION_USER_DAILY_USAGE)
+            .document(usageDocId(uid, dateKey))
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
                 val data = snapshot.data ?: return@addSnapshotListener
+                val skips = ((data["skips_used"] ?: data["skipsUsed"]) as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+                val ai = ((data["ai_playlists_used"] ?: data["aiPlaylistsUsed"]) as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
                 val serverUsage = DailyQuotaUsage(
-                    dateKey = (data["dateKey"] as? String)?.ifBlank { dateKey } ?: dateKey,
-                    skipsUsed = (data["skipsUsed"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
-                    aiPlaylistsUsed = (data["aiPlaylistsUsed"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
-                    updatedAt = data["updatedAt"].toEpochMillis()
+                    dateKey = ((data["date_key"] ?: data["dateKey"]) as? String)?.ifBlank { dateKey } ?: dateKey,
+                    skipsUsed = skips,
+                    aiPlaylistsUsed = ai,
+                    updatedAt = (data["updated_at"] ?: data["updatedAt"]).toEpochMillis()
                 )
-                // Giữ giá trị lớn hơn trong cùng ngày để tránh giảm nhầm khi transaction đang ghi
                 _dailyUsage.update { local ->
                     if (local.dateKey == serverUsage.dateKey) {
                         DailyQuotaUsage(
@@ -328,40 +333,49 @@ class TierConfigAndQuotaRepository @Inject constructor(
             }
     }
 
-    private fun parseConfigMap(data: Map<String, Any?>, isFromServer: Boolean): TierQuotaConfig {
-        fun numInt(key: String, default: Int): Int =
-            (data[key] as? Number)?.toInt() ?: default
+    private fun parseTierPolicies(
+        free: Map<String, Any?>,
+        premium: Map<String, Any?>,
+        isFromServer: Boolean
+    ): TierQuotaConfig {
+        fun Map<String, Any?>.numInt(key: String, default: Int): Int =
+            (this[key] as? Number)?.toInt() ?: default
 
-        fun boolFlag(key: String, default: Boolean): Boolean =
-            (data[key] as? Boolean) ?: default
+        fun Map<String, Any?>.boolFlag(key: String, default: Boolean): Boolean =
+            (this[key] as? Boolean) ?: default
 
-        fun qualities(key: String, defaults: Set<AudioQuality>): Set<AudioQuality> {
-            val raw = (data[key] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-            if (raw.isEmpty()) return defaults
-            val parsed = raw.mapNotNull { str ->
-                AudioQuality.entries.firstOrNull { it.key.equals(str.trim(), ignoreCase = true) }
-            }.toSet()
-            return parsed.ifEmpty { defaults }
-        }
+        fun Map<String, Any?>.buildQualities(
+            defaultNormal: Boolean,
+            defaultHigh: Boolean,
+            defaultLossless: Boolean
+        ): Set<AudioQuality> = buildSet {
+            if (boolFlag("can_stream_normal", defaultNormal)) add(AudioQuality.NORMAL)
+            if (boolFlag("can_stream_high", defaultHigh)) add(AudioQuality.HIGH)
+            if (boolFlag("can_stream_lossless", defaultLossless)) add(AudioQuality.LOSSLESS)
+        }.ifEmpty { setOf(AudioQuality.NORMAL) }
 
+        val previewSecondsFree = free.numInt("preview_seconds", 30).coerceIn(5, 180)
         return TierQuotaConfig(
-            guestPreviewSeconds = numInt("guestPreviewSeconds", 30).coerceIn(5, 180),
-            freeDailySkipLimit = numInt("freeDailySkipLimit", 6).coerceAtLeast(0),
-            freeDailyAiPlaylistLimit = numInt("freeDailyAiPlaylistLimit", 2).coerceAtLeast(0),
-            premiumDailyAiPlaylistLimit = numInt("premiumDailyAiPlaylistLimit", 20).coerceAtLeast(1),
-            freeAllowedQualities = qualities("freeAllowedQualities", setOf(AudioQuality.NORMAL)),
-            premiumAllowedQualities = qualities(
-                "premiumAllowedQualities",
-                setOf(AudioQuality.NORMAL, AudioQuality.HIGH, AudioQuality.LOSSLESS)
-            ),
-            guestCanBrowseCatalog = boolFlag("guestCanBrowseCatalog", true),
-            freeCanUseBlend = boolFlag("freeCanUseBlend", true),
-            freeCanJoinLiveJam = boolFlag("freeCanJoinLiveJam", true),
-            freeCanImportPlaylist = boolFlag("freeCanImportPlaylist", true),
-            freeCanUseMusicDna = boolFlag("freeCanUseMusicDna", true),
-            freeCanMultiDeviceSync = boolFlag("freeCanMultiDeviceSync", true),
-            premiumCanCreateLiveJam = boolFlag("premiumCanCreateLiveJam", true),
-            version = (data["version"] as? Number)?.toLong() ?: 1L,
+            guestPreviewSeconds = previewSecondsFree,
+            freePreviewSeconds = previewSecondsFree,
+            premiumPreviewSeconds = premium.numInt("preview_seconds", 0).coerceAtLeast(0),
+            freeDailySkipLimit = free.numInt("daily_skip_limit", 6).coerceAtLeast(0),
+            freeDailyAiPlaylistLimit = free.numInt("daily_ai_playlist_limit", 2).coerceAtLeast(0),
+            premiumDailyAiPlaylistLimit = premium.numInt("daily_ai_playlist_limit", 50).coerceAtLeast(1),
+            freeAllowedQualities = free.buildQualities(defaultNormal = true, defaultHigh = false, defaultLossless = false),
+            premiumAllowedQualities = premium.buildQualities(defaultNormal = true, defaultHigh = true, defaultLossless = true),
+            guestCanBrowseCatalog = true,
+            freeCanUseBlend = free.boolFlag("can_use_blend", true),
+            freeCanImportPlaylist = free.boolFlag("can_import_playlist", true),
+            freeCanJoinLiveJam = free.boolFlag("can_join_live_jam", true),
+            freeCanCreateLiveJam = free.boolFlag("can_create_live_jam", false),
+            freeCanUseMusicDna = free.boolFlag("can_use_music_dna", false),
+            freeCanMultiDeviceSync = free.boolFlag("can_multi_device_sync", false),
+            premiumCanJoinLiveJam = premium.boolFlag("can_join_live_jam", true),
+            premiumCanCreateLiveJam = premium.boolFlag("can_create_live_jam", true),
+            premiumCanUseMusicDna = premium.boolFlag("can_use_music_dna", true),
+            premiumCanMultiDeviceSync = premium.boolFlag("can_multi_device_sync", true),
+            version = (premium["version"] as? Number)?.toLong() ?: 1L,
             isFromServer = isFromServer
         )
     }
@@ -369,6 +383,8 @@ class TierConfigAndQuotaRepository @Inject constructor(
     private fun cacheConfigLocally(config: TierQuotaConfig) {
         val obj = JSONObject().apply {
             put("guestPreviewSeconds", config.guestPreviewSeconds)
+            put("freePreviewSeconds", config.freePreviewSeconds)
+            put("premiumPreviewSeconds", config.premiumPreviewSeconds)
             put("freeDailySkipLimit", config.freeDailySkipLimit)
             put("freeDailyAiPlaylistLimit", config.freeDailyAiPlaylistLimit)
             put("premiumDailyAiPlaylistLimit", config.premiumDailyAiPlaylistLimit)
@@ -376,11 +392,15 @@ class TierConfigAndQuotaRepository @Inject constructor(
             put("premiumAllowedQualities", JSONArray(config.premiumAllowedQualities.map { it.key }))
             put("guestCanBrowseCatalog", config.guestCanBrowseCatalog)
             put("freeCanUseBlend", config.freeCanUseBlend)
-            put("freeCanJoinLiveJam", config.freeCanJoinLiveJam)
             put("freeCanImportPlaylist", config.freeCanImportPlaylist)
+            put("freeCanJoinLiveJam", config.freeCanJoinLiveJam)
+            put("freeCanCreateLiveJam", config.freeCanCreateLiveJam)
             put("freeCanUseMusicDna", config.freeCanUseMusicDna)
             put("freeCanMultiDeviceSync", config.freeCanMultiDeviceSync)
+            put("premiumCanJoinLiveJam", config.premiumCanJoinLiveJam)
             put("premiumCanCreateLiveJam", config.premiumCanCreateLiveJam)
+            put("premiumCanUseMusicDna", config.premiumCanUseMusicDna)
+            put("premiumCanMultiDeviceSync", config.premiumCanMultiDeviceSync)
             put("version", config.version)
         }
         prefs.edit { putString(KEY_CACHED_CONFIG, obj.toString()) }
@@ -390,31 +410,42 @@ class TierConfigAndQuotaRepository @Inject constructor(
         val raw = prefs.getString(KEY_CACHED_CONFIG, null) ?: return TierQuotaConfig()
         return runCatching {
             val obj = JSONObject(raw)
-            val freeList = buildList {
-                val arr = obj.optJSONArray("freeAllowedQualities")
-                if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i))
+            fun jsonQualities(key: String, defaults: Set<AudioQuality>): Set<AudioQuality> {
+                val arr = obj.optJSONArray(key) ?: return defaults
+                val list = buildSet {
+                    for (i in 0 until arr.length()) {
+                        val parsed = AudioQuality.entries.firstOrNull {
+                            it.key.equals(arr.optString(i).trim(), ignoreCase = true)
+                        }
+                        if (parsed != null) add(parsed)
+                    }
+                }
+                return list.ifEmpty { defaults }
             }
-            val premList = buildList {
-                val arr = obj.optJSONArray("premiumAllowedQualities")
-                if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i))
-            }
-            parseConfigMap(
-                mapOf(
-                    "guestPreviewSeconds" to obj.optInt("guestPreviewSeconds", 30),
-                    "freeDailySkipLimit" to obj.optInt("freeDailySkipLimit", 6),
-                    "freeDailyAiPlaylistLimit" to obj.optInt("freeDailyAiPlaylistLimit", 2),
-                    "premiumDailyAiPlaylistLimit" to obj.optInt("premiumDailyAiPlaylistLimit", 20),
-                    "freeAllowedQualities" to freeList,
-                    "premiumAllowedQualities" to premList,
-                    "guestCanBrowseCatalog" to obj.optBoolean("guestCanBrowseCatalog", true),
-                    "freeCanUseBlend" to obj.optBoolean("freeCanUseBlend", true),
-                    "freeCanJoinLiveJam" to obj.optBoolean("freeCanJoinLiveJam", true),
-                    "freeCanImportPlaylist" to obj.optBoolean("freeCanImportPlaylist", true),
-                    "freeCanUseMusicDna" to obj.optBoolean("freeCanUseMusicDna", true),
-                    "freeCanMultiDeviceSync" to obj.optBoolean("freeCanMultiDeviceSync", true),
-                    "premiumCanCreateLiveJam" to obj.optBoolean("premiumCanCreateLiveJam", true),
-                    "version" to obj.optLong("version", 1L)
+            TierQuotaConfig(
+                guestPreviewSeconds = obj.optInt("guestPreviewSeconds", 30),
+                freePreviewSeconds = obj.optInt("freePreviewSeconds", 30),
+                premiumPreviewSeconds = obj.optInt("premiumPreviewSeconds", 0),
+                freeDailySkipLimit = obj.optInt("freeDailySkipLimit", 6),
+                freeDailyAiPlaylistLimit = obj.optInt("freeDailyAiPlaylistLimit", 2),
+                premiumDailyAiPlaylistLimit = obj.optInt("premiumDailyAiPlaylistLimit", 50),
+                freeAllowedQualities = jsonQualities("freeAllowedQualities", setOf(AudioQuality.NORMAL)),
+                premiumAllowedQualities = jsonQualities(
+                    "premiumAllowedQualities",
+                    setOf(AudioQuality.NORMAL, AudioQuality.HIGH, AudioQuality.LOSSLESS)
                 ),
+                guestCanBrowseCatalog = obj.optBoolean("guestCanBrowseCatalog", true),
+                freeCanUseBlend = obj.optBoolean("freeCanUseBlend", true),
+                freeCanImportPlaylist = obj.optBoolean("freeCanImportPlaylist", true),
+                freeCanJoinLiveJam = obj.optBoolean("freeCanJoinLiveJam", true),
+                freeCanCreateLiveJam = obj.optBoolean("freeCanCreateLiveJam", false),
+                freeCanUseMusicDna = obj.optBoolean("freeCanUseMusicDna", false),
+                freeCanMultiDeviceSync = obj.optBoolean("freeCanMultiDeviceSync", false),
+                premiumCanJoinLiveJam = obj.optBoolean("premiumCanJoinLiveJam", true),
+                premiumCanCreateLiveJam = obj.optBoolean("premiumCanCreateLiveJam", true),
+                premiumCanUseMusicDna = obj.optBoolean("premiumCanUseMusicDna", true),
+                premiumCanMultiDeviceSync = obj.optBoolean("premiumCanMultiDeviceSync", true),
+                version = obj.optLong("version", 1L),
                 isFromServer = false
             )
         }.getOrDefault(TierQuotaConfig())
@@ -450,11 +481,11 @@ class TierConfigAndQuotaRepository @Inject constructor(
     private class QuotaLimitReachedException(val status: QuotaStatus) : IllegalStateException()
 
     companion object {
-        private const val PREFS_NAME = "grandsoniq_tier_quota"
-        private const val KEY_CACHED_CONFIG = "tier_config_json"
-        private const val COLLECTION_APP_CONFIG = "app_config"
-        private const val DOC_LISTENING_TIERS = "listening_tiers"
-        private const val COLLECTION_USERS = "users"
-        private const val SUBCOLLECTION_DAILY_USAGE = "daily_usage"
+        private const val PREFS_NAME = "grandsoniq_tier_quota_v2"
+        private const val KEY_CACHED_CONFIG = "tier_policies_json"
+        private const val COLLECTION_TIER_POLICIES = "tier_policies"
+        private const val COLLECTION_USER_DAILY_USAGE = "user_daily_usage"
+
+        fun usageDocId(uid: String, dateKey: String): String = "${uid}__${dateKey}"
     }
 }

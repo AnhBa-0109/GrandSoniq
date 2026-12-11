@@ -149,7 +149,7 @@ fun RoleAccessDialog(
                     )
                     if (summary.adminRoles.isEmpty()) {
                         AccessBadgeChip(
-                            text = "Vai trò: Người nghe",
+                            text = "Vai trò: Người nghe (Mặc định)",
                             container = GrandSoniqElevated,
                             content = GrandSoniqTextMuted
                         )
@@ -161,6 +161,13 @@ fun RoleAccessDialog(
                                 content = GrandSoniqAccent
                             )
                         }
+                    }
+                    summary.representedPublishers.forEach { pub ->
+                        AccessBadgeChip(
+                            text = "Publisher: ${pub.name} (${pub.status.displayName})",
+                            container = if (pub.isActive) Color(0xFF1E3228) else GrandSoniqError.copy(alpha = 0.2f),
+                            content = if (pub.isActive) GrandSoniqAccent else GrandSoniqError
+                        )
                     }
                     if (summary.isLocked) {
                         AccessBadgeChip(
@@ -182,16 +189,21 @@ fun RoleAccessDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = if (tierConfig.isFromServer) {
-                                "Cấu hình hạn mức: Firebase Realtime (v${tierConfig.version})"
+                                "Chính sách gói (tier_policies): Firebase Realtime (v${tierConfig.version})"
                             } else {
-                                "Cấu hình hạn mức: Cache / Mặc định"
+                                "Chính sách gói (tier_policies): Cache / Mặc định"
                             },
                             color = GrandSoniqAccent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Nghe thử Guest: ${tierConfig.guestPreviewSeconds}s · Chất lượng Free: ${tierConfig.freeAllowedQualities.joinToString { it.label }}",
+                            text = "Preview Free/Guest: ${tierConfig.freePreviewSeconds}s · Chất lượng Free: ${tierConfig.freeAllowedQualities.joinToString { it.label }}",
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "Free Music DNA: ${if (tierConfig.freeCanUseMusicDna) "Có" else "Không"} · Tạo Live Jam Free: ${if (tierConfig.freeCanCreateLiveJam) "Có" else "Không"}",
                             color = GrandSoniqTextMuted,
                             fontSize = 11.sp
                         )

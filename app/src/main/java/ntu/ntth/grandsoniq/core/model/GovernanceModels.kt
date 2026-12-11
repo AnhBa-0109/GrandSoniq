@@ -1,11 +1,14 @@
 package ntu.ntth.grandsoniq.core.model
 
+import ntu.ntth.grandsoniq.core.auth.AdminRole
+
 /**
- * Trạng thái kiểm duyệt nội dung do Artist gửi lên hoặc bị Editor/Admin gỡ.
+ * Trạng thái kiểm duyệt nội dung (`songs.moderation_status`, `albums.moderation_status`).
+ * Chỉ nội dung `approved` mới được phát hành công khai.
  */
 enum class ModerationStatus(val key: String, val displayName: String) {
     DRAFT("draft", "Bản nháp"),
-    PENDING_REVIEW("pending_review", "Chờ duyệt"),
+    PENDING("pending", "Chờ duyệt"),
     APPROVED("approved", "Đã duyệt"),
     REJECTED("rejected", "Từ chối"),
     REMOVED("removed", "Đã gỡ vi phạm");
@@ -13,7 +16,7 @@ enum class ModerationStatus(val key: String, val displayName: String) {
     companion object {
         fun fromKey(raw: String?): ModerationStatus = when (raw?.trim()?.lowercase()) {
             "draft" -> DRAFT
-            "pending_review", "pending" -> PENDING_REVIEW
+            "pending", "pending_review" -> PENDING
             "rejected" -> REJECTED
             "removed" -> REMOVED
             else -> APPROVED
@@ -22,7 +25,50 @@ enum class ModerationStatus(val key: String, val displayName: String) {
 }
 
 /**
- * Trạng thái báo cáo vi phạm từ người dùng (`content_reports`).
+ * Trạng thái hợp tác của đơn vị phát hành (`publishers.status`).
+ * Publisher bị `suspended` không được gửi hoặc phát hành nội dung mới.
+ */
+enum class PublisherStatus(val key: String, val displayName: String) {
+    ACTIVE("active", "Đang hoạt động"),
+    SUSPENDED("suspended", "Tạm đình chỉ");
+
+    companion object {
+        fun fromKey(raw: String?): PublisherStatus = when (raw?.trim()?.lowercase()) {
+            "suspended", "locked", "inactive" -> SUSPENDED
+            else -> ACTIVE
+        }
+    }
+}
+
+/**
+ * Đơn vị phát hành và sở hữu bản quyền (`publishers/{publisherId}`).
+ * Không phải tài khoản User riêng; User đại diện được xác định qua `representative_uid`.
+ */
+data class Publisher(
+    val id: String = "",
+    val name: String = "",
+    val representativeUid: String = "",
+    val logoUrl: String = "",
+    val isVerified: Boolean = false,
+    val status: PublisherStatus = PublisherStatus.ACTIVE,
+    val createdAt: Long = 0L
+) {
+    val isActive: Boolean get() = status == PublisherStatus.ACTIVE
+}
+
+/**
+ * Bản ghi phân quyền trong `user_roles/{user_id}__{role_code}`.
+ */
+data class UserRoleAssignment(
+    val id: String = "",
+    val userId: String = "",
+    val roleCode: AdminRole = AdminRole.PUBLISHER,
+    val grantedBy: String = "",
+    val grantedAt: Long = 0L
+)
+
+/**
+ * Trạng thái xử lý phản hồi / báo lỗi (`feedback_reports.status`).
  */
 enum class ReportStatus(val key: String, val displayName: String) {
     OPEN("open", "Chờ xử lý"),
@@ -41,31 +87,16 @@ enum class ReportStatus(val key: String, val displayName: String) {
 }
 
 /**
- * Banner quảng bá trên trang chủ (`home_banners/{bannerId}` - Editor & Admin quản lý).
+ * Góp ý, báo lỗi và báo cáo vi phạm (`feedback_reports/{reportId}`).
  */
-data class HomeBanner(
+data class FeedbackReport(
     val id: String = "",
+    val userId: String = "",
+    val category: String = "feedback", // feedback | bug | content_violation
+    val targetType: String = "app", // song | album | artist | app
+    val targetId: String = "",
     val title: String = "",
-    val subtitle: String = "",
-    val imageUrl: String = "",
-    val targetType: String = "playlist",
-    val targetId: String = "",
-    val priority: Int = 0,
-    val isActive: Boolean = true,
-    val updatedBy: String = "",
-    val updatedAt: Long = 0L
-)
-
-/**
- * Báo cáo nội dung vi phạm từ người dùng (`content_reports/{reportId}`).
- */
-data class ContentReport(
-    val id: String = "",
-    val reporterUid: String = "",
-    val targetType: String = "song",
-    val targetId: String = "",
-    val reason: String = "",
-    val detail: String = "",
+    val content: String = "",
     val status: ReportStatus = ReportStatus.OPEN,
     val resolutionNote: String = "",
     val handledBy: String = "",
@@ -74,46 +105,52 @@ data class ContentReport(
 )
 
 /**
- * Bài hát hoặc Album trong hàng đợi kiểm duyệt của Editor/Admin.
+ * Bài hát hoặc Album trong quy trình gửi & kiểm duyệt nội dung của Publisher -> Editor/Admin.
  */
 data class CatalogSubmission(
     val id: String = "",
     val type: String = "song", // "song" | "album"
     val title: String = "",
+    val publisherId: String = "",
+    val publisherName: String = "",
     val artistId: String = "",
     val artistName: String = "",
     val submittedByUid: String = "",
-    val moderationStatus: ModerationStatus = ModerationStatus.PENDING_REVIEW,
+    val moderationStatus: ModerationStatus = ModerationStatus.PENDING,
+    val reviewedBy: String = "",
+    val reviewedAt: Long? = null,
     val reviewNote: String = "",
     val playCount: Long = 0L,
     val createdAt: Long = 0L
 )
 
 /**
- * Thống kê lượt nghe dành riêng cho Artist sở hữu nghệ sĩ (`artistId`).
+ * Thống kê nội dung & lượt nghe theo đơn vị phát hành (`publisher_id`).
  */
-data class ArtistAnalyticsSummary(
-    val artistId: String = "",
-    val artistName: String = "",
-    val followerCount: Long = 0L,
+data class PublisherAnalyticsSummary(
+    val publisherId: String = "",
+    val publisherName: String = "",
+    val status: PublisherStatus = PublisherStatus.ACTIVE,
+    val isVerified: Boolean = false,
     val totalSongs: Int = 0,
     val approvedSongs: Int = 0,
     val pendingSongs: Int = 0,
+    val rejectedSongs: Int = 0,
     val totalAlbums: Int = 0,
     val totalSongPlays: Long = 0L,
     val topSongs: List<Song> = emptyList()
 )
 
 /**
- * Nhật ký thao tác quản trị (`audit_logs/{logId}` - chỉ Admin được đọc, chỉ server được ghi).
+ * Bản ghi đơn hàng thanh toán (`payment_orders/{orderId}`) phục vụ Admin giám sát giao dịch.
  */
-data class AuditLogEntry(
+data class PaymentOrderRecord(
     val id: String = "",
-    val action: String = "",
-    val actorUid: String = "",
-    val actorRoles: List<String> = emptyList(),
-    val targetType: String = "",
-    val targetId: String = "",
-    val summary: String = "",
-    val createdAt: Long = 0L
+    val userId: String = "",
+    val planType: String = "monthly",
+    val amount: Long = 0L,
+    val status: String = "pending",
+    val provider: String = "vnpay",
+    val createdAt: Long = 0L,
+    val paidAt: Long? = null
 )

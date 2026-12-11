@@ -7,14 +7,16 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Cấu hình hạn mức & feature flags theo từng gói nghe được đồng bộ từ Firestore (`app_config/listening_tiers`).
- * Không hardcode cứng logic hạn mức trong UI/Service; các giá trị dưới đây chỉ làm fallback an toàn khi offline lần đầu.
+ * Cấu hình chính sách & hạn mức gói nghe được đồng bộ trực tiếp từ collection `tier_policies` (`free`, `premium`).
+ * Không hardcode chính sách rải rác trong UI/Service; các giá trị mặc định chỉ làm fallback khi offline lần đầu.
  */
 data class TierQuotaConfig(
     val guestPreviewSeconds: Int = 30,
+    val freePreviewSeconds: Int = 30,
+    val premiumPreviewSeconds: Int = 0,
     val freeDailySkipLimit: Int = 6,
     val freeDailyAiPlaylistLimit: Int = 2,
-    val premiumDailyAiPlaylistLimit: Int = 20,
+    val premiumDailyAiPlaylistLimit: Int = 50,
     val freeAllowedQualities: Set<AudioQuality> = setOf(AudioQuality.NORMAL),
     val premiumAllowedQualities: Set<AudioQuality> = setOf(
         AudioQuality.NORMAL,
@@ -23,16 +25,26 @@ data class TierQuotaConfig(
     ),
     val guestCanBrowseCatalog: Boolean = true,
     val freeCanUseBlend: Boolean = true,
-    val freeCanJoinLiveJam: Boolean = true,
     val freeCanImportPlaylist: Boolean = true,
-    val freeCanUseMusicDna: Boolean = true,
-    val freeCanMultiDeviceSync: Boolean = true,
+    val freeCanJoinLiveJam: Boolean = true,
+    val freeCanCreateLiveJam: Boolean = false,
+    val freeCanUseMusicDna: Boolean = false,
+    val freeCanMultiDeviceSync: Boolean = false,
+    val premiumCanJoinLiveJam: Boolean = true,
     val premiumCanCreateLiveJam: Boolean = true,
+    val premiumCanUseMusicDna: Boolean = true,
+    val premiumCanMultiDeviceSync: Boolean = true,
     val version: Long = 1L,
     val isFromServer: Boolean = false
 ) {
     val guestPreviewLimitMs: Long
         get() = guestPreviewSeconds.coerceAtLeast(1) * 1_000L
+
+    fun previewSecondsFor(tier: ListeningTier): Int = when (tier) {
+        ListeningTier.GUEST -> guestPreviewSeconds
+        ListeningTier.FREE -> freePreviewSeconds
+        ListeningTier.PREMIUM -> premiumPreviewSeconds
+    }
 
     fun allowedQualitiesFor(tier: ListeningTier): Set<AudioQuality> = when (tier) {
         ListeningTier.GUEST -> setOf(AudioQuality.NORMAL)
@@ -42,12 +54,12 @@ data class TierQuotaConfig(
 }
 
 enum class QuotaType(val fieldKey: String, val displayName: String) {
-    SKIP_SONG("skipsUsed", "Bỏ qua bài hát"),
-    AI_PLAYLIST("aiPlaylistsUsed", "Tạo AI Playlist")
+    SKIP_SONG("skips_used", "Bỏ qua bài hát"),
+    AI_PLAYLIST("ai_playlists_used", "Tạo AI Playlist")
 }
 
 /**
- * Bộ đếm sử dụng theo ngày (`users/{uid}/daily_usage/{dateKey}` theo UTC yyyy-MM-dd).
+ * Bộ đếm sử dụng theo ngày (`user_daily_usage/{uid}__{dateKey}` theo UTC yyyy-MM-dd).
  */
 data class DailyQuotaUsage(
     val dateKey: String = currentUtcDateKey(),

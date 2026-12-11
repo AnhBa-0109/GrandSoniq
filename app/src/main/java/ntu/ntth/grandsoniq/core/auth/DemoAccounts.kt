@@ -1,8 +1,8 @@
 package ntu.ntth.grandsoniq.core.auth
 
 /**
- * Danh sách tài khoản demo khớp với script `scripts/firebase/seed_roles_demo.js`
- * để nhóm dễ dàng đăng nhập kiểm thử từng gói nghe, vai trò quản trị và trường hợp biên.
+ * Danh sách tài khoản demo khớp với `users`, `user_roles` và `publishers` trên Firestore
+ * để nhóm dễ dàng đăng nhập kiểm thử từng gói nghe, vai trò nghiệp vụ và trường hợp biên.
  */
 data class DemoRoleAccount(
     val id: String,
@@ -29,7 +29,7 @@ object DemoRoleAccounts {
             statusBadge = null,
             email = "",
             password = "",
-            description = "Chưa đăng nhập · Chỉ nghe nhạc Free tiêu chuẩn",
+            description = "Chưa đăng nhập · Nghe thử theo chính sách tier_policies",
             isGuestMode = true
         ),
         DemoRoleAccount(
@@ -40,7 +40,7 @@ object DemoRoleAccounts {
             statusBadge = null,
             email = "free@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            description = "Gói Free · Tạo playlist cá nhân, không tải offline/Lossless"
+            description = "User mặc định (không có bản ghi user_roles) · Gói Free"
         ),
         DemoRoleAccount(
             id = "premium",
@@ -50,17 +50,17 @@ object DemoRoleAccounts {
             statusBadge = null,
             email = "premium@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            description = "Gói Premium còn hạn · Phát nhạc Premium, Lossless, tải Offline"
+            description = "User mặc định · Gói Premium còn hạn, Lossless & Live Jam"
         ),
         DemoRoleAccount(
-            id = "artist_premium",
-            label = "Nghệ sĩ + Premium",
+            id = "publisher_premium",
+            label = "Đại diện Publisher (Premium)",
             tierBadge = "Premium",
-            roleBadge = "Artist",
+            roleBadge = "Publisher",
             statusBadge = null,
             email = "artist.premium@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            description = "Vừa có gói Premium vừa có vai trò Artist quản lý nhạc riêng"
+            description = "User có role `publisher` + liên kết `publishers.representative_uid`"
         ),
         DemoRoleAccount(
             id = "editor_free",
@@ -70,7 +70,7 @@ object DemoRoleAccounts {
             statusBadge = null,
             email = "editor@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            description = "Tách biệt quyền: có quyền Editor catalog dù gói nghe là Free"
+            description = "Tách biệt Role & Tier: có role `editor` kiểm duyệt dù gói nghe là Free"
         ),
         DemoRoleAccount(
             id = "admin",
@@ -80,7 +80,7 @@ object DemoRoleAccounts {
             statusBadge = null,
             email = "admin@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            description = "Toàn quyền quản trị hệ thống, gán role & khóa tài khoản"
+            description = "Role `admin`: quản lý User, cấp/thu hồi Role, Publisher & Tier Policies"
         ),
         DemoRoleAccount(
             id = "expired",
@@ -101,7 +101,7 @@ object DemoRoleAccounts {
             statusBadge = "Bị khóa",
             email = "locked@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            description = "Test tài khoản bị khóa · Chặn mọi thao tác & yêu cầu hỗ trợ",
+            description = "Test `account_status = locked` · Chặn mọi thao tác hoạt động",
             isRestricted = true
         )
     )

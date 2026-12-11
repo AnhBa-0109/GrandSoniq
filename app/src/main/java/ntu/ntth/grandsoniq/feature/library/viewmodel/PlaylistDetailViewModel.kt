@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
@@ -18,10 +19,10 @@ import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
-import ntu.ntth.grandsoniq.feature.library.data.DownloadResult
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
-import ntu.ntth.grandsoniq.feature.library.data.feedbackMessage
+import ntu.ntth.grandsoniq.feature.offline.data.BatchDownloadOutcome
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
@@ -31,6 +32,7 @@ class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
+    private val offlineRepository: OfflineRepository,
     private val offlineMusic: OfflineMusicRepository,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
     private val networkMonitor: NetworkMonitor
@@ -51,9 +53,13 @@ class PlaylistDetailViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             offlineMusic.refresh()
-            offlineMusic.downloadedSongIds.collect { ids ->
-                _uiState.update { it.copy(downloadedSongIds = ids) }
-            }
+            combine(
+                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
+                offlineMusic.downloadedSongIds
+            ) { roomIds, legacyIds -> roomIds + legacyIds }
+                .collect { ids ->
+                    _uiState.update { it.copy(downloadedSongIds = ids) }
+                }
         }
         if (playlistId.isNotBlank()) {
             load(playlistId)
@@ -199,11 +205,23 @@ class PlaylistDetailViewModel @Inject constructor(
     private fun toggleDownloads(songs: List<Song>, onPremiumRequired: () -> Unit) {
         if (songs.isEmpty()) return
         viewModelScope.launch {
-            val result = offlineMusic.toggle(songs)
-            if (result == DownloadResult.PremiumRequired) {
-                onPremiumRequired()
-            } else {
-                _uiState.update { it.copy(feedbackMessage = result.feedbackMessage()) }
+            val unique = songs.filter { it.id.isNotBlank() }.distinctBy { it.id }
+            val legacyToRemove = unique.filter {
+                it.id in offlineMusic.downloadedSongIds.value &&
+                    offlineRepository.getLocalAudioPathIfDownloaded(it.id) == null
+            }
+            if (legacyToRemove.size == unique.size && unique.isNotEmpty()) {
+                offlineMusic.toggle(legacyToRemove)
+                _uiState.update { it.copy(feedbackMessage = "Đã xóa bản tải xuống") }
+                return@launch
+            }
+            when (val outcome = offlineRepository.toggleDownloads(unique)) {
+                is BatchDownloadOutcome.PremiumRequired -> onPremiumRequired()
+                BatchDownloadOutcome.Removed -> {
+                    if (legacyToRemove.isNotEmpty()) offlineMusic.toggle(legacyToRemove)
+                    _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
+                }
+                else -> _uiState.update { it.copy(feedbackMessage = outcome.feedbackMessage()) }
             }
         }
     }
@@ -236,7 +254,7 @@ class PlaylistDetailViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     showShareSheet = false,
-                    feedbackMessage = "Playlist đang ở chế độ riêng tư nên không thể chia sẻ liên kết mời. Hãy chuyển sang Công khai để chia sẻ."
+                    feedbackMessage = "Chuyển playlist sang Công khai để mời cộng tác"
                 )
             }
             return
@@ -257,7 +275,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ Chủ playlist hoặc Biên tập mới có thể sắp xếp bài hát")
+                it.copy(feedbackMessage = "Chỉ chủ playlist hoặc biên tập mới được sắp xếp")
             }
             return
         }
@@ -344,9 +362,9 @@ class PlaylistDetailViewModel @Inject constructor(
                     it.copy(
                         showShareSheet = false,
                         feedbackMessage = if (state.canEditMetadata) {
-                            "Playlist đang ở chế độ riêng tư nên không thể chia sẻ. Hãy chuyển sang Công khai để chia sẻ."
+                            "Chuyển playlist sang Công khai để chia sẻ"
                         } else {
-                            "Playlist riêng tư không hỗ trợ chia sẻ."
+                            "Playlist riêng tư không thể chia sẻ"
                         }
                     )
                 }
@@ -468,7 +486,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isUpdatingPlaylist = false,
-                                editErrorMessage = "Mất kết nối mạng. Vui lòng bật Internet để tải ảnh bìa mới."
+                                editErrorMessage = "Không có kết nối mạng"
                             )
                         }
                         return@launch
@@ -478,7 +496,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isUpdatingPlaylist = false,
-                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên. Ảnh cũ vẫn được giữ nguyên."
+                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên"
                             )
                         }
                         return@launch
@@ -510,7 +528,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             showEditDialog = false,
                             editErrorMessage = null,
                             feedbackMessage = if (uploadedCoverUrl != null) {
-                                "Đã cập nhật ảnh bìa và thông tin playlist"
+                                "Đã cập nhật ảnh bìa và playlist"
                             } else {
                                 "Đã cập nhật playlist"
                             }
@@ -535,7 +553,7 @@ class PlaylistDetailViewModel @Inject constructor(
     fun setAddSongsSheetVisible(visible: Boolean) {
         if (visible && !_uiState.value.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Bạn đang ở chế độ Chỉ xem, không thể thêm bài hát")
+                it.copy(feedbackMessage = "Bạn chỉ có quyền xem playlist này")
             }
             return
         }

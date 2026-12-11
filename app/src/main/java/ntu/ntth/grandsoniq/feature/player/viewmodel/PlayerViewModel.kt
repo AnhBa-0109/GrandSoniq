@@ -672,7 +672,12 @@ class PlayerViewModel @Inject constructor(
     fun deleteDownloadedSong(targetSong: Song? = null) {
         val song = targetSong ?: uiState.value.currentSong ?: return
         viewModelScope.launch {
-            runCatching { offlineRepository.deleteDownloadedSong(song.id) }
+            runCatching {
+                offlineRepository.deleteDownloadedSong(song.id)
+                if (song.id in offlineMusicRepository.downloadedSongIds.value) {
+                    offlineMusicRepository.toggle(listOf(song))
+                }
+            }
                 .onSuccess {
                     _events.tryEmit(PlayerUiEvent.ShowMessage("Đã xóa bản tải xuống \"${song.title}\""))
                 }

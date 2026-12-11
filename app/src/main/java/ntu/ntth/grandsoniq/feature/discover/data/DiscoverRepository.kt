@@ -34,6 +34,7 @@ internal class DiscoverRepository @Inject constructor(
             runCatching {
                 firestore.collection("songs").limit(50).get(Source.SERVER).await()
                     .mapNotNull { it.toSongSafe() }
+                    .filter { it.isPubliclyApproved }
                     .sortedByDescending { it.createdAt }
             }
         }
@@ -41,6 +42,7 @@ internal class DiscoverRepository @Inject constructor(
             runCatching {
                 firestore.collection("albums").limit(24).get(Source.SERVER).await()
                     .mapNotNull { it.toAlbumSafe() }
+                    .filter { it.isPubliclyApproved }
             }
         }
         val artistsDeferred = async {
@@ -52,7 +54,7 @@ internal class DiscoverRepository @Inject constructor(
         val playlistsDeferred = async {
             runCatching {
                 firestore.collection("playlists")
-                    .whereEqualTo("isPublic", true)
+                    .whereEqualTo("is_public", true)
                     .limit(50)
                     .get(Source.SERVER)
                     .await()
@@ -95,11 +97,12 @@ internal class DiscoverRepository @Inject constructor(
         save = { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_CHART, it) }
     ) {
         firestore.collection("songs")
-            .orderBy("playCount", Query.Direction.DESCENDING)
+            .orderBy("play_count", Query.Direction.DESCENDING)
             .limit(24)
             .get(Source.SERVER)
             .await()
             .mapNotNull { it.toSongSafe() }
+            .filter { it.isPubliclyApproved }
     }
 
     suspend fun readCachedReleases(): List<Song> =
@@ -109,11 +112,13 @@ internal class DiscoverRepository @Inject constructor(
         save = { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES, it) }
     ) {
         firestore.collection("songs")
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(2)
+            .orderBy("created_at", Query.Direction.DESCENDING)
+            .limit(12)
             .get(Source.SERVER)
             .await()
             .mapNotNull { it.toSongSafe() }
+            .filter { it.isPubliclyApproved }
+            .take(2)
     }
 
     suspend fun readCachedGenres(): List<Pair<String, String>> = cacheStore.readGenres()
@@ -172,17 +177,17 @@ internal class DiscoverRepository @Inject constructor(
             val songsDeferred = async {
                 runCatching {
                     firestore.collection("songs")
-                        .orderBy("playCount", Query.Direction.DESCENDING)
+                        .orderBy("play_count", Query.Direction.DESCENDING)
                         .limit(80)
                         .get(Source.SERVER)
                         .await()
                         .mapNotNull { it.toSongSafe() }
+                        .filter { it.isPubliclyApproved }
                 }.getOrDefault(emptyList())
             }
             val artistsDeferred = async {
                 runCatching {
                     firestore.collection("artists")
-                        .orderBy("followerCount", Query.Direction.DESCENDING)
                         .limit(60)
                         .get(Source.SERVER)
                         .await()
@@ -322,11 +327,12 @@ internal class DiscoverRepository @Inject constructor(
         save = { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(genreId), it) }
     ) {
         firestore.collection("songs")
-            .whereEqualTo("genreId", genreId)
+            .whereEqualTo("genre_id", genreId)
             .limit(50)
             .get(Source.SERVER)
             .await()
             .mapNotNull { it.toSongSafe() }
+            .filter { it.isPubliclyApproved }
             .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
             .take(50)
     }
@@ -338,11 +344,12 @@ internal class DiscoverRepository @Inject constructor(
 
         val byId = if (cleanId.isNotBlank()) {
             firestore.collection("songs")
-                .whereEqualTo("genreId", cleanId)
+                .whereEqualTo("genre_id", cleanId)
                 .limit(50)
                 .get(Source.SERVER)
                 .await()
                 .mapNotNull { it.toSongSafe() }
+                .filter { it.isPubliclyApproved }
         } else {
             emptyList()
         }
@@ -356,6 +363,7 @@ internal class DiscoverRepository @Inject constructor(
                 .get(Source.SERVER)
                 .await()
                 .mapNotNull { it.toSongSafe() }
+                .filter { it.isPubliclyApproved }
         }
 
         val sorted = rawSongs

@@ -1,10 +1,9 @@
 package ntu.ntth.grandsoniq.core.model
 
 /**
- * 3 cấp quyền trong Playlist cộng tác:
- * - [OWNER]: Chủ playlist (toàn quyền: xóa playlist, mời/xóa thành viên, đổi quyền, thêm/xóa/sắp xếp bài hát).
- * - [EDITOR]: Biên tập viên (chỉ thêm, xóa và sắp xếp bài hát; không được xóa playlist hay quản lý thành viên).
- * - [VIEWER]: Chỉ xem (xem danh sách và nghe nhạc; không được chỉnh sửa playlist).
+ * Phân quyền trong Playlist cộng tác:
+ * - [OWNER]: Chủ playlist (toàn quyền: xóa playlist, mời/xóa thành viên, sửa thông tin, thêm/xóa/sắp xếp bài hát).
+ * - [EDITOR]: Cộng tác viên (được phép chỉnh sửa ngay: thêm, xóa, sắp xếp bài hát và nghe nhạc; không được xóa playlist hay quản lý thành viên).
  * - [NONE]: Người dùng chưa tham gia (chỉ xem/nghe nếu playlist công khai).
  */
 enum class PlaylistRole(
@@ -12,19 +11,17 @@ enum class PlaylistRole(
     val displayNameVi: String
 ) {
     OWNER("owner", "Chủ playlist"),
-    EDITOR("editor", "Biên tập"),
-    VIEWER("viewer", "Chỉ xem"),
+    EDITOR("editor", "Cộng tác viên"),
     NONE("none", "Khách");
 
     companion object {
         fun fromFirestoreValue(raw: String?): PlaylistRole = when (raw?.trim()?.lowercase()) {
             "owner" -> OWNER
-            "editor" -> EDITOR
-            "viewer" -> VIEWER
+            "editor", "viewer" -> EDITOR
             else -> NONE
         }
 
-        val assignableRoles: List<PlaylistRole> = listOf(EDITOR, VIEWER)
+        val assignableRoles: List<PlaylistRole> = listOf(EDITOR)
     }
 }
 
@@ -61,8 +58,8 @@ object PlaylistPermissionChecker {
         val mapped = playlist.memberRoles[uid]?.trim()?.lowercase()
         return when (mapped) {
             // Không bao giờ nâng quyền OWNER qua memberRoles để chống giả mạo dữ liệu.
-            "editor" -> PlaylistRole.EDITOR
-            "viewer" -> PlaylistRole.VIEWER
+            // Mọi thành viên được mời (kể cả dữ liệu cũ 'viewer') đều được phép chỉnh sửa bài hát ngay.
+            "editor", "viewer" -> PlaylistRole.EDITOR
             null, "" -> if (uid in playlist.collaboratorIds) PlaylistRole.EDITOR else PlaylistRole.NONE
             else -> PlaylistRole.NONE
         }
@@ -92,7 +89,7 @@ object PlaylistPermissionChecker {
         if (playlist.ownerId != actorUid) return false
         if (targetUid == playlist.ownerId) return false
         if (targetUid == actorUid) return false
-        return newRole == PlaylistRole.EDITOR || newRole == PlaylistRole.VIEWER
+        return newRole == PlaylistRole.EDITOR
     }
 
     fun canRemoveMember(
@@ -107,20 +104,15 @@ object PlaylistPermissionChecker {
 
     fun requireCanPerform(playlist: Playlist, uid: String, action: PlaylistAction) {
         if (canPerform(playlist, uid, action)) return
-        val role = resolveRole(playlist, uid)
         val message = when (action) {
             PlaylistAction.DELETE_PLAYLIST ->
                 "Chỉ chủ playlist mới có quyền xóa playlist này."
             PlaylistAction.MANAGE_MEMBERS ->
-                "Chỉ chủ playlist mới có quyền mời, xóa hoặc đổi vai trò thành viên."
+                "Chỉ chủ playlist mới có quyền mời hoặc xóa thành viên."
             PlaylistAction.EDIT_METADATA ->
                 "Chỉ chủ playlist mới có quyền thay đổi thông tin playlist."
             PlaylistAction.EDIT_SONGS ->
-                if (role == PlaylistRole.VIEWER) {
-                    "Bạn đang ở vai trò Chỉ xem (Viewer) nên không thể chỉnh sửa bài hát."
-                } else {
-                    "Bạn không có quyền chỉnh sửa bài hát trong playlist này."
-                }
+                "Bạn không có quyền chỉnh sửa bài hát trong playlist này."
             PlaylistAction.SHARE_PLAYLIST ->
                 "Playlist riêng tư không thể chia sẻ. Hãy chuyển sang chế độ Công khai để chia sẻ."
             PlaylistAction.VIEW_AND_LISTEN ->

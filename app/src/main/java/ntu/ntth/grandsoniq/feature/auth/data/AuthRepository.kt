@@ -38,7 +38,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AdminRole
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.toPublisherSafe
+import ntu.ntth.grandsoniq.core.network.toUserRoleSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import org.json.JSONObject
@@ -84,63 +88,129 @@ class AuthRepositoryImpl @Inject constructor(
     override fun observeCurrentUser(): Flow<User?> = callbackFlow {
         ensureFacebookSdkInitialized()
         var userDocListener: ListenerRegistration? = null
+        var rolesListener: ListenerRegistration? = null
+        var publishersListener: ListenerRegistration? = null
+        var latestUserDoc: User? = null
+        var latestRoles: List<AdminRole> = emptyList()
+        var latestPublishers: List<Publisher> = emptyList()
+        var currentUid: String? = null
 
-        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        fun detachFirestoreListeners() {
             userDocListener?.remove()
             userDocListener = null
+            rolesListener?.remove()
+            rolesListener = null
+            publishersListener?.remove()
+            publishersListener = null
+        }
+
+        fun emitMergedUser(firebaseUser: FirebaseUser, fallbackUser: User) {
+            val base = latestUserDoc ?: fallbackUser
+            val mergedAvatar = choosePreferredAvatar(
+                primary = base.avatarUrl,
+                fallback = fallbackUser.avatarUrl
+            )
+            trySend(
+                base.copy(
+                    avatarUrl = mergedAvatar,
+                    adminRoles = latestRoles,
+                    representedPublishers = latestPublishers
+                )
+            )
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            detachFirestoreListeners()
 
             val firebaseUser = firebaseAuth.currentUser
             if (firebaseUser == null) {
+                currentUid = null
+                latestUserDoc = null
+                latestRoles = emptyList()
+                latestPublishers = emptyList()
                 trySend(null)
             } else {
+                val uid = firebaseUser.uid
+                if (uid != currentUid) {
+                    currentUid = uid
+                    latestUserDoc = null
+                    latestRoles = emptyList()
+                    latestPublishers = emptyList()
+                }
                 val initialUser = firebaseUser.toFallbackUser()
-                trySend(initialUser)
+                emitMergedUser(firebaseUser, initialUser)
 
                 userDocListener = firestore.collection(COLLECTION_USERS)
-                    .document(firebaseUser.uid)
+                    .document(uid)
                     .addSnapshotListener { snapshot, _ ->
                         val synced = snapshot?.toUserSafe()
                         if (synced != null) {
+                            latestUserDoc = synced
+                            emitMergedUser(firebaseUser, initialUser)
                             val mergedAvatar = choosePreferredAvatar(
                                 primary = synced.avatarUrl,
                                 fallback = initialUser.avatarUrl
                             )
-                            val mergedUser = synced.copy(avatarUrl = mergedAvatar)
-                            trySend(mergedUser)
                             if (needsFacebookAvatarRepair(firebaseUser, mergedAvatar) &&
-                                repairingUids.add(firebaseUser.uid)
+                                repairingUids.add(uid)
                             ) {
                                 launch {
                                     try {
                                         val repaired = repairFacebookAvatarIfPossible(firebaseUser)
                                         if (!repaired.isNullOrBlank()) {
-                                            trySend(mergedUser.copy(avatarUrl = repaired))
+                                            latestUserDoc = (latestUserDoc ?: synced).copy(avatarUrl = repaired)
+                                            emitMergedUser(firebaseUser, initialUser)
                                         }
                                     } finally {
-                                        repairingUids.remove(firebaseUser.uid)
+                                        repairingUids.remove(uid)
                                     }
                                 }
                             }
                         } else if (needsFacebookAvatarRepair(firebaseUser, initialUser.avatarUrl) &&
-                            repairingUids.add(firebaseUser.uid)
+                            repairingUids.add(uid)
                         ) {
                             launch {
                                 try {
                                     val repaired = repairFacebookAvatarIfPossible(firebaseUser)
                                     if (!repaired.isNullOrBlank()) {
-                                        trySend(initialUser.copy(avatarUrl = repaired))
+                                        trySend(
+                                            initialUser.copy(
+                                                avatarUrl = repaired,
+                                                adminRoles = latestRoles,
+                                                representedPublishers = latestPublishers
+                                            )
+                                        )
                                     }
                                 } finally {
-                                    repairingUids.remove(firebaseUser.uid)
+                                    repairingUids.remove(uid)
                                 }
                             }
                         }
+                    }
+
+                rolesListener = firestore.collection(COLLECTION_USER_ROLES)
+                    .whereEqualTo("user_id", uid)
+                    .addSnapshotListener { snapshot, _ ->
+                        if (snapshot == null) return@addSnapshotListener
+                        latestRoles = snapshot.documents
+                            .mapNotNull { it.toUserRoleSafe()?.roleCode }
+                            .distinct()
+                        emitMergedUser(firebaseUser, initialUser)
+                    }
+
+                publishersListener = firestore.collection(COLLECTION_PUBLISHERS)
+                    .whereEqualTo("representative_uid", uid)
+                    .addSnapshotListener { snapshot, _ ->
+                        if (snapshot == null) return@addSnapshotListener
+                        latestPublishers = snapshot.documents
+                            .mapNotNull { it.toPublisherSafe() }
+                        emitMergedUser(firebaseUser, initialUser)
                     }
             }
         }
         auth.addAuthStateListener(authListener)
         awaitClose {
-            userDocListener?.remove()
+            detachFirestoreListeners()
             auth.removeAuthStateListener(authListener)
         }
     }.flowOn(Dispatchers.IO)
@@ -698,6 +768,8 @@ class AuthRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "AuthRepository"
         private const val COLLECTION_USERS = "users"
+        private const val COLLECTION_USER_ROLES = "user_roles"
+        private const val COLLECTION_PUBLISHERS = "publishers"
         private const val PLACEHOLDER_APP_ID = "YOUR_FACEBOOK_APP_ID"
         private const val PLACEHOLDER_CLIENT_TOKEN = "YOUR_FACEBOOK_CLIENT_TOKEN"
     }

@@ -88,4 +88,43 @@ class OfflineRepositoryTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun `toggleDownloads downloads missing batch items and removes when all downloaded`() = runBlocking {
+        val tempRoot = Files.createTempDirectory("grandsoniq-offline-batch-").toFile()
+        try {
+            val dao = FakeDownloadedSongDao()
+            val storage = StorageManager(tempRoot)
+            val repo = OfflineRepositoryImpl(
+                downloadedSongDao = dao,
+                storageManager = storage,
+                downloadingSongIds = MutableStateFlow(emptySet()),
+                downloadAction = { song ->
+                    val audio = storage.audioFileFor(song.id).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+                    val entity = DownloadedSongEntity(
+                        songId = song.id,
+                        title = song.title,
+                        artistName = song.artistName,
+                        localAudioPath = audio.absolutePath,
+                        localCoverPath = "",
+                        fileSizeBytes = audio.length(),
+                        downloadedAt = 2_000L
+                    )
+                    dao.upsert(entity)
+                    Result.success(entity)
+                }
+            )
+            val songs = listOf(Song(id = "s1", title = "One"), Song(id = "s2", title = "Two"))
+
+            val downloaded = repo.toggleDownloads(songs)
+            assertEquals(BatchDownloadOutcome.Completed(downloadedCount = 2, failedCount = 0), downloaded)
+            assertEquals(setOf("s1", "s2"), repo.observeDownloadedSongIds().first())
+
+            val removed = repo.toggleDownloads(songs)
+            assertEquals(BatchDownloadOutcome.Removed, removed)
+            assertEquals(emptySet<String>(), repo.observeDownloadedSongIds().first())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

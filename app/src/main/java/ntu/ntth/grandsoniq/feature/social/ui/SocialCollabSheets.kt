@@ -182,9 +182,8 @@ internal fun CollaboratorRoleSheet(
             CollaboratorRole.entries.forEach { role ->
                 val selected = role == currentRole
                 val desc = when (role) {
-                    CollaboratorRole.OWNER -> "Toàn quyền chỉnh sửa, xóa playlist và phân quyền thành viên"
+                    CollaboratorRole.OWNER -> "Toàn quyền chỉnh sửa, xóa playlist và quản lý thành viên"
                     CollaboratorRole.EDITOR -> "Được phép thêm, xóa và sắp xếp bài hát trong playlist"
-                    CollaboratorRole.VIEWER -> "Chỉ được nghe và xem danh sách bài hát"
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))

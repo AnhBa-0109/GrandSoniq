@@ -449,4 +449,44 @@ class PlaybackControllerTest {
         assertTrue(bridge.loadedTracks.isEmpty())
         scope.cancel()
     }
+
+    @Test
+    fun `device local songs play freely for guest and free users both online and offline without preview limit`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        var previewReached = false
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope,
+            isNetworkOnline = { false },
+            offlinePlaybackAccessChecker = {
+                OfflinePlaybackAccess(OfflinePlaybackResult.NotSignedIn, isOnline = false, serverVerified = false)
+            }
+        ).apply {
+            previewLimitMsProvider = { 30_000L }
+            onPreviewLimitReached = { previewReached = true }
+        }
+
+        val deviceSong = Song(
+            id = "local_42",
+            title = "My Device MP3",
+            artistName = "Unknown",
+            audioUrl = "content://media/external/audio/media/42",
+            duration = 240_000L
+        )
+        controller.playSong(deviceSong, queue = listOf(deviceSong))
+
+        val snap = controller.snapshot.value
+        assertTrue(snap.isPlaying)
+        assertNull(snap.offlinePlaybackNotice)
+        assertNull(snap.errorMessage)
+        assertEquals("content://media/external/audio/media/42", bridge.loadedTracks.last().audioUrl)
+
+        // Should NOT stop at 30s preview cap for user's own local file
+        bridge.listener?.onPositionTick(currentPositionMs = 45_000L, durationMs = 240_000L)
+        assertTrue(controller.snapshot.value.isPlaying)
+        assertFalse(previewReached)
+        scope.cancel()
+    }
 }

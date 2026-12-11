@@ -1,6 +1,8 @@
 package ntu.ntth.grandsoniq.feature.offline.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,13 +22,15 @@ import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Quản lý hàng đợi tải nhạc offline và ràng buộc tùy chọn chỉ tải qua Wi-Fi.
+ * Quản lý hàng đợi tải nhạc offline, ràng buộc Wi-Fi, kiểm tra dung lượng & toàn vẹn file.
  */
 @Singleton
 class DownloadManager @Inject constructor(
@@ -80,7 +84,7 @@ class DownloadManager @Inject constructor(
             if (song.coverUrl.isNotBlank()) {
                 val destCover = storageManager.coverFileFor(song.id)
                 val coverOk = runCatching { downloadToFileAtomic(song.coverUrl, destCover) }.isSuccess
-                if (coverOk && destCover.exists()) {
+                if (coverOk && destCover.exists() && destCover.length() > 0L) {
                     coverPath = destCover.absolutePath
                 }
             }
@@ -104,32 +108,91 @@ class DownloadManager @Inject constructor(
         }
     }
 
-    private fun downloadToFileAtomic(urlString: String, targetFile: File) {
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
-        val conn = (URI.create(urlString).toURL().openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
+    private suspend fun downloadToFileAtomic(urlString: String, targetFile: File) {
+        val cleanUrl = urlString.trim()
+        val parsedUri = runCatching { URI.create(cleanUrl) }.getOrNull()
+            ?: error("Đường dẫn tải xuống không hợp lệ")
+        val scheme = parsedUri.scheme?.lowercase().orEmpty()
+        if ((scheme != "https" && scheme != "http") || parsedUri.host.isNullOrBlank()) {
+            error("Đường dẫn tải xuống không hỗ trợ")
         }
+
+        targetFile.parentFile?.mkdirs()
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+        var currentUrl = parsedUri.toURL()
+        var redirects = 0
+        var activeConn: HttpURLConnection? = null
+
         try {
-            if (conn.responseCode !in 200..299) {
-                error("HTTP ${conn.responseCode} khi tải file")
-            }
-            conn.inputStream.use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    instanceFollowRedirects = false
                 }
-            }
-            if (targetFile.exists()) targetFile.delete()
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
+                activeConn = conn
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location").orEmpty()
+                    conn.disconnect()
+                    if (location.isBlank() || redirects >= MAX_REDIRECTS) {
+                        error("Lỗi chuyển hướng khi tải file")
+                    }
+                    redirects++
+                    currentUrl = URL(currentUrl, location)
+                    continue
+                }
+                if (code !in 200..299) {
+                    error("HTTP $code khi tải file")
+                }
+
+                val expectedLength = conn.contentLengthLong
+                if (expectedLength > MAX_FILE_BYTES) {
+                    error("Tệp vượt quá dung lượng tối đa cho phép")
+                }
+                val availableBytes = storageManager.availableDeviceBytes()
+                if (expectedLength > 0L && availableBytes > 0L && expectedLength + MIN_FREE_BUFFER_BYTES > availableBytes) {
+                    error("Thiết bị không đủ dung lượng trống để tải bài hát")
+                }
+
+                var totalBytes = 0L
+                conn.inputStream.use { input ->
+                    tempFile.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            totalBytes += read
+                            if (totalBytes > MAX_FILE_BYTES) {
+                                throw IOException("Tệp tải xuống vượt quá giới hạn dung lượng")
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                if (totalBytes <= 0L || (expectedLength > 0L && totalBytes != expectedLength)) {
+                    throw IOException("Tệp tải xuống chưa hoàn tất")
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                return
             }
         } catch (t: Throwable) {
             runCatching { tempFile.delete() }
             throw t
         } finally {
-            conn.disconnect()
+            activeConn?.disconnect()
         }
+    }
+
+    private companion object {
+        const val MAX_REDIRECTS = 5
+        const val MAX_FILE_BYTES = 150L * 1024 * 1024
+        const val MIN_FREE_BUFFER_BYTES = 20L * 1024 * 1024
     }
 }
