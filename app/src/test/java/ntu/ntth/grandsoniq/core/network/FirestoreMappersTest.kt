@@ -91,24 +91,51 @@ class FirestoreMappersTest {
     }
 
     @Test
-    fun `mapToUser parses listeningTier, adminRoles, managedArtistIds, and accountStatus safely`() {
+    fun `mapToUser parses listeningTier, valid user_roles keys, and accountStatus ignoring invalid artist role`() {
         val raw = mapOf(
-            "displayName" to "Artist Demo",
-            "listeningTier" to "premium",
-            "isPremium" to true,
-            "adminRoles" to listOf("artist", "editor"),
-            "managedArtistIds" to listOf("art_son_tung_m_tp"),
-            "accountStatus" to "locked",
-            "lockReason" to "Vi phạm"
+            "display_name" to "Publisher Demo",
+            "listening_tier" to "premium",
+            "roles" to listOf("artist", "publisher", "editor", "user"),
+            "account_status" to "locked",
+            "lock_reason" to "Vi phạm"
         )
 
         val user = mapToUser(docId = "u_role_01", data = raw)
 
         assertEquals("premium", user.listeningTier)
-        assertEquals(listOf(AdminRole.ARTIST, AdminRole.EDITOR), user.adminRoles)
-        assertEquals(listOf("art_son_tung_m_tp"), user.managedArtistIds)
+        assertEquals(listOf(AdminRole.PUBLISHER, AdminRole.EDITOR), user.adminRoles)
         assertEquals("locked", user.accountStatus)
         assertEquals("Vi phạm", user.lockReason)
+    }
+
+    @Test
+    fun `mapToPublisher and mapToSong map publisher_id and moderation_status safely`() {
+        val pub = mapToPublisher(
+            docId = "pub_grandsoniq",
+            data = mapOf(
+                "name" to "GrandSoniq Music",
+                "representative_uid" to "uid_rep_01",
+                "is_verified" to true,
+                "status" to "active"
+            )
+        )
+        assertEquals("pub_grandsoniq", pub.id)
+        assertEquals("uid_rep_01", pub.representativeUid)
+        assertEquals(true, pub.isActive)
+
+        val pendingSong = mapToSong(
+            docId = "song_pending_01",
+            data = mapOf(
+                "title" to "Bài Chờ Duyệt",
+                "publisher_id" to "pub_grandsoniq",
+                "moderation_status" to "pending",
+                "submitted_by_uid" to "uid_rep_01"
+            )
+        )
+        assertEquals("pub_grandsoniq", pendingSong.publisherId)
+        assertEquals(ntu.ntth.grandsoniq.core.model.ModerationStatus.PENDING, pendingSong.moderationStatus)
+        assertEquals("uid_rep_01", pendingSong.submittedByUid)
+        assertEquals(false, pendingSong.isPubliclyApproved)
     }
 
     @Test

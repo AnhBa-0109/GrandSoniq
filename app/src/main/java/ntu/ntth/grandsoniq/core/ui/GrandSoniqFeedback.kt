@@ -223,18 +223,22 @@ suspend fun SnackbarHostState.showFeedback(
 @Composable
 fun GrandSoniqSnackbarHost(
     hostState: SnackbarHostState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showIcon: Boolean = true
 ) {
     SnackbarHost(
         hostState = hostState,
         modifier = modifier
     ) { data ->
-        GrandSoniqSnackbarCard(data = data)
+        GrandSoniqSnackbarCard(data = data, showIcon = showIcon)
     }
 }
 
 @Composable
-private fun GrandSoniqSnackbarCard(data: SnackbarData) {
+private fun GrandSoniqSnackbarCard(
+    data: SnackbarData,
+    showIcon: Boolean = true
+) {
     val visuals = data.visuals
     val type = (visuals as? GrandSoniqSnackbarVisuals)?.type
         ?: GrandSoniqSnackbarGuard.inferTypeFromMessage(visuals.message)
@@ -257,19 +261,21 @@ private fun GrandSoniqSnackbarCard(data: SnackbarData) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(style.accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = style.icon,
-                    contentDescription = null,
-                    tint = style.accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
+            if (showIcon) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(style.accentColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = style.icon,
+                        contentDescription = null,
+                        tint = style.accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
             Text(
@@ -315,7 +321,8 @@ fun GrandSoniqFeedbackDialog(
     dismissText: String? = null,
     isDestructive: Boolean = false,
     isProcessing: Boolean = false,
-    dismissOnClickOutside: Boolean = true
+    dismissOnClickOutside: Boolean = true,
+    showIcon: Boolean = true
 ) {
     val style = rememberFeedbackStyle(type)
     var visible by remember { mutableStateOf(false) }
@@ -373,19 +380,21 @@ fun GrandSoniqFeedbackDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(style.accentColor.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = style.icon,
-                            contentDescription = null,
-                            tint = style.accentColor,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    if (showIcon) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(style.accentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = style.icon,
+                                contentDescription = null,
+                                tint = style.accentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     Text(
                         text = title,
@@ -461,7 +470,8 @@ fun GrandSoniqConfirmDialog(
     onDismiss: () -> Unit,
     dismissText: String = "Hủy",
     isDestructive: Boolean = false,
-    isProcessing: Boolean = false
+    isProcessing: Boolean = false,
+    showIcon: Boolean = true
 ) {
     GrandSoniqFeedbackDialog(
         type = if (isDestructive) FeedbackType.WARNING else FeedbackType.CONFIRMATION,
@@ -472,6 +482,7 @@ fun GrandSoniqConfirmDialog(
         isDestructive = isDestructive,
         isProcessing = isProcessing,
         onConfirm = onConfirm,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        showIcon = showIcon
     )
 }

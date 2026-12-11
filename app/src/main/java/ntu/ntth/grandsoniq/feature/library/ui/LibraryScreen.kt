@@ -225,6 +225,7 @@ fun LibraryScreen(
 
         GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
+            showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
@@ -255,22 +256,10 @@ fun LibraryScreen(
             titleContentColor = GrandSoniqTextPrimary,
             textContentColor = GrandSoniqTextMuted,
             title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    GrandSoniqArtwork(
-                        url = state.user.avatarUrl,
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        fallbackIcon = Icons.Rounded.Person,
-                        iconSizeFraction = 0.55f
-                    )
-                    Text(
-                        text = state.user.displayName.ifBlank { "Tài khoản GrandSoniq" },
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = state.user.displayName.ifBlank { "Tài khoản GrandSoniq" },
+                    fontWeight = FontWeight.Bold
+                )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -809,48 +798,24 @@ internal fun LocalMusicPermissionDialog(
         onDismissRequest = onDismiss,
         containerColor = GrandSoniqPanel,
         titleContentColor = GrandSoniqTextPrimary,
-        icon = {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(GrandSoniqElevated),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.FolderOpen,
-                    contentDescription = null,
-                    tint = GrandSoniqAccent,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        },
         title = {
             Text(
-                text = "Cho phép quét nhạc trên thiết bị?",
-                fontSize = 19.sp,
+                text = "Cấp quyền đọc nhạc?",
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = if (permanentlyDenied) {
-                        "Bạn đã tắt quyền truy cập âm thanh trước đó. Hãy mở Cài đặt thiết bị để bật lại quyền đọc nhạc cho GrandSoniq."
-                    } else {
-                        "GrandSoniq cần quyền truy cập tệp âm thanh trên máy để quét và phát các bài hát ngoại tuyến có sẵn trong thiết bị của bạn."
-                    },
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-                Text(
-                    text = "Nếu chưa muốn cấp quyền ngay, bạn có thể bỏ qua và mở lại tính năng này trong Cài đặt hồ sơ người dùng bất cứ lúc nào.",
-                    color = GrandSoniqTextMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-            }
+            Text(
+                text = if (permanentlyDenied) {
+                    "Quyền truy cập âm thanh đang tắt. Mở Cài đặt thiết bị để bật lại."
+                } else {
+                    "Cho phép GrandSoniq quét và phát các tệp nhạc có sẵn trên máy."
+                },
+                color = GrandSoniqTextPrimary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp
+            )
         },
         confirmButton = {
             Button(

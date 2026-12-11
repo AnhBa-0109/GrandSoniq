@@ -221,6 +221,7 @@ fun PlaylistDetailScreen(
 
         GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
+            showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
@@ -279,7 +280,7 @@ fun PlaylistDetailScreen(
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("GrandSoniq Playlist Link", url))
                 viewModel.setShareSheetVisible(false)
-                viewModel.notifyMessage("Đã sao chép liên kết: $url")
+                viewModel.notifyMessage("Đã sao chép liên kết")
             },
             onShareSms = { shareText ->
                 viewModel.setShareSheetVisible(false)
@@ -312,15 +313,12 @@ fun PlaylistDetailScreen(
         CollaborativeMembersSheet(
             members = state.members,
             currentUserUid = state.currentUserUid,
-            currentUserRole = state.currentUserRole,
             canManageMembers = state.canManageMembers,
-            version = state.playlist.version,
             onDismiss = { viewModel.setMembersSheetVisible(false) },
             onInviteClick = {
                 viewModel.setMembersSheetVisible(false)
                 viewModel.openInviteCollaboratorSheet()
             },
-            onChangeRole = viewModel::changeMemberRole,
             onRemoveMember = viewModel::removeMember
         )
     }
@@ -353,10 +351,11 @@ fun PlaylistDetailScreen(
 
     if (state.showDeleteConfirmDialog) {
         GrandSoniqConfirmDialog(
-            title = "Xóa danh sách phát?",
-            message = "Bạn có chắc muốn xóa playlist \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.",
+            title = "Xóa playlist?",
+            message = "Xóa \"${state.playlist.name}\"? Thao tác này không thể hoàn tác.",
             confirmText = "Xóa",
             isDestructive = true,
+            showIcon = false,
             onConfirm = viewModel::deletePlaylist,
             onDismiss = { viewModel.setDeleteConfirmVisible(false) }
         )
@@ -1952,13 +1951,11 @@ private fun PlaylistRoleBadge(role: PlaylistRole) {
     val bgColor = when (role) {
         PlaylistRole.OWNER -> GrandSoniqAccent.copy(alpha = 0.18f)
         PlaylistRole.EDITOR -> Color(0xFF4FC3F7).copy(alpha = 0.18f)
-        PlaylistRole.VIEWER -> GrandSoniqElevated
         PlaylistRole.NONE -> GrandSoniqElevated
     }
     val textColor = when (role) {
         PlaylistRole.OWNER -> GrandSoniqAccent
         PlaylistRole.EDITOR -> Color(0xFF81D4FA)
-        PlaylistRole.VIEWER -> GrandSoniqTextMuted
         PlaylistRole.NONE -> GrandSoniqTextMuted
     }
     Surface(
@@ -2051,12 +2048,9 @@ private fun ReorderableSongRow(
 private fun CollaborativeMembersSheet(
     members: List<PlaylistMember>,
     currentUserUid: String,
-    currentUserRole: PlaylistRole,
     canManageMembers: Boolean,
-    version: Long,
     onDismiss: () -> Unit,
     onInviteClick: () -> Unit,
-    onChangeRole: (String, PlaylistRole) -> Unit,
     onRemoveMember: (String) -> Unit
 ) {
     ModalBottomSheet(
@@ -2076,19 +2070,12 @@ private fun CollaborativeMembersSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Thành viên cộng tác (${members.size})",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GrandSoniqTextPrimary
-                    )
-                    Text(
-                        text = "Đồng bộ thời gian thực · Phiên bản v${version.coerceAtLeast(1L)}",
-                        fontSize = 12.sp,
-                        color = GrandSoniqTextMuted
-                    )
-                }
+                Text(
+                    text = "Thành viên cộng tác (${members.size})",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = GrandSoniqTextPrimary
+                )
                 if (canManageMembers) {
                     Button(
                         onClick = onInviteClick,
@@ -2106,26 +2093,16 @@ private fun CollaborativeMembersSheet(
                 }
             }
 
-            if (currentUserRole == PlaylistRole.VIEWER) {
-                Text(
-                    text = "Bạn đang ở quyền Chỉ xem (Viewer): có thể xem thành viên, danh sách bài hát và nghe nhạc.",
-                    color = GrandSoniqTextMuted,
-                    fontSize = 12.sp
-                )
-            }
-
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(members, key = { it.uid }) { member ->
-                    var roleMenuExpanded by remember(member.uid) { mutableStateOf(false) }
                     val isSelf = member.uid == currentUserUid
-                    val canModifyThisMember = canManageMembers && member.role != PlaylistRole.OWNER && !isSelf
+                    val canRemoveThisMember = canManageMembers && member.role != PlaylistRole.OWNER && !isSelf
                     val roleColor = when (member.role) {
                         PlaylistRole.OWNER -> GrandSoniqAccent
                         PlaylistRole.EDITOR -> Color(0xFF81D4FA)
-                        PlaylistRole.VIEWER -> GrandSoniqTextMuted
                         PlaylistRole.NONE -> GrandSoniqTextMuted
                     }
 
@@ -2165,55 +2142,21 @@ private fun CollaborativeMembersSheet(
                             }
                         }
 
-                        Box {
-                            Surface(
-                                color = roleColor.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, roleColor.copy(alpha = 0.4f)),
-                                modifier = Modifier.clickable(enabled = canModifyThisMember) {
-                                    roleMenuExpanded = true
-                                }
-                            ) {
-                                Text(
-                                    text = if (canModifyThisMember) {
-                                        "${member.role.displayNameVi} ▾"
-                                    } else {
-                                        member.role.displayNameVi
-                                    },
-                                    color = roleColor,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-
-                            if (canModifyThisMember) {
-                                DropdownMenu(
-                                    expanded = roleMenuExpanded,
-                                    onDismissRequest = { roleMenuExpanded = false },
-                                    containerColor = GrandSoniqPanel
-                                ) {
-                                    PlaylistRole.assignableRoles.forEach { assignable ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = assignable.displayNameVi,
-                                                    color = if (assignable == member.role) GrandSoniqAccent else GrandSoniqTextPrimary
-                                                )
-                                            },
-                                            onClick = {
-                                                roleMenuExpanded = false
-                                                if (assignable != member.role) {
-                                                    onChangeRole(member.uid, assignable)
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+                        Surface(
+                            color = roleColor.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, roleColor.copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = member.role.displayNameVi,
+                                color = roleColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
                         }
 
-                        if (canModifyThisMember) {
+                        if (canRemoveThisMember) {
                             IconButton(
                                 onClick = { onRemoveMember(member.uid) },
                                 modifier = Modifier.size(32.dp)

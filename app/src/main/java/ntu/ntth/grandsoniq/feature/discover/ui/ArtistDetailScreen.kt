@@ -157,6 +157,7 @@ fun ArtistDetailScreen(
 
         GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
+            showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)

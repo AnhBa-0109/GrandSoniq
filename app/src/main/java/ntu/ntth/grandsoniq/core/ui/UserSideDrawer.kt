@@ -73,6 +73,10 @@ internal fun UserSideDrawerSheet(
         if (summary.adminRoles.isNotEmpty()) {
             add(summary.adminRoles.joinToString(", ") { it.displayName })
         }
+        val firstPub = summary.representedPublishers.firstOrNull()
+        if (firstPub != null) {
+            add(firstPub.name)
+        }
     }.joinToString(" · ")
 
     ModalDrawerSheet(

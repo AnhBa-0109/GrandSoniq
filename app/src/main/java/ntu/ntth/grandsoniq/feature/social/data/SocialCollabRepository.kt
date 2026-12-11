@@ -217,11 +217,8 @@ internal class SocialCollabRepository(
         val snap = ref.get().await()
         val ownerId = snap.getString("ownerId").orEmpty()
         val membersMap = snap.get("members") as? Map<*, *>
-        val role = if (myUid == ownerId) CollaboratorRole.OWNER
-        else CollaboratorRole.fromRaw(membersMap?.get(myUid) as? String)
-
-        require(role == CollaboratorRole.OWNER || role == CollaboratorRole.EDITOR) {
-            "Bạn đang ở quyền Chỉ xem, không thể thêm bài hát."
+        require(myUid == ownerId || membersMap?.containsKey(myUid) == true) {
+            "Bạn không phải cộng tác viên của playlist này."
         }
         ref.update("songIds", FieldValue.arrayUnion(songId)).await()
     }

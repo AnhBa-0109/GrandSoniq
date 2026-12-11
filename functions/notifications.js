@@ -10,21 +10,21 @@ const CHANNEL_BY_TYPE = {
   system: "grandsoniq_system"
 };
 
-function isUserSubscribedToType(userData, type, critical = false) {
+function isUserSubscribedToType(settingsDoc, type, critical = false) {
   if (critical && type === "security") return true;
-  const settings = (userData && userData.notificationSettings) || {};
+  const s = settingsDoc || {};
   switch (type) {
     case "account":
     case "security":
-      return settings.accountSecurity !== false;
+      return s.notif_account_security !== false && s.accountSecurity !== false;
     case "new_song":
     case "new_album":
-      return settings.newReleases !== false;
+      return s.notif_new_releases !== false && s.newReleases !== false;
     case "premium":
-      return settings.premiumUpdates !== false;
+      return s.notif_premium_updates !== false && s.premiumUpdates !== false;
     case "system":
     default:
-      return settings.systemAnnouncements !== false;
+      return s.notif_system_announcements !== false && s.systemAnnouncements !== false;
   }
 }
 
@@ -57,18 +57,29 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
   if (!uid) return { sent: 0, reason: "missing_uid" };
 
   const userRef = db.collection("users").doc(uid);
-  const userSnap = await userRef.get();
+  const [userSnap, settingsSnap, devicesSnap] = await Promise.all([
+    userRef.get(),
+    db.collection("user_settings").doc(uid).get(),
+    db.collection("user_devices").where("user_id", "==", uid).get()
+  ]);
   if (!userSnap.exists) return { sent: 0, reason: "user_not_found" };
 
   const userData = userSnap.data() || {};
+  const settingsData = settingsSnap.exists
+    ? (settingsSnap.data() || {})
+    : (userData.notificationSettings || {});
   const type = String(payload.type || "system").toLowerCase();
-  if (!isUserSubscribedToType(userData, type, critical)) {
+  if (!isUserSubscribedToType(settingsData, type, critical)) {
     return { sent: 0, reason: "muted_by_user_preference" };
   }
 
-  const tokens = Array.isArray(userData.fcmTokens)
-    ? [...new Set(userData.fcmTokens.map((t) => String(t || "").trim()).filter(Boolean))]
+  const deviceTokens = devicesSnap.docs
+    .map((d) => String(d.data()?.fcm_token || d.data()?.fcmToken || "").trim())
+    .filter(Boolean);
+  const legacyTokens = Array.isArray(userData.fcmTokens)
+    ? userData.fcmTokens.map((t) => String(t || "").trim()).filter(Boolean)
     : [];
+  const tokens = [...new Set([...deviceTokens, ...legacyTokens])];
   if (tokens.length === 0) return { sent: 0, reason: "no_tokens" };
 
   if (dedupKey) {

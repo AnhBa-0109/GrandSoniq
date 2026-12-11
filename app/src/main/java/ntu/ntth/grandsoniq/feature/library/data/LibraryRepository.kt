@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -22,6 +23,7 @@ import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistConcurrentModificationException
@@ -32,6 +34,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
@@ -98,62 +101,114 @@ class LibraryRepository @Inject constructor(
         listeningTier = "guest"
     )
 
+    private fun resolveUserWithAuth(parsedUser: User, uid: String): User {
+        val firebaseUser = auth.currentUser
+        if (firebaseUser == null || firebaseUser.uid != uid) return parsedUser
+        val firestoreAvatar = parsedUser.avatarUrl.trim()
+        val firebasePhoto = firebaseUser.photoUrl?.toString()?.trim().orEmpty()
+        val usableFirestoreAvatar = firestoreAvatar.takeUnless {
+            it.contains("graph.facebook.com", ignoreCase = true) &&
+                !it.contains("access_token=", ignoreCase = true)
+        }.orEmpty()
+        return parsedUser.copy(
+            displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
+            email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
+            avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
+        )
+    }
+
     suspend fun loadLibraryOverview(): LibraryOverviewData = coroutineScope {
         val uid = currentUid()
-        val userDocDeferred = if (uid.isNotBlank()) {
-            async { firestore.collection("users").document(uid).get().await() }
-        } else {
-            null
-        }
-        val allPlaylistsDeferred = async {
-            firestore.collection("playlists").limit(50).get().await()
+        if (uid.isBlank()) {
+            return@coroutineScope LibraryOverviewData(
+                user = guestUserFallback(),
+                playlists = emptyList(),
+                favoriteSongs = emptyList(),
+                recentSongs = emptyList(),
+                savedAlbums = emptyList(),
+                followingArtists = emptyList(),
+                savedPlaylistIds = emptySet()
+            )
         }
 
-        val userDoc = userDocDeferred?.await()
-        val parsedUser = userDoc?.toUserSafe() ?: if (uid.isBlank()) guestUserFallback() else User(uid = uid, displayName = "Người dùng")
-        val firebaseUser = auth.currentUser
-        val user = if (firebaseUser != null && firebaseUser.uid == uid) {
-            val firestoreAvatar = parsedUser.avatarUrl.trim()
-            val firebasePhoto = firebaseUser.photoUrl?.toString()?.trim().orEmpty()
-            val usableFirestoreAvatar = firestoreAvatar.takeUnless {
-                it.contains("graph.facebook.com", ignoreCase = true) &&
-                    !it.contains("access_token=", ignoreCase = true)
-            }.orEmpty()
-            parsedUser.copy(
-                displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
-                email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
-                avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
-            )
-        } else {
-            parsedUser
+        val userDocDeferred = async { firestore.collection(COL_USERS).document(uid).get().await() }
+        val favIdsDeferred = async { queryUserRelationIds(COL_USER_FAVORITE_SONGS, FIELD_SONG_ID, uid, FIELD_CREATED_AT) }
+        val recentIdsDeferred = async {
+            queryUserRelationIds(COL_USER_RECENT_PLAYS, FIELD_SONG_ID, uid, FIELD_PLAYED_AT)
+                .filterNot { it.startsWith("local_") }
         }
+        val savedAlbumIdsDeferred = async { queryUserRelationIds(COL_USER_SAVED_ALBUMS, FIELD_ALBUM_ID, uid, FIELD_CREATED_AT) }
+        val savedPlaylistIdsDeferred = async { queryUserRelationIds(COL_USER_SAVED_PLAYLISTS, FIELD_PLAYLIST_ID, uid, FIELD_CREATED_AT) }
+        val followingArtistIdsDeferred = async { queryUserRelationIds(COL_USER_FOLLOWING_ARTISTS, FIELD_ARTIST_ID, uid, FIELD_CREATED_AT) }
+        val ownedSnakeDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS).whereEqualTo(FIELD_OWNER_ID, uid).get().await()
+                    .documents.mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val ownedLegacyDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS).whereEqualTo("ownerId", uid).get().await()
+                    .documents.mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val memberPlaylistIdsDeferred = async { queryUserRelationIds(COL_PLAYLIST_MEMBERS, FIELD_PLAYLIST_ID, uid, "joined_at") }
+        val legacyCollabDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS).whereArrayContains("collaboratorIds", uid).get().await()
+                    .documents.mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
+        }
+
+        val userDoc = userDocDeferred.await()
+        val parsedUser = userDoc.toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
+        val user = resolveUserWithAuth(parsedUser, uid)
+
         @Suppress("UNCHECKED_CAST")
-        val savedPlaylistIds = ((userDoc?.get("savedPlaylistIds") as? List<*>)
-            ?.mapNotNull { it as? String } ?: emptyList()).toSet()
+        val legacySavedPlaylistIds = ((userDoc.get("savedPlaylistIds") as? List<*>)
+            ?.mapNotNull { it as? String } ?: emptyList())
+        val savedPlaylistIds = (savedPlaylistIdsDeferred.await() + legacySavedPlaylistIds)
+            .filter { it.isNotBlank() }
+            .toSet()
 
-        val allPlaylists = allPlaylistsDeferred.await().documents.mapNotNull { it.toPlaylistSafe() }
-        val userPlaylists = if (uid.isBlank()) {
-            emptyList() // Khách (chưa đăng nhập) sẽ có thư viện trống
+        val directPlaylists = (ownedSnakeDeferred.await() + ownedLegacyDeferred.await() + legacyCollabDeferred.await())
+            .associateBy { it.id }
+        val missingPlaylistIds = (memberPlaylistIdsDeferred.await() + savedPlaylistIds)
+            .filter { it.isNotBlank() && it !in directPlaylists }
+            .distinct()
+        val extraPlaylists = if (missingPlaylistIds.isNotEmpty()) {
+            fetchByDocumentIds(COL_PLAYLISTS, missingPlaylistIds) { it.toPlaylistSafe() }.values
         } else {
-            allPlaylists.filter { playlist ->
-                playlist.ownerId == uid ||
-                    playlist.collaboratorIds.contains(uid) ||
-                    playlist.memberRoles.containsKey(uid) ||
-                    savedPlaylistIds.contains(playlist.id)
-            }.sortedWith(
-                compareByDescending<Playlist> { it.ownerId == uid || it.collaboratorIds.contains(uid) }
-                    .thenByDescending { it.createdAt }
-            )
+            emptyList()
         }
 
-        val favDeferred = async { fetchSongsByIds(user.favoriteSongIds) }
-        val recentDeferred = async { fetchSongsByIds(user.recentSongIds) }
-        val albumsDeferred = async { fetchAlbumsByIds(user.savedAlbumIds) }
-        val artistsDeferred = async { fetchArtistsByIds(user.followingArtistIds) }
+        val hydratedPlaylists = hydratePlaylists(
+            (directPlaylists.values + extraPlaylists).distinctBy { it.id }
+        ).filter { playlist ->
+            playlist.ownerId == uid ||
+                playlist.collaboratorIds.contains(uid) ||
+                playlist.memberRoles.containsKey(uid) ||
+                savedPlaylistIds.contains(playlist.id)
+        }.sortedWith(
+            compareByDescending<Playlist> { it.ownerId == uid || it.collaboratorIds.contains(uid) || it.memberRoles.containsKey(uid) }
+                .thenByDescending { it.createdAt }
+        )
+
+        val favSongIds = (favIdsDeferred.await() + user.favoriteSongIds).filter { it.isNotBlank() }.distinct()
+        val recentSongIds = (recentIdsDeferred.await() + user.recentSongIds)
+            .filter { it.isNotBlank() && !it.startsWith("local_") }
+            .distinct()
+        val savedAlbumIds = (savedAlbumIdsDeferred.await() + user.savedAlbumIds).filter { it.isNotBlank() }.distinct()
+        val followingArtistIds = (followingArtistIdsDeferred.await() + user.preferredArtistIds).filter { it.isNotBlank() }.distinct()
+
+        val favDeferred = async { fetchSongsByIds(favSongIds) }
+        val recentDeferred = async { fetchSongsByIds(recentSongIds) }
+        val albumsDeferred = async { fetchAlbumsByIds(savedAlbumIds) }
+        val artistsDeferred = async { fetchArtistsByIds(followingArtistIds) }
 
         LibraryOverviewData(
             user = user,
-            playlists = userPlaylists,
+            playlists = hydratedPlaylists,
             favoriteSongs = favDeferred.await(),
             recentSongs = recentDeferred.await(),
             savedAlbums = albumsDeferred.await(),
@@ -164,22 +219,29 @@ class LibraryRepository @Inject constructor(
 
     suspend fun loadPlaylistDetail(playlistId: String): PlaylistDetailData = coroutineScope {
         val uid = currentUid()
-        val playlistDeferred = async {
-            firestore.collection("playlists").document(playlistId).get().await().toPlaylistSafe()
+        val rawPlaylistDeferred = async {
+            firestore.collection(COL_PLAYLISTS).document(playlistId).get().await().toPlaylistSafe()
         }
         val userDeferred = if (uid.isNotBlank()) {
-            async { firestore.collection("users").document(uid).get().await() }
+            async { firestore.collection(COL_USERS).document(uid).get().await() }
         } else {
             null
         }
         val catalogDeferred = async {
-            firestore.collection("songs").limit(50).get().await().documents.mapNotNull { it.toSongSafe() }
+            val rawSongs = firestore.collection(COL_SONGS).limit(60).get().await()
+                .documents.mapNotNull { doc ->
+                    val status = doc.getString("moderation_status").orEmpty().lowercase()
+                    if (status in MODERATION_HIDDEN_STATUSES) null else doc.toSongSafe()
+                }
+            hydrateSongs(rawSongs)
         }
 
-        val playlist = playlistDeferred.await()
+        val rawPlaylist = rawPlaylistDeferred.await()
             ?: throw IllegalStateException("Không tìm thấy playlist")
+        val hydratedPlaylist = hydratePlaylists(listOf(rawPlaylist)).firstOrNull() ?: rawPlaylist
+
         return@coroutineScope hydratePlaylistDetail(
-            playlist = playlist,
+            playlist = hydratedPlaylist,
             uid = uid,
             userDoc = userDeferred?.await(),
             catalogSongs = catalogDeferred.await()
@@ -187,42 +249,44 @@ class LibraryRepository @Inject constructor(
     }
 
     /**
-     * Đồng bộ chi tiết playlist cộng tác theo thời gian thực qua Firestore `addSnapshotListener`.
+     * Đồng bộ chi tiết playlist cộng tác theo thời gian thực qua `playlists`, `playlist_songs` và `playlist_members`.
      */
     fun observePlaylistDetail(playlistId: String): Flow<PlaylistDetailData> = callbackFlow {
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val docRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
+        val songsQuery = firestore.collection(COL_PLAYLIST_SONGS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+        val membersQuery = firestore.collection(COL_PLAYLIST_MEMBERS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+
+        var latestRawPlaylist: Playlist? = null
         var refreshJob: Job? = null
         var cachedCatalog: List<Song>? = null
 
-        val registration = docRef.addSnapshotListener { snapshot, error ->
-            if (error != null) {
-                close(error)
-                return@addSnapshotListener
-            }
-            if (snapshot == null || !snapshot.exists()) {
-                close(IllegalStateException("Playlist không còn tồn tại hoặc đã bị xóa"))
-                return@addSnapshotListener
-            }
-            val playlist = snapshot.toPlaylistSafe() ?: return@addSnapshotListener
+        fun scheduleHydration() {
+            val rawPlaylist = latestRawPlaylist ?: return
             refreshJob?.cancel()
             refreshJob = launch {
                 runCatching {
                     val uid = currentUid()
+                    val hydratedPlaylist = hydratePlaylists(listOf(rawPlaylist)).firstOrNull() ?: rawPlaylist
                     val userDoc = if (uid.isNotBlank()) {
-                        firestore.collection("users").document(uid).get().await()
+                        firestore.collection(COL_USERS).document(uid).get().await()
                     } else {
                         null
                     }
-                    val catalog = cachedCatalog ?: firestore.collection("songs")
-                        .limit(50)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                        .also { cachedCatalog = it }
+                    val catalog = cachedCatalog ?: run {
+                        val rawSongs = firestore.collection(COL_SONGS)
+                            .limit(60)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { doc ->
+                                val status = doc.getString("moderation_status").orEmpty().lowercase()
+                                if (status in MODERATION_HIDDEN_STATUSES) null else doc.toSongSafe()
+                            }
+                        hydrateSongs(rawSongs).also { cachedCatalog = it }
+                    }
 
                     hydratePlaylistDetail(
-                        playlist = playlist,
+                        playlist = hydratedPlaylist,
                         uid = uid,
                         userDoc = userDoc,
                         catalogSongs = catalog
@@ -235,9 +299,36 @@ class LibraryRepository @Inject constructor(
             }
         }
 
+        val playlistReg: ListenerRegistration = docRef.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            if (snapshot == null || !snapshot.exists()) {
+                close(IllegalStateException("Playlist không còn tồn tại"))
+                return@addSnapshotListener
+            }
+            latestRawPlaylist = snapshot.toPlaylistSafe() ?: return@addSnapshotListener
+            scheduleHydration()
+        }
+
+        val songsReg: ListenerRegistration = songsQuery.addSnapshotListener { snapshot, _ ->
+            if (snapshot != null && latestRawPlaylist != null) {
+                scheduleHydration()
+            }
+        }
+
+        val membersReg: ListenerRegistration = membersQuery.addSnapshotListener { snapshot, _ ->
+            if (snapshot != null && latestRawPlaylist != null) {
+                scheduleHydration()
+            }
+        }
+
         awaitClose {
             refreshJob?.cancel()
-            registration.remove()
+            playlistReg.remove()
+            songsReg.remove()
+            membersReg.remove()
         }
     }
 
@@ -255,35 +346,36 @@ class LibraryRepository @Inject constructor(
 
         val user = userDoc?.toUserSafe() ?: if (uid.isBlank()) guestUserFallback() else User(uid = uid)
         @Suppress("UNCHECKED_CAST")
-        val savedPlaylistIds = ((userDoc?.get("savedPlaylistIds") as? List<*>)
-            ?.mapNotNull { it as? String } ?: emptyList()).toSet()
-
-        val songsByListDeferred = async {
+        val legacySavedPlaylistIds = ((userDoc?.get("savedPlaylistIds") as? List<*>)
+            ?.mapNotNull { it as? String } ?: emptyList())
+        val savedPlaylistDeferred = async {
+            if (uid.isBlank()) {
+                false
+            } else {
+                isUserRelationPresent(COL_USER_SAVED_PLAYLISTS, uid, FIELD_PLAYLIST_ID, playlist.id) ||
+                    legacySavedPlaylistIds.contains(playlist.id)
+            }
+        }
+        val favSongIdsDeferred = async {
+            if (uid.isBlank()) {
+                emptySet()
+            } else {
+                (queryUserRelationIds(COL_USER_FAVORITE_SONGS, FIELD_SONG_ID, uid, FIELD_CREATED_AT) +
+                    user.favoriteSongIds).toSet()
+            }
+        }
+        val songsDeferred = async {
             if (playlist.songIds.isNotEmpty()) {
                 fetchSongsByIds(playlist.songIds)
             } else {
                 emptyList()
             }
         }
-        val songsByBackRefDeferred = async {
-            runCatching {
-                firestore.collection("songs")
-                    .whereArrayContains("playlistIds", playlist.id)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toSongSafe() }
-            }.getOrDefault(emptyList())
-        }
         val membersDeferred = async { loadPlaylistMembers(playlist, uid, user) }
 
-        val listSongs = songsByListDeferred.await()
-        val listSongIds = playlist.songIds.toSet()
-        val extraBackRefSongs = songsByBackRefDeferred.await().filter { it.id !in listSongIds }
-        val songs = (listSongs + extraBackRefSongs).distinctBy { it.id }
-
+        val songs = songsDeferred.await().distinctBy { it.id }
         val isMember = PlaylistPermissionChecker.resolveRole(playlist, uid) != PlaylistRole.NONE
-        val isSaved = isMember || savedPlaylistIds.contains(playlist.id)
+        val isSaved = isMember || savedPlaylistDeferred.await()
         val members = membersDeferred.await()
         val ownerAvatarUrl = members.firstOrNull { it.uid == playlist.ownerId }?.avatarUrl
             ?: if (playlist.ownerId == uid) {
@@ -297,7 +389,7 @@ class LibraryRepository @Inject constructor(
             ownerAvatarUrl = ownerAvatarUrl,
             songs = songs,
             isSaved = isSaved,
-            favoriteSongIds = user.favoriteSongIds.toSet(),
+            favoriteSongIds = favSongIdsDeferred.await(),
             availableSongs = catalogSongs,
             members = members
         )
@@ -317,7 +409,7 @@ class LibraryRepository @Inject constructor(
         if (memberUids.isEmpty()) return emptyList()
 
         val userMap = runCatching {
-            fetchByDocumentIds("users", memberUids) { it.toUserSafe() }
+            fetchByDocumentIds(COL_USERS, memberUids) { it.toUserSafe() }
         }.getOrDefault(emptyMap())
 
         return memberUids.map { memberUid ->
@@ -340,8 +432,7 @@ class LibraryRepository @Inject constructor(
                     when (it.role) {
                         PlaylistRole.OWNER -> 0
                         PlaylistRole.EDITOR -> 1
-                        PlaylistRole.VIEWER -> 2
-                        PlaylistRole.NONE -> 3
+                        PlaylistRole.NONE -> 2
                     }
                 },
                 { it.displayName.lowercase() }
@@ -349,16 +440,23 @@ class LibraryRepository @Inject constructor(
         )
     }
 
-    suspend fun loadOwnedPlaylists(): List<Playlist> {
+    suspend fun loadOwnedPlaylists(): List<Playlist> = coroutineScope {
         val uid = currentUid()
-        if (uid.isBlank()) return emptyList()
-        return firestore.collection("playlists")
-            .whereEqualTo("ownerId", uid)
-            .get()
-            .await()
-            .documents
-            .mapNotNull { it.toPlaylistSafe() }
-            .sortedByDescending { it.createdAt }
+        if (uid.isBlank()) return@coroutineScope emptyList()
+        val snakeDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS).whereEqualTo(FIELD_OWNER_ID, uid).get().await()
+                    .documents.mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val legacyDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS).whereEqualTo("ownerId", uid).get().await()
+                    .documents.mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val combined = (snakeDeferred.await() + legacyDeferred.await()).distinctBy { it.id }
+        hydratePlaylists(combined).sortedByDescending { it.createdAt }
     }
 
     suspend fun loadProfileOverview(): ProfileOverviewData = coroutineScope {
@@ -371,41 +469,27 @@ class LibraryRepository @Inject constructor(
                 recentArtists = emptyList()
             )
         }
-        val userDocDeferred = async {
-            firestore.collection("users").document(uid).get().await()
+
+        val userDocDeferred = async { firestore.collection(COL_USERS).document(uid).get().await() }
+        val ownedPlaylistsDeferred = async { loadOwnedPlaylists() }
+        val recentIdsDeferred = async {
+            queryUserRelationIds(COL_USER_RECENT_PLAYS, FIELD_SONG_ID, uid, FIELD_PLAYED_AT)
+                .filterNot { it.startsWith("local_") }
         }
-        val ownedPlaylistsDeferred = async {
-            firestore.collection("playlists")
-                .whereEqualTo("ownerId", uid)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toPlaylistSafe() }
-                .sortedByDescending { it.createdAt }
+        val followingArtistIdsDeferred = async {
+            queryUserRelationIds(COL_USER_FOLLOWING_ARTISTS, FIELD_ARTIST_ID, uid, FIELD_CREATED_AT)
         }
 
         val parsedUser = userDocDeferred.await().toUserSafe() ?: User(uid = uid, displayName = "Người dùng")
-        val firebaseUser = auth.currentUser
-        val user = if (firebaseUser != null && firebaseUser.uid == uid) {
-            val firestoreAvatar = parsedUser.avatarUrl.trim()
-            val firebasePhoto = firebaseUser.photoUrl?.toString()?.trim().orEmpty()
-            val usableFirestoreAvatar = firestoreAvatar.takeUnless {
-                it.contains("graph.facebook.com", ignoreCase = true) &&
-                    !it.contains("access_token=", ignoreCase = true)
-            }.orEmpty()
-            parsedUser.copy(
-                displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
-                email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
-                avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
-            )
-        } else {
-            parsedUser
-        }
+        val user = resolveUserWithAuth(parsedUser, uid)
 
-        val recentSongs = fetchSongsByIds(user.recentSongIds)
+        val recentSongIds = (recentIdsDeferred.await() + user.recentSongIds)
+            .filter { it.isNotBlank() && !it.startsWith("local_") }
+            .distinct()
+        val recentSongs = fetchSongsByIds(recentSongIds)
         val recentArtistIds = recentSongs
             .flatMap { it.resolvedArtistIds() }
-            .ifEmpty { user.followingArtistIds }
+            .ifEmpty { (followingArtistIdsDeferred.await() + user.preferredArtistIds).distinct() }
             .distinct()
         val recentArtists = fetchArtistsByIds(recentArtistIds)
 
@@ -420,153 +504,220 @@ class LibraryRepository @Inject constructor(
     suspend fun loadAlbumDetail(albumId: String): AlbumDetailData = coroutineScope {
         val uid = currentUid()
         val albumDeferred = async {
-            firestore.collection("albums").document(albumId).get().await().toAlbumSafe()
+            firestore.collection(COL_ALBUMS).document(albumId).get().await().toAlbumSafe()
         }
         val userDeferred = if (uid.isNotBlank()) {
-            async { firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid) }
+            async { firestore.collection(COL_USERS).document(uid).get().await().toUserSafe() ?: User(uid = uid) }
+        } else {
+            null
+        }
+        val favIdsDeferred = if (uid.isNotBlank()) {
+            async { queryUserRelationIds(COL_USER_FAVORITE_SONGS, FIELD_SONG_ID, uid, FIELD_CREATED_AT).toSet() }
+        } else {
+            null
+        }
+        val savedAlbumDeferred = if (uid.isNotBlank()) {
+            async { isUserRelationPresent(COL_USER_SAVED_ALBUMS, uid, FIELD_ALBUM_ID, albumId) }
         } else {
             null
         }
 
-        val album = albumDeferred.await()
-            ?: throw IllegalStateException("Không tìm thấy album")
+        val rawAlbum = albumDeferred.await() ?: throw IllegalStateException("Không tìm thấy album")
+        val hydratedAlbum = hydrateAlbums(listOf(rawAlbum)).firstOrNull() ?: rawAlbum
         val user = userDeferred?.await() ?: guestUserFallback()
 
         val artistDeferred = async {
-            if (album.artistId.isNotBlank()) {
-                firestore.collection("artists").document(album.artistId).get().await().toArtistSafe()
+            if (hydratedAlbum.artistId.isNotBlank()) {
+                fetchArtistsByIds(listOf(hydratedAlbum.artistId)).firstOrNull()
             } else {
                 null
             }
         }
         val songsDeferred = async {
-            if (album.songIds.isNotEmpty()) {
-                fetchSongsByIds(album.songIds)
+            val snakeDocs = runCatching {
+                firestore.collection(COL_SONGS).whereEqualTo("album_id", albumId).get().await().documents
+            }.getOrDefault(emptyList())
+            val legacyDocs = runCatching {
+                firestore.collection(COL_SONGS).whereEqualTo("albumId", albumId).get().await().documents
+            }.getOrDefault(emptyList())
+
+            val rawByQuery = (snakeDocs + legacyDocs)
+                .distinctBy { it.id }
+                .sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                .mapNotNull { it.toSongSafe() }
+
+            if (rawByQuery.isNotEmpty()) {
+                hydrateSongs(rawByQuery)
+            } else if (hydratedAlbum.songIds.isNotEmpty()) {
+                fetchSongsByIds(hydratedAlbum.songIds)
             } else {
-                firestore.collection("songs")
-                    .whereEqualTo("albumId", albumId)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toSongSafe() }
+                emptyList()
             }
         }
 
+        val favIds = (favIdsDeferred?.await().orEmpty() + user.favoriteSongIds).toSet()
+        val isSaved = (savedAlbumDeferred?.await() == true) || user.savedAlbumIds.contains(albumId)
+
         AlbumDetailData(
-            album = album,
+            album = hydratedAlbum,
             artist = artistDeferred.await(),
             songs = songsDeferred.await(),
-            isSaved = user.savedAlbumIds.contains(albumId),
-            favoriteSongIds = user.favoriteSongIds.toSet()
+            isSaved = isSaved,
+            favoriteSongIds = favIds
         )
     }
 
     suspend fun loadArtistProfile(artistId: String): ArtistProfileData = coroutineScope {
         val uid = currentUid()
         val artistDeferred = async {
-            firestore.collection("artists").document(artistId).get().await().toArtistSafe()
+            fetchArtistsByIds(listOf(artistId)).firstOrNull()
         }
         val userDeferred = if (uid.isNotBlank()) {
-            async { firestore.collection("users").document(uid).get().await().toUserSafe() ?: User(uid = uid) }
+            async { firestore.collection(COL_USERS).document(uid).get().await().toUserSafe() ?: User(uid = uid) }
         } else {
             null
         }
-        val songsByArrayDeferred = async {
-            firestore.collection("songs")
-                .whereArrayContains("artistIds", artistId)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toSongSafe() }
+        val followingDeferred = if (uid.isNotBlank()) {
+            async { isUserRelationPresent(COL_USER_FOLLOWING_ARTISTS, uid, FIELD_ARTIST_ID, artistId) }
+        } else {
+            null
         }
-        val songsByPrimaryDeferred = async {
-            firestore.collection("songs")
-                .whereEqualTo("artistId", artistId)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toSongSafe() }
+        val favIdsDeferred = if (uid.isNotBlank()) {
+            async { queryUserRelationIds(COL_USER_FAVORITE_SONGS, FIELD_SONG_ID, uid, FIELD_CREATED_AT).toSet() }
+        } else {
+            null
         }
-        val albumsDeferred = async {
-            firestore.collection("albums")
-                .whereEqualTo("artistId", artistId)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toAlbumSafe() }
-                .sortedByDescending { it.releaseDate }
+        val songIdsFromJunctionDeferred = async {
+            runCatching {
+                firestore.collection(COL_SONG_ARTISTS)
+                    .whereEqualTo(FIELD_ARTIST_ID, artistId)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.getString(FIELD_SONG_ID) }
+                    .distinct()
+            }.getOrDefault(emptyList())
         }
-        val playlistsDeferred = async {
-            firestore.collection("playlists")
-                .whereEqualTo("isPublic", true)
-                .limit(30)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toPlaylistSafe() }
+        val songsByLegacyArrayDeferred = async {
+            runCatching {
+                firestore.collection(COL_SONGS)
+                    .whereArrayContains("artistIds", artistId)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toSongSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val albumsSnakeDeferred = async {
+            runCatching {
+                firestore.collection(COL_ALBUMS)
+                    .whereEqualTo(FIELD_ARTIST_ID, artistId)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toAlbumSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val albumsLegacyDeferred = async {
+            runCatching {
+                firestore.collection(COL_ALBUMS)
+                    .whereEqualTo("artistId", artistId)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toAlbumSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val playlistsSnakeDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS)
+                    .whereEqualTo(FIELD_IS_PUBLIC, true)
+                    .limit(30)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
+        }
+        val playlistsLegacyDeferred = async {
+            runCatching {
+                firestore.collection(COL_PLAYLISTS)
+                    .whereEqualTo("isPublic", true)
+                    .limit(30)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toPlaylistSafe() }
+            }.getOrDefault(emptyList())
         }
 
-        val artist = artistDeferred.await()
-            ?: throw IllegalStateException("Không tìm thấy nghệ sĩ")
+        val artist = artistDeferred.await() ?: throw IllegalStateException("Không tìm thấy nghệ sĩ")
         val user = userDeferred?.await() ?: guestUserFallback()
-        val songs = (songsByArrayDeferred.await() + songsByPrimaryDeferred.await())
+
+        val junctionSongs = fetchSongsByIds(songIdsFromJunctionDeferred.await())
+        val legacySongs = hydrateSongs(songsByLegacyArrayDeferred.await())
+        val songs = (junctionSongs + legacySongs)
             .distinctBy { it.id }
             .sortedByDescending { it.playCount }
+
+        val albums = hydrateAlbums(
+            (albumsSnakeDeferred.await() + albumsLegacyDeferred.await()).distinctBy { it.id }
+        ).sortedByDescending { it.releaseDate }
+
         val artistSongIds = songs.map { it.id }.toSet()
-        val songPlaylistIds = songs.flatMap { it.playlistIds }.toSet()
-        val relatedPlaylists = playlistsDeferred.await().filter { pl ->
-            pl.ownerId == artistId ||
-                pl.id in songPlaylistIds ||
-                pl.songIds.any { it in artistSongIds }
+        val hydratedPlaylists = hydratePlaylists(
+            (playlistsSnakeDeferred.await() + playlistsLegacyDeferred.await()).distinctBy { it.id }
+        )
+        val relatedPlaylists = hydratedPlaylists.filter { pl ->
+            pl.ownerId == artistId || pl.songIds.any { it in artistSongIds }
         }
+
+        val isFollowing = (followingDeferred?.await() == true) || user.preferredArtistIds.contains(artistId)
+        val favIds = (favIdsDeferred?.await().orEmpty() + user.favoriteSongIds).toSet()
 
         ArtistProfileData(
             artist = artist,
             topSongs = songs,
-            albums = albumsDeferred.await(),
+            albums = albums,
             relatedPlaylists = relatedPlaylists,
-            isFollowing = user.followingArtistIds.contains(artistId),
-            favoriteSongIds = user.favoriteSongIds.toSet()
+            isFollowing = isFollowing,
+            favoriteSongIds = favIds
         )
     }
 
     suspend fun createPlaylist(
         name: String,
-        description: String,
-        isPublic: Boolean,
-        isCollaborative: Boolean
+        description: String = "",
+        isPublic: Boolean = true,
+        isCollaborative: Boolean = false
     ): Playlist {
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid().takeIf { it.isNotBlank() } ?: error("Bạn cần đăng nhập để tạo playlist")
         val ownerName = user?.displayName?.takeIf { it.isNotBlank() }
             ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
             ?: "Bạn"
-        val docRef = firestore.collection("playlists").document()
+        val docRef = firestore.collection(COL_PLAYLISTS).document()
         val now = Timestamp.now()
+        val cleanName = name.trim()
+        val cleanDescription = description.trim()
 
-        val payload = hashMapOf(
+        val payload = hashMapOf<String, Any?>(
             "id" to docRef.id,
-            "name" to name.trim(),
-            "description" to description.trim(),
-            "ownerId" to uid,
-            "ownerName" to ownerName,
-            "coverUrl" to "",
-            "category" to "user",
-            "songIds" to emptyList<String>(),
-            "isPublic" to isPublic,
-            "isCollaborative" to isCollaborative,
-            "collaboratorIds" to emptyList<String>(),
-            "memberRoles" to emptyMap<String, String>(),
-            "version" to 1L,
-            "updatedAt" to now,
-            "lastEditedBy" to uid,
-            "createdAt" to now
+            "name" to cleanName,
+            "description" to cleanDescription.ifBlank { null },
+            FIELD_OWNER_ID to uid,
+            "cover_url" to "",
+            FIELD_IS_PUBLIC to isPublic,
+            "is_collaborative" to isCollaborative,
+            "last_edited_by" to uid,
+            FIELD_CREATED_AT to now,
+            FIELD_UPDATED_AT to now
         )
         docRef.set(payload).await()
         return Playlist(
             id = docRef.id,
-            name = name.trim(),
-            description = description.trim(),
+            name = cleanName,
+            description = cleanDescription,
             ownerId = uid,
             ownerName = ownerName,
             coverUrl = "",
@@ -594,26 +745,27 @@ class LibraryRepository @Inject constructor(
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val docRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
         val now = Timestamp.now()
 
+        val memberRolesMap = loadMemberRolesMap(playlistId)
         firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
+            val rawExisting = tx.get(docRef).toPlaylistSafe()
                 ?: throw IllegalStateException("Không tìm thấy playlist")
+            val existing = rawExisting.withMergedMemberRoles(memberRolesMap)
             if (!canPlatformModerate) {
                 PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_METADATA)
             }
-            val updates = mutableMapOf<String, Any>(
+            val updates = mutableMapOf<String, Any?>(
                 "name" to name.trim(),
-                "description" to description.trim(),
-                "isPublic" to isPublic,
-                "isCollaborative" to isCollaborative,
-                "version" to existing.version + 1L,
-                "updatedAt" to now,
-                "lastEditedBy" to uid
+                "description" to description.trim().ifBlank { null },
+                FIELD_IS_PUBLIC to isPublic,
+                "is_collaborative" to isCollaborative,
+                FIELD_UPDATED_AT to now,
+                "last_edited_by" to uid
             )
             if (coverUrl != null) {
-                updates["coverUrl"] = coverUrl.trim()
+                updates["cover_url"] = coverUrl.trim()
             }
             tx.update(docRef, updates)
         }.await()
@@ -622,119 +774,122 @@ class LibraryRepository @Inject constructor(
     suspend fun deletePlaylist(playlistId: String) {
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val playlistRef = firestore.collection("playlists").document(playlistId)
-        val playlist = playlistRef.get().await().toPlaylistSafe()
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
             ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val playlist = rawPlaylist.withMergedMemberRoles(memberRolesMap)
         val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
         if (!canPlatformModerate) {
             PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.DELETE_PLAYLIST)
         }
-        val playlistSongIds = playlist.songIds
-        val taggedSongIds = runCatching {
-            firestore.collection("songs")
-                .whereArrayContains("playlistIds", playlistId)
-                .get()
-                .await()
-                .documents
-                .map { it.id }
+
+        val songLinks = runCatching {
+            firestore.collection(COL_PLAYLIST_SONGS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId).get().await().documents
+        }.getOrDefault(emptyList())
+        val memberLinks = runCatching {
+            firestore.collection(COL_PLAYLIST_MEMBERS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId).get().await().documents
+        }.getOrDefault(emptyList())
+        val savedLinks = runCatching {
+            firestore.collection(COL_USER_SAVED_PLAYLISTS).whereEqualTo(FIELD_PLAYLIST_ID, playlistId).get().await().documents
         }.getOrDefault(emptyList())
 
-        val affectedSongIds = (playlistSongIds + taggedSongIds)
-            .filter { it.isNotBlank() && !it.startsWith("local_") }
-            .distinct()
-
-        playlistRef.delete().await()
-        if (affectedSongIds.isNotEmpty()) {
-            runCatching {
-                val batch = firestore.batch()
-                affectedSongIds.forEach { songId ->
-                    val songRef = firestore.collection("songs").document(songId)
-                    if (songRef.get().await().exists()) {
-                        batch.update(songRef, "playlistIds", FieldValue.arrayRemove(playlistId))
-                    }
-                }
-                batch.commit().await()
-            }
+        val allToDelete = (songLinks + memberLinks + savedLinks).map { it.reference }
+        allToDelete.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { batch.delete(it) }
+            batch.commit().await()
         }
+        playlistRef.delete().await()
     }
 
     suspend fun addSongToPlaylist(playlistId: String, song: Song) {
+        if (song.id.isBlank() || song.id.startsWith("local_")) {
+            throw IllegalArgumentException("Không thể thêm bài hát cục bộ vào playlist trực tuyến")
+        }
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
         val now = Timestamp.now()
 
-        firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!canPlatformModerate) {
-                PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_SONGS)
-            }
-            if (song.id !in existing.songIds) {
-                val updates = mutableMapOf<String, Any>(
-                    "songIds" to (existing.songIds + song.id).distinct(),
-                    "version" to (existing.version + 1L),
-                    "updatedAt" to now,
-                    "lastEditedBy" to uid
-                )
-                if (existing.coverUrl.isBlank() && song.coverUrl.isNotBlank()) {
-                    updates["coverUrl"] = song.coverUrl
-                }
-                tx.update(docRef, updates)
-            }
-        }.await()
-
-        if (song.id.isNotBlank() && !song.id.startsWith("local_")) {
-            runCatching {
-                val songRef = firestore.collection("songs").document(song.id)
-                if (songRef.get().await().exists()) {
-                    songRef.update("playlistIds", FieldValue.arrayUnion(playlistId)).await()
-                }
-            }
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+            ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
+        if (!canPlatformModerate) {
+            PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_SONGS)
         }
+
+        val existingLinks = firestore.collection(COL_PLAYLIST_SONGS)
+            .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+            .get()
+            .await()
+            .documents
+        val alreadyPresent = existingLinks.any { it.getString(FIELD_SONG_ID) == song.id } ||
+            song.id in existing.songIds
+        if (alreadyPresent) return
+
+        val nextPosition = (existingLinks.maxOfOrNull { (it.get("position") as? Number)?.toInt() ?: 0 } ?: 0) + 1
+        val linkRef = firestore.collection(COL_PLAYLIST_SONGS).document(compositeId(playlistId, song.id))
+
+        val batch = firestore.batch()
+        batch.set(
+            linkRef,
+            mapOf(
+                FIELD_PLAYLIST_ID to playlistId,
+                FIELD_SONG_ID to song.id,
+                "position" to nextPosition,
+                "added_by" to uid,
+                "added_at" to now
+            )
+        )
+        val playlistUpdates = mutableMapOf<String, Any>(
+            FIELD_UPDATED_AT to now,
+            "last_edited_by" to uid
+        )
+        if (existing.coverUrl.isBlank() && song.coverUrl.isNotBlank()) {
+            playlistUpdates["cover_url"] = song.coverUrl
+        }
+        batch.update(playlistRef, playlistUpdates)
+        batch.commit().await()
     }
 
     suspend fun removeSongFromPlaylist(playlistId: String, songId: String) {
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
         val now = Timestamp.now()
 
-        firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!canPlatformModerate) {
-                PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_SONGS)
-            }
-            if (songId in existing.songIds) {
-                tx.update(
-                    docRef,
-                    mapOf(
-                        "songIds" to existing.songIds.filterNot { it == songId },
-                        "version" to (existing.version + 1L),
-                        "updatedAt" to now,
-                        "lastEditedBy" to uid
-                    )
-                )
-            }
-        }.await()
-
-        if (songId.isNotBlank() && !songId.startsWith("local_")) {
-            runCatching {
-                val songRef = firestore.collection("songs").document(songId)
-                if (songRef.get().await().exists()) {
-                    songRef.update("playlistIds", FieldValue.arrayRemove(playlistId)).await()
-                }
-            }
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+            ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
+        if (!canPlatformModerate) {
+            PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_SONGS)
         }
+
+        val matchingDocs = firestore.collection(COL_PLAYLIST_SONGS)
+            .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+            .whereEqualTo(FIELD_SONG_ID, songId)
+            .get()
+            .await()
+            .documents
+
+        val batch = firestore.batch()
+        batch.delete(firestore.collection(COL_PLAYLIST_SONGS).document(compositeId(playlistId, songId)))
+        matchingDocs.forEach { batch.delete(it.reference) }
+        batch.update(
+            playlistRef,
+            mapOf(
+                FIELD_UPDATED_AT to now,
+                "last_edited_by" to uid
+            )
+        )
+        batch.commit().await()
     }
 
-    /**
-     * Sắp xếp lại danh sách bài hát với kiểm tra đồng bộ đa người dùng (`version`).
-     * Nếu phiên bản trên Firestore đã thay đổi từ lúc client đọc, ném [PlaylistConcurrentModificationException].
-     */
     suspend fun reorderSongsInPlaylist(
         playlistId: String,
         reorderedSongIds: List<String>,
@@ -743,68 +898,93 @@ class LibraryRepository @Inject constructor(
         val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
         val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
         val now = Timestamp.now()
 
-        firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!canPlatformModerate) {
-                PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_SONGS)
-            }
-            if (expectedVersion > 0L && existing.version != expectedVersion) {
-                throw PlaylistConcurrentModificationException()
-            }
-            // Giữ các bài vừa được người khác thêm (nếu có) và áp thứ tự mới lên các bài hiện có.
-            val sanitized = reorderedSongIds.distinct().filter { it in existing.songIds.toSet() } +
-                existing.songIds.filterNot { it in reorderedSongIds.toSet() }
-            tx.update(
-                docRef,
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+            ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
+        if (!canPlatformModerate) {
+            PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_SONGS)
+        }
+        if (expectedVersion > 0L && existing.version > 0L && existing.version != expectedVersion) {
+            throw PlaylistConcurrentModificationException()
+        }
+
+        val existingDocs = firestore.collection(COL_PLAYLIST_SONGS)
+            .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+            .get()
+            .await()
+            .documents
+        val docBySongId = existingDocs.associateBy { it.getString(FIELD_SONG_ID).orEmpty() }
+        val existingSongIds = existingDocs
+            .sortedBy { (it.get("position") as? Number)?.toInt() ?: Int.MAX_VALUE }
+            .mapNotNull { it.getString(FIELD_SONG_ID) }
+            .ifEmpty { existing.songIds }
+
+        val sanitized = reorderedSongIds.distinct().filter { it in existingSongIds.toSet() } +
+            existingSongIds.filterNot { it in reorderedSongIds.toSet() }
+
+        val batch = firestore.batch()
+        sanitized.forEachIndexed { index, songId ->
+            val ref = docBySongId[songId]?.reference
+                ?: firestore.collection(COL_PLAYLIST_SONGS).document(compositeId(playlistId, songId))
+            batch.set(
+                ref,
                 mapOf(
-                    "songIds" to sanitized,
-                    "version" to (existing.version + 1L),
-                    "updatedAt" to now,
-                    "lastEditedBy" to uid
-                )
+                    FIELD_PLAYLIST_ID to playlistId,
+                    FIELD_SONG_ID to songId,
+                    "position" to (index + 1)
+                ),
+                SetOptions.merge()
             )
-        }.await()
+        }
+        batch.update(
+            playlistRef,
+            mapOf(
+                FIELD_UPDATED_AT to now,
+                "last_edited_by" to uid
+            )
+        )
+        batch.commit().await()
     }
 
     suspend fun joinCollaborativePlaylistIfEligible(playlistId: String): Boolean {
         val uid = currentUid()
         if (uid.isBlank() || playlistId.isBlank()) return false
         accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
+        val memberRef = firestore.collection(COL_PLAYLIST_MEMBERS).document(compositeId(playlistId, uid))
         val now = Timestamp.now()
 
-        return firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!existing.isPublic || !existing.isCollaborative) return@runTransaction false
-            if (existing.ownerId == uid) return@runTransaction false
-            if (PlaylistPermissionChecker.resolveRole(existing, uid) != PlaylistRole.NONE) {
-                return@runTransaction false
-            }
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+            ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
+        if (!existing.isPublic || !existing.isCollaborative) return false
+        if (existing.ownerId == uid) return false
+        if (PlaylistPermissionChecker.resolveRole(existing, uid) != PlaylistRole.NONE) return false
 
-            val updatedRoles = existing.memberRoles.toMutableMap().apply {
-                put(uid, PlaylistRole.EDITOR.firestoreValue)
-            }
-            val updatedCollaborators = PlaylistPermissionChecker.normalizedCollaboratorIds(
-                ownerId = existing.ownerId,
-                memberRoles = updatedRoles
+        val batch = firestore.batch()
+        batch.set(
+            memberRef,
+            mapOf(
+                FIELD_PLAYLIST_ID to playlistId,
+                FIELD_USER_ID to uid,
+                "member_role" to PlaylistRole.EDITOR.firestoreValue,
+                "joined_at" to now
             )
-            tx.update(
-                docRef,
-                mapOf(
-                    "memberRoles" to updatedRoles,
-                    "collaboratorIds" to updatedCollaborators,
-                    "version" to (existing.version + 1L),
-                    "updatedAt" to now,
-                    "lastEditedBy" to uid
-                )
+        )
+        batch.update(
+            playlistRef,
+            mapOf(
+                FIELD_UPDATED_AT to now,
+                "last_edited_by" to uid
             )
-            true
-        }.await()
+        )
+        batch.commit().await()
+        return true
     }
 
     suspend fun updateMemberRole(
@@ -817,123 +997,119 @@ class LibraryRepository @Inject constructor(
             "Không thể gán vai trò ${newRole.displayNameVi}"
         }
         val uid = currentUid()
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
+        val memberRef = firestore.collection(COL_PLAYLIST_MEMBERS).document(compositeId(playlistId, memberUid))
         val now = Timestamp.now()
 
-        firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!PlaylistPermissionChecker.canChangeMemberRole(existing, uid, memberUid, newRole)) {
-                throw SecurityException("Chỉ chủ playlist mới được thay đổi quyền thành viên")
-            }
-            val updatedRoles = existing.memberRoles.toMutableMap().apply {
-                put(memberUid, newRole.firestoreValue)
-            }
-            val updatedCollaborators = PlaylistPermissionChecker.normalizedCollaboratorIds(
-                ownerId = existing.ownerId,
-                memberRoles = updatedRoles
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+            ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
+        if (!PlaylistPermissionChecker.canChangeMemberRole(existing, uid, memberUid, newRole)) {
+            throw SecurityException("Chỉ chủ playlist mới có quyền đổi vai trò")
+        }
+
+        val batch = firestore.batch()
+        batch.set(
+            memberRef,
+            mapOf(
+                FIELD_PLAYLIST_ID to playlistId,
+                FIELD_USER_ID to memberUid,
+                "member_role" to newRole.firestoreValue,
+                "joined_at" to now
+            ),
+            SetOptions.merge()
+        )
+        batch.update(
+            playlistRef,
+            mapOf(
+                FIELD_UPDATED_AT to now,
+                "last_edited_by" to uid
             )
-            tx.update(
-                docRef,
-                mapOf(
-                    "memberRoles" to updatedRoles,
-                    "collaboratorIds" to updatedCollaborators,
-                    "version" to (existing.version + 1L),
-                    "updatedAt" to now,
-                    "lastEditedBy" to uid
-                )
-            )
-        }.await()
+        )
+        batch.commit().await()
     }
 
     suspend fun removeMember(playlistId: String, memberUid: String) {
         accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val docRef = firestore.collection("playlists").document(playlistId)
+        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
         val now = Timestamp.now()
 
-        firestore.runTransaction { tx ->
-            val existing = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException("Không tìm thấy playlist")
-            if (!PlaylistPermissionChecker.canRemoveMember(existing, uid, memberUid)) {
-                throw SecurityException("Chỉ chủ playlist mới có quyền xóa thành viên")
-            }
-            val updatedRoles = existing.memberRoles.toMutableMap().apply {
-                remove(memberUid)
-            }
-            val updatedCollaborators = existing.collaboratorIds
-                .filter { it != memberUid && it != existing.ownerId }
-                .ifEmpty {
-                    PlaylistPermissionChecker.normalizedCollaboratorIds(existing.ownerId, updatedRoles)
-                }
-            tx.update(
-                docRef,
-                mapOf(
-                    "memberRoles" to updatedRoles,
-                    "collaboratorIds" to updatedCollaborators,
-                    "isCollaborative" to (updatedCollaborators.isNotEmpty() || existing.isCollaborative),
-                    "version" to (existing.version + 1L),
-                    "updatedAt" to now,
-                    "lastEditedBy" to uid
-                )
+        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
+            ?: throw IllegalStateException("Không tìm thấy playlist")
+        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
+        if (!PlaylistPermissionChecker.canRemoveMember(existing, uid, memberUid)) {
+            throw SecurityException("Chỉ chủ playlist mới có quyền xóa thành viên")
+        }
+
+        val matchingDocs = firestore.collection(COL_PLAYLIST_MEMBERS)
+            .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+            .whereEqualTo(FIELD_USER_ID, memberUid)
+            .get()
+            .await()
+            .documents
+
+        val batch = firestore.batch()
+        batch.delete(firestore.collection(COL_PLAYLIST_MEMBERS).document(compositeId(playlistId, memberUid)))
+        matchingDocs.forEach { batch.delete(it.reference) }
+        batch.update(
+            playlistRef,
+            mapOf(
+                FIELD_UPDATED_AT to now,
+                "last_edited_by" to uid
             )
-        }.await()
+        )
+        batch.commit().await()
     }
 
     suspend fun toggleSavePlaylist(playlistId: String, currentlySaved: Boolean): Boolean {
         accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val userRef = firestore.collection("users").document(uid)
-        val op = if (currentlySaved) {
-            FieldValue.arrayRemove(playlistId)
-        } else {
-            FieldValue.arrayUnion(playlistId)
-        }
-        userRef.set(mapOf("savedPlaylistIds" to op), SetOptions.merge()).await()
-        return !currentlySaved
+        return toggleUserRelationDoc(
+            collection = COL_USER_SAVED_PLAYLISTS,
+            uid = uid,
+            targetField = FIELD_PLAYLIST_ID,
+            targetId = playlistId,
+            currentlyExists = currentlySaved
+        )
     }
 
     suspend fun toggleSaveAlbum(albumId: String, currentlySaved: Boolean): Boolean {
         accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val userRef = firestore.collection("users").document(uid)
-        val op = if (currentlySaved) {
-            FieldValue.arrayRemove(albumId)
-        } else {
-            FieldValue.arrayUnion(albumId)
-        }
-        userRef.set(mapOf("savedAlbumIds" to op), SetOptions.merge()).await()
-        return !currentlySaved
+        return toggleUserRelationDoc(
+            collection = COL_USER_SAVED_ALBUMS,
+            uid = uid,
+            targetField = FIELD_ALBUM_ID,
+            targetId = albumId,
+            currentlyExists = currentlySaved
+        )
     }
 
     suspend fun toggleFavoriteSong(songId: String, currentlyFavorite: Boolean): Boolean {
         accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val userRef = firestore.collection("users").document(uid)
-        val op = if (currentlyFavorite) {
-            FieldValue.arrayRemove(songId)
-        } else {
-            FieldValue.arrayUnion(songId)
-        }
-        userRef.set(mapOf("favoriteSongIds" to op), SetOptions.merge()).await()
-        return !currentlyFavorite
+        return toggleUserRelationDoc(
+            collection = COL_USER_FAVORITE_SONGS,
+            uid = uid,
+            targetField = FIELD_SONG_ID,
+            targetId = songId,
+            currentlyExists = currentlyFavorite
+        )
     }
 
     suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Boolean {
         accessControlManager.requireFresh(AppPermission.SOCIAL_INTERACT)
         val uid = currentUid()
-        val userRef = firestore.collection("users").document(uid)
-        val artistRef = firestore.collection("artists").document(artistId)
-        val batch = firestore.batch()
-        if (currentlyFollowing) {
-            batch.set(userRef, mapOf("followingArtistIds" to FieldValue.arrayRemove(artistId)), SetOptions.merge())
-            batch.update(artistRef, "followerCount", FieldValue.increment(-1L))
-        } else {
-            batch.set(userRef, mapOf("followingArtistIds" to FieldValue.arrayUnion(artistId)), SetOptions.merge())
-            batch.update(artistRef, "followerCount", FieldValue.increment(1L))
-        }
-        batch.commit().await()
-        return !currentlyFollowing
+        return toggleUserRelationDoc(
+            collection = COL_USER_FOLLOWING_ARTISTS,
+            uid = uid,
+            targetField = FIELD_ARTIST_ID,
+            targetId = artistId,
+            currentlyExists = currentlyFollowing
+        )
     }
 
     suspend fun recordSongPlayed(songId: String) {
@@ -941,34 +1117,402 @@ class LibraryRepository @Inject constructor(
         val uid = currentUid()
         if (uid.isBlank() || accessControlManager.currentAccessSummary().accountStatus == AccountStatus.LOCKED) return
         runCatching {
-            firestore.collection("songs").document(songId)
-                .update("playCount", FieldValue.increment(1L))
+            firestore.collection(COL_SONGS).document(songId)
+                .update("play_count", FieldValue.increment(1L))
                 .await()
         }
         runCatching {
-            val userRef = firestore.collection("users").document(uid)
-            val currentRecent = userRef.get().await().toUserSafe()?.recentSongIds ?: emptyList()
-            val updated = (listOf(songId) + currentRecent.filterNot { it == songId }).take(25)
-            userRef.set(mapOf("recentSongIds" to updated), SetOptions.merge()).await()
+            firestore.collection(COL_USER_RECENT_PLAYS)
+                .document(compositeId(uid, songId))
+                .set(
+                    mapOf(
+                        FIELD_USER_ID to uid,
+                        FIELD_SONG_ID to songId,
+                        FIELD_PLAYED_AT to FieldValue.serverTimestamp(),
+                        "play_count_by_user" to FieldValue.increment(1L)
+                    ),
+                    SetOptions.merge()
+                )
+                .await()
         }
     }
 
+    private suspend fun toggleUserRelationDoc(
+        collection: String,
+        uid: String,
+        targetField: String,
+        targetId: String,
+        currentlyExists: Boolean
+    ): Boolean {
+        val docRef = firestore.collection(collection).document(compositeId(uid, targetId))
+        if (currentlyExists) {
+            val legacyDocs = runCatching {
+                firestore.collection(collection)
+                    .whereEqualTo(FIELD_USER_ID, uid)
+                    .whereEqualTo(targetField, targetId)
+                    .get()
+                    .await()
+                    .documents
+            }.getOrDefault(emptyList())
+            val batch = firestore.batch()
+            batch.delete(docRef)
+            legacyDocs.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        } else {
+            docRef.set(
+                mapOf(
+                    FIELD_USER_ID to uid,
+                    targetField to targetId,
+                    FIELD_CREATED_AT to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            ).await()
+        }
+        return !currentlyExists
+    }
+
+    private suspend fun isUserRelationPresent(
+        collection: String,
+        uid: String,
+        targetField: String,
+        targetId: String
+    ): Boolean {
+        val byId = runCatching {
+            firestore.collection(collection).document(compositeId(uid, targetId)).get().await().exists()
+        }.getOrDefault(false)
+        if (byId) return true
+        return runCatching {
+            !firestore.collection(collection)
+                .whereEqualTo(FIELD_USER_ID, uid)
+                .whereEqualTo(targetField, targetId)
+                .limit(1)
+                .get()
+                .await()
+                .isEmpty
+        }.getOrDefault(false)
+    }
+
+    private suspend fun queryUserRelationIds(
+        collection: String,
+        targetField: String,
+        uid: String,
+        orderField: String
+    ): List<String> = runCatching {
+        firestore.collection(collection)
+            .whereEqualTo(FIELD_USER_ID, uid)
+            .get()
+            .await()
+            .documents
+            .sortedByDescending { it.get(orderField).toEpochMillis() }
+            .mapNotNull { doc -> doc.getString(targetField)?.takeIf { it.isNotBlank() } }
+            .distinct()
+    }.getOrDefault(emptyList())
+
     private suspend fun fetchSongsByIds(ids: List<String>): List<Song> {
-        if (ids.isEmpty()) return emptyList()
-        val map = fetchByDocumentIds("songs", ids) { it.toSongSafe() }
-        return ids.mapNotNull { map[it] }
+        val cleanIds = ids.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
+        if (cleanIds.isEmpty()) return emptyList()
+        val rawMap = fetchByDocumentIds(COL_SONGS, cleanIds) { it.toSongSafe() }
+        val orderedRaw = cleanIds.mapNotNull { rawMap[it] }
+        val hydratedMap = hydrateSongs(orderedRaw).associateBy { it.id }
+        return ids.mapNotNull { hydratedMap[it] }
     }
 
     private suspend fun fetchAlbumsByIds(ids: List<String>): List<Album> {
-        if (ids.isEmpty()) return emptyList()
-        val map = fetchByDocumentIds("albums", ids) { it.toAlbumSafe() }
-        return ids.mapNotNull { map[it] }
+        val cleanIds = ids.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return emptyList()
+        val rawMap = fetchByDocumentIds(COL_ALBUMS, cleanIds) { it.toAlbumSafe() }
+        val orderedRaw = cleanIds.mapNotNull { rawMap[it] }
+        val hydratedMap = hydrateAlbums(orderedRaw).associateBy { it.id }
+        return ids.mapNotNull { hydratedMap[it] }
     }
 
-    private suspend fun fetchArtistsByIds(ids: List<String>): List<Artist> {
-        if (ids.isEmpty()) return emptyList()
-        val map = fetchByDocumentIds("artists", ids) { it.toArtistSafe() }
-        return ids.mapNotNull { map[it] }
+    private suspend fun fetchArtistsByIds(ids: List<String>): List<Artist> = coroutineScope {
+        val cleanIds = ids.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return@coroutineScope emptyList()
+        val rawMap = fetchByDocumentIds(COL_ARTISTS, cleanIds) { it.toArtistSafe() }
+        val countsById = cleanIds.map { artistId ->
+            async {
+                val existingCount = rawMap[artistId]?.followerCount ?: 0L
+                val count = if (existingCount > 0L) {
+                    existingCount
+                } else {
+                    runCatching {
+                        firestore.collection(COL_USER_FOLLOWING_ARTISTS)
+                            .whereEqualTo(FIELD_ARTIST_ID, artistId)
+                            .get()
+                            .await()
+                            .size()
+                            .toLong()
+                    }.getOrDefault(0L)
+                }
+                artistId to count
+            }
+        }.awaitAll().toMap()
+
+        ids.mapNotNull { id ->
+            rawMap[id]?.let { artist ->
+                val resolvedCount = countsById[id] ?: artist.followerCount
+                if (resolvedCount != artist.followerCount) artist.copy(followerCount = resolvedCount) else artist
+            }
+        }
+    }
+
+    private suspend fun hydrateSongs(songs: List<Song>): List<Song> = coroutineScope {
+        if (songs.isEmpty()) return@coroutineScope emptyList()
+        val songIds = songs.map { it.id }.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
+        if (songIds.isEmpty()) return@coroutineScope songs
+
+        val chunks = songIds.chunked(WHERE_IN_CHUNK)
+        val songArtistDocsDeferred = chunks.map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(COL_SONG_ARTISTS)
+                        .whereIn(FIELD_SONG_ID, chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        }
+        val audioTierDocsDeferred = chunks.map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(COL_SONG_AUDIO_TIERS)
+                        .whereIn(FIELD_SONG_ID, chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        }
+
+        val songArtistDocs = songArtistDocsDeferred.awaitAll().flatten()
+        val audioTierDocs = audioTierDocsDeferred.awaitAll().flatten()
+
+        val artistsBySongId = songArtistDocs
+            .groupBy { it.getString(FIELD_SONG_ID).orEmpty() }
+            .mapValues { (_, docs) ->
+                docs.sortedWith(
+                    compareBy<DocumentSnapshot> {
+                        when (it.getString("artist_role")?.lowercase()) {
+                            "primary" -> 0
+                            "featured" -> 1
+                            else -> 2
+                        }
+                    }
+                ).mapNotNull { it.getString(FIELD_ARTIST_ID)?.takeIf(String::isNotBlank) }.distinct()
+            }
+
+        val allArtistIds = (artistsBySongId.values.flatten() + songs.flatMap { it.resolvedArtistIds() })
+            .filter { it.isNotBlank() }
+            .distinct()
+        val artistNameById = if (allArtistIds.isNotEmpty()) {
+            fetchByDocumentIds(COL_ARTISTS, allArtistIds) { it.toArtistSafe() }
+                .mapValues { (_, artist) -> artist.name }
+        } else {
+            emptyMap()
+        }
+
+        val audioTiersBySongId = audioTierDocs
+            .groupBy { it.getString(FIELD_SONG_ID).orEmpty() }
+            .mapValues { (_, docs) ->
+                var normal = ""
+                var high = ""
+                var lossless = ""
+                for (doc in docs) {
+                    val url = doc.getString("audio_url").orEmpty().trim()
+                    if (url.isBlank()) continue
+                    when (doc.getString("quality_tier")?.trim()?.lowercase()) {
+                        "normal" -> normal = url
+                        "high" -> high = url
+                        "lossless" -> lossless = url
+                    }
+                }
+                AudioUrls(normal = normal, high = high, lossless = lossless)
+            }
+
+        songs.map { song ->
+            val resolvedIds = artistsBySongId[song.id]?.takeIf { it.isNotEmpty() } ?: song.resolvedArtistIds()
+            val resolvedNames = resolvedIds
+                .mapNotNull { id -> artistNameById[id]?.takeIf(String::isNotBlank) }
+                .ifEmpty { song.resolvedArtistNames() }
+            val resolvedPrimaryId = resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
+            val resolvedArtistName = resolvedNames.joinToString(", ").ifBlank { song.artistName }
+
+            val tierUrls = audioTiersBySongId[song.id]
+            val mergedUrls = AudioUrls(
+                normal = tierUrls?.normal?.ifBlank { song.audioUrls.normal } ?: song.audioUrls.normal,
+                high = tierUrls?.high?.ifBlank { song.audioUrls.high } ?: song.audioUrls.high,
+                lossless = tierUrls?.lossless?.ifBlank { song.audioUrls.lossless } ?: song.audioUrls.lossless
+            )
+            val fallbackAudioUrl = mergedUrls.high
+                .ifBlank { mergedUrls.normal }
+                .ifBlank { mergedUrls.lossless }
+                .ifBlank { song.audioUrl }
+
+            song.copy(
+                artistId = resolvedPrimaryId,
+                artistIds = resolvedIds,
+                artistName = resolvedArtistName,
+                artistNames = resolvedNames,
+                audioUrls = mergedUrls,
+                audioUrl = fallbackAudioUrl
+            )
+        }
+    }
+
+    private suspend fun hydrateAlbums(albums: List<Album>): List<Album> = coroutineScope {
+        if (albums.isEmpty()) return@coroutineScope emptyList()
+        val artistIds = albums.mapNotNull { it.artistId.takeIf(String::isNotBlank) }.distinct()
+        val albumIds = albums.mapNotNull { it.id.takeIf(String::isNotBlank) }.distinct()
+
+        val artistsDeferred = async {
+            if (artistIds.isNotEmpty()) {
+                fetchByDocumentIds(COL_ARTISTS, artistIds) { it.toArtistSafe() }
+            } else {
+                emptyMap()
+            }
+        }
+        val songsByAlbumDeferred = async {
+            if (albumIds.isNotEmpty()) {
+                albumIds.chunked(WHERE_IN_CHUNK).map { chunk ->
+                    async {
+                        runCatching {
+                            firestore.collection(COL_SONGS)
+                                .whereIn("album_id", chunk)
+                                .get()
+                                .await()
+                                .documents
+                        }.getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten()
+                    .groupBy { it.getString("album_id").orEmpty() }
+                    .mapValues { (_, docs) ->
+                        docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                            .map { it.id }
+                    }
+            } else {
+                emptyMap()
+            }
+        }
+
+        val artistMap = artistsDeferred.await()
+        val songIdsMap = songsByAlbumDeferred.await()
+
+        albums.map { album ->
+            val resolvedArtistName = album.artistName.ifBlank {
+                artistMap[album.artistId]?.name.orEmpty()
+            }.ifBlank { "Nghệ sĩ" }
+            val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            album.copy(
+                artistName = resolvedArtistName,
+                songIds = resolvedSongIds
+            )
+        }
+    }
+
+    private suspend fun hydratePlaylists(playlists: List<Playlist>): List<Playlist> = coroutineScope {
+        if (playlists.isEmpty()) return@coroutineScope emptyList()
+        val playlistIds = playlists.map { it.id }.filter { it.isNotBlank() }.distinct()
+        val ownerIds = playlists.mapNotNull { it.ownerId.takeIf(String::isNotBlank) }.distinct()
+        val chunks = playlistIds.chunked(WHERE_IN_CHUNK)
+
+        val ownersDeferred = async {
+            if (ownerIds.isNotEmpty()) {
+                fetchByDocumentIds(COL_USERS, ownerIds) { it.toUserSafe() }
+            } else {
+                emptyMap()
+            }
+        }
+        val playlistSongsDeferred = async {
+            chunks.map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(COL_PLAYLIST_SONGS)
+                            .whereIn(FIELD_PLAYLIST_ID, chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+                .groupBy { it.getString(FIELD_PLAYLIST_ID).orEmpty() }
+                .mapValues { (_, docs) ->
+                    docs.sortedWith(
+                        compareBy<DocumentSnapshot> { (it.get("position") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                            .thenBy { it.get("added_at").toEpochMillis() }
+                    ).mapNotNull { it.getString(FIELD_SONG_ID)?.takeIf(String::isNotBlank) }.distinct()
+                }
+        }
+        val playlistMembersDeferred = async {
+            chunks.map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(COL_PLAYLIST_MEMBERS)
+                            .whereIn(FIELD_PLAYLIST_ID, chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+                .groupBy { it.getString(FIELD_PLAYLIST_ID).orEmpty() }
+                .mapValues { (_, docs) ->
+                    buildMap {
+                        for (doc in docs) {
+                            val memberUid = doc.getString(FIELD_USER_ID)?.trim().orEmpty()
+                            val role = doc.getString("member_role")?.trim()?.lowercase().orEmpty()
+                            if (memberUid.isNotBlank() && role.isNotBlank()) {
+                                put(memberUid, role)
+                            }
+                        }
+                    }
+                }
+        }
+
+        val ownersMap = ownersDeferred.await()
+        val songsMap = playlistSongsDeferred.await()
+        val membersMap = playlistMembersDeferred.await()
+
+        playlists.map { playlist ->
+            val merged = playlist.withMergedMemberRoles(membersMap[playlist.id].orEmpty())
+            val resolvedSongIds = songsMap[playlist.id]?.takeIf { it.isNotEmpty() } ?: merged.songIds
+            val resolvedOwnerName = merged.ownerName.ifBlank {
+                ownersMap[merged.ownerId]?.displayName.orEmpty()
+            }.ifBlank { "GrandSoniq" }
+
+            merged.copy(
+                ownerName = resolvedOwnerName,
+                songIds = resolvedSongIds
+            )
+        }
+    }
+
+    private suspend fun loadMemberRolesMap(playlistId: String): Map<String, String> = runCatching {
+        firestore.collection(COL_PLAYLIST_MEMBERS)
+            .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { doc ->
+                val memberUid = doc.getString(FIELD_USER_ID)?.trim().orEmpty()
+                val role = doc.getString("member_role")?.trim()?.lowercase().orEmpty()
+                if (memberUid.isNotBlank() && role.isNotBlank()) memberUid to role else null
+            }
+            .toMap()
+    }.getOrDefault(emptyMap())
+
+    private fun Playlist.withMergedMemberRoles(extraRoles: Map<String, String>): Playlist {
+        if (extraRoles.isEmpty()) return this
+        val mergedRoles = (memberRoles + extraRoles).filterKeys { it.isNotBlank() && it != ownerId }
+        val mergedCollaborators = PlaylistPermissionChecker.normalizedCollaboratorIds(
+            ownerId = ownerId,
+            memberRoles = mergedRoles
+        ).ifEmpty { collaboratorIds }
+        return copy(
+            memberRoles = mergedRoles,
+            collaboratorIds = mergedCollaborators
+        )
     }
 
     private suspend fun <T> fetchByDocumentIds(
@@ -976,15 +1520,17 @@ class LibraryRepository @Inject constructor(
         ids: List<String>,
         mapper: (DocumentSnapshot) -> T?
     ): Map<String, T> = coroutineScope {
-        val distinct = ids.distinct()
-        val chunks = distinct.chunked(10)
-        val docs = chunks.map { chunk ->
+        val distinct = ids.filter { it.isNotBlank() }.distinct()
+        if (distinct.isEmpty()) return@coroutineScope emptyMap()
+        val docs = distinct.chunked(WHERE_IN_CHUNK).map { chunk ->
             async {
-                firestore.collection(collection)
-                    .whereIn(FieldPath.documentId(), chunk)
-                    .get()
-                    .await()
-                    .documents
+                runCatching {
+                    firestore.collection(collection)
+                        .whereIn(FieldPath.documentId(), chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
             }
         }.awaitAll().flatten()
 
@@ -995,7 +1541,37 @@ class LibraryRepository @Inject constructor(
         }
     }
 
-    companion object {
-        private const val DEMO_UID = "user_demo_01"
+    private fun compositeId(first: String, second: String): String = "${first}__${second}"
+
+    private companion object {
+        const val WHERE_IN_CHUNK = 10
+
+        const val COL_USERS = "users"
+        const val COL_SONGS = "songs"
+        const val COL_SONG_ARTISTS = "song_artists"
+        const val COL_SONG_AUDIO_TIERS = "song_audio_tiers"
+        const val COL_ALBUMS = "albums"
+        const val COL_ARTISTS = "artists"
+        const val COL_PLAYLISTS = "playlists"
+        const val COL_PLAYLIST_SONGS = "playlist_songs"
+        const val COL_PLAYLIST_MEMBERS = "playlist_members"
+        const val COL_USER_FAVORITE_SONGS = "user_favorite_songs"
+        const val COL_USER_RECENT_PLAYS = "user_recent_plays"
+        const val COL_USER_FOLLOWING_ARTISTS = "user_following_artists"
+        const val COL_USER_SAVED_ALBUMS = "user_saved_albums"
+        const val COL_USER_SAVED_PLAYLISTS = "user_saved_playlists"
+
+        const val FIELD_USER_ID = "user_id"
+        const val FIELD_SONG_ID = "song_id"
+        const val FIELD_ALBUM_ID = "album_id"
+        const val FIELD_ARTIST_ID = "artist_id"
+        const val FIELD_PLAYLIST_ID = "playlist_id"
+        const val FIELD_OWNER_ID = "owner_id"
+        const val FIELD_IS_PUBLIC = "is_public"
+        const val FIELD_CREATED_AT = "created_at"
+        const val FIELD_UPDATED_AT = "updated_at"
+        const val FIELD_PLAYED_AT = "played_at"
+
+        val MODERATION_HIDDEN_STATUSES = setOf("rejected", "removed")
     }
 }

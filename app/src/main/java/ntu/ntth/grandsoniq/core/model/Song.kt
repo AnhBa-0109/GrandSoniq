@@ -4,6 +4,7 @@ package ntu.ntth.grandsoniq.core.model
  * Bài hát (Firestore collection: `songs`).
  * Lưu ý: Dùng `toSongSafe()` trong `core.network.FirestoreMappers` khi đọc từ Firestore để chuyển
  * `Timestamp` sang `Long` an toàn, tránh crash khi gọi `toObject()`.
+ * Liên kết nghệ sĩ biểu diễn qua `song_artists` và đơn vị phát hành qua `publisher_id`.
  */
 data class Song(
     val id: String = "",
@@ -14,6 +15,8 @@ data class Song(
     val artistName: String = "",
     val artistNames: List<String> = emptyList(),
     val albumId: String = "",
+    val trackNumber: Int = 0,
+    val publisherId: String = "",
     val playlistIds: List<String> = emptyList(),
     val genre: String = "",
     val genreID: String = "",
@@ -28,8 +31,16 @@ data class Song(
     val lyrics: String = "",
     val replayGainDb: Float? = null,
     val isPremium: Boolean = false,
+    val moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
+    val submittedByUid: String = "",
+    val reviewedBy: String = "",
+    val reviewedAt: Long? = null,
+    val reviewNote: String = "",
     val createdAt: Long = 0L
 ) {
+    val isPubliclyApproved: Boolean
+        get() = moderationStatus == ModerationStatus.APPROVED
+
     fun resolvedArtistIds(): List<String> =
         artistIds.filter { it.isNotBlank() }
             .distinct()
@@ -58,7 +69,7 @@ data class Song(
 }
 
 /**
- * Đường dẫn stream âm thanh theo từng mức chất lượng (`songs.audioUrls`).
+ * Đường dẫn stream âm thanh theo từng mức chất lượng (`song_audio_tiers` / `songs.audioUrls`).
  */
 data class AudioUrls(
     val normal: String = "",

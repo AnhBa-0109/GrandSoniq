@@ -236,7 +236,7 @@ class PlaylistDetailViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     showShareSheet = false,
-                    feedbackMessage = "Playlist đang ở chế độ riêng tư nên không thể chia sẻ liên kết mời. Hãy chuyển sang Công khai để chia sẻ."
+                    feedbackMessage = "Chuyển playlist sang Công khai để mời cộng tác"
                 )
             }
             return
@@ -257,7 +257,7 @@ class PlaylistDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Chỉ Chủ playlist hoặc Biên tập mới có thể sắp xếp bài hát")
+                it.copy(feedbackMessage = "Chỉ chủ playlist hoặc biên tập mới được sắp xếp")
             }
             return
         }
@@ -344,9 +344,9 @@ class PlaylistDetailViewModel @Inject constructor(
                     it.copy(
                         showShareSheet = false,
                         feedbackMessage = if (state.canEditMetadata) {
-                            "Playlist đang ở chế độ riêng tư nên không thể chia sẻ. Hãy chuyển sang Công khai để chia sẻ."
+                            "Chuyển playlist sang Công khai để chia sẻ"
                         } else {
-                            "Playlist riêng tư không hỗ trợ chia sẻ."
+                            "Playlist riêng tư không thể chia sẻ"
                         }
                     )
                 }
@@ -468,7 +468,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isUpdatingPlaylist = false,
-                                editErrorMessage = "Mất kết nối mạng. Vui lòng bật Internet để tải ảnh bìa mới."
+                                editErrorMessage = "Không có kết nối mạng"
                             )
                         }
                         return@launch
@@ -478,7 +478,7 @@ class PlaylistDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isUpdatingPlaylist = false,
-                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên. Ảnh cũ vẫn được giữ nguyên."
+                                editErrorMessage = err.localizedMessage ?: "Không thể tải ảnh bìa lên"
                             )
                         }
                         return@launch
@@ -510,7 +510,7 @@ class PlaylistDetailViewModel @Inject constructor(
                             showEditDialog = false,
                             editErrorMessage = null,
                             feedbackMessage = if (uploadedCoverUrl != null) {
-                                "Đã cập nhật ảnh bìa và thông tin playlist"
+                                "Đã cập nhật ảnh bìa và playlist"
                             } else {
                                 "Đã cập nhật playlist"
                             }
@@ -535,7 +535,7 @@ class PlaylistDetailViewModel @Inject constructor(
     fun setAddSongsSheetVisible(visible: Boolean) {
         if (visible && !_uiState.value.canEdit) {
             _uiState.update {
-                it.copy(feedbackMessage = "Bạn đang ở chế độ Chỉ xem, không thể thêm bài hát")
+                it.copy(feedbackMessage = "Bạn chỉ có quyền xem playlist này")
             }
             return
         }

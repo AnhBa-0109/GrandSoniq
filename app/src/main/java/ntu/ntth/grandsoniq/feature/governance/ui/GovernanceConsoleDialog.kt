@@ -1,11 +1,12 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,14 +42,19 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
-import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
-import ntu.ntth.grandsoniq.core.model.AuditLogEntry
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
-import ntu.ntth.grandsoniq.core.model.ContentReport
-import ntu.ntth.grandsoniq.core.model.HomeBanner
+import ntu.ntth.grandsoniq.core.model.FeedbackReport
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.PaymentOrderRecord
+import ntu.ntth.grandsoniq.core.model.Publisher
+import ntu.ntth.grandsoniq.core.model.PublisherAnalyticsSummary
+import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
+import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -61,14 +67,24 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 
 private enum class GovernanceTab(val label: String) {
-    ARTIST("Artist"),
+    PUBLISHER("Publisher"),
     EDITOR("Editor"),
     ADMIN("Admin")
 }
 
+private enum class AdminSubSection(val label: String) {
+    USERS("Users & Role"),
+    PUBLISHERS("Publishers"),
+    ARTISTS("Artists"),
+    TIER_POLICIES("Gói dịch vụ"),
+    ORDERS_FEEDBACK("Thuê bao & Phản hồi")
+}
+
 /**
- * Bảng điều khiển quản trị cho phép kiểm thử trực tiếp 3 vai trò Artist / Editor / Admin
- * cùng nguyên tắc quyền tối thiểu (Artist chỉ sửa của mình, Editor không tự nâng Admin).
+ * Bảng điều khiển quản trị thống nhất theo chuẩn 31 bảng & ma trận phân quyền:
+ * - Publisher: thông tin đơn vị phát hành đại diện, gửi bài hát/album chờ duyệt (`pending`), theo dõi review_note.
+ * - Editor: kiểm duyệt hàng đợi pending/rejected, cập nhật hồ sơ Artist (không phải Role đăng nhập), xử lý `feedback_reports`.
+ * - Admin: 5 phân hệ quản trị dựa trên Permission thực tế (`Users & Role`, `Publishers`, `Artists`, `Tier Policies`, `Thuê bao & Phản hồi`).
  */
 @Composable
 fun GovernanceConsoleDialog(
@@ -78,54 +94,85 @@ fun GovernanceConsoleDialog(
     onDismiss: () -> Unit
 ) {
     val summary = remember(user) { PermissionChecker.summarize(user) }
-    val initialTab = when {
-        AdminRole.ADMIN in summary.adminRoles -> GovernanceTab.ADMIN
-        AdminRole.EDITOR in summary.adminRoles -> GovernanceTab.EDITOR
-        else -> GovernanceTab.ARTIST
+    val availableTabs = remember(summary) {
+        buildList {
+            if (PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS).isAllowed) {
+                add(GovernanceTab.PUBLISHER)
+            }
+            if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
+                add(GovernanceTab.EDITOR)
+            }
+            if (PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES).isAllowed) {
+                add(GovernanceTab.ADMIN)
+            }
+        }.ifEmpty { listOf(GovernanceTab.PUBLISHER) }
     }
-    var selectedTab by remember(user?.uid) { mutableStateOf(initialTab) }
+
+    val initialTab = remember(summary, availableTabs) {
+        when {
+            GovernanceTab.ADMIN in availableTabs && AdminRole.ADMIN in summary.adminRoles -> GovernanceTab.ADMIN
+            GovernanceTab.EDITOR in availableTabs && AdminRole.EDITOR in summary.adminRoles -> GovernanceTab.EDITOR
+            else -> availableTabs.first()
+        }
+    }
+    var selectedTab by remember(user?.uid, initialTab) { mutableStateOf(initialTab) }
     var isBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val scope = rememberCoroutineScope()
 
-    var analytics by remember { mutableStateOf<ArtistAnalyticsSummary?>(null) }
-    var submissions by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
-    var banners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
-    var reports by remember { mutableStateOf<List<ContentReport>>(emptyList()) }
+    var publisherSummaries by remember { mutableStateOf<List<PublisherAnalyticsSummary>>(emptyList()) }
+    var publisherSubmissions by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
+    var moderationQueue by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
+    var managedArtists by remember { mutableStateOf<List<Artist>>(emptyList()) }
+    var feedbackReports by remember { mutableStateOf<List<FeedbackReport>>(emptyList()) }
     var managedUsers by remember { mutableStateOf<List<User>>(emptyList()) }
-    var auditLogs by remember { mutableStateOf<List<AuditLogEntry>>(emptyList()) }
+    var allPublishers by remember { mutableStateOf<List<Publisher>>(emptyList()) }
+    var subscriptions by remember { mutableStateOf<List<Subscription>>(emptyList()) }
+    var paymentOrders by remember { mutableStateOf<List<PaymentOrderRecord>>(emptyList()) }
     var refreshNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(selectedTab, user?.uid, refreshNonce) {
         isBusy = true
         when (selectedTab) {
-            GovernanceTab.ARTIST -> {
-                if (PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
-                    governanceService.loadMyArtistAnalytics()
-                        .onSuccess { analytics = it }
-                        .onFailure { statusMessage = false to (it.localizedMessage ?: "Không tải được thống kê") }
+            GovernanceTab.PUBLISHER -> {
+                if (PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS).isAllowed) {
+                    governanceService.loadMyPublisherOverview()
+                        .onSuccess { (sums, subs) ->
+                            publisherSummaries = sums
+                            publisherSubmissions = subs
+                        }
+                        .onFailure { statusMessage = false to (it.localizedMessage ?: "Không tải được dữ liệu Publisher") }
                 } else {
-                    analytics = null
+                    publisherSummaries = emptyList()
+                    publisherSubmissions = emptyList()
                 }
             }
             GovernanceTab.EDITOR -> {
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
-                    governanceService.loadPendingSubmissions().onSuccess { submissions = it }
-                    governanceService.loadHomeBanners().onSuccess { banners = it }
-                    governanceService.loadContentReports().onSuccess { reports = it }
+                    governanceService.loadModerationQueue().onSuccess { moderationQueue = it }
+                    governanceService.loadArtists().onSuccess { managedArtists = it }
+                    governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
                 } else {
-                    submissions = emptyList()
-                    banners = emptyList()
-                    reports = emptyList()
+                    moderationQueue = emptyList()
+                    managedArtists = emptyList()
+                    feedbackReports = emptyList()
                 }
             }
             GovernanceTab.ADMIN -> {
                 if (PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES).isAllowed) {
                     governanceService.loadManagedUsers().onSuccess { managedUsers = it }
-                    governanceService.loadAuditLogs().onSuccess { auditLogs = it }
+                    governanceService.loadAllPublishers().onSuccess { allPublishers = it }
+                    governanceService.loadArtists().onSuccess { managedArtists = it }
+                    governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
+                    governanceService.loadSubscriptionsAndOrders().onSuccess { (subs, orders) ->
+                        subscriptions = subs
+                        paymentOrders = orders
+                    }
                 } else {
                     managedUsers = emptyList()
-                    auditLogs = emptyList()
+                    allPublishers = emptyList()
+                    subscriptions = emptyList()
+                    paymentOrders = emptyList()
                 }
             }
         }
@@ -138,26 +185,45 @@ fun GovernanceConsoleDialog(
         titleContentColor = GrandSoniqTextPrimary,
         textContentColor = GrandSoniqTextPrimary,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Bảng quản trị RBAC (Artist / Editor / Admin)",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            Text(
+                text = "Bảng điều khiển Quản trị & Phát hành",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     GovernanceTab.entries.forEach { tab ->
-                        val active = tab == selectedTab
+                        val active = selectedTab == tab
+                        val allowedForTab = when (tab) {
+                            GovernanceTab.PUBLISHER -> PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS).isAllowed
+                            GovernanceTab.EDITOR -> PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed
+                            GovernanceTab.ADMIN -> PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES).isAllowed
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) GrandSoniqAccent else GrandSoniqElevated)
+                                .background(
+                                    when {
+                                        active -> GrandSoniqAccent
+                                        allowedForTab -> GrandSoniqElevated
+                                        else -> GrandSoniqElevated.copy(alpha = 0.45f)
+                                    }
+                                )
                                 .clickable {
-                                    selectedTab = tab
                                     statusMessage = null
+                                    selectedTab = tab
                                 }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
@@ -171,129 +237,116 @@ fun GovernanceConsoleDialog(
                         }
                     }
                 }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+
                 statusMessage?.let { (ok, msg) ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (ok) GrandSoniqAccent.copy(alpha = 0.14f) else GrandSoniqError.copy(alpha = 0.14f))
-                            .border(1.dp, if (ok) GrandSoniqAccent else GrandSoniqError, RoundedCornerShape(10.dp))
-                            .padding(10.dp)
+                            .padding(8.dp)
                     ) {
                         Text(
                             text = msg,
                             color = if (ok) GrandSoniqAccent else GrandSoniqError,
-                            fontSize = 12.sp
+                            fontSize = 11.sp
                         )
                     }
                 }
 
                 if (isBusy) {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         CircularProgressIndicator(color = GrandSoniqAccent)
                     }
                 }
 
                 when (selectedTab) {
-                    GovernanceTab.ARTIST -> ArtistGovernanceSection(
+                    GovernanceTab.PUBLISHER -> PublisherGovernanceSection(
                         user = user,
-                        analytics = analytics,
-                        onUpdateBio = { artistId, bio ->
+                        summaries = publisherSummaries,
+                        submissions = publisherSubmissions,
+                        onSubmitSong = { pubId, artistId, title, genreId, audioUrl, coverUrl ->
                             scope.launch {
-                                governanceService.updateOwnArtistProfile(artistId, bio)
-                                    .onSuccess {
-                                        statusMessage = true to "Đã cập nhật hồ sơ nghệ sĩ $artistId"
-                                        refreshNonce++
-                                    }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
-                            }
-                        },
-                        onSubmitDemoSong = { artistId, title ->
-                            scope.launch {
-                                governanceService.submitSongForReview(
-                                    artistId = artistId,
-                                    title = title,
-                                    genre = "V-Pop",
-                                    audioUrl = "https://example.com/demo-pending.mp3",
-                                    coverUrl = ""
-                                )
+                                isBusy = true
+                                governanceService.submitSongForReview(pubId, artistId, title, genreId, audioUrl, coverUrl)
                                     .onSuccess { songId ->
-                                        statusMessage = true to "Đã gửi bài ($songId) ở trạng thái Chờ duyệt (pending_review)"
+                                        statusMessage = true to "Đã gửi bài hát chờ Editor/Admin duyệt ($songId · status=pending)"
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Gửi bài thất bại") }
+                                isBusy = false
                             }
                         },
-                        onTestEditOtherArtist = {
+                        onSubmitAlbum = { pubId, artistId, title, coverUrl ->
                             scope.launch {
-                                governanceService.updateOwnArtistProfile("art_other_unauthorized", "Hack bio")
-                                    .onSuccess { statusMessage = false to "CẢNH BÁO: Cần kiểm tra lại Rule!" }
-                                    .onFailure { statusMessage = true to "Chặn thành công: ${it.localizedMessage}" }
+                                isBusy = true
+                                governanceService.submitAlbumForReview(pubId, artistId, title, coverUrl)
+                                    .onSuccess { albumId ->
+                                        statusMessage = true to "Đã gửi album chờ kiểm duyệt ($albumId · status=pending)"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Gửi album thất bại") }
+                                isBusy = false
+                            }
+                        },
+                        onUpdatePublisherName = { pubId, newName ->
+                            scope.launch {
+                                isBusy = true
+                                governanceService.updatePublisherProfile(pubId, newName)
+                                    .onSuccess {
+                                        statusMessage = true to "Đã cập nhật tên đơn vị phát hành"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật thất bại") }
+                                isBusy = false
                             }
                         }
                     )
 
                     GovernanceTab.EDITOR -> EditorGovernanceSection(
                         user = user,
-                        submissions = submissions,
-                        banners = banners,
-                        reports = reports,
-                        onReview = { item, approve ->
+                        queue = moderationQueue,
+                        artists = managedArtists,
+                        reports = feedbackReports,
+                        onReview = { sub, status, note ->
                             scope.launch {
-                                governanceService.reviewSubmission(
-                                    type = item.type,
-                                    targetId = item.id,
-                                    approve = approve,
-                                    note = if (approve) "Đạt tiêu chuẩn phát hành" else "Không đạt chất lượng"
-                                )
+                                isBusy = true
+                                governanceService.reviewSubmission(sub.type, sub.id, status, note)
                                     .onSuccess {
-                                        statusMessage = true to "${if (approve) "Đã duyệt" else "Đã từ chối"} ${item.title}"
+                                        statusMessage = true to "Đã cập nhật '${sub.title}' -> ${status.displayName}"
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Duyệt thất bại") }
+                                isBusy = false
                             }
                         },
-                        onCreateDemoBanner = {
+                        onSaveArtist = { id, name, bio, verified ->
                             scope.launch {
-                                governanceService.upsertHomeBanner(
-                                    HomeBanner(
-                                        title = "Tuyển tập tuần mới",
-                                        subtitle = "Biên tập viên đề xuất",
-                                        targetType = "playlist",
-                                        targetId = "pl_top_vpop",
-                                        priority = 10,
-                                        isActive = true
-                                    )
-                                )
-                                    .onSuccess { id ->
-                                        statusMessage = true to "Đã tạo banner trang chủ ($id)"
+                                isBusy = true
+                                governanceService.upsertArtist(id, name, bio, "", "", verified)
+                                    .onSuccess {
+                                        statusMessage = true to "Đã lưu hồ sơ nghệ sĩ '$name'"
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lưu thất bại") }
+                                isBusy = false
                             }
                         },
-                        onResolveReport = { rep ->
+                        onResolveReport = { rep, note ->
                             scope.launch {
-                                governanceService.handleContentReport(
-                                    reportId = rep.id,
-                                    status = ReportStatus.RESOLVED,
-                                    resolutionNote = "Đã kiểm duyệt xử lý"
-                                )
+                                isBusy = true
+                                governanceService.handleFeedbackReport(rep.id, ReportStatus.RESOLVED, note)
                                     .onSuccess {
-                                        statusMessage = true to "Đã xử lý báo cáo ${rep.id}"
+                                        statusMessage = true to "Đã xử lý phản hồi #${rep.id}"
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lỗi xử lý phản hồi") }
+                                isBusy = false
                             }
                         }
                     )
@@ -302,32 +355,105 @@ fun GovernanceConsoleDialog(
                         user = user,
                         tierConfig = tierConfig,
                         managedUsers = managedUsers,
-                        auditLogs = auditLogs,
+                        publishers = allPublishers,
+                        artists = managedArtists,
+                        reports = feedbackReports,
+                        subscriptions = subscriptions,
+                        paymentOrders = paymentOrders,
                         onToggleLock = { target ->
                             scope.launch {
-                                val nextLocked = target.accountStatus != "locked"
+                                isBusy = true
+                                val lockNext = target.accountStatus != "locked"
                                 governanceService.setAccountLocked(
-                                    targetUid = target.uid,
-                                    locked = nextLocked,
-                                    reason = if (nextLocked) "Khóa kiểm thử bởi Admin" else ""
-                                )
-                                    .onSuccess {
-                                        statusMessage = true to "${if (nextLocked) "Đã khóa" else "Đã mở khóa"} ${target.email}"
-                                        refreshNonce++
+                                    target.uid,
+                                    locked = lockNext,
+                                    reason = if (lockNext) "Admin khóa từ bảng điều khiển" else ""
+                                ).onSuccess {
+                                    statusMessage = true to if (lockNext) {
+                                        "Đã khóa tài khoản ${target.email.ifBlank { target.uid }}"
+                                    } else {
+                                        "Đã mở khóa tài khoản ${target.email.ifBlank { target.uid }}"
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
+                                    refreshNonce++
+                                }.onFailure {
+                                    statusMessage = false to (it.localizedMessage ?: "Không thể cập nhật trạng thái")
+                                }
+                                isBusy = false
                             }
                         },
-                        onUpdateSkipLimit = { newSkipLimit ->
+                        onToggleRole = { target, role ->
                             scope.launch {
-                                governanceService.updateTierQuotaConfig(
-                                    tierConfig.copy(freeDailySkipLimit = newSkipLimit)
-                                )
+                                isBusy = true
+                                val currentRoles = target.adminRoles.toMutableSet()
+                                if (role in currentRoles) currentRoles.remove(role) else currentRoles.add(role)
+                                governanceService.updateUserRoles(target.uid, currentRoles)
                                     .onSuccess {
-                                        statusMessage = true to "Đã cập nhật freeDailySkipLimit = $newSkipLimit trên Firestore"
+                                        statusMessage = true to "Đã cập nhật user_roles cho ${target.email.ifBlank { target.uid }}"
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Bị từ chối") }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật Role thất bại") }
+                                isBusy = false
+                            }
+                        },
+                        onTogglePublisherStatus = { pub ->
+                            scope.launch {
+                                isBusy = true
+                                val nextStatus = if (pub.isActive) PublisherStatus.SUSPENDED else PublisherStatus.ACTIVE
+                                governanceService.setPublisherStatus(pub.id, nextStatus, pub.isVerified)
+                                    .onSuccess {
+                                        statusMessage = true to "Publisher '${pub.name}' -> ${nextStatus.displayName}"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật Publisher thất bại") }
+                                isBusy = false
+                            }
+                        },
+                        onCreatePublisher = { name, repUid ->
+                            scope.launch {
+                                isBusy = true
+                                governanceService.upsertPublisher(null, name, repUid, "", isVerified = false, status = PublisherStatus.ACTIVE)
+                                    .onSuccess { id ->
+                                        statusMessage = true to "Đã tạo Publisher '$name' ($id) và gán role publisher"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Tạo Publisher thất bại") }
+                                isBusy = false
+                            }
+                        },
+                        onUpdateTierPolicies = { updated ->
+                            scope.launch {
+                                isBusy = true
+                                governanceService.updateTierPolicies(updated)
+                                    .onSuccess {
+                                        statusMessage = true to "Đã cập nhật tier_policies (Free & Premium) lên Firestore"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Cập nhật chính sách thất bại") }
+                                isBusy = false
+                            }
+                        },
+                        onSaveArtist = { id, name, bio, verified ->
+                            scope.launch {
+                                isBusy = true
+                                governanceService.upsertArtist(id, name, bio, "", "", verified)
+                                    .onSuccess {
+                                        statusMessage = true to "Đã lưu hồ sơ nghệ sĩ '$name'"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lưu thất bại") }
+                                isBusy = false
+                            }
+                        },
+                        onResolveReport = { rep ->
+                            scope.launch {
+                                isBusy = true
+                                governanceService.handleFeedbackReport(rep.id, ReportStatus.RESOLVED, "Admin đã xử lý")
+                                    .onSuccess {
+                                        statusMessage = true to "Đã xử lý phản hồi #${rep.id}"
+                                        refreshNonce++
+                                    }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: "Lỗi xử lý") }
+                                isBusy = false
                             }
                         }
                     )
@@ -337,225 +463,138 @@ fun GovernanceConsoleDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GrandSoniqAccent,
-                    contentColor = GrandSoniqOnAccent
-                )
+                colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent)
             ) {
                 Text("Đóng", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { refreshNonce++ }) {
-                Text("Tải lại", color = GrandSoniqTextMuted)
             }
         }
     )
 }
 
 @Composable
-private fun ArtistGovernanceSection(
+private fun PublisherGovernanceSection(
     user: User?,
-    analytics: ArtistAnalyticsSummary?,
-    onUpdateBio: (String, String) -> Unit,
-    onSubmitDemoSong: (String, String) -> Unit,
-    onTestEditOtherArtist: () -> Unit
-) {
-    val canArtist = PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS)
-    if (!canArtist.isAllowed) {
-        RoleGateNotice((canArtist as ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied).message)
-    } else {
-        val ownArtistId = user?.managedArtistIds?.firstOrNull().orEmpty()
-        var bioDraft by remember(ownArtistId) { mutableStateOf("Nghệ sĩ chính thức trên GrandSoniq") }
-        var songTitleDraft by remember { mutableStateOf("Single Mới (Demo Artist)") }
-
-        analytics?.let { stats ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(GrandSoniqElevated)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("Thống kê sở hữu: ${stats.artistName}", color = GrandSoniqAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("Lượt nghe tổng: ${stats.totalSongPlays} · Người theo dõi: ${stats.followerCount}", fontSize = 12.sp)
-                Text("Bài hát: ${stats.totalSongs} (Đã duyệt: ${stats.approvedSongs} · Chờ duyệt: ${stats.pendingSongs}) · Album: ${stats.totalAlbums}", fontSize = 11.sp, color = GrandSoniqTextMuted)
-            }
-        }
-
-        if (ownArtistId.isNotBlank()) {
-            OutlinedTextField(
-                value = bioDraft,
-                onValueChange = { bioDraft = it },
-                label = { Text("Tiểu sử nghệ sĩ ($ownArtistId)", fontSize = 12.sp) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedButton(
-                onClick = { onUpdateBio(ownArtistId, bioDraft) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Lưu hồ sơ nghệ sĩ của mình", fontSize = 12.sp)
-            }
-
-            HorizontalDivider(color = GrandSoniqDivider)
-
-            OutlinedTextField(
-                value = songTitleDraft,
-                onValueChange = { songTitleDraft = it },
-                label = { Text("Gửi bài hát mới chờ Editor duyệt", fontSize = 12.sp) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedButton(
-                onClick = { onSubmitDemoSong(ownArtistId, songTitleDraft) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Đăng bài hát mới (Pending Review)", fontSize = 12.sp)
-            }
-        }
-    }
-
-    OutlinedButton(onClick = onTestEditOtherArtist, modifier = Modifier.fillMaxWidth()) {
-        Text("Test chặn Artist sửa nghệ sĩ khác", fontSize = 12.sp, color = GrandSoniqError)
-    }
-}
-
-@Composable
-private fun EditorGovernanceSection(
-    user: User?,
+    summaries: List<PublisherAnalyticsSummary>,
     submissions: List<CatalogSubmission>,
-    banners: List<HomeBanner>,
-    reports: List<ContentReport>,
-    onReview: (CatalogSubmission, Boolean) -> Unit,
-    onCreateDemoBanner: () -> Unit,
-    onResolveReport: (ContentReport) -> Unit
+    onSubmitSong: (publisherId: String, artistId: String, title: String, genreId: String, audioUrl: String, coverUrl: String) -> Unit,
+    onSubmitAlbum: (publisherId: String, artistId: String, title: String, coverUrl: String) -> Unit,
+    onUpdatePublisherName: (publisherId: String, newName: String) -> Unit
 ) {
-    val canEdit = PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS)
-    if (!canEdit.isAllowed) {
-        RoleGateNotice((canEdit as ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied).message)
+    val baseCheck = PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
+    if (baseCheck is PermissionCheckResult.Denied) {
+        RoleGateNotice(baseCheck.message)
+        return
+    }
+    if (summaries.isEmpty()) {
+        RoleGateNotice("Tài khoản chưa liên kết Publisher nào (publishers.representative_uid).")
         return
     }
 
-    Text("Bài gửi chờ duyệt (${submissions.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    submissions.take(4).forEach { item ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(GrandSoniqElevated)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(item.title, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("${item.type} · ${item.moderationStatus.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
-            }
-            TextButton(onClick = { onReview(item, true) }, contentPadding = PaddingValues(4.dp)) {
-                Text("Duyệt", color = GrandSoniqAccent, fontSize = 11.sp)
-            }
-            TextButton(onClick = { onReview(item, false) }, contentPadding = PaddingValues(4.dp)) {
-                Text("Từ chối", color = GrandSoniqError, fontSize = 11.sp)
-            }
-        }
+    val selectedPub = summaries.first()
+    var pubNameInput by remember(selectedPub.publisherId) { mutableStateOf(selectedPub.publisherName) }
+    var songTitle by remember { mutableStateOf("") }
+    var albumTitle by remember { mutableStateOf("") }
+    var artistId by remember { mutableStateOf("art_son_tung_m_tp") }
+    var genreId by remember { mutableStateOf("vpop") }
+    var audioUrl by remember { mutableStateOf("https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3") }
+    var coverUrl by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(GrandSoniqElevated)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "${selectedPub.publisherName} · ${selectedPub.status.displayName}",
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = if (selectedPub.status == PublisherStatus.ACTIVE) GrandSoniqAccent else GrandSoniqError
+        )
+        Text(
+            text = "Bài hát: ${selectedPub.totalSongs} (Duyệt ${selectedPub.approvedSongs} · Chờ ${selectedPub.pendingSongs} · Từ chối ${selectedPub.rejectedSongs}) · Album: ${selectedPub.totalAlbums} · Lượt nghe: ${selectedPub.totalSongPlays}",
+            fontSize = 11.sp,
+            color = GrandSoniqTextMuted
+        )
     }
 
-    HorizontalDivider(color = GrandSoniqDivider)
-    Text("Banner trang chủ (${banners.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    OutlinedButton(onClick = onCreateDemoBanner, modifier = Modifier.fillMaxWidth()) {
-        Text("Thêm / Cập nhật Banner trang chủ", fontSize = 12.sp)
-    }
-
-    HorizontalDivider(color = GrandSoniqDivider)
-    Text("Báo cáo vi phạm (${reports.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    reports.take(3).forEach { rep ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(GrandSoniqElevated)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("${rep.targetType}: ${rep.targetId}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("${rep.reason} · ${rep.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
-            }
-            TextButton(onClick = { onResolveReport(rep) }) {
-                Text("Xử lý", color = GrandSoniqAccent, fontSize = 11.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminGovernanceSection(
-    user: User?,
-    tierConfig: TierQuotaConfig,
-    managedUsers: List<User>,
-    auditLogs: List<AuditLogEntry>,
-    onToggleLock: (User) -> Unit,
-    onUpdateSkipLimit: (Int) -> Unit
-) {
-    val canAdmin = PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES)
-    if (!canAdmin.isAllowed) {
-        RoleGateNotice((canAdmin as ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied).message)
-        return
-    }
-
-    var skipLimitInput by remember(tierConfig.freeDailySkipLimit) {
-        mutableStateOf(tierConfig.freeDailySkipLimit.toString())
+    if (selectedPub.status != PublisherStatus.ACTIVE) {
+        RoleGateNotice("Đơn vị phát hành đang bị tạm đình chỉ (suspended) — không được gửi nội dung mới.")
     }
 
     OutlinedTextField(
-        value = skipLimitInput,
-        onValueChange = { skipLimitInput = it.filter { ch -> ch.isDigit() } },
-        label = { Text("Giới hạn Skip Free / ngày (hiện tại ${tierConfig.freeDailySkipLimit})", fontSize = 11.sp) },
+        value = pubNameInput,
+        onValueChange = { pubNameInput = it },
+        label = { Text("Tên đơn vị phát hành", fontSize = 11.sp) },
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedButton(
+        onClick = { onUpdatePublisherName(selectedPub.publisherId, pubNameInput) },
+        enabled = selectedPub.status == PublisherStatus.ACTIVE,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Cập nhật thông tin Publisher", fontSize = 12.sp)
+    }
+
+    HorizontalDivider(color = GrandSoniqDivider)
+    Text("Gửi bài hát / album mới lên kiểm duyệt", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    OutlinedTextField(
+        value = songTitle,
+        onValueChange = { songTitle = it },
+        label = { Text("Tên bài hát mới", fontSize = 11.sp) },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = artistId,
+            onValueChange = { artistId = it },
+            label = { Text("Artist ID (song_artists)", fontSize = 11.sp) },
+            modifier = Modifier.weight(1f)
+        )
+        OutlinedTextField(
+            value = genreId,
+            onValueChange = { genreId = it },
+            label = { Text("Genre ID", fontSize = 11.sp) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+    OutlinedButton(
+        onClick = {
+            if (songTitle.isNotBlank()) {
+                onSubmitSong(selectedPub.publisherId, artistId, songTitle, genreId, audioUrl, coverUrl)
+                songTitle = ""
+            }
+        },
+        enabled = selectedPub.status == PublisherStatus.ACTIVE,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Gửi bài hát (moderation_status = pending)", fontSize = 12.sp)
+    }
+
+    OutlinedTextField(
+        value = albumTitle,
+        onValueChange = { albumTitle = it },
+        label = { Text("Tên Album mới", fontSize = 11.sp) },
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedButton(
         onClick = {
-            skipLimitInput.toIntOrNull()?.let(onUpdateSkipLimit)
+            if (albumTitle.isNotBlank()) {
+                onSubmitAlbum(selectedPub.publisherId, artistId, albumTitle, coverUrl)
+                albumTitle = ""
+            }
         },
+        enabled = selectedPub.status == PublisherStatus.ACTIVE,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("Lưu cấu hình hạn mức lên Firebase", fontSize = 12.sp)
+        Text("Gửi Album (moderation_status = pending)", fontSize = 12.sp)
     }
 
     HorizontalDivider(color = GrandSoniqDivider)
-    Text("Quản lý tài khoản (${managedUsers.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    managedUsers.take(6).forEach { target ->
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(GrandSoniqElevated)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(target.email.ifBlank { target.uid }, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "tier=${target.listeningTier} · roles=${target.adminRoles.joinToString()} · ${target.accountStatus}",
-                    fontSize = 10.sp,
-                    color = GrandSoniqTextMuted
-                )
-            }
-            if (target.uid != user?.uid) {
-                TextButton(onClick = { onToggleLock(target) }) {
-                    Text(
-                        text = if (target.accountStatus == "locked") "Mở khóa" else "Khóa",
-                        color = if (target.accountStatus == "locked") GrandSoniqAccent else GrandSoniqError,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-        }
-    }
-
-    HorizontalDivider(color = GrandSoniqDivider)
-    Text("Audit Logs gần nhất (${auditLogs.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    auditLogs.take(5).forEach { log ->
+    Text("Theo dõi trạng thái kiểm duyệt (${submissions.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    submissions.take(8).forEach { sub ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -563,10 +602,454 @@ private fun AdminGovernanceSection(
                 .background(GrandSoniqElevated)
                 .padding(8.dp)
         ) {
-            Text(log.action, color = GrandSoniqAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text("actor=${log.actorUid} -> ${log.targetType}:${log.targetId}", fontSize = 10.sp)
-            if (log.summary.isNotBlank()) {
-                Text(log.summary, fontSize = 10.sp, color = GrandSoniqTextMuted)
+            Text(
+                "[${sub.type.uppercase()}] ${sub.title} · ${sub.moderationStatus.displayName}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (sub.moderationStatus == ModerationStatus.REJECTED) GrandSoniqError else GrandSoniqTextPrimary
+            )
+            if (sub.reviewNote.isNotBlank()) {
+                Text("Lý do / Ghi chú duyệt: ${sub.reviewNote}", fontSize = 10.sp, color = GrandSoniqError)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorGovernanceSection(
+    user: User?,
+    queue: List<CatalogSubmission>,
+    artists: List<Artist>,
+    reports: List<FeedbackReport>,
+    onReview: (CatalogSubmission, ModerationStatus, String) -> Unit,
+    onSaveArtist: (id: String?, name: String, bio: String, verified: Boolean) -> Unit,
+    onResolveReport: (FeedbackReport, String) -> Unit
+) {
+    val canReview = PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS)
+    if (canReview is PermissionCheckResult.Denied) {
+        RoleGateNotice(canReview.message)
+        return
+    }
+
+    var rejectNoteInput by remember { mutableStateOf("") }
+    var artistName by remember { mutableStateOf("") }
+    var artistBio by remember { mutableStateOf("") }
+
+    Text("Hàng đợi kiểm duyệt (${queue.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    OutlinedTextField(
+        value = rejectNoteInput,
+        onValueChange = { rejectNoteInput = it },
+        label = { Text("Ghi chú / Lý do từ chối (bắt buộc khi Từ chối)", fontSize = 11.sp) },
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    if (queue.isEmpty()) {
+        Text("Hiện không có bài hát hoặc album chờ kiểm duyệt.", fontSize = 11.sp, color = GrandSoniqTextMuted)
+    }
+    queue.take(6).forEach { item ->
+        val isOwnSubmission = !user?.uid.isNullOrBlank() && item.submittedByUid == user?.uid
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(GrandSoniqElevated)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("[${item.type}] ${item.title}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Publisher: ${item.publisherName.ifBlank { item.publisherId }} · ${item.moderationStatus.displayName}",
+                    fontSize = 10.sp,
+                    color = GrandSoniqTextMuted
+                )
+                if (item.submittedByUid.isNotBlank()) {
+                    Text("Người gửi: ${item.submittedByUid}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                }
+            }
+            if (!isOwnSubmission) {
+                TextButton(
+                    onClick = { onReview(item, ModerationStatus.APPROVED, "Đạt chuẩn phát hành") },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Text("Duyệt", color = GrandSoniqAccent, fontSize = 11.sp)
+                }
+                TextButton(
+                    onClick = { onReview(item, ModerationStatus.REJECTED, rejectNoteInput) },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Text("Từ chối", color = GrandSoniqError, fontSize = 11.sp)
+                }
+            } else {
+                Text("Tự gửi", fontSize = 10.sp, color = GrandSoniqError)
+            }
+        }
+    }
+
+    HorizontalDivider(color = GrandSoniqDivider)
+    Text("Hồ sơ Nghệ sĩ (${artists.size}) — Không phải Role đăng nhập", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    OutlinedTextField(
+        value = artistName,
+        onValueChange = { artistName = it },
+        label = { Text("Tên nghệ sĩ mới", fontSize = 11.sp) },
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = artistBio,
+        onValueChange = { artistBio = it },
+        label = { Text("Tiểu sử nghệ sĩ", fontSize = 11.sp) },
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedButton(
+        onClick = {
+            if (artistName.isNotBlank()) {
+                onSaveArtist(null, artistName, artistBio, false)
+                artistName = ""
+                artistBio = ""
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("Thêm hồ sơ Artist (collection `artists`)", fontSize = 12.sp)
+    }
+
+    HorizontalDivider(color = GrandSoniqDivider)
+    Text("Phản hồi & Báo lỗi (`feedback_reports`: ${reports.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    reports.take(4).forEach { rep ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(GrandSoniqElevated)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("${rep.category}: ${rep.title.ifBlank { rep.targetType }}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("${rep.content} · ${rep.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+            }
+            TextButton(onClick = { onResolveReport(rep, "Đã tiếp nhận và xử lý") }) {
+                Text("Xử lý", color = GrandSoniqAccent, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminGovernanceSection(
+    user: User?,
+    tierConfig: TierQuotaConfig,
+    managedUsers: List<User>,
+    publishers: List<Publisher>,
+    artists: List<Artist>,
+    reports: List<FeedbackReport>,
+    subscriptions: List<Subscription>,
+    paymentOrders: List<PaymentOrderRecord>,
+    onToggleLock: (User) -> Unit,
+    onToggleRole: (User, AdminRole) -> Unit,
+    onTogglePublisherStatus: (Publisher) -> Unit,
+    onCreatePublisher: (name: String, representativeUid: String) -> Unit,
+    onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
+    onSaveArtist: (id: String?, name: String, bio: String, verified: Boolean) -> Unit,
+    onResolveReport: (FeedbackReport) -> Unit
+) {
+    val canAdmin = PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES)
+    if (canAdmin is PermissionCheckResult.Denied) {
+        RoleGateNotice(canAdmin.message)
+        return
+    }
+
+    var section by remember { mutableStateOf(AdminSubSection.USERS) }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        AdminSubSection.entries.forEach { item ->
+            val selected = section == item
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) GrandSoniqAccent else GrandSoniqElevated)
+                    .clickable { section = item }
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = item.label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary
+                )
+            }
+        }
+    }
+
+    HorizontalDivider(color = GrandSoniqDivider)
+
+    when (section) {
+        AdminSubSection.USERS -> {
+            Text("Quản lý User & user_roles (${managedUsers.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            managedUsers.take(8).forEach { target ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GrandSoniqElevated)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(target.email.ifBlank { target.uid }, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "tier=${target.listeningTier} · status=${target.accountStatus} · roles=${target.adminRoles.joinToString { it.key }.ifBlank { "user (default)" }}",
+                                fontSize = 10.sp,
+                                color = GrandSoniqTextMuted
+                            )
+                        }
+                        if (target.uid != user?.uid) {
+                            TextButton(onClick = { onToggleLock(target) }) {
+                                Text(
+                                    text = if (target.accountStatus == "locked") "Mở khóa" else "Khóa",
+                                    color = if (target.accountStatus == "locked") GrandSoniqAccent else GrandSoniqError,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AdminRole.entries.forEach { role ->
+                            val held = role in target.adminRoles
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (held) GrandSoniqAccent.copy(alpha = 0.22f) else GrandSoniqPanel)
+                                    .clickable { onToggleRole(target, role) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "${if (held) "✓ " else "+ "}${role.displayName}",
+                                    fontSize = 10.sp,
+                                    color = if (held) GrandSoniqAccent else GrandSoniqTextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AdminSubSection.PUBLISHERS -> {
+            var newPubName by remember { mutableStateOf("") }
+            var newRepUid by remember { mutableStateOf("") }
+            Text("Quản lý Publisher (${publishers.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = newPubName,
+                onValueChange = { newPubName = it },
+                label = { Text("Tên Publisher mới", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = newRepUid,
+                onValueChange = { newRepUid = it },
+                label = { Text("representative_uid (UID User đại diện)", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = {
+                    if (newPubName.isNotBlank() && newRepUid.isNotBlank()) {
+                        onCreatePublisher(newPubName, newRepUid)
+                        newPubName = ""
+                        newRepUid = ""
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Tạo Publisher & cấp role publisher", fontSize = 12.sp)
+            }
+            publishers.take(8).forEach { pub ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GrandSoniqElevated)
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${pub.name} ${if (pub.isVerified) "✓" else ""}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("rep_uid=${pub.representativeUid} · ${pub.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                    }
+                    TextButton(onClick = { onTogglePublisherStatus(pub) }) {
+                        Text(
+                            text = if (pub.isActive) "Đình chỉ" else "Kích hoạt",
+                            color = if (pub.isActive) GrandSoniqError else GrandSoniqAccent,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        AdminSubSection.ARTISTS -> {
+            var newArtistName by remember { mutableStateOf("") }
+            var newArtistBio by remember { mutableStateOf("") }
+            Text("Quản lý Hồ sơ Nghệ sĩ (${artists.size}) — Thực thể biểu diễn", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = newArtistName,
+                onValueChange = { newArtistName = it },
+                label = { Text("Tên Nghệ sĩ mới", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = newArtistBio,
+                onValueChange = { newArtistBio = it },
+                label = { Text("Tiểu sử", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = {
+                    if (newArtistName.isNotBlank()) {
+                        onSaveArtist(null, newArtistName, newArtistBio, true)
+                        newArtistName = ""
+                        newArtistBio = ""
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Thêm nghệ sĩ vào `artists`", fontSize = 12.sp)
+            }
+            artists.take(8).forEach { art ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GrandSoniqElevated)
+                        .padding(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${art.name} ${if (art.isVerified) "✓" else ""}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("id=${art.id}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                    }
+                }
+            }
+        }
+
+        AdminSubSection.TIER_POLICIES -> {
+            var previewSecInput by remember(tierConfig.freePreviewSeconds) {
+                mutableStateOf(tierConfig.freePreviewSeconds.toString())
+            }
+            var freeAiInput by remember(tierConfig.freeDailyAiPlaylistLimit) {
+                mutableStateOf(tierConfig.freeDailyAiPlaylistLimit.toString())
+            }
+            var premAiInput by remember(tierConfig.premiumDailyAiPlaylistLimit) {
+                mutableStateOf(tierConfig.premiumDailyAiPlaylistLimit.toString())
+            }
+            var skipLimitInput by remember(tierConfig.freeDailySkipLimit) {
+                mutableStateOf(tierConfig.freeDailySkipLimit.toString())
+            }
+            var freeMusicDna by remember(tierConfig.freeCanUseMusicDna) {
+                mutableStateOf(tierConfig.freeCanUseMusicDna)
+            }
+
+            Text("Chính sách gói dịch vụ (`tier_policies`: free & premium)", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = previewSecInput,
+                onValueChange = { previewSecInput = it.filter(Char::isDigit) },
+                label = { Text("Preview Seconds (Free)", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = skipLimitInput,
+                onValueChange = { skipLimitInput = it.filter(Char::isDigit) },
+                label = { Text("Giới hạn Skip Free / ngày", fontSize = 11.sp) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = freeAiInput,
+                    onValueChange = { freeAiInput = it.filter(Char::isDigit) },
+                    label = { Text("AI Playlist Free", fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = premAiInput,
+                    onValueChange = { premAiInput = it.filter(Char::isDigit) },
+                    label = { Text("AI Playlist Premium", fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedButton(
+                onClick = { freeMusicDna = !freeMusicDna },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Free được dùng Music DNA: ${if (freeMusicDna) "BẬT" else "TẮT"}", fontSize = 11.sp)
+            }
+            Button(
+                onClick = {
+                    onUpdateTierPolicies(
+                        tierConfig.copy(
+                            freePreviewSeconds = previewSecInput.toIntOrNull() ?: tierConfig.freePreviewSeconds,
+                            guestPreviewSeconds = previewSecInput.toIntOrNull() ?: tierConfig.guestPreviewSeconds,
+                            freeDailySkipLimit = skipLimitInput.toIntOrNull() ?: tierConfig.freeDailySkipLimit,
+                            freeDailyAiPlaylistLimit = freeAiInput.toIntOrNull() ?: tierConfig.freeDailyAiPlaylistLimit,
+                            premiumDailyAiPlaylistLimit = premAiInput.toIntOrNull() ?: tierConfig.premiumDailyAiPlaylistLimit,
+                            freeCanUseMusicDna = freeMusicDna
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Lưu `tier_policies` lên Firestore", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+
+        AdminSubSection.ORDERS_FEEDBACK -> {
+            Text("Thuê bao (${subscriptions.size}) & Giao dịch (${paymentOrders.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            subscriptions.take(4).forEach { sub ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GrandSoniqElevated)
+                        .padding(8.dp)
+                ) {
+                    Text("${sub.planType} · ${sub.amount} ${sub.currency} · ${sub.status}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("uid=${sub.userId} · order=${sub.orderId}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                }
+            }
+            paymentOrders.take(4).forEach { ord ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GrandSoniqElevated)
+                        .padding(8.dp)
+                ) {
+                    Text("Order #${ord.id}: ${ord.amount} VND · ${ord.status}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("uid=${ord.userId} · ${ord.provider}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                }
+            }
+            HorizontalDivider(color = GrandSoniqDivider)
+            Text("Phản hồi & Báo lỗi (${reports.size})", color = GrandSoniqAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            reports.take(4).forEach { rep ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GrandSoniqElevated)
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${rep.category}: ${rep.title.ifBlank { rep.targetType }}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("${rep.content} · ${rep.status.displayName}", fontSize = 10.sp, color = GrandSoniqTextMuted)
+                    }
+                    TextButton(onClick = { onResolveReport(rep) }) {
+                        Text("Xử lý", color = GrandSoniqAccent, fontSize = 11.sp)
+                    }
+                }
             }
         }
     }
@@ -595,17 +1078,21 @@ private fun GovernanceConsoleDialogPreview() {
         adminRoles = listOf(AdminRole.ADMIN),
         accountStatus = "active"
     )
-
-    val previewTierConfig = TierQuotaConfig(
-        freeDailySkipLimit = 6
-    )
-
     AdminGovernanceSection(
         user = previewUser,
-        tierConfig = previewTierConfig,
+        tierConfig = TierQuotaConfig(freeDailySkipLimit = 6),
         managedUsers = emptyList(),
-        auditLogs = emptyList(),
+        publishers = emptyList(),
+        artists = emptyList(),
+        reports = emptyList(),
+        subscriptions = emptyList(),
+        paymentOrders = emptyList(),
         onToggleLock = {},
-        onUpdateSkipLimit = {}
+        onToggleRole = { _, _ -> },
+        onTogglePublisherStatus = {},
+        onCreatePublisher = { _, _ -> },
+        onUpdateTierPolicies = {},
+        onSaveArtist = { _, _, _, _ -> },
+        onResolveReport = {}
     )
 }

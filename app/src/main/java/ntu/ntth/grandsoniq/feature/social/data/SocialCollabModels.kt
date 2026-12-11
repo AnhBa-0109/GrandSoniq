@@ -2,12 +2,13 @@ package ntu.ntth.grandsoniq.feature.social.data
 
 internal enum class CollaboratorRole(val label: String) {
     OWNER("Chủ"),
-    EDITOR("Biên tập"),
-    VIEWER("Chỉ xem");
+    EDITOR("Cộng tác viên");
 
     companion object {
-        fun fromRaw(value: String?): CollaboratorRole =
-            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: VIEWER
+        fun fromRaw(value: String?): CollaboratorRole = when (value?.trim()?.lowercase()) {
+            "owner" -> OWNER
+            else -> EDITOR
+        }
     }
 }
 
@@ -20,10 +21,10 @@ internal data class CollaborativePlaylist(
     val updatedAtMs: Long = 0L
 ) {
     fun roleOf(uid: String): CollaboratorRole =
-        if (uid == ownerId) CollaboratorRole.OWNER else members[uid] ?: CollaboratorRole.VIEWER
+        if (uid == ownerId) CollaboratorRole.OWNER else members[uid] ?: CollaboratorRole.EDITOR
 
     fun canEdit(uid: String): Boolean =
-        roleOf(uid) == CollaboratorRole.OWNER || roleOf(uid) == CollaboratorRole.EDITOR
+        uid == ownerId || uid in members
 }
 
 internal data class BlendSession(

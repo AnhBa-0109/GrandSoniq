@@ -271,7 +271,7 @@ class LibraryViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLocalPermissionDenied = true,
-                    feedbackMessage = "Bạn có thể cấp lại quyền quét nhạc trong Cài đặt hồ sơ người dùng."
+                    feedbackMessage = "Bật quyền quét nhạc trong Cài đặt."
                 )
             }
         }
@@ -305,7 +305,7 @@ class LibraryViewModel @Inject constructor(
         } else {
             _uiState.update {
                 it.copy(
-                    feedbackMessage = "Chưa được cấp quyền đọc nhạc. Bạn có thể bật lại trong Cài đặt hồ sơ người dùng."
+                    feedbackMessage = "Chưa có quyền đọc nhạc trên máy."
                 )
             }
         }
@@ -329,18 +329,13 @@ class LibraryViewModel @Inject constructor(
         _uiState.update { it.copy(showCreatePlaylistDialog = visible) }
     }
 
-    fun createPlaylist(
-        name: String,
-        description: String,
-        isPublic: Boolean,
-        isCollaborative: Boolean
-    ) {
+    fun createPlaylist(name: String) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || _uiState.value.isCreatingPlaylist) return
         _uiState.update { it.copy(isCreatingPlaylist = true) }
         viewModelScope.launch {
             runCatching {
-                repository.createPlaylist(cleanName, description, isPublic, isCollaborative)
+                repository.createPlaylist(name = cleanName)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(

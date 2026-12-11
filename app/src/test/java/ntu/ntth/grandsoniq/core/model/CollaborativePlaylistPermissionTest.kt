@@ -73,20 +73,16 @@ class CollaborativePlaylistPermissionTest {
     }
 
     @Test
-    fun `viewer can listen even when private, cannot edit songs or manage members`() {
+    fun `invited collaborators including legacy viewer entries can edit songs immediately`() {
         val pl = sampleCollaborativePlaylist(isPublic = false)
 
-        assertEquals(PlaylistRole.VIEWER, PlaylistPermissionChecker.resolveRole(pl, "viewer_uid"))
+        assertEquals(PlaylistRole.EDITOR, PlaylistPermissionChecker.resolveRole(pl, "viewer_uid"))
         assertTrue(PlaylistPermissionChecker.canPerform(pl, "viewer_uid", PlaylistAction.VIEW_AND_LISTEN))
+        assertTrue(PlaylistPermissionChecker.canPerform(pl, "viewer_uid", PlaylistAction.EDIT_SONGS))
 
-        assertFalse(PlaylistPermissionChecker.canPerform(pl, "viewer_uid", PlaylistAction.EDIT_SONGS))
         assertFalse(PlaylistPermissionChecker.canPerform(pl, "viewer_uid", PlaylistAction.EDIT_METADATA))
         assertFalse(PlaylistPermissionChecker.canPerform(pl, "viewer_uid", PlaylistAction.MANAGE_MEMBERS))
         assertFalse(PlaylistPermissionChecker.canPerform(pl, "viewer_uid", PlaylistAction.DELETE_PLAYLIST))
-
-        assertThrows(SecurityException::class.java) {
-            PlaylistPermissionChecker.requireCanPerform(pl, "viewer_uid", PlaylistAction.EDIT_SONGS)
-        }
     }
 
     @Test

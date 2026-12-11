@@ -5,6 +5,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -19,6 +21,8 @@ import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.toPublisherSafe
+import ntu.ntth.grandsoniq.core.network.toUserRoleSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import javax.inject.Inject
@@ -26,7 +30,7 @@ import javax.inject.Singleton
 
 /**
  * Nguồn chân lý (single source of truth) quản lý trạng thái phân quyền người dùng toàn ứng dụng.
- * Đồng bộ realtime với FirebaseAuth + `users/{uid}` trên Firestore.
+ * Đồng bộ realtime với FirebaseAuth + `users/{uid}` + `user_roles` + `publishers` trên Firestore.
  */
 @Singleton
 class AccessControlManager @Inject constructor(
@@ -89,14 +93,14 @@ class AccessControlManager @Inject constructor(
 
     fun check(
         permission: AppPermission,
-        targetArtistId: String? = null,
+        targetPublisherId: String? = null,
         emitDenialEvent: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
         val result = PermissionChecker.check(
             user = _currentUser.value,
             permission = permission,
-            targetArtistId = targetArtistId,
+            targetPublisherId = targetPublisherId,
             config = currentTierConfig(),
             usage = currentDailyUsage(nowMs),
             nowMs = nowMs
@@ -141,16 +145,12 @@ class AccessControlManager @Inject constructor(
         return result
     }
 
-    /**
-     * Kiểm tra & ghi nhận 1 lượt Skip bài hát theo hạn mức ngày (gói Free bị giới hạn, Premium không giới hạn).
-     */
     fun tryConsumeSkip(
         emitDenialEvent: Boolean = true,
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
         val user = _currentUser.value
         val tier = PermissionChecker.resolveEffectiveTier(user, nowMs)
-        // Guest được chuyển qua lại bài để nghe thử 30s
         if (tier == ListeningTier.GUEST && !PermissionChecker.isLocked(user)) {
             return PermissionCheckResult.Allowed
         }
@@ -165,9 +165,6 @@ class AccessControlManager @Inject constructor(
         return result
     }
 
-    /**
-     * Kiểm tra & tiêu thụ 1 lượt AI Playlist (hạn mức ngày theo gói, đọc từ Firestore config).
-     */
     suspend fun tryConsumeAiPlaylist(emitDenialEvent: Boolean = true): PermissionCheckResult {
         val freshUser = fetchFreshUser()
         val result = tierConfigAndQuotaRepository.consumeQuota(
@@ -188,18 +185,18 @@ class AccessControlManager @Inject constructor(
         _currentUser.value.hasEffectivePremium(nowMs)
 
     /**
-     * Đồng bộ lại document `users/{uid}` từ Firestore trước khi thực hiện thao tác ghi quan trọng.
+     * Đồng bộ lại `users/{uid}`, `user_roles` và `publishers` từ Firestore trước mọi thao tác nhạy cảm.
      */
     suspend fun requireFresh(
         permission: AppPermission,
-        targetArtistId: String? = null,
+        targetPublisherId: String? = null,
         emitDenialEvent: Boolean = true
     ): User? {
         val freshUser = fetchFreshUser()
         when (val check = PermissionChecker.check(
             user = freshUser,
             permission = permission,
-            targetArtistId = targetArtistId,
+            targetPublisherId = targetPublisherId,
             config = currentTierConfig(),
             usage = currentDailyUsage()
         )) {
@@ -213,43 +210,84 @@ class AccessControlManager @Inject constructor(
         }
     }
 
-    suspend fun fetchFreshUser(): User? {
+    suspend fun fetchFreshUser(): User? = coroutineScope {
         val uid = auth.currentUser?.uid ?: run {
             _currentUser.value = null
-            return null
+            return@coroutineScope null
         }
-        val doc = runCatching {
-            firestore.collection("users").document(uid).get().await()
-        }.getOrNull()
-        val parsed = doc?.toUserSafe() ?: _currentUser.value
-        if (parsed != null) {
-            _currentUser.value = parsed
+        val userDeferred = async {
+            runCatching { firestore.collection("users").document(uid).get().await() }.getOrNull()
         }
-        return parsed
+        val rolesDeferred = async {
+            runCatching {
+                firestore.collection("user_roles")
+                    .whereEqualTo("user_id", uid)
+                    .get()
+                    .await()
+            }.getOrNull()
+        }
+        val publishersDeferred = async {
+            runCatching {
+                firestore.collection("publishers")
+                    .whereEqualTo("representative_uid", uid)
+                    .get()
+                    .await()
+            }.getOrNull()
+        }
+
+        val baseUser = userDeferred.await()?.toUserSafe() ?: _currentUser.value ?: return@coroutineScope null
+        val rolesSnap = rolesDeferred.await()
+        val pubsSnap = publishersDeferred.await()
+
+        val resolvedRoles = if (rolesSnap != null) {
+            rolesSnap.documents.mapNotNull { it.toUserRoleSafe()?.roleCode }.distinct()
+        } else {
+            baseUser.adminRoles
+        }
+        val resolvedPublishers = if (pubsSnap != null) {
+            pubsSnap.documents.mapNotNull { it.toPublisherSafe() }
+        } else {
+            baseUser.representedPublishers
+        }
+
+        val hydrated = baseUser.copy(
+            adminRoles = resolvedRoles,
+            representedPublishers = resolvedPublishers
+        )
+        _currentUser.value = hydrated
+        hydrated
     }
 
     suspend fun attemptSelfPrivilegeEscalationTest(): Result<String> {
         val uid = auth.currentUser?.uid
             ?: return Result.success("Guest chưa đăng nhập: client lẫn server đều từ chối sửa quyền.")
-        return runCatching {
+        val userEsc = runCatching {
             firestore.collection("users").document(uid)
-                .update(
-                    mapOf(
-                        "listeningTier" to "premium",
-                        "adminRoles" to listOf("admin")
-                    )
-                )
+                .update(mapOf("listening_tier" to "premium", "account_status" to "active"))
                 .await()
-            "CẢNH BÁO: Ghi trực tiếp thành công — hãy triển khai file firestore.rules lên Firebase!"
-        }.recover { err ->
-            val msg = err.localizedMessage.orEmpty()
-            if (msg.contains("PERMISSION_DENIED", ignoreCase = true) ||
-                msg.contains("Missing or insufficient permissions", ignoreCase = true)
-            ) {
-                "An toàn (Server chặn thành công): Firestore Security Rules trả về PERMISSION_DENIED khi người dùng tự nâng gói hoặc tự gán role."
-            } else {
-                "Bị từ chối trên server: $msg"
-            }
+            true
+        }
+        val roleEsc = runCatching {
+            firestore.collection("user_roles").document("${uid}__admin")
+                .set(mapOf("user_id" to uid, "role_code" to "admin", "granted_by" to uid))
+                .await()
+            true
+        }
+        if (userEsc.getOrDefault(false) || roleEsc.getOrDefault(false)) {
+            return Result.success(
+                "CẢNH BÁO: Ghi trực tiếp vào users hoặc user_roles thành công — hãy triển khai firestore.rules mới lên Firebase!"
+            )
+        }
+        val err = userEsc.exceptionOrNull() ?: roleEsc.exceptionOrNull()
+        val msg = err?.localizedMessage.orEmpty()
+        return if (msg.contains("PERMISSION_DENIED", ignoreCase = true) ||
+            msg.contains("Missing or insufficient permissions", ignoreCase = true)
+        ) {
+            Result.success(
+                "An toàn (Server chặn thành công): Security Rules từ chối (PERMISSION_DENIED) khi User cố tự nâng gói hoặc tự cấp role trong user_roles."
+            )
+        } else {
+            Result.success("Bị từ chối trên server: $msg")
         }
     }
 

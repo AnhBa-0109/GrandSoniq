@@ -1,6 +1,9 @@
 package ntu.ntth.grandsoniq.core.auth
 
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.Publisher
+import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import org.junit.Assert.assertEquals
@@ -14,9 +17,31 @@ class AccessControlTest {
     private val nowMs = 1_800_000_000_000L
     private val customConfig = TierQuotaConfig(
         guestPreviewSeconds = 30,
+        freePreviewSeconds = 30,
+        premiumPreviewSeconds = 0,
         freeDailySkipLimit = 6,
         freeDailyAiPlaylistLimit = 2,
-        premiumDailyAiPlaylistLimit = 20
+        premiumDailyAiPlaylistLimit = 50,
+        freeCanJoinLiveJam = true,
+        freeCanCreateLiveJam = false,
+        freeCanUseMusicDna = false,
+        freeCanMultiDeviceSync = false
+    )
+
+    private fun activePublisher(id: String = "pub_001", repUid: String = "u_pub_01") = Publisher(
+        id = id,
+        name = "GrandSoniq Music",
+        representativeUid = repUid,
+        isVerified = true,
+        status = PublisherStatus.ACTIVE
+    )
+
+    private fun suspendedPublisher(id: String = "pub_susp", repUid: String = "u_pub_01") = Publisher(
+        id = id,
+        name = "Suspended Records",
+        representativeUid = repUid,
+        isVerified = false,
+        status = PublisherStatus.SUSPENDED
     )
 
     @Test
@@ -37,7 +62,9 @@ class AccessControlTest {
             AppPermission.USE_BLEND,
             AppPermission.JOIN_LIVE_JAM,
             AppPermission.CREATE_LIVE_JAM,
-            AppPermission.GENERATE_AI_PLAYLIST
+            AppPermission.GENERATE_AI_PLAYLIST,
+            AppPermission.SUBMIT_FEEDBACK_REPORT,
+            AppPermission.EXPORT_PERSONAL_DATA
         ).forEach { deniedPerm ->
             val res = PermissionChecker.check(null, deniedPerm, config = customConfig, nowMs = nowMs)
             assertTrue("$deniedPerm should be denied for guest", res is PermissionCheckResult.Denied)
@@ -46,9 +73,10 @@ class AccessControlTest {
     }
 
     @Test
-    fun `free account allows standard quality, playlist, blend, join live jam, music dna, sync, but blocks high quality and create live jam`() {
+    fun `normal free user follows tier_policies flags and has no elevated role`() {
         val freeUser = User(uid = "u_free", listeningTier = "free")
 
+        assertEquals(emptySet<AdminRole>(), PermissionChecker.resolveAdminRoles(freeUser))
         assertNull(PermissionChecker.resolvePreviewLimitMs(freeUser, customConfig, nowMs))
         assertTrue(PermissionChecker.checkAudioQuality(freeUser, AudioQuality.NORMAL, customConfig, nowMs).isAllowed)
         assertFalse(PermissionChecker.checkAudioQuality(freeUser, AudioQuality.HIGH, customConfig, nowMs).isAllowed)
@@ -59,15 +87,23 @@ class AccessControlTest {
         assertTrue(PermissionChecker.check(freeUser, AppPermission.SOCIAL_INTERACT, config = customConfig, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(freeUser, AppPermission.USE_BLEND, config = customConfig, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(freeUser, AppPermission.JOIN_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(freeUser, AppPermission.USE_MUSIC_DNA, config = customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(freeUser, AppPermission.MULTI_DEVICE_SYNC, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(freeUser, AppPermission.SUBMIT_FEEDBACK_REPORT, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(freeUser, AppPermission.EXPORT_PERSONAL_DATA, config = customConfig, nowMs = nowMs).isAllowed)
 
+        // Chính sách tier_policies/free mặc định tắt CREATE_LIVE_JAM, USE_MUSIC_DNA, MULTI_DEVICE_SYNC
         assertFalse(PermissionChecker.check(freeUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(freeUser, AppPermission.USE_MUSIC_DNA, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(freeUser, AppPermission.MULTI_DEVICE_SYNC, config = customConfig, nowMs = nowMs).isAllowed)
         assertFalse(PermissionChecker.check(freeUser, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs).isAllowed)
+
+        // Nếu admin mở flag trong tier_policies/free -> permission tự động cho phép mà không hardcode
+        val relaxedConfig = customConfig.copy(freeCanUseMusicDna = true, freeCanMultiDeviceSync = true)
+        assertTrue(PermissionChecker.check(freeUser, AppPermission.USE_MUSIC_DNA, config = relaxedConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(freeUser, AppPermission.MULTI_DEVICE_SYNC, config = relaxedConfig, nowMs = nowMs).isAllowed)
     }
 
     @Test
-    fun `free account respects daily skip limit and daily AI playlist limit from remote config`() {
+    fun `free account respects daily skip limit and daily AI playlist limit from tier_policies`() {
         val freeUser = User(uid = "u_free_quota", listeningTier = "free")
         val today = DailyQuotaUsage.currentUtcDateKey(nowMs)
 
@@ -84,47 +120,62 @@ class AccessControlTest {
         assertTrue(aiDenied is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.DAILY_QUOTA_EXCEEDED, (aiDenied as PermissionCheckResult.Denied).reason)
 
-        // Qua ngày mới (dateKey cũ != today) tự reset bộ đếm về 0
         val staleYesterdayUsage = DailyQuotaUsage(dateKey = "2020-01-01", skipsUsed = 99, aiPlaylistsUsed = 99)
         assertTrue(PermissionChecker.check(freeUser, AppPermission.SKIP_SONG, config = customConfig, usage = staleYesterdayUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(freeUser, AppPermission.GENERATE_AI_PLAYLIST, config = customConfig, usage = staleYesterdayUsage, nowMs = nowMs).isAllowed)
     }
 
     @Test
-    fun `active premium unlocks unlimited skips, high and lossless quality, offline download, create live jam, and higher AI quota`() {
-        val artistPremium = User(
-            uid = "u_artist_prem",
+    fun `active publisher with premium unlocks premium playback and publisher catalog rights only for own active publisher`() {
+        val pubRep = User(
+            uid = "u_pub_01",
             listeningTier = "premium",
             isPremium = true,
             premiumUntil = nowMs + 86_400_000L,
-            adminRoles = listOf(AdminRole.ARTIST),
-            managedArtistIds = listOf("art_001")
+            adminRoles = listOf(AdminRole.PUBLISHER),
+            representedPublishers = listOf(activePublisher("pub_001", "u_pub_01"))
         )
         val today = DailyQuotaUsage.currentUtcDateKey(nowMs)
-        val heavyUsage = DailyQuotaUsage(dateKey = today, skipsUsed = 500, aiPlaylistsUsed = 5)
+        val heavyUsage = DailyQuotaUsage(dateKey = today, skipsUsed = 500, aiPlaylistsUsed = 10)
 
-        assertEquals(ListeningTier.PREMIUM, PermissionChecker.resolveEffectiveTier(artistPremium, nowMs))
-        assertTrue(PermissionChecker.checkAudioQuality(artistPremium, AudioQuality.HIGH, customConfig, nowMs).isAllowed)
-        assertTrue(PermissionChecker.checkAudioQuality(artistPremium, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(artistPremium, AppPermission.SKIP_SONG, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(artistPremium, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(artistPremium, AppPermission.CREATE_LIVE_JAM, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(artistPremium, AppPermission.GENERATE_AI_PLAYLIST, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertEquals(ListeningTier.PREMIUM, PermissionChecker.resolveEffectiveTier(pubRep, nowMs))
+        assertTrue(PermissionChecker.checkAudioQuality(pubRep, AudioQuality.HIGH, customConfig, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkAudioQuality(pubRep, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.SKIP_SONG, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.CREATE_LIVE_JAM, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.USE_MUSIC_DNA, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.MULTI_DEVICE_SYNC, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.GENERATE_AI_PLAYLIST, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
 
-        assertTrue(
-            PermissionChecker.check(
-                user = artistPremium,
-                permission = AppPermission.MANAGE_OWN_ARTIST_CATALOG,
-                targetArtistId = "art_001",
-                config = customConfig,
-                nowMs = nowMs
-            ).isAllowed
-        )
-        assertFalse(PermissionChecker.check(artistPremium, AppPermission.MANAGE_USERS_AND_ROLES, config = customConfig, nowMs = nowMs).isAllowed)
+        // Quyền Publisher hợp lệ cho pub_001
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.SUBMIT_PUBLISHER_CONTENT, "pub_001", customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.MANAGE_PUBLISHER_CONTENT, "pub_001", customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkPublisherCanSubmitContent(pubRep, activePublisher("pub_001", "u_pub_01"), nowMs).isAllowed)
+
+        // Publisher KHÔNG được thao tác trên Publisher khác, KHÔNG được duyệt nội dung, KHÔNG được quản trị User
+        assertFalse(PermissionChecker.check(pubRep, AppPermission.SUBMIT_PUBLISHER_CONTENT, "pub_other", customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(pubRep, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(pubRep, AppPermission.MANAGE_USERS_AND_ROLES, config = customConfig, nowMs = nowMs).isAllowed)
     }
 
     @Test
-    fun `expired premium automatically downgrades listening permissions and quotas to free while keeping admin role separated`() {
+    fun `suspended publisher cannot submit or edit catalog content`() {
+        val pubRep = User(
+            uid = "u_pub_01",
+            listeningTier = "free",
+            adminRoles = listOf(AdminRole.PUBLISHER),
+            representedPublishers = listOf(suspendedPublisher("pub_susp", "u_pub_01"))
+        )
+        assertFalse(PermissionChecker.check(pubRep, AppPermission.SUBMIT_PUBLISHER_CONTENT, "pub_susp", customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(pubRep, AppPermission.MANAGE_OWN_PUBLISHER_PROFILE, "pub_susp", customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkPublisherCanSubmitContent(pubRep, suspendedPublisher("pub_susp", "u_pub_01"), nowMs).isAllowed)
+        // Vẫn được xem thống kê / lý do từ chối
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS, "pub_susp", customConfig, nowMs = nowMs).isAllowed)
+    }
+
+    @Test
+    fun `expired premium automatically downgrades listening permissions and quotas to free while keeping editor role separated`() {
         val expiredEditor = User(
             uid = "u_expired_editor",
             listeningTier = "premium",
@@ -154,76 +205,108 @@ class AccessControlTest {
 
         val premiumSongPlay = PermissionChecker.checkCanPlaySong(
             expiredEditor,
-            Song(id = "s_vip", title = "VIP", isPremium = true),
+            Song(id = "s_vip", title = "VIP", isPremium = true, moderationStatus = ModerationStatus.APPROVED),
             customConfig,
             nowMs
         )
         assertTrue(premiumSongPlay is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (premiumSongPlay as PermissionCheckResult.Denied).reason)
 
-        // Vai trò Editor vẫn hoạt động tách biệt
+        // Role Editor vẫn hoạt động tách biệt hoàn toàn với gói nghe
         assertTrue(PermissionChecker.check(expiredEditor, AppPermission.EDIT_PLATFORM_CATALOG, config = customConfig, nowMs = nowMs).isAllowed)
     }
 
     @Test
-    fun `locked account is denied for all permissions`() {
+    fun `locked account is denied for all permissions including admin and publisher`() {
         val lockedAdmin = User(
             uid = "u_locked",
             listeningTier = "premium",
             isPremium = true,
-            adminRoles = listOf(AdminRole.ADMIN, AdminRole.EDITOR),
+            adminRoles = listOf(AdminRole.ADMIN, AdminRole.EDITOR, AdminRole.PUBLISHER),
+            representedPublishers = listOf(activePublisher("pub_001", "u_locked")),
             accountStatus = "locked",
-            lockReason = "Bất thường"
+            lockReason = "Vi phạm bản quyền"
         )
 
         AppPermission.entries.forEach { permission ->
-            val result = PermissionChecker.check(lockedAdmin, permission, config = customConfig, nowMs = nowMs)
+            val result = PermissionChecker.check(lockedAdmin, permission, "pub_001", customConfig, nowMs = nowMs)
             assertTrue("Expected $permission to be denied for locked account", result is PermissionCheckResult.Denied)
             assertEquals(PermissionDenialReason.ACCOUNT_LOCKED, (result as PermissionCheckResult.Denied).reason)
         }
     }
 
     @Test
-    fun `least privilege enforces artist ownership and blocks editor from admin escalation`() {
-        val artistOnly = User(
-            uid = "u_art_only",
-            listeningTier = "free",
-            adminRoles = listOf(AdminRole.ARTIST),
-            managedArtistIds = listOf("art_mine")
+    fun `moderation workflow enforces non-approved visibility, mandatory reject note, no self-approval, and admin privilege separation`() {
+        val pendingSong = Song(
+            id = "s_pending",
+            title = "Pending Track",
+            publisherId = "pub_001",
+            moderationStatus = ModerationStatus.PENDING
         )
-        assertTrue(PermissionChecker.check(artistOnly, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_mine", customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(artistOnly, AppPermission.VIEW_OWN_ARTIST_ANALYTICS, "art_mine", customConfig, nowMs = nowMs).isAllowed)
-        assertFalse(PermissionChecker.check(artistOnly, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_other", customConfig, nowMs = nowMs).isAllowed)
-        assertFalse(PermissionChecker.check(artistOnly, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
-        assertFalse(PermissionChecker.check(artistOnly, AppPermission.MANAGE_HOME_BANNERS, config = customConfig, nowMs = nowMs).isAllowed)
+        val listener = User(uid = "u_listener", listeningTier = "premium", isPremium = true)
+        val editor = User(uid = "u_editor", listeningTier = "free", adminRoles = listOf(AdminRole.EDITOR))
+        val dualRoleUser = User(
+            uid = "u_dual",
+            listeningTier = "free",
+            adminRoles = listOf(AdminRole.PUBLISHER, AdminRole.EDITOR),
+            representedPublishers = listOf(activePublisher("pub_001", "u_dual"))
+        )
 
-        val artistNoManagedIds = User(uid = "u_art_empty", listeningTier = "free", adminRoles = listOf(AdminRole.ARTIST))
-        assertFalse(PermissionChecker.check(artistNoManagedIds, AppPermission.EDIT_OWN_ARTIST_PROFILE, "art_any", customConfig, nowMs = nowMs).isAllowed)
+        // Người nghe thường bị chặn phát nhạc chưa approved; Editor/Admin/Publisher sở hữu xem được
+        assertFalse(PermissionChecker.checkCanPlaySong(null, pendingSong, customConfig, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkCanPlaySong(listener, pendingSong, customConfig, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanPlaySong(editor, pendingSong, customConfig, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanPlaySong(dualRoleUser, pendingSong, customConfig, nowMs).isAllowed)
 
-        val editorOnly = User(uid = "u_ed_only", listeningTier = "free", adminRoles = listOf(AdminRole.EDITOR))
-        assertTrue(PermissionChecker.check(editorOnly, AppPermission.EDIT_ANY_ARTIST_PROFILE, "art_any", customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(editorOnly, AppPermission.REVIEW_SUBMISSIONS, config = customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(editorOnly, AppPermission.MANAGE_EDITORIAL_PLAYLISTS, config = customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(editorOnly, AppPermission.MANAGE_HOME_BANNERS, config = customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(editorOnly, AppPermission.REMOVE_VIOLATING_CONTENT, config = customConfig, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(editorOnly, AppPermission.HANDLE_USER_REPORTS, config = customConfig, nowMs = nowMs).isAllowed)
+        // Editor được duyệt bài người khác, từ chối BẮT BUỘC phải có review_note
+        assertTrue(
+            PermissionChecker.checkCanReviewSubmission(editor, "u_dual", "pub_001", ModerationStatus.APPROVED, "", nowMs).isAllowed
+        )
+        assertFalse(
+            PermissionChecker.checkCanReviewSubmission(editor, "u_dual", "pub_001", ModerationStatus.REJECTED, "  ", nowMs).isAllowed
+        )
+        assertTrue(
+            PermissionChecker.checkCanReviewSubmission(editor, "u_dual", "pub_001", ModerationStatus.REJECTED, "Thiếu thông tin bản quyền", nowMs).isAllowed
+        )
 
-        // Editor KHÔNG được thực hiện quyền Admin
+        // Publisher/Editor KHÔNG được tự duyệt bài của chính mình hoặc publisher mình đại diện
+        assertFalse(
+            PermissionChecker.checkCanReviewSubmission(dualRoleUser, "u_dual", "pub_001", ModerationStatus.APPROVED, "", nowMs).isAllowed
+        )
+
+        // Editor KHÔNG được cấp Role Admin, khóa tài khoản, quản lý Publisher hay chỉnh Tier Policies
         listOf(
             AppPermission.LOCK_UNLOCK_ACCOUNTS,
             AppPermission.ASSIGN_REVOKE_ROLES,
+            AppPermission.MANAGE_PUBLISHERS,
             AppPermission.CONFIGURE_TIER_QUOTAS,
-            AppPermission.VIEW_AUDIT_LOGS,
+            AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS,
             AppPermission.MANAGE_USERS_AND_ROLES
         ).forEach { adminPerm ->
-            val denied = PermissionChecker.check(editorOnly, adminPerm, config = customConfig, nowMs = nowMs)
+            val denied = PermissionChecker.check(editor, adminPerm, config = customConfig, nowMs = nowMs)
             assertTrue("Editor must be denied for $adminPerm", denied is PermissionCheckResult.Denied)
             assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (denied as PermissionCheckResult.Denied).reason)
         }
 
-        val admin = User(uid = "u_admin", listeningTier = "premium", adminRoles = listOf(AdminRole.ADMIN))
+        // Admin hoạt động đầy đủ quyền quản trị
+        val admin = User(
+            uid = "u_admin",
+            listeningTier = "premium",
+            adminRoles = listOf(AdminRole.ADMIN),
+            representedPublishers = listOf(activePublisher("pub_001", "u_admin"))
+        )
         AppPermission.entries.forEach { perm ->
-            assertTrue("Admin should be allowed for $perm", PermissionChecker.check(admin, perm, "art_any", customConfig, nowMs = nowMs).isAllowed)
+            assertTrue("Admin should be allowed for $perm", PermissionChecker.check(admin, perm, "pub_001", customConfig, nowMs = nowMs).isAllowed)
         }
+    }
+
+    @Test
+    fun `AdminRole strictly parses publisher, editor, admin and rejects artist or user`() {
+        assertEquals(AdminRole.PUBLISHER, AdminRole.fromKey("publisher"))
+        assertEquals(AdminRole.EDITOR, AdminRole.fromKey("editor"))
+        assertEquals(AdminRole.ADMIN, AdminRole.fromKey("admin"))
+        assertNull(AdminRole.fromKey("artist"))
+        assertNull(AdminRole.fromKey("user"))
+        assertNull(AdminRole.fromKey(""))
     }
 }

@@ -79,6 +79,8 @@ internal object CatalogCacheCodec {
         "artistName" to artistName,
         "artistNames" to artistNames,
         "albumId" to albumId,
+        "trackNumber" to trackNumber,
+        "publisherId" to publisherId,
         "playlistIds" to playlistIds,
         "genre" to genre,
         "genreId" to genreID,
@@ -97,6 +99,11 @@ internal object CatalogCacheCodec {
         "lyrics" to lyrics,
         "replayGainDb" to replayGainDb,
         "isPremium" to isPremium,
+        "moderationStatus" to moderationStatus.key,
+        "submittedByUid" to submittedByUid,
+        "reviewedBy" to reviewedBy,
+        "reviewedAt" to reviewedAt,
+        "reviewNote" to reviewNote,
         "createdAt" to createdAt
     )
 
@@ -106,9 +113,16 @@ internal object CatalogCacheCodec {
         "titleLowercase" to titleLowercase,
         "artistId" to artistId,
         "artistName" to artistName,
+        "publisherId" to publisherId,
         "coverUrl" to coverUrl,
         "songIds" to songIds,
-        "releaseDate" to releaseDate
+        "releaseDate" to releaseDate,
+        "moderationStatus" to moderationStatus.key,
+        "submittedByUid" to submittedByUid,
+        "reviewedBy" to reviewedBy,
+        "reviewedAt" to reviewedAt,
+        "reviewNote" to reviewNote,
+        "createdAt" to createdAt
     )
 
     private fun Artist.toCacheMap(): Map<String, Any?> = mapOf(

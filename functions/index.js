@@ -18,14 +18,17 @@ const db = getFirestore();
 const auth = getAuth();
 
 const VALID_TIERS = new Set(["free", "premium"]);
-const VALID_ROLES = new Set(["artist", "editor", "admin"]);
+const VALID_ROLES = new Set(["publisher", "editor", "admin"]);
 const VALID_STATUSES = new Set(["active", "locked"]);
 
 function resolveEffectiveTier(userData, nowMs = Date.now()) {
   if (!userData) return "free";
-  const rawTier = String(userData.listeningTier || (userData.isPremium ? "premium" : "free")).toLowerCase();
+  const rawTier = String(
+    userData.listening_tier || userData.listeningTier || (userData.isPremium ? "premium" : "free")
+  ).toLowerCase();
   if (rawTier !== "premium") return "free";
-  const expiryMs = userData.premiumUntil?.toMillis ? userData.premiumUntil.toMillis() : userData.premiumUntil;
+  const expiryRaw = userData.premium_until || userData.premiumUntil;
+  const expiryMs = expiryRaw?.toMillis ? expiryRaw.toMillis() : expiryRaw;
   if (typeof expiryMs === "number" && expiryMs <= nowMs) {
     return "free";
   }
@@ -39,55 +42,75 @@ function assertAuthenticated(request) {
   return request.auth.uid;
 }
 
+async function loadUserRoles(uid) {
+  const rolesSnap = await db.collection("user_roles").where("user_id", "==", uid).get();
+  return [...new Set(
+    rolesSnap.docs
+      .map((d) => String(d.data()?.role_code || "").toLowerCase().trim())
+      .filter((r) => VALID_ROLES.has(r))
+  )];
+}
+
 async function loadActiveCaller(uid) {
-  const snap = await db.collection("users").doc(uid).get();
+  const [snap, roles] = await Promise.all([
+    db.collection("users").doc(uid).get(),
+    loadUserRoles(uid)
+  ]);
   if (!snap.exists) {
     throw new HttpsError("not-found", "Không tìm thấy hồ sơ tài khoản.");
   }
   const data = snap.data() || {};
-  if (data.accountStatus === "locked" || data.accountStatus === "suspended" || data.isLocked === true) {
+  const accountStatus = String(data.account_status || data.accountStatus || "active").toLowerCase();
+  if (accountStatus === "locked" || accountStatus === "suspended" || data.isLocked === true) {
     throw new HttpsError("permission-denied", "Tài khoản đang bị khóa, không thể thực hiện thao tác.");
   }
-  return data;
+  return { ...data, roles };
 }
 
 /**
- * 1. Đồng bộ Custom Claims trên Firebase Auth mỗi khi document `users/{uid}` thay đổi.
+ * 1. Đồng bộ Custom Claims trên Firebase Auth khi `users/{uid}` hoặc `user_roles/{docId}` thay đổi.
  */
-exports.syncUserClaimsOnWrite = onDocumentWritten("users/{uid}", async (event) => {
-  const after = event.data?.after;
-  if (!after || !after.exists) return;
-
-  const uid = event.params.uid;
-  const data = after.data() || {};
-  const adminRoles = Array.isArray(data.adminRoles)
-    ? data.adminRoles.filter((r) => VALID_ROLES.has(String(r).toLowerCase()))
-    : [];
-  const accountStatus = VALID_STATUSES.has(String(data.accountStatus || "").toLowerCase())
-    ? String(data.accountStatus).toLowerCase()
-    : "active";
-  const listeningTier = VALID_TIERS.has(String(data.listeningTier || "").toLowerCase())
-    ? String(data.listeningTier).toLowerCase()
-    : (data.isPremium ? "premium" : "free");
+async function syncCustomClaimsForUid(uid) {
+  if (!uid) return;
+  const [userSnap, roles] = await Promise.all([
+    db.collection("users").doc(uid).get(),
+    loadUserRoles(uid)
+  ]);
+  if (!userSnap.exists) return;
+  const data = userSnap.data() || {};
+  const rawStatus = String(data.account_status || data.accountStatus || "").toLowerCase();
+  const accountStatus = VALID_STATUSES.has(rawStatus) ? rawStatus : "active";
+  const rawTier = String(data.listening_tier || data.listeningTier || "").toLowerCase();
+  const listeningTier = VALID_TIERS.has(rawTier) ? rawTier : "free";
 
   try {
     await auth.setCustomUserClaims(uid, {
       listeningTier,
-      adminRoles,
+      roles,
       accountStatus
     });
   } catch (err) {
     console.warn(`Không đồng bộ được custom claims cho ${uid}:`, err.message);
   }
+}
+
+exports.syncUserClaimsOnWrite = onDocumentWritten("users/{uid}", async (event) => {
+  await syncCustomClaimsForUid(event.params.uid);
+});
+
+exports.syncRoleClaimsOnWrite = onDocumentWritten("user_roles/{roleDocId}", async (event) => {
+  const data = event.data?.after?.data() || event.data?.before?.data() || {};
+  const uid = String(data.user_id || event.params.roleDocId.split("__")[0] || "").trim();
+  await syncCustomClaimsForUid(uid);
 });
 
 /**
- * 2. Chỉ Admin mới được cấp/thu hồi vai trò quản trị, đổi gói hoặc khóa/mở khóa tài khoản.
+ * 2. Chỉ Admin mới được cấp/thu hồi Role trong `user_roles`, đổi gói hoặc khóa/mở khóa tài khoản.
  */
 exports.setAccountRoleAndTier = onCall(async (request) => {
   const callerUid = assertAuthenticated(request);
   const caller = await loadActiveCaller(callerUid);
-  const callerRoles = Array.isArray(caller.adminRoles) ? caller.adminRoles : [];
+  const callerRoles = caller.roles || [];
 
   if (!callerRoles.includes("admin")) {
     throw new HttpsError("permission-denied", "Chỉ Admin mới có quyền chỉnh sửa gói nghe và vai trò quản trị.");
@@ -97,8 +120,8 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
     targetUid,
     listeningTier,
     premiumDays,
+    roles,
     adminRoles,
-    managedArtistIds,
     accountStatus,
     lockReason
   } = request.data || {};
@@ -111,36 +134,33 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
   if (listeningTier !== undefined) {
     const cleanTier = String(listeningTier).toLowerCase();
     if (!VALID_TIERS.has(cleanTier)) {
-      throw new HttpsError("invalid-argument", "listeningTier phải là 'free' hoặc 'premium'.");
+      throw new HttpsError("invalid-argument", "listening_tier phải là 'free' hoặc 'premium'.");
     }
-    updates.listeningTier = cleanTier;
-    updates.isPremium = cleanTier === "premium";
+    updates.listening_tier = cleanTier;
     if (cleanTier === "free") {
-      updates.premiumUntil = null;
+      updates.premium_until = null;
     } else if (typeof premiumDays === "number" && premiumDays > 0) {
-      updates.premiumUntil = Timestamp.fromMillis(Date.now() + premiumDays * 24 * 60 * 60 * 1000);
+      updates.premium_activated_at = FieldValue.serverTimestamp();
+      updates.premium_until = Timestamp.fromMillis(Date.now() + premiumDays * 24 * 60 * 60 * 1000);
     }
   }
 
-  if (Array.isArray(adminRoles)) {
-    updates.adminRoles = [...new Set(adminRoles.map((r) => String(r).toLowerCase()).filter((r) => VALID_ROLES.has(r)))];
-  }
-
-  if (Array.isArray(managedArtistIds)) {
-    updates.managedArtistIds = managedArtistIds.map((id) => String(id).trim()).filter(Boolean);
-  }
+  const requestedRoles = Array.isArray(roles) ? roles : (Array.isArray(adminRoles) ? adminRoles : null);
+  const cleanRoles = requestedRoles
+    ? [...new Set(requestedRoles.map((r) => String(r).toLowerCase()).filter((r) => VALID_ROLES.has(r)))]
+    : null;
 
   if (accountStatus !== undefined) {
     const cleanStatus = String(accountStatus).toLowerCase();
     if (!VALID_STATUSES.has(cleanStatus)) {
-      throw new HttpsError("invalid-argument", "accountStatus phải là 'active' hoặc 'locked'.");
+      throw new HttpsError("invalid-argument", "account_status phải là 'active' hoặc 'locked'.");
     }
-    updates.accountStatus = cleanStatus;
-    updates.lockReason = cleanStatus === "locked" ? String(lockReason || "Khóa bởi Admin") : "";
-    updates.lockedAt = cleanStatus === "locked" ? FieldValue.serverTimestamp() : null;
+    updates.account_status = cleanStatus;
+    updates.lock_reason = cleanStatus === "locked" ? String(lockReason || "Khóa bởi Admin") : null;
+    updates.locked_at = cleanStatus === "locked" ? FieldValue.serverTimestamp() : null;
   }
 
-  if (Object.keys(updates).length === 0) {
+  if (Object.keys(updates).length === 0 && cleanRoles === null) {
     throw new HttpsError("invalid-argument", "Không có trường hợp lệ để cập nhật.");
   }
 
@@ -152,34 +172,45 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
       throw new HttpsError("not-found", "Không tìm thấy tài khoản mục tiêu.");
     }
     targetProfile = snap.data() || {};
-    tx.update(targetRef, updates);
-    const auditRef = db.collection("audit_logs").doc();
-    tx.set(auditRef, {
-      action: "ADMIN_UPDATE_ROLE_TIER",
-      actorUid: callerUid,
-      actorRoles: callerRoles,
-      targetType: "user",
-      targetId: targetUid,
-      targetUid,
-      summary: `Cập nhật phân quyền/trạng thái cho ${targetUid}`,
-      changes: updates,
-      createdAt: FieldValue.serverTimestamp()
-    });
+    if (Object.keys(updates).length > 0) {
+      tx.update(targetRef, updates);
+    }
   });
 
+  if (cleanRoles !== null) {
+    const existingRolesSnap = await db.collection("user_roles").where("user_id", "==", targetUid).get();
+    const batch = db.batch();
+    existingRolesSnap.docs.forEach((doc) => {
+      const code = String(doc.data()?.role_code || "").toLowerCase();
+      if (!cleanRoles.includes(code)) {
+        batch.delete(doc.ref);
+      }
+    });
+    cleanRoles.forEach((roleCode) => {
+      const ref = db.collection("user_roles").doc(`${targetUid}__${roleCode}`);
+      batch.set(ref, {
+        user_id: targetUid,
+        role_code: roleCode,
+        granted_by: callerUid,
+        granted_at: FieldValue.serverTimestamp()
+      }, { merge: true });
+    });
+    await batch.commit();
+  }
+
   if (targetProfile) {
-    const displayName = targetProfile.displayName || "bạn";
+    const displayName = targetProfile.display_name || targetProfile.displayName || "bạn";
     const email = targetProfile.email || "";
-    if (updates.accountStatus === "locked" || updates.accountStatus === "active") {
-      const isLocked = updates.accountStatus === "locked";
+    if (updates.account_status === "locked" || updates.account_status === "active") {
+      const isLocked = updates.account_status === "locked";
       const eventTitle = isLocked ? "Tài khoản tạm thời bị khóa" : "Tài khoản đã được mở khóa";
       const eventDetail = isLocked
-        ? `Tài khoản GrandSoniq của bạn đã bị khóa${updates.lockReason ? `: ${updates.lockReason}` : "."}`
+        ? `Tài khoản GrandSoniq của bạn đã bị khóa${updates.lock_reason ? `: ${updates.lock_reason}` : "."}`
         : "Tài khoản GrandSoniq của bạn đã được kích hoạt trở lại.";
       await sendPushToUser(
         targetUid,
         { type: "security", title: eventTitle, body: eventDetail },
-        { dedupKey: `status_${updates.accountStatus}_${Date.now()}`, critical: true }
+        { dedupKey: `status_${updates.account_status}_${Date.now()}`, critical: true }
       );
       if (email) {
         await sendTransactionalEmail({
@@ -188,7 +219,7 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
           template: buildSecurityAlertEmail({ displayName, eventTitle, eventDetail })
         });
       }
-    } else if (updates.listeningTier === "premium") {
+    } else if (updates.listening_tier === "premium") {
       await sendPushToUser(
         targetUid,
         {
@@ -212,7 +243,7 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
     }
   }
 
-  return { ok: true, targetUid, updates };
+  return { ok: true, targetUid, updates, roles: cleanRoles };
 });
 
 /**
@@ -237,30 +268,22 @@ exports.verifyAndActivatePremium = onCall(async (request) => {
     const userRef = db.collection("users").doc(uid);
     const subRef = db.collection("subscriptions").doc();
     createdSubId = subRef.id;
-    const auditRef = db.collection("audit_logs").doc();
 
     tx.update(userRef, {
-      listeningTier: "premium",
-      isPremium: true,
-      premiumUntil: endDate
+      listening_tier: "premium",
+      premium_activated_at: startDate,
+      premium_until: endDate
     });
     tx.set(subRef, {
       id: subRef.id,
-      userId: uid,
-      planType,
+      user_id: uid,
+      plan_type: planType,
       amount: planType === "yearly" ? 590000 : 59000,
       currency: "VND",
       provider,
       status: "active",
-      startDate,
-      endDate
-    });
-    tx.set(auditRef, {
-      action: "ACTIVATE_PREMIUM_SERVER",
-      actorUid: uid,
-      targetUid: uid,
-      planType,
-      createdAt: FieldValue.serverTimestamp()
+      start_date: startDate,
+      end_date: endDate
     });
   });
 
@@ -303,7 +326,7 @@ exports.getPremiumSongStream = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Thiếu songId.");
   }
 
-  const roles = Array.isArray(userData.adminRoles) ? userData.adminRoles : [];
+  const roles = userData.roles || [];
   const effectiveTier = resolveEffectiveTier(userData);
   const canPlayPremium = effectiveTier === "premium" || roles.includes("editor") || roles.includes("admin");
 
@@ -314,47 +337,54 @@ exports.getPremiumSongStream = onCall(async (request) => {
     );
   }
 
-  const assetSnap = await db.collection("premium_assets").doc(songId).get();
-  if (assetSnap.exists) {
-    return { songId, audioUrls: assetSnap.data()?.audioUrls || {} };
+  const tierSnap = await db.collection("song_audio_tiers").doc(songId).get();
+  if (tierSnap.exists) {
+    const t = tierSnap.data() || {};
+    return {
+      songId,
+      audioUrls: {
+        normal: t.normal_url || "",
+        high: t.high_url || "",
+        lossless: t.lossless_url || ""
+      }
+    };
   }
 
   const songSnap = await db.collection("songs").doc(songId).get();
   if (!songSnap.exists) {
     throw new HttpsError("not-found", "Không tìm thấy bài hát.");
   }
-  return { songId, audioUrls: songSnap.data()?.audioUrls || {} };
+  return { songId, audioUrls: songSnap.data()?.audio_urls || songSnap.data()?.audioUrls || {} };
 });
 
 async function loadTierQuotaConfig() {
-  const snap = await db.collection("app_config").doc("listening_tiers").get();
-  const data = snap.exists ? snap.data() || {} : {};
+  const [freeSnap, premSnap] = await Promise.all([
+    db.collection("tier_policies").doc("free").get(),
+    db.collection("tier_policies").doc("premium").get()
+  ]);
+  const free = freeSnap.exists ? freeSnap.data() || {} : {};
+  const prem = premSnap.exists ? premSnap.data() || {} : {};
   return {
-    guestPreviewSeconds: Number(data.guestPreviewSeconds ?? 30),
-    freeDailySkipLimit: Number(data.freeDailySkipLimit ?? 6),
-    freeDailyAiPlaylistLimit: Number(data.freeDailyAiPlaylistLimit ?? 2),
-    premiumDailyAiPlaylistLimit: Number(data.premiumDailyAiPlaylistLimit ?? 20),
-    premiumCanCreateLiveJam: data.premiumCanCreateLiveJam !== false
+    guestPreviewSeconds: Number(free.preview_seconds ?? 30),
+    freeDailySkipLimit: Number(free.daily_skip_limit ?? 6),
+    freeDailyAiPlaylistLimit: Number(free.daily_ai_playlist_limit ?? 2),
+    premiumDailyAiPlaylistLimit: Number(prem.daily_ai_playlist_limit ?? 50),
+    premiumCanCreateLiveJam: prem.can_create_live_jam !== false
   };
 }
 
 async function autoDowngradeIfPremiumExpired(uid, userData) {
   if (!userData) return { effectiveTier: "free", downgraded: false };
-  const rawTier = String(userData.listeningTier || (userData.isPremium ? "premium" : "free")).toLowerCase();
+  const rawTier = String(
+    userData.listening_tier || userData.listeningTier || (userData.isPremium ? "premium" : "free")
+  ).toLowerCase();
   if (rawTier !== "premium") return { effectiveTier: "free", downgraded: false };
 
-  const expiryMs = userData.premiumUntil?.toMillis ? userData.premiumUntil.toMillis() : userData.premiumUntil;
+  const expiryRaw = userData.premium_until || userData.premiumUntil;
+  const expiryMs = expiryRaw?.toMillis ? expiryRaw.toMillis() : expiryRaw;
   if (typeof expiryMs === "number" && expiryMs <= Date.now()) {
     await db.collection("users").doc(uid).update({
-      listeningTier: "free",
-      isPremium: false
-    });
-    await db.collection("audit_logs").add({
-      action: "AUTO_DOWNGRADE_EXPIRED_PREMIUM",
-      actorUid: "system",
-      targetUid: uid,
-      expiredAtMs: expiryMs,
-      createdAt: FieldValue.serverTimestamp()
+      listening_tier: "free"
     });
     return { effectiveTier: "free", downgraded: true };
   }
@@ -394,8 +424,8 @@ exports.consumeDailyQuota = onCall(async (request) => {
     : (effectiveTier === "premium" ? config.premiumDailyAiPlaylistLimit : config.freeDailyAiPlaylistLimit);
 
   const dateKey = new Date().toISOString().slice(0, 10);
-  const usageRef = db.collection("users").doc(uid).collection("daily_usage").doc(dateKey);
-  const fieldName = quotaType === "skip" ? "skipsUsed" : "aiPlaylistsUsed";
+  const usageRef = db.collection("user_daily_usage").doc(`${uid}__${dateKey}`);
+  const fieldName = quotaType === "skip" ? "skips_used" : "ai_playlists_used";
 
   const nextUsed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(usageRef);
@@ -411,11 +441,11 @@ exports.consumeDailyQuota = onCall(async (request) => {
     tx.set(
       usageRef,
       {
-        uid,
-        dateKey,
-        skipsUsed: quotaType === "skip" ? updated : Number(data.skipsUsed || 0),
-        aiPlaylistsUsed: quotaType === "ai_playlist" ? updated : Number(data.aiPlaylistsUsed || 0),
-        updatedAt: FieldValue.serverTimestamp()
+        user_id: uid,
+        date_key: dateKey,
+        skips_used: quotaType === "skip" ? updated : Number(data.skips_used || 0),
+        ai_playlists_used: quotaType === "ai_playlist" ? updated : Number(data.ai_playlists_used || 0),
+        updated_at: FieldValue.serverTimestamp()
       },
       { merge: true }
     );
@@ -457,225 +487,270 @@ exports.createLiveJamRoom = onCall(async (request) => {
   return { ok: true, roomId: roomRef.id, name: roomName };
 });
 
-function hasRole(userData, role) {
-  const roles = Array.isArray(userData?.adminRoles) ? userData.adminRoles : [];
+function hasRole(callerData, role) {
+  const roles = Array.isArray(callerData?.roles) ? callerData.roles : [];
   return roles.includes(role);
 }
 
-async function writeAuditLog({ action, actorUid, actorRoles, targetType, targetId, summary, changes = null }) {
-  await db.collection("audit_logs").add({
-    action,
-    actorUid,
-    actorRoles: Array.isArray(actorRoles) ? actorRoles : [],
-    targetType,
-    targetId,
-    summary,
-    changes,
-    createdAt: FieldValue.serverTimestamp()
-  });
+async function assertActivePublisherRepresentative(uid, publisherId, isAdmin = false) {
+  const pubSnap = await db.collection("publishers").doc(publisherId).get();
+  if (!pubSnap.exists) {
+    throw new HttpsError("not-found", "Không tìm thấy đơn vị phát hành (Publisher).");
+  }
+  const pub = pubSnap.data() || {};
+  if (!isAdmin && pub.representative_uid !== uid) {
+    throw new HttpsError("permission-denied", "Tài khoản không phải người đại diện của Publisher này.");
+  }
+  if (pub.status && pub.status !== "active") {
+    throw new HttpsError("failed-precondition", "Publisher đang bị tạm đình chỉ (suspended).");
+  }
+  return pub;
 }
 
 /**
- * 8. Artist (chủ sở hữu) hoặc Editor/Admin cập nhật hồ sơ nghệ sĩ.
+ * 8. Publisher cập nhật thông tin đơn vị phát hành đại diện (`publishers/{publisherId}`).
  */
-exports.updateOwnArtistProfile = onCall(async (request) => {
+exports.updatePublisherProfile = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { artistId, bio, avatarUrl, coverUrl } = request.data || {};
-  if (!artistId || typeof artistId !== "string") {
-    throw new HttpsError("invalid-argument", "Thiếu artistId.");
+  const { publisherId, name, logoUrl } = request.data || {};
+  if (!publisherId || typeof publisherId !== "string") {
+    throw new HttpsError("invalid-argument", "Thiếu publisherId.");
   }
 
-  const isEditorOrAdmin = hasRole(caller, "admin") || hasRole(caller, "editor");
-  const managedIds = Array.isArray(caller.managedArtistIds) ? caller.managedArtistIds : [];
-  const isOwnerArtist = hasRole(caller, "artist") && managedIds.includes(artistId);
+  const isAdmin = hasRole(caller, "admin");
+  if (!isAdmin && !hasRole(caller, "publisher")) {
+    throw new HttpsError("permission-denied", "Yêu cầu vai trò Publisher hoặc Admin.");
+  }
+  await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
 
-  if (!isEditorOrAdmin && !isOwnerArtist) {
-    throw new HttpsError(
-      "permission-denied",
-      "Artist chỉ được chỉnh sửa hồ sơ nghệ sĩ thuộc quyền sở hữu của mình."
-    );
+  const updates = {};
+  if (typeof name === "string" && name.trim()) updates.name = name.trim();
+  if (typeof logoUrl === "string") updates.logo_url = logoUrl.trim() || null;
+  if (Object.keys(updates).length === 0) {
+    throw new HttpsError("invalid-argument", "Không có thông tin hợp lệ để cập nhật.");
   }
 
-  const updates = { updatedAt: FieldValue.serverTimestamp() };
-  if (typeof bio === "string") updates.bio = bio.trim();
-  if (typeof avatarUrl === "string" && avatarUrl.trim()) updates.avatarUrl = avatarUrl.trim();
-  if (typeof coverUrl === "string" && coverUrl.trim()) updates.coverUrl = coverUrl.trim();
-
-  await db.collection("artists").doc(artistId).set(updates, { merge: true });
-  await writeAuditLog({
-    action: "UPDATE_ARTIST_PROFILE",
-    actorUid: uid,
-    actorRoles: caller.adminRoles,
-    targetType: "artist",
-    targetId: artistId,
-    summary: `Cập nhật hồ sơ nghệ sĩ ${artistId}`,
-    changes: updates
-  });
-  return { ok: true, artistId };
+  await db.collection("publishers").doc(publisherId).update(updates);
+  return { ok: true, publisherId };
 });
 
 /**
- * 9. Artist gửi bài hát mới lên chờ Editor/Admin duyệt (`pending_review`).
+ * 9. Publisher gửi bài hát mới lên chờ Editor/Admin duyệt (`moderation_status = "pending"`).
  */
-exports.submitArtistSong = onCall(async (request) => {
+exports.submitPublisherSong = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { artistId, title, genre = "V-Pop", audioUrl = "", coverUrl = "" } = request.data || {};
-  if (!artistId || !title) {
-    throw new HttpsError("invalid-argument", "Thiếu artistId hoặc title.");
+  const {
+    publisherId,
+    artistId = "",
+    title,
+    genreId = "vpop",
+    audioUrl = "",
+    coverUrl = "",
+    isPremium = false
+  } = request.data || {};
+
+  if (!publisherId || !title) {
+    throw new HttpsError("invalid-argument", "Thiếu publisherId hoặc title.");
   }
 
-  const isEditorOrAdmin = hasRole(caller, "admin") || hasRole(caller, "editor");
-  const managedIds = Array.isArray(caller.managedArtistIds) ? caller.managedArtistIds : [];
-  if (!isEditorOrAdmin && !(hasRole(caller, "artist") && managedIds.includes(artistId))) {
-    throw new HttpsError("permission-denied", "Artist chỉ được đăng bài hát cho nghệ sĩ sở hữu.");
+  const isAdmin = hasRole(caller, "admin");
+  if (!isAdmin && !hasRole(caller, "publisher")) {
+    throw new HttpsError("permission-denied", "Chỉ tài khoản có Role publisher mới được gửi bài hát.");
   }
+  await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
 
-  const artistSnap = await db.collection("artists").doc(artistId).get();
-  const artistName = artistSnap.exists ? (artistSnap.data()?.name || artistId) : artistId;
   const docRef = db.collection("songs").doc();
+  const songId = docRef.id;
   const cleanTitle = String(title).trim();
+  const now = FieldValue.serverTimestamp();
 
+  const batch = db.batch();
+  batch.set(docRef, {
+    id: songId,
+    title: cleanTitle,
+    genre_id: String(genreId).trim().toLowerCase() || "vpop",
+    album_id: null,
+    track_number: 0,
+    publisher_id: publisherId,
+    cover_url: String(coverUrl).trim() || null,
+    duration_ms: 210000,
+    play_count: 0,
+    lyrics: "",
+    is_premium: Boolean(isPremium),
+    moderation_status: "pending",
+    submitted_by_uid: uid,
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: null,
+    created_at: now
+  });
+  if (artistId) {
+    batch.set(db.collection("song_artists").doc(`${songId}__${artistId}`), {
+      song_id: songId,
+      artist_id: String(artistId).trim(),
+      role: "main",
+      position: 1
+    });
+  }
+  if (audioUrl) {
+    const cleanAudio = String(audioUrl).trim();
+    batch.set(db.collection("song_audio_tiers").doc(songId), {
+      song_id: songId,
+      normal_url: cleanAudio,
+      high_url: cleanAudio,
+      lossless_url: null,
+      updated_at: now
+    });
+  }
+  await batch.commit();
+  return { ok: true, songId, moderation_status: "pending" };
+});
+
+/**
+ * 9b. Publisher gửi album mới lên chờ Editor/Admin duyệt (`moderation_status = "pending"`).
+ */
+exports.submitPublisherAlbum = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  const { publisherId, artistId = "", title, coverUrl = "" } = request.data || {};
+  if (!publisherId || !title) {
+    throw new HttpsError("invalid-argument", "Thiếu publisherId hoặc title.");
+  }
+  const isAdmin = hasRole(caller, "admin");
+  if (!isAdmin && !hasRole(caller, "publisher")) {
+    throw new HttpsError("permission-denied", "Chỉ tài khoản có Role publisher mới được gửi album.");
+  }
+  await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
+
+  const docRef = db.collection("albums").doc();
+  const now = FieldValue.serverTimestamp();
   await docRef.set({
     id: docRef.id,
-    title: cleanTitle,
-    titleLowercase: cleanTitle.toLowerCase(),
-    artistId,
-    artistIds: [artistId],
-    artistName,
-    artistNames: [artistName],
-    genre: String(genre).trim() || "V-Pop",
-    audioUrl: String(audioUrl).trim(),
-    audioUrls: { normal: String(audioUrl).trim(), high: String(audioUrl).trim(), lossless: "" },
-    coverUrl: String(coverUrl).trim(),
-    playCount: 0,
-    isPremium: false,
-    moderationStatus: "pending_review",
-    submittedByUid: uid,
-    createdAt: FieldValue.serverTimestamp()
+    title: String(title).trim(),
+    artist_id: artistId ? String(artistId).trim() : null,
+    publisher_id: publisherId,
+    cover_url: String(coverUrl).trim() || null,
+    release_date: now,
+    moderation_status: "pending",
+    submitted_by_uid: uid,
+    reviewed_by: null,
+    reviewed_at: null,
+    review_note: null,
+    created_at: now
   });
-
-  await writeAuditLog({
-    action: "ARTIST_SUBMIT_SONG",
-    actorUid: uid,
-    actorRoles: caller.adminRoles,
-    targetType: "song",
-    targetId: docRef.id,
-    summary: `Artist gửi bài "${cleanTitle}" chờ duyệt`
-  });
-  return { ok: true, songId: docRef.id };
+  return { ok: true, albumId: docRef.id, moderation_status: "pending" };
 });
 
 /**
- * 10. Editor hoặc Admin duyệt / từ chối / gỡ vi phạm cho bài hát, album hoặc playlist.
+ * 10. Editor hoặc Admin duyệt / từ chối / gỡ vi phạm bài hát hoặc album.
+ * - Ngăn tự phê duyệt nội dung của chính mình.
+ * - Từ chối (`rejected`) bắt buộc phải có `review_note`.
  */
 exports.reviewCatalogSubmission = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
   if (!hasRole(caller, "editor") && !hasRole(caller, "admin")) {
-    throw new HttpsError("permission-denied", "Chỉ Editor hoặc Admin mới có quyền duyệt hoặc gỡ nội dung.");
+    throw new HttpsError("permission-denied", "Chỉ Editor hoặc Admin mới có quyền kiểm duyệt nội dung.");
   }
 
   const { targetType = "song", targetId, moderationStatus, reviewNote = "" } = request.data || {};
-  const allowedStatuses = new Set(["approved", "rejected", "removed", "pending_review"]);
+  const allowedStatuses = new Set(["approved", "rejected", "removed", "pending"]);
   if (!targetId || !allowedStatuses.has(moderationStatus)) {
-    throw new HttpsError("invalid-argument", "targetId hoặc moderationStatus không hợp lệ.");
+    throw new HttpsError("invalid-argument", "targetId hoặc moderation_status không hợp lệ.");
+  }
+  const cleanNote = String(reviewNote || "").trim();
+  if (moderationStatus === "rejected" && !cleanNote) {
+    throw new HttpsError("invalid-argument", "Từ chối kiểm duyệt bắt buộc phải nhập review_note.");
   }
 
-  const colMap = { song: "songs", album: "albums", playlist: "playlists", comment: "comments" };
+  const colMap = { song: "songs", album: "albums" };
   const collection = colMap[targetType];
   if (!collection) {
-    throw new HttpsError("invalid-argument", "targetType không hợp lệ.");
+    throw new HttpsError("invalid-argument", "targetType phải là 'song' hoặc 'album'.");
   }
 
-  if (collection === "comments" && moderationStatus === "removed") {
-    await db.collection(collection).doc(targetId).delete();
-  } else {
-    await db.collection(collection).doc(targetId).update({
-      moderationStatus,
-      reviewNote: String(reviewNote).trim(),
-      reviewedBy: uid,
-      reviewedAt: FieldValue.serverTimestamp()
-    });
+  const docRef = db.collection(collection).doc(targetId);
+  const snap = await docRef.get();
+  if (!snap.exists) {
+    throw new HttpsError("not-found", "Không tìm thấy nội dung cần kiểm duyệt.");
+  }
+  const targetData = snap.data() || {};
+  if (targetData.submitted_by_uid === uid) {
+    throw new HttpsError("permission-denied", "Không được tự phê duyệt nội dung do chính mình gửi lên.");
   }
 
-  await writeAuditLog({
-    action: moderationStatus === "removed" ? "REMOVE_VIOLATING_CONTENT" : "REVIEW_SUBMISSION",
-    actorUid: uid,
-    actorRoles: caller.adminRoles,
-    targetType,
-    targetId,
-    summary: `${targetType} ${targetId} -> ${moderationStatus}: ${String(reviewNote).trim()}`
+  await docRef.update({
+    moderation_status: moderationStatus,
+    review_note: cleanNote || null,
+    reviewed_by: uid,
+    reviewed_at: FieldValue.serverTimestamp()
   });
-  return { ok: true, targetId, moderationStatus };
+
+  return { ok: true, targetId, moderation_status: moderationStatus };
 });
 
 /**
- * 11. Chỉ Admin được cấu hình các gói nghe và hạn mức sử dụng trên `app_config/listening_tiers`.
+ * 11. Chỉ Admin được cấu hình chính sách gói dịch vụ trên `tier_policies/{free|premium}`.
  */
 exports.updateTierQuotaConfig = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
   if (!hasRole(caller, "admin")) {
-    throw new HttpsError("permission-denied", "Chỉ Admin mới được thay đổi cấu hình gói nghe & hạn mức.");
+    throw new HttpsError("permission-denied", "Chỉ Admin mới được thay đổi chính sách gói dịch vụ.");
   }
 
   const d = request.data || {};
-  const nextConfig = {
-    guestPreviewSeconds: Number(d.guestPreviewSeconds ?? 30),
-    freeDailySkipLimit: Number(d.freeDailySkipLimit ?? 6),
-    freeDailyAiPlaylistLimit: Number(d.freeDailyAiPlaylistLimit ?? 2),
-    premiumDailyAiPlaylistLimit: Number(d.premiumDailyAiPlaylistLimit ?? 20),
-    freeAllowedQualities: Array.isArray(d.freeAllowedQualities) ? d.freeAllowedQualities : ["normal"],
-    premiumAllowedQualities: Array.isArray(d.premiumAllowedQualities) ? d.premiumAllowedQualities : ["normal", "high", "lossless"],
-    version: Number(d.version ?? Date.now()),
-    updatedBy: uid,
-    updatedAt: FieldValue.serverTimestamp()
-  };
-
-  await db.collection("app_config").doc("listening_tiers").set(nextConfig, { merge: true });
-  await writeAuditLog({
-    action: "ADMIN_UPDATE_TIER_CONFIG",
-    actorUid: uid,
-    actorRoles: caller.adminRoles,
-    targetType: "app_config",
-    targetId: "listening_tiers",
-    summary: `Cập nhật config tier (skipFree=${nextConfig.freeDailySkipLimit}, aiFree=${nextConfig.freeDailyAiPlaylistLimit}, aiPrem=${nextConfig.premiumDailyAiPlaylistLimit})`
-  });
-  return { ok: true, config: nextConfig };
+  const batch = db.batch();
+  batch.set(
+    db.collection("tier_policies").doc("free"),
+    {
+      tier_code: "free",
+      preview_seconds: Number(d.freePreviewSeconds ?? d.guestPreviewSeconds ?? 30),
+      daily_skip_limit: Number(d.freeDailySkipLimit ?? 6),
+      daily_ai_playlist_limit: Number(d.freeDailyAiPlaylistLimit ?? 2),
+      can_create_live_jam: Boolean(d.freeCanCreateLiveJam ?? false),
+      can_join_live_jam: d.freeCanJoinLiveJam !== false,
+      can_use_music_dna: Boolean(d.freeCanUseMusicDna ?? false),
+      can_multi_device_sync: Boolean(d.freeCanMultiDeviceSync ?? false),
+      version: Number(d.version ?? Date.now())
+    },
+    { merge: true }
+  );
+  batch.set(
+    db.collection("tier_policies").doc("premium"),
+    {
+      tier_code: "premium",
+      daily_ai_playlist_limit: Number(d.premiumDailyAiPlaylistLimit ?? 50),
+      version: Number(d.version ?? Date.now())
+    },
+    { merge: true }
+  );
+  await batch.commit();
+  return { ok: true };
 });
 
 /**
- * 12. Audit trigger tự động cho banner trang chủ & báo cáo vi phạm khi ghi trực tiếp qua SDK (đã qua Rules).
+ * 12. Editor hoặc Admin xử lý phản hồi & báo lỗi (`feedback_reports/{reportId}`).
  */
-exports.auditBannerWrites = onDocumentWritten("home_banners/{bannerId}", async (event) => {
-  const after = event.data?.after;
-  const data = after?.exists ? after.data() : event.data?.before?.data();
-  await writeAuditLog({
-    action: after?.exists ? "UPSERT_HOME_BANNER" : "DELETE_HOME_BANNER",
-    actorUid: data?.updatedBy || "system",
-    actorRoles: [],
-    targetType: "home_banner",
-    targetId: event.params.bannerId,
-    summary: `Banner "${data?.title || event.params.bannerId}"`
+exports.handleFeedbackReport = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  if (!hasRole(caller, "editor") && !hasRole(caller, "admin")) {
+    throw new HttpsError("permission-denied", "Chỉ Editor hoặc Admin mới được xử lý phản hồi.");
+  }
+  const { reportId, status = "resolved", resolutionNote = "" } = request.data || {};
+  if (!reportId) {
+    throw new HttpsError("invalid-argument", "Thiếu reportId.");
+  }
+  await db.collection("feedback_reports").doc(reportId).update({
+    status,
+    resolution_note: String(resolutionNote || "").trim() || null,
+    handled_by: uid,
+    updated_at: FieldValue.serverTimestamp()
   });
-});
-
-exports.auditReportModeration = onDocumentWritten("content_reports/{reportId}", async (event) => {
-  const after = event.data?.after;
-  if (!after?.exists) return;
-  const beforeData = event.data?.before?.data();
-  const afterData = after.data();
-  if (!beforeData || beforeData.status === afterData.status) return;
-  await writeAuditLog({
-    action: "HANDLE_CONTENT_REPORT",
-    actorUid: afterData.handledBy || "system",
-    actorRoles: [],
-    targetType: "content_report",
-    targetId: event.params.reportId,
-    summary: `Report ${event.params.reportId}: ${beforeData.status} -> ${afterData.status}`
-  });
+  return { ok: true, reportId, status };
 });
 
 function hashUidForRetention(uid) {
@@ -840,20 +915,12 @@ exports.exportPersonalData = onCall(async (request) => {
   };
 
   await db.collection("data_export_logs").add({
+    user_id: uid,
     uidHash: hashUidForRetention(uid),
-    exportedAt: FieldValue.serverTimestamp(),
-    playlistCount: exportPayload.playlists.length,
-    favoriteSongsCount: exportPayload.favorites.songIds.length,
-    followingCount: exportPayload.following.artists.length + exportPayload.following.users.length
-  });
-
-  await writeAuditLog({
-    action: "USER_EXPORT_PERSONAL_DATA",
-    actorUid: uid,
-    actorRoles: Array.isArray(userData.adminRoles) ? userData.adminRoles : [],
-    targetType: "user",
-    targetId: uid,
-    summary: `Người dùng ${uid} xuất dữ liệu cá nhân (${exportPayload.playlists.length} playlist)`
+    exported_at: FieldValue.serverTimestamp(),
+    playlist_count: exportPayload.playlists.length,
+    favorite_songs_count: exportPayload.favorites.songIds.length,
+    following_count: exportPayload.following.artists.length + exportPayload.following.users.length
   });
 
   return {
@@ -947,7 +1014,7 @@ exports.requestAccountDeletion = onCall(async (request) => {
     retainedSubscriptionRecords: retainedSubscriptionRecordsCount,
     retentionYears,
     retentionBasis: "Lưu giữ chứng từ giao dịch tài chính, thuế và giải quyết tranh chấp theo quy định pháp luật.",
-    retainedCollections: ["subscriptions", "audit_logs"],
+    retainedCollections: ["subscriptions", "payment_orders"],
     accountDeletedAt: FieldValue.serverTimestamp(),
     retainUntil
   });
@@ -989,16 +1056,28 @@ exports.requestAccountDeletion = onCall(async (request) => {
     await doc.ref.delete();
   }
 
-  const reportsSnap = await db.collection("content_reports").where("reporterUid", "==", uid).get();
+  const reportsSnap = await db.collection("feedback_reports").where("user_id", "==", uid).get();
   if (!reportsSnap.empty) {
     const batch = db.batch();
     reportsSnap.docs.forEach((doc) => {
       batch.update(doc.ref, {
-        reporterUid: anonymizedId,
+        user_id: anonymizedId,
         legalRetention: true
       });
     });
     await batch.commit();
+  }
+
+  // Dọn user_roles & user_devices & user_settings của tài khoản bị xóa
+  const [userRolesSnap, userDevicesSnap] = await Promise.all([
+    db.collection("user_roles").where("user_id", "==", uid).get(),
+    db.collection("user_devices").where("user_id", "==", uid).get()
+  ]);
+  if (!userRolesSnap.empty || !userDevicesSnap.empty) {
+    const cleanBatch = db.batch();
+    userRolesSnap.docs.forEach((d) => cleanBatch.delete(d.ref));
+    userDevicesSnap.docs.forEach((d) => cleanBatch.delete(d.ref));
+    await cleanBatch.commit();
   }
 
   // Xóa subcollections của users/{uid} (ví dụ daily_usage) và chính document users/{uid}
@@ -1048,14 +1127,7 @@ exports.requestAccountDeletion = onCall(async (request) => {
     }
   }
 
-  await writeAuditLog({
-    action: "USER_ACCOUNT_DELETED",
-    actorUid: anonymizedId,
-    actorRoles: [],
-    targetType: "legal_retention_record",
-    targetId: retentionRef.id,
-    summary: `Xóa tài khoản ${anonymizedId}: playlists=${deletedPlaylistsCount}, collabLeft=${leftCollaborativePlaylistsCount}, subsCancelled=${cancelledSubscriptionsCount}, storageFiles=${storageFilesDeleted}`
-  });
+  console.log(`[account_deleted] ${anonymizedId}: playlists=${deletedPlaylistsCount}`);
 
   if (userEmailForNotice) {
     await sendTransactionalEmail({
@@ -1088,29 +1160,40 @@ exports.requestAccountDeletion = onCall(async (request) => {
 });
 
 /**
- * 13. Tự động gửi Push Notification khi phát hành bài hát mới tới người theo dõi nghệ sĩ.
+ * 13. Chỉ gửi Push Notification khi bài hát chuyển sang trạng thái `approved`.
  */
-exports.onSongPublished = onDocumentCreated("songs/{songId}", async (event) => {
-  const snap = event.data;
-  if (!snap || !snap.exists) return;
-  const song = snap.data() || {};
+exports.onSongPublished = onDocumentWritten("songs/{songId}", async (event) => {
+  const after = event.data?.after;
+  if (!after || !after.exists) return;
+  const beforeData = event.data?.before?.data() || {};
+  const song = after.data() || {};
+  const status = String(song.moderation_status || song.moderationStatus || "approved").toLowerCase();
+  const prevStatus = String(beforeData.moderation_status || beforeData.moderationStatus || "").toLowerCase();
+  if (status !== "approved" || (event.data?.before?.exists && prevStatus === "approved")) return;
+
   const songId = event.params.songId;
   const title = String(song.title || "Bài hát mới").trim();
-  const artistName = String(song.artistName || "Nghệ sĩ bạn theo dõi").trim();
-  const artistIds = Array.isArray(song.artistIds) && song.artistIds.length > 0
-    ? song.artistIds.filter((id) => typeof id === "string" && id.trim()).slice(0, 10)
-    : (song.artistId ? [String(song.artistId).trim()] : []);
+  const songArtistsSnap = await db.collection("song_artists").where("song_id", "==", songId).get();
+  const normalizedArtistIds = songArtistsSnap.docs.map((d) => String(d.data()?.artist_id || "").trim()).filter(Boolean);
+  const artistIds = normalizedArtistIds.length > 0
+    ? normalizedArtistIds.slice(0, 10)
+    : (Array.isArray(song.artistIds) && song.artistIds.length > 0
+      ? song.artistIds.filter((id) => typeof id === "string" && id.trim()).slice(0, 10)
+      : (song.artist_id || song.artistId ? [String(song.artist_id || song.artistId).trim()] : []));
 
   if (artistIds.length === 0) return;
 
-  const followersSnap = await db.collection("users")
-    .where("followingArtistIds", "array-contains-any", artistIds)
+  const followDocs = await db.collection("user_following_artists")
+    .where("artist_id", "in", artistIds)
     .get();
+  const followerUids = [...new Set(followDocs.docs.map((d) => String(d.data()?.user_id || "").trim()).filter(Boolean))];
+  const artistSnap = await db.collection("artists").doc(artistIds[0]).get();
+  const artistName = String(artistSnap.data()?.name || song.artistName || "Nghệ sĩ bạn theo dõi").trim();
 
   await Promise.all(
-    followersSnap.docs.map((doc) =>
+    followerUids.map((followerUid) =>
       sendPushToUser(
-        doc.id,
+        followerUid,
         {
           type: "new_song",
           title: `Bài hát mới từ ${artistName}`,
@@ -1124,26 +1207,33 @@ exports.onSongPublished = onDocumentCreated("songs/{songId}", async (event) => {
 });
 
 /**
- * 14. Tự động gửi Push Notification khi phát hành Album mới tới người theo dõi nghệ sĩ.
+ * 14. Chỉ gửi Push Notification khi Album chuyển sang trạng thái `approved`.
  */
-exports.onAlbumPublished = onDocumentCreated("albums/{albumId}", async (event) => {
-  const snap = event.data;
-  if (!snap || !snap.exists) return;
-  const album = snap.data() || {};
+exports.onAlbumPublished = onDocumentWritten("albums/{albumId}", async (event) => {
+  const after = event.data?.after;
+  if (!after || !after.exists) return;
+  const beforeData = event.data?.before?.data() || {};
+  const album = after.data() || {};
+  const status = String(album.moderation_status || album.moderationStatus || "approved").toLowerCase();
+  const prevStatus = String(beforeData.moderation_status || beforeData.moderationStatus || "").toLowerCase();
+  if (status !== "approved" || (event.data?.before?.exists && prevStatus === "approved")) return;
+
   const albumId = event.params.albumId;
   const title = String(album.title || "Album mới").trim();
-  const artistName = String(album.artistName || "Nghệ sĩ bạn theo dõi").trim();
-  const artistId = String(album.artistId || "").trim();
+  const artistId = String(album.artist_id || album.artistId || "").trim();
   if (!artistId) return;
 
-  const followersSnap = await db.collection("users")
-    .where("followingArtistIds", "array-contains", artistId)
-    .get();
+  const [followDocs, artistSnap] = await Promise.all([
+    db.collection("user_following_artists").where("artist_id", "==", artistId).get(),
+    db.collection("artists").doc(artistId).get()
+  ]);
+  const followerUids = [...new Set(followDocs.docs.map((d) => String(d.data()?.user_id || "").trim()).filter(Boolean))];
+  const artistName = String(artistSnap.data()?.name || album.artistName || "Nghệ sĩ bạn theo dõi").trim();
 
   await Promise.all(
-    followersSnap.docs.map((doc) =>
+    followerUids.map((followerUid) =>
       sendPushToUser(
-        doc.id,
+        followerUid,
         {
           type: "new_album",
           title: `Album mới từ ${artistName}`,
@@ -1157,13 +1247,12 @@ exports.onAlbumPublished = onDocumentCreated("albums/{albumId}", async (event) =
 });
 
 /**
- * 15. Admin gửi thông báo hệ thống qua FCM (tôn trọng cài đặt thông báo của người dùng).
+ * 15. Admin gửi thông báo hệ thống qua FCM (kiểm tra `user_roles` role = admin).
  */
 exports.sendSystemNotification = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const callerRoles = Array.isArray(caller.adminRoles) ? caller.adminRoles : [];
-  if (!callerRoles.includes("admin")) {
+  if (!hasRole(caller, "admin")) {
     throw new HttpsError("permission-denied", "Chỉ Admin mới có quyền gửi thông báo hệ thống.");
   }
 

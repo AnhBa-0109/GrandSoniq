@@ -167,18 +167,13 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun createPlaylist(
-        name: String,
-        description: String,
-        isPublic: Boolean,
-        isCollaborative: Boolean
-    ) {
+    fun createPlaylist(name: String) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || _uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             runCatching {
-                libraryRepository.createPlaylist(cleanName, description, isPublic, isCollaborative)
+                libraryRepository.createPlaylist(name = cleanName)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(
