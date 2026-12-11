@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.core.audio.AudioOutputDeviceInfo
 import ntu.ntth.grandsoniq.core.audio.AudioOutputManager
 import ntu.ntth.grandsoniq.core.audio.AudioOutputPickerLaunchResult
@@ -69,6 +73,8 @@ class PlayerViewModel @Inject constructor(
     private val audioOutputManager: AudioOutputManager
 ) : ViewModel() {
 
+    private val musicDnaRepository = MusicDnaRepository()
+    private var lastRecordedPlayKey: String? = null
     val offlinePlaybackAccess = billingRepository.offlinePlaybackAccess
 
     private data class AudioDspUiBundle(
@@ -309,6 +315,49 @@ class PlayerViewModel @Inject constructor(
                         playerRepository.recordRecentSong(songId)
                     }
                 }
+        }
+        // 3. Đồng bộ trạng thái "Đang nghe" lên Tab Bạn bè & tính lượt nghe hợp lệ (>= 30s) cho Music DNA
+        viewModelScope.launch {
+            playbackController.snapshot.collect { snap ->
+                val song = snap.currentSong
+                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@collect
+                val isPrivate = runCatching {
+                    settingsRepository.privateListeningEnabled.first()
+                }.getOrDefault(false)
+
+                // Cập nhật trạng thái đang nghe hiển thị trên Card Bạn bè
+                val statusUpdates = if (song != null && snap.isPlaying && !isPrivate) {
+                    mapOf(
+                        "isPrivateListening" to false,
+                        "currentSongId" to song.id,
+                        "currentSongTitle" to song.title,
+                        "currentSongArtist" to song.artistName.ifBlank { "Nghệ sĩ" }
+                    )
+                } else {
+                    mapOf(
+                        "isPrivateListening" to isPrivate,
+                        "currentSongId" to null,
+                        "currentSongTitle" to null,
+                        "currentSongArtist" to null
+                    )
+                }
+                FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .set(statusUpdates, SetOptions.merge())
+
+                // Ghi nhận Music DNA khi nghe thực tế >= 30 giây (mỗi lượt nghe ghi 1 lần)
+                val playKey = "${song?.id}_${snap.currentIndex}"
+                if (song != null && snap.isPlaying && !isPrivate &&
+                    snap.currentPositionMs >= 30_000L && lastRecordedPlayKey != playKey
+                ) {
+                    lastRecordedPlayKey = playKey
+                    musicDnaRepository.recordValidPlayIfEligible(
+                        songId = song.id,
+                        artistName = song.artistName.ifBlank { "Nghệ sĩ" },
+                        genre = "V-Pop",
+                        actualPlayedMs = snap.currentPositionMs
+                    )
+                }
+            }
         }
     }
 

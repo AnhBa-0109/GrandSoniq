@@ -6,10 +6,18 @@ import javax.inject.Singleton
 /**
  * Một dòng lời bài hát. [timeMs] = -1L nếu là lời thuần (không có timestamp LRC).
  */
+data class WordTimestamp(
+    val word: String,
+    val startMs: Long,
+    val endMs: Long
+)
 data class LyricLine(
     val timeMs: Long,
-    val text: String
-)
+    val text: String,
+    val words: List<WordTimestamp> = emptyList()
+) {
+    val hasWordSync: Boolean get() = words.isNotEmpty()
+}
 
 /**
  * Repository phân tích lời bài hát dạng LRC hoặc văn bản thường và tra cứu dòng đang hát.
@@ -59,7 +67,8 @@ class LyricsRepository @Inject constructor() {
                     fractionText = match.groupValues[3]
                 )
                 if (timeMs != null) {
-                    timedLines += LyricLine(timeMs = timeMs, text = cleanText)
+                    val (displayLine, wordList) = parseWordsInLine(cleanText, timeMs)
+                    timedLines += LyricLine(timeMs = timeMs, text = displayLine, words = wordList)
                 }
             }
         }
@@ -118,6 +127,42 @@ class LyricsRepository @Inject constructor() {
         }
 
         return (minutes * 60_000L) + (seconds * 1_000L) + millis
+    }
+    private val wordTimestampRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<]+)""")
+
+    private fun parseWordsInLine(rawContent: String, lineStartMs: Long): Pair<String, List<WordTimestamp>> {
+        val wordMatches = wordTimestampRegex.findAll(rawContent).toList()
+        if (wordMatches.isEmpty()) {
+            return rawContent.trim() to emptyList()
+        }
+
+        val parsedWords = mutableListOf<WordTimestamp>()
+        val cleanTextBuilder = StringBuilder()
+
+        wordMatches.forEachIndexed { idx, match ->
+            val startMs = parseTimestampMs(
+                minutesText = match.groupValues[1],
+                secondsText = match.groupValues[2],
+                fractionText = match.groupValues[3]
+            ) ?: lineStartMs
+            val wordText = match.groupValues[4].trim()
+            if (wordText.isNotEmpty()) {
+                if (cleanTextBuilder.isNotEmpty()) cleanTextBuilder.append(' ')
+                cleanTextBuilder.append(wordText)
+                parsedWords += WordTimestamp(
+                    word = wordText,
+                    startMs = startMs,
+                    endMs = startMs + 600L // Sẽ cập nhật lại bằng startMs của từ kế tiếp
+                )
+            }
+        }
+
+        // Cập nhật endMs của từng từ khớp liền mạch với startMs của từ tiếp theo
+        val finalizedWords = parsedWords.mapIndexed { i, w ->
+            val nextStart = parsedWords.getOrNull(i + 1)?.startMs ?: (w.startMs + 800L)
+            w.copy(endMs = nextStart)
+        }
+        return cleanTextBuilder.toString() to finalizedWords
     }
 
     companion object {

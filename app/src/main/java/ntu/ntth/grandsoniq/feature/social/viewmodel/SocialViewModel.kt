@@ -1,19 +1,138 @@
 package ntu.ntth.grandsoniq.feature.social.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.feature.social.data.BlendSession
+import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
+import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
+import ntu.ntth.grandsoniq.feature.social.data.SocialCollabRepository
+import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
+import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 
 internal class SocialViewModel : ViewModel() {
     private val repository = SocialRepository()
+    private val collabRepository = SocialCollabRepository()
+    private val dnaRepository = MusicDnaRepository()
+
+    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = "Tuần này"))
+    val weeklyDna: StateFlow<WeeklyMusicDna> = _weeklyDna.asStateFlow()
+
+    init {
+        refreshWeeklyDna()
+    }
 
     val profileAvatar = repository.profileAvatar
-    val people = repository.people
-    val connections = repository.connections
 
-    fun toggleFollow(personId: String) = repository.toggleFollow(personId)
+    val people: StateFlow<List<FriendProfile>> = repository.people
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun sendRequest(personId: String) = repository.sendRequest(personId)
+    val connections: StateFlow<FriendConnections> = repository.connections
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FriendConnections())
 
-    fun replyToRequest(personId: String, accept: Boolean) =
-        repository.replyToRequest(personId, accept)
+    val isPrivateListening: StateFlow<Boolean> = repository.observeMyPrivateListening()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _listenTogetherEvents = MutableSharedFlow<FriendProfile>()
+    val listenTogetherEvents = _listenTogetherEvents.asSharedFlow()
+
+    // --- STATE CHO BLEND ---
+    private val _blendTargetFriend = MutableStateFlow<FriendProfile?>(null)
+    val blendTargetFriend: StateFlow<FriendProfile?> = _blendTargetFriend.asStateFlow()
+
+    private val _blendSession = MutableStateFlow<BlendSession?>(null)
+    val blendSession: StateFlow<BlendSession?> = _blendSession.asStateFlow()
+
+    private val _blendError = MutableStateFlow<String?>(null)
+    val blendError: StateFlow<String?> = _blendError.asStateFlow()
+
+    // --- STATE CHO LIVE JAM ---
+    private val _activeLiveJamRoom = MutableStateFlow<LiveJamRoom?>(null)
+    val activeLiveJamRoom: StateFlow<LiveJamRoom?> = _activeLiveJamRoom.asStateFlow()
+    private var liveJamObserveJob: Job? = null
+
+    fun refreshWeeklyDna() {
+        viewModelScope.launch {
+            dnaRepository.getWeeklyMusicDna()
+                .onSuccess { _weeklyDna.value = it }
+        }
+    }
+    fun toggleFollow(personId: String) {
+        viewModelScope.launch {
+            repository.toggleFollow(personId)
+                .onFailure { android.util.Log.e("SocialViewModel", "Toggle follow failed", it) }
+        }
+    }
+
+    fun sendReaction(personId: String, emoji: String) {
+        viewModelScope.launch { repository.sendOneTapReaction(personId, emoji) }
+    }
+
+    fun togglePrivateListening(enabled: Boolean) {
+        viewModelScope.launch { repository.setPrivateListening(enabled) }
+    }
+
+    fun listenTogether(person: FriendProfile) {
+        viewModelScope.launch { _listenTogetherEvents.emit(person) }
+    }
+
+    // --- HÀM MỞ & ĐÓNG BLEND ---
+    fun openBlendWith(friend: FriendProfile) {
+        _blendTargetFriend.value = friend
+        _blendSession.value = null
+        _blendError.value = null
+        viewModelScope.launch {
+            collabRepository.getOrCreateDailyBlend(friend)
+                .onSuccess { _blendSession.value = it }
+                .onFailure { _blendError.value = it.message ?: "Không thể tạo Blend lúc này" }
+        }
+    }
+
+    fun closeBlend() {
+        _blendTargetFriend.value = null
+        _blendSession.value = null
+        _blendError.value = null
+    }
+
+    // --- HÀM TẠO, QUẢN LÝ & ĐÓNG LIVE JAM ---
+    fun startLiveJamWith(friend: FriendProfile) {
+        viewModelScope.launch {
+            collabRepository.createLiveJamRoom(
+                initialTrackId = friend.currentSongId.orEmpty(),
+                initialTrackTitle = friend.currentSongTitle.orEmpty(),
+                initialTrackArtist = friend.currentSongArtist.orEmpty()
+            ).onSuccess { room ->
+                observeRoom(room.roomId)
+            }
+        }
+    }
+
+    private fun observeRoom(roomId: String) {
+        liveJamObserveJob?.cancel()
+        liveJamObserveJob = viewModelScope.launch {
+            collabRepository.observeLiveJamRoom(roomId).collect { room ->
+                _activeLiveJamRoom.value = room
+            }
+        }
+    }
+
+    fun sendLiveJamEmoji(emoji: String) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch { collabRepository.sendLiveJamReaction(roomId, emoji) }
+    }
+
+    fun leaveLiveJam() {
+        liveJamObserveJob?.cancel()
+        _activeLiveJamRoom.value = null
+    }
 }

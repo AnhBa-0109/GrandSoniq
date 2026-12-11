@@ -70,6 +70,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableIntStateOf
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -209,7 +212,33 @@ internal fun ProfileScreenContent(
 ) {
     val user = state.user
     val displayName = user?.displayName?.ifBlank { "Tài khoản GrandSoniq" } ?: "Tài khoản GrandSoniq"
-    val followingCount = (user?.preferredArtistIds?.size ?: 0) + (user?.followingUserIds?.size ?: 0)
+    var followerCount by remember { mutableIntStateOf(0) }
+    var followingUserCount by remember { mutableIntStateOf(user?.followingUserIds?.size ?: 0) }
+    val targetUid = user?.uid?.takeIf { it.isNotBlank() } ?: FirebaseAuth.getInstance().currentUser?.uid
+    DisposableEffect(targetUid) {
+        if (targetUid.isNullOrBlank()) {
+            onDispose {}
+        } else {
+            val db = FirebaseFirestore.getInstance()
+            val userDocRef = db.collection("users").document(targetUid)
+
+            val followersReg = userDocRef.collection("followers")
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) followerCount = snap.size()
+                }
+
+            val followingReg = userDocRef.collection("following")
+                .addSnapshotListener { snap, _ ->
+                    if (snap != null) followingUserCount = snap.size()
+                }
+
+            onDispose {
+                followersReg.remove()
+                followingReg.remove()
+            }
+        }
+    }
+    val totalFollowingCount = (user?.followingArtistIds?.size ?: 0) + followingUserCount
 
     val visibleArtists = if (state.showAllRecent) {
         state.recentArtists
@@ -284,8 +313,8 @@ internal fun ProfileScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        ProfileFollowCount(count = 0, label = "người theo dõi")
-                        ProfileFollowCount(count = followingCount.toLong(), label = "đang theo dõi")
+                        ProfileFollowCount(count = followerCount.toLong(), label = "người theo dõi")
+                        ProfileFollowCount(count = totalFollowingCount.toLong(), label = "đang theo dõi")
                     }
                 }
             }
