@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,6 +83,7 @@ fun RoleAccessDialog(
     onAttemptQuotaResetTamper: suspend () -> Result<String> = { Result.success("") }
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val summary: AccountAccessSummary = remember(user, tierConfig) { PermissionChecker.summarize(user) }
     val skipQuota = remember(user, tierConfig, dailyUsage) {
         PermissionChecker.quotaStatus(user, QuotaType.SKIP_SONG, tierConfig, dailyUsage)
@@ -210,7 +212,7 @@ fun RoleAccessDialog(
                             text = stringResource(
                                 R.string.role_access_policy_preview,
                                 tierConfig.freePreviewSeconds,
-                                tierConfig.freeAllowedQualities.joinToString { context.getString(it.labelRes) }
+                                tierConfig.freeAllowedQualities.joinToString { resources.getString(it.labelRes) }
                             ),
                             color = GrandSoniqTextMuted,
                             fontSize = 11.sp
@@ -296,7 +298,7 @@ fun RoleAccessDialog(
                             val res = onTestSkip()
                             testResultBanner = when (res) {
                                 PermissionCheckResult.Allowed ->
-                                    true to context.getString(R.string.role_access_skip_allowed)
+                                    true to resources.getString(R.string.role_access_skip_allowed)
                                 is PermissionCheckResult.Denied ->
                                     false to resolvePermissionDeniedMessage(context, res)
                             }
@@ -314,7 +316,7 @@ fun RoleAccessDialog(
                                 val res = onTestAiPlaylist()
                                 testResultBanner = when (res) {
                                     PermissionCheckResult.Allowed ->
-                                        true to context.getString(R.string.role_access_ai_allowed)
+                                        true to resources.getString(R.string.role_access_ai_allowed)
                                     is PermissionCheckResult.Denied ->
                                         false to resolvePermissionDeniedMessage(context, res)
                                 }
@@ -350,9 +352,9 @@ fun RoleAccessDialog(
                         onClick = {
                             testResultBanner = when (check) {
                                 PermissionCheckResult.Allowed ->
-                                    true to context.getString(
+                                    true to resources.getString(
                                         R.string.role_access_perm_allowed_format,
-                                        context.getString(permission.titleRes)
+                                        resources.getString(permission.titleRes)
                                     )
                                 is PermissionCheckResult.Denied ->
                                     false to resolvePermissionDeniedMessage(context, check)
@@ -382,9 +384,9 @@ fun RoleAccessDialog(
                         onClick = {
                             testResultBanner = when (check) {
                                 PermissionCheckResult.Allowed ->
-                                    true to context.getString(
+                                    true to resources.getString(
                                         R.string.role_access_perm_allowed_format,
-                                        context.getString(permission.titleRes)
+                                        resources.getString(permission.titleRes)
                                     )
                                 is PermissionCheckResult.Denied ->
                                     false to resolvePermissionDeniedMessage(context, check)
@@ -402,7 +404,7 @@ fun RoleAccessDialog(
                                 val res = onAttemptSelfEscalation()
                                 testResultBanner = res.fold(
                                     onSuccess = { msg -> true to msg },
-                                    onFailure = { err -> false to (err.localizedMessage ?: context.getString(R.string.role_access_rejected)) }
+                                    onFailure = { err -> false to (err.localizedMessage ?: resources.getString(R.string.role_access_rejected)) }
                                 )
                                 isRunningRemoteCheck = false
                             }
@@ -427,9 +429,9 @@ fun RoleAccessDialog(
                                 val res = onAttemptQuotaResetTamper()
                                 testResultBanner = res.fold(
                                     onSuccess = { msg ->
-                                        true to msg.ifBlank { context.getString(R.string.role_access_server_test_unconfigured) }
+                                        true to msg.ifBlank { resources.getString(R.string.role_access_server_test_unconfigured) }
                                     },
-                                    onFailure = { err -> false to (err.localizedMessage ?: context.getString(R.string.role_access_rejected)) }
+                                    onFailure = { err -> false to (err.localizedMessage ?: resources.getString(R.string.role_access_rejected)) }
                                 )
                                 isRunningRemoteCheck = false
                             }

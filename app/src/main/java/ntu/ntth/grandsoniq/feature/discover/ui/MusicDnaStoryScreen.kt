@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -173,6 +174,7 @@ internal fun MusicDnaStoryRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var isSharingImage by remember { mutableStateOf(false) }
@@ -235,7 +237,7 @@ internal fun MusicDnaStoryRoute(
                                 putExtra(Intent.EXTRA_STREAM, imageUri)
                                 putExtra(
                                     Intent.EXTRA_TEXT,
-                                    context.getString(R.string.dna_share_text)
+                                    resources.getString(R.string.dna_share_text)
                                 )
                                 clipData = ClipData.newUri(
                                     context.contentResolver,
@@ -247,14 +249,14 @@ internal fun MusicDnaStoryRoute(
                             context.startActivity(
                                 Intent.createChooser(
                                     shareIntent,
-                                    context.getString(R.string.dna_share_chooser)
+                                    resources.getString(R.string.dna_share_chooser)
                                 )
                             )
                         }
                         .onFailure { err ->
                             snackbarHostState.showFeedback(
                                 message = err.localizedMessage
-                                    ?: context.getString(R.string.dna_share_failed),
+                                    ?: resources.getString(R.string.dna_share_failed),
                                 type = FeedbackType.ERROR
                             )
                         }
@@ -1481,7 +1483,7 @@ private fun DnaStatCard(
 
 @Composable
 private fun formatCount(value: Long): String {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     return NumberFormat.getNumberInstance(locale).format(value)
 }
 

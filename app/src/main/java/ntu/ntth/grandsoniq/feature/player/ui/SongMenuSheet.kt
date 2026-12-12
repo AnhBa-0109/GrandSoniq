@@ -53,7 +53,7 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Playlist
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
@@ -374,8 +374,8 @@ fun SongInfoDialog(
     currentQuality: AudioQuality,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val availableQualities = song.availableAudioQualities().joinToString(" · ") { context.getString(it.labelRes) }
+    val resources = LocalResources.current
+    val availableQualities = song.availableAudioQualities().joinToString(" · ") { resources.getString(it.labelRes) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = GrandSoniqPanel,

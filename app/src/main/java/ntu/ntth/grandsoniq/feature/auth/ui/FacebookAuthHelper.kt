@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.facebook.CallbackManager
 import com.facebook.FacebookCallback
@@ -43,6 +44,7 @@ fun rememberFacebookLoginLauncher(
     val currentOnToken by rememberUpdatedState(onTokenReceived)
     val currentOnCancel by rememberUpdatedState(onCancel)
     val currentOnError by rememberUpdatedState(onError)
+    val resources by rememberUpdatedState(LocalResources.current)
 
     val callbackManager = remember { CallbackManager.Factory.create() }
 
@@ -60,7 +62,7 @@ fun rememberFacebookLoginLauncher(
                     override fun onSuccess(result: LoginResult) {
                         val token = result.accessToken.token
                         if (token.isBlank()) {
-                            currentOnError(context.getString(R.string.auth_facebook_no_token))
+                            currentOnError(resources.getString(R.string.auth_facebook_no_token))
                         } else {
                             currentOnToken(token)
                         }
@@ -72,7 +74,7 @@ fun rememberFacebookLoginLauncher(
 
                     override fun onError(error: FacebookException) {
                         currentOnError(
-                            error.localizedMessage ?: context.getString(R.string.auth_facebook_failed)
+                            error.localizedMessage ?: resources.getString(R.string.auth_facebook_failed)
                         )
                     }
                 }
@@ -80,7 +82,7 @@ fun rememberFacebookLoginLauncher(
             loginManager
         }.onFailure { err ->
             currentOnError(
-                err.localizedMessage ?: context.getString(R.string.auth_facebook_init_failed)
+                err.localizedMessage ?: resources.getString(R.string.auth_facebook_init_failed)
             )
         }.getOrNull()
 
@@ -94,12 +96,12 @@ fun rememberFacebookLoginLauncher(
             when {
                 !isConfigured -> {
                     currentOnError(
-                        context.getString(R.string.auth_facebook_not_configured)
+                        resources.getString(R.string.auth_facebook_not_configured)
                     )
                 }
 
                 registryOwner == null -> {
-                    currentOnError(context.getString(R.string.auth_facebook_no_activity))
+                    currentOnError(resources.getString(R.string.auth_facebook_no_activity))
                 }
 
                 else -> {
@@ -113,7 +115,7 @@ fun rememberFacebookLoginLauncher(
                         )
                     }.onFailure { err ->
                         currentOnError(
-                            err.localizedMessage ?: context.getString(R.string.auth_facebook_launch_failed)
+                            err.localizedMessage ?: resources.getString(R.string.auth_facebook_launch_failed)
                         )
                     }
                 }
