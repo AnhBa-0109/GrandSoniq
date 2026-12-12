@@ -967,6 +967,8 @@
     <string name="album_save_desc">Lưu album</string>
     <string name="album_download_desc">Tải album</string>
     <string name="album_verified_artist_desc">Nghệ sĩ xác minh</string>
+    <string name="album_released_by">Phát hành: %1$s</string>
+    <string name="album_verified_publisher_desc">Đơn vị phát hành đã xác minh</string>
     <string name="album_minutes_count">%1$d phút</string>
     <string name="album_empty_songs">Album chưa có bài hát nào.</string>
     <string name="album_load_failed">Không thể tải album từ máy chủ</string>
@@ -1471,6 +1473,7 @@
     <string name="song_menu_already_in_playlist">Đã có</string>
     <string name="song_info_title">Tên bài hát</string>
     <string name="song_info_artist">Nghệ sĩ</string>
+    <string name="song_info_publisher">Đơn vị phát hành</string>
     <string name="song_info_updating">Đang cập nhật</string>
     <string name="song_info_genre">Thể loại</string>
     <string name="song_info_mood">Tâm trạng</string>

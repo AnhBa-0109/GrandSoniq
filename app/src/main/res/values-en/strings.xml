@@ -967,6 +967,8 @@
     <string name="album_save_desc">Save album</string>
     <string name="album_download_desc">Download album</string>
     <string name="album_verified_artist_desc">Verified artist</string>
+    <string name="album_released_by">Released by: %1$s</string>
+    <string name="album_verified_publisher_desc">Verified publisher</string>
     <string name="album_minutes_count">%1$d min</string>
     <string name="album_empty_songs">This album has no songs yet.</string>
     <string name="album_load_failed">Unable to load album from server</string>
@@ -1471,6 +1473,7 @@
     <string name="song_menu_already_in_playlist">Added</string>
     <string name="song_info_title">Title</string>
     <string name="song_info_artist">Artist</string>
+    <string name="song_info_publisher">Publisher</string>
     <string name="song_info_updating">Updating</string>
     <string name="song_info_genre">Genre</string>
     <string name="song_info_mood">Mood</string>

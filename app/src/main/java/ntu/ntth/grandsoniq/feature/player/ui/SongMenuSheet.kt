@@ -388,9 +388,12 @@ fun SongInfoDialog(
             )
         },
         text = {
+            val publisherName = song.publisher?.name?.takeIf { it.isNotBlank() }
+                ?: song.publisherId.takeIf { it.isNotBlank() }.orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoRow(stringResource(R.string.song_info_title), song.title)
                 InfoRow(stringResource(R.string.song_info_artist), song.artistName.ifBlank { stringResource(R.string.song_info_updating) })
+                if (publisherName.isNotBlank()) InfoRow(stringResource(R.string.song_info_publisher), publisherName)
                 if (song.genre.isNotBlank()) InfoRow(stringResource(R.string.song_info_genre), song.genre)
                 if (song.mood.isNotBlank()) InfoRow(stringResource(R.string.song_info_mood), song.mood)
                 InfoRow(stringResource(R.string.song_info_duration), DateTimeUtils.formatTrackDuration(song.duration))

@@ -11,8 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
@@ -25,6 +28,9 @@ import ntu.ntth.grandsoniq.core.database.mapper.toEntity
 import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.UserSettingsFields
+import ntu.ntth.grandsoniq.core.network.toUserSettingsSafe
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -75,6 +81,7 @@ class SettingsRepositoryImpl @Inject constructor(
 ) : SettingsRepository {
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cloudSyncMutex = Mutex()
     private var remoteSettingsListener: ListenerRegistration? = null
     private var syncedUid: String? = null
 
@@ -89,17 +96,19 @@ class SettingsRepositoryImpl @Inject constructor(
         if (uid.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    firestore.collection(COLLECTION_USER_SETTINGS)
-                        .document(uid)
-                        .set(
-                            mapOf(
-                                "user_id" to uid,
-                                "language_code" to language.code,
-                                "updated_at" to FieldValue.serverTimestamp()
-                            ),
-                            SetOptions.merge()
-                        )
-                        .await()
+                    cloudSyncMutex.withLock {
+                        firestore.collection(Collections.USER_SETTINGS)
+                            .document(uid)
+                            .set(
+                                mapOf(
+                                    UserSettingsFields.USER_ID to uid,
+                                    UserSettingsFields.LANGUAGE_CODE to language.code,
+                                    UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
+                                ),
+                                SetOptions.merge()
+                            )
+                            .await()
+                    }
                 }
             }
         }
@@ -113,30 +122,58 @@ class SettingsRepositoryImpl @Inject constructor(
         }
         appLocaleManager.initializeFromStorage()
         withContext(Dispatchers.IO) {
-            val docRef = firestore.collection(COLLECTION_USER_SETTINGS).document(cleanUid)
-            val snapshot = runCatching { docRef.get(Source.SERVER).await() }.getOrNull()
-                ?: runCatching { docRef.get(Source.DEFAULT).await() }.getOrNull()
-            val remoteCode = snapshot?.getString("language_code")
-                ?: snapshot?.getString("languageCode")
-            val remoteLanguage = AppLanguage.fromCodeOrNull(remoteCode)
+            val docRef = firestore.collection(Collections.USER_SETTINGS).document(cleanUid)
+            cloudSyncMutex.withLock {
+                val snapshot = runCatching { docRef.get(Source.SERVER).await() }.getOrNull()
+                    ?: runCatching { docRef.get(Source.DEFAULT).await() }.getOrNull()
+                val remoteCode = snapshot?.getString(UserSettingsFields.LANGUAGE_CODE)
+                    ?: snapshot?.getString("languageCode")
+                val remoteLanguage = AppLanguage.fromCodeOrNull(remoteCode)
 
-            if (remoteLanguage != null) {
-                // Tài khoản đã có ngôn ngữ lưu trên Firebase -> ưu tiên đồng bộ về thiết bị này.
-                if (remoteLanguage != appLocaleManager.currentLanguageValue()) {
-                    appLocaleManager.setLanguage(remoteLanguage)
+                if (remoteLanguage != null) {
+                    // Tài khoản đã có ngôn ngữ lưu trên Firebase -> ưu tiên đồng bộ về thiết bị này.
+                    if (remoteLanguage != appLocaleManager.currentLanguageValue()) {
+                        appLocaleManager.setLanguage(remoteLanguage)
+                    }
                 }
-            } else {
-                // Tài khoản mới hoặc tài khoản cũ chưa có language_code -> bổ sung mặc định mà không ghi đè cài đặt cũ.
-                val localLanguage = appLocaleManager.currentLanguageValue()
-                runCatching {
-                    docRef.set(
-                        mapOf(
-                            "user_id" to cleanUid,
-                            "language_code" to localLanguage.code,
-                            "updated_at" to FieldValue.serverTimestamp()
-                        ),
-                        SetOptions.merge()
-                    ).await()
+
+                val hasCloudAudioOrNotif = snapshot?.exists() == true && (
+                    snapshot.contains(UserSettingsFields.AUDIO_QUALITY) ||
+                        snapshot.contains(UserSettingsFields.WIFI_ONLY_DOWNLOAD) ||
+                        snapshot.contains(UserSettingsFields.DATA_SAVER) ||
+                        snapshot.contains(UserSettingsFields.NOTIF_NEW_RELEASES)
+                    )
+                if (hasCloudAudioOrNotif) {
+                    snapshot?.toUserSettingsSafe()?.let { cloud ->
+                        userPreferences.applyCloudUserSettings(
+                            audioQuality = AudioQuality.fromKey(cloud.audioQuality).key,
+                            wifiOnlyDownload = cloud.wifiOnlyDownload,
+                            dataSaver = cloud.dataSaver,
+                            notifAccountSecurity = cloud.notifAccountSecurity,
+                            notifNewReleases = cloud.notifNewReleases,
+                            notifPremiumUpdates = cloud.notifPremiumUpdates,
+                            notifSystemAnnouncements = cloud.notifSystemAnnouncements
+                        )
+                    }
+                } else {
+                    // Doc mới hoặc doc chỉ có language_code -> bổ sung đầy đủ 10 cột user_settings mặc định mà không ghi đè language_code đã có.
+                    runCatching {
+                        docRef.set(buildCurrentCloudPayload(cleanUid), SetOptions.merge()).await()
+                    }
+                }
+
+                if (remoteLanguage == null && snapshot?.exists() == true && hasCloudAudioOrNotif) {
+                    val localLanguage = appLocaleManager.currentLanguageValue()
+                    runCatching {
+                        docRef.set(
+                            mapOf(
+                                UserSettingsFields.USER_ID to cleanUid,
+                                UserSettingsFields.LANGUAGE_CODE to localLanguage.code,
+                                UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
+                            ),
+                            SetOptions.merge()
+                        ).await()
+                    }
                 }
             }
 
@@ -147,12 +184,25 @@ class SettingsRepositoryImpl @Inject constructor(
                     if (snap == null || !snap.exists() || snap.metadata.hasPendingWrites()) {
                         return@addSnapshotListener
                     }
-                    val code = snap.getString("language_code") ?: snap.getString("languageCode")
-                    val latestRemote = AppLanguage.fromCodeOrNull(code) ?: return@addSnapshotListener
-                    if (latestRemote != appLocaleManager.currentLanguageValue()) {
+                    val code = snap.getString(UserSettingsFields.LANGUAGE_CODE) ?: snap.getString("languageCode")
+                    val latestRemote = AppLanguage.fromCodeOrNull(code)
+                    if (latestRemote != null && latestRemote != appLocaleManager.currentLanguageValue()) {
                         appLocaleManager.applyInMemory(latestRemote)
                         repoScope.launch {
                             userPreferences.setLanguageCode(latestRemote.code)
+                        }
+                    }
+                    snap.toUserSettingsSafe()?.let { cloud ->
+                        repoScope.launch {
+                            userPreferences.applyCloudUserSettings(
+                                audioQuality = AudioQuality.fromKey(cloud.audioQuality).key,
+                                wifiOnlyDownload = cloud.wifiOnlyDownload,
+                                dataSaver = cloud.dataSaver,
+                                notifAccountSecurity = cloud.notifAccountSecurity,
+                                notifNewReleases = cloud.notifNewReleases,
+                                notifPremiumUpdates = cloud.notifPremiumUpdates,
+                                notifSystemAnnouncements = cloud.notifSystemAnnouncements
+                            )
                         }
                     }
                 }
@@ -187,6 +237,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setAudioQuality(quality: AudioQuality) {
         userPreferences.updatePlaybackSettings(audioQuality = quality.key)
+        pushLocalCloudSettings()
     }
 
     override suspend fun setDownloadAudioQuality(quality: AudioQuality) {
@@ -195,10 +246,12 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setWifiOnlyDownload(enabled: Boolean) {
         userPreferences.updatePlaybackSettings(wifiOnlyDownload = enabled)
+        pushLocalCloudSettings()
     }
 
     override suspend fun setDataSaver(enabled: Boolean) {
         userPreferences.updatePlaybackSettings(dataSaver = enabled)
+        pushLocalCloudSettings()
     }
 
     override suspend fun setDarkMode(enabled: Boolean) {
@@ -225,6 +278,7 @@ class SettingsRepositoryImpl @Inject constructor(
             premiumUpdatesEnabled = premiumUpdatesEnabled,
             systemAnnouncementsEnabled = systemAnnouncementsEnabled
         )
+        pushLocalCloudSettings()
     }
 
     override suspend fun savePlayerPreferences(preferences: PlayerPreferences) {
@@ -252,7 +306,55 @@ class SettingsRepositoryImpl @Inject constructor(
         }
     }
 
-    private companion object {
-        const val COLLECTION_USER_SETTINGS = "user_settings"
+    private suspend fun pushLocalCloudSettings() {
+        val uid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
+        if (uid.isBlank()) return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                cloudSyncMutex.withLock {
+                    firestore.collection(Collections.USER_SETTINGS)
+                        .document(uid)
+                        .set(buildCurrentCloudPayload(uid), SetOptions.merge())
+                        .await()
+                }
+            }
+        }
+    }
+
+    private suspend fun buildCurrentCloudPayload(uid: String): Map<String, Any> {
+        val quality = AudioQuality.fromKey(userPreferences.audioQualityKey.first())
+        val wifiOnly = userPreferences.wifiOnlyDownload.first()
+        val dataSaver = userPreferences.dataSaver.first()
+        val notifications = userPreferences.notificationPreferences.first()
+        return buildUserSettingsCloudMap(
+            uid = uid,
+            language = appLocaleManager.currentLanguageValue(),
+            audioQuality = quality,
+            wifiOnlyDownload = wifiOnly,
+            dataSaver = dataSaver,
+            notifications = notifications,
+            updatedAtValue = FieldValue.serverTimestamp()
+        )
     }
 }
+
+internal fun buildUserSettingsCloudMap(
+    uid: String,
+    language: AppLanguage,
+    audioQuality: AudioQuality,
+    wifiOnlyDownload: Boolean,
+    dataSaver: Boolean,
+    notifications: NotificationPreferences,
+    updatedAtValue: Any
+): Map<String, Any> = mapOf(
+    UserSettingsFields.USER_ID to uid,
+    UserSettingsFields.LANGUAGE_CODE to language.code,
+    UserSettingsFields.AUDIO_QUALITY to audioQuality.key,
+    UserSettingsFields.WIFI_ONLY_DOWNLOAD to wifiOnlyDownload,
+    UserSettingsFields.DATA_SAVER to dataSaver,
+    UserSettingsFields.NOTIF_ACCOUNT_SECURITY to notifications.accountSecurityEnabled,
+    UserSettingsFields.NOTIF_NEW_RELEASES to notifications.newReleasesEnabled,
+    UserSettingsFields.NOTIF_PREMIUM_UPDATES to notifications.premiumUpdatesEnabled,
+    UserSettingsFields.NOTIF_SYSTEM_ANNOUNCEMENTS to notifications.systemAnnouncementsEnabled,
+    UserSettingsFields.UPDATED_AT to updatedAtValue
+)
