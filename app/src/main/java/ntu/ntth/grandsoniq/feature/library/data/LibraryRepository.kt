@@ -9,11 +9,15 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
@@ -277,40 +281,36 @@ class LibraryRepository @Inject constructor(
 
         fun scheduleHydration() {
             val rawPlaylist = latestRawPlaylist ?: return
-            refreshJob?.cancel()
-            refreshJob = launch {
-                runCatching {
-                    val uid = currentUid()
-                    val hydratedPlaylist = hydratePlaylists(listOf(rawPlaylist)).firstOrNull() ?: rawPlaylist
-                    val userDoc = if (uid.isNotBlank()) {
-                        firestore.collection(COL_USERS).document(uid).get().await()
-                    } else {
-                        null
-                    }
-                    val catalog = cachedCatalog ?: run {
-                        val rawSongs = firestore.collection(COL_SONGS)
-                            .limit(60)
-                            .get()
-                            .await()
-                            .documents
-                            .mapNotNull { doc ->
-                                val status = doc.getString("moderation_status").orEmpty().lowercase()
-                                if (status in MODERATION_HIDDEN_STATUSES) null else doc.toSongSafe()
-                            }
-                        hydrateSongs(rawSongs).also { cachedCatalog = it }
-                    }
-
-                    hydratePlaylistDetail(
-                        playlist = hydratedPlaylist,
-                        uid = uid,
-                        userDoc = userDoc,
-                        catalogSongs = catalog
-                    )
-                }.onSuccess { detail ->
-                    trySend(detail)
-                }.onFailure { err ->
-                    close(err)
+            refreshJob = launchLatestRefresh(refreshJob) {
+                val uid = currentUid()
+                val hydratedPlaylist = hydratePlaylists(listOf(rawPlaylist)).firstOrNull() ?: rawPlaylist
+                val userDoc = if (uid.isNotBlank()) {
+                    firestore.collection(COL_USERS).document(uid).get().await()
+                } else {
+                    null
                 }
+                val catalog = cachedCatalog ?: run {
+                    val rawSongs = firestore.collection(COL_SONGS)
+                        .limit(60)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { doc ->
+                            val status = doc.getString("moderation_status").orEmpty().lowercase()
+                            if (status in MODERATION_HIDDEN_STATUSES) null else doc.toSongSafe()
+                        }
+                    hydrateSongs(rawSongs).also { hydrated ->
+                        ensureActive()
+                        cachedCatalog = hydrated
+                    }
+                }
+
+                hydratePlaylistDetail(
+                    playlist = hydratedPlaylist,
+                    uid = uid,
+                    userDoc = userDoc,
+                    catalogSongs = catalog
+                )
             }
         }
 
@@ -1617,5 +1617,26 @@ class LibraryRepository @Inject constructor(
         const val FIELD_PLAYED_AT = "played_at"
 
         val MODERATION_HIDDEN_STATUSES = setOf("rejected", "removed")
+    }
+}
+
+/**
+ * Chạy tác vụ nạp lại dữ liệu cho [callbackFlow] (latest-wins) mà không đóng stream khi job cũ bị hủy.
+ */
+internal fun <T> ProducerScope<T>.launchLatestRefresh(
+    previousJob: Job?,
+    block: suspend CoroutineScope.() -> T
+): Job {
+    previousJob?.cancel()
+    return launch {
+        try {
+            val value = block()
+            ensureActive()
+            trySend(value)
+        } catch (err: CancellationException) {
+            throw err
+        } catch (err: Throwable) {
+            close(err)
+        }
     }
 }
