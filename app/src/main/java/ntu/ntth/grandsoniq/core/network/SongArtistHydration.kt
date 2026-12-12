@@ -19,8 +19,12 @@ internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): Li
     }.mapNotNull { doc ->
         val songId = doc.getString("song_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val artistId = doc.getString("artist_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        SongArtistLink(songId, artistId, doc.getString("role") ?: doc.getString("artist_role"),
-            doc.getLong("position") ?: doc.getLong("display_order"))
+        SongArtistLink(
+            songId = songId,
+            artistId = artistId,
+            role = doc.getString("role") ?: doc.getString("artist_role"),
+            position = doc.getLong("position") ?: doc.getLong("display_order"),
+        )
     }
 
     val artistIds = links.map { it.artistId } + remoteSongs.flatMap { it.resolvedArtistIds() }

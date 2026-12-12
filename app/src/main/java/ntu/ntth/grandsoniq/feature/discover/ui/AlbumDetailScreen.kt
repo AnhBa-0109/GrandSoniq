@@ -110,6 +110,7 @@ fun AlbumDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shareChooser = stringResource(R.string.album_share_chooser)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
@@ -148,7 +149,7 @@ fun AlbumDetailScreen(
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 context.startActivity(
-                    Intent.createChooser(sendIntent, context.getString(R.string.album_share_chooser))
+                    Intent.createChooser(sendIntent, shareChooser)
                 )
             },
             onToggleShuffle = viewModel::toggleShuffle,

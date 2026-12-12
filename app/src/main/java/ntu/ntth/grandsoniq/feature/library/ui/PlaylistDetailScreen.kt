@@ -63,12 +63,9 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,7 +75,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -106,6 +102,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
@@ -165,6 +162,7 @@ fun PlaylistDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
@@ -208,7 +206,6 @@ fun PlaylistDetailScreen(
             onOpenAddSongs = { viewModel.setAddSongsSheetVisible(true) },
             onQuickAddSong = viewModel::addSongToPlaylist,
             onOpenEdit = { viewModel.setEditDialogVisible(true) },
-            onDeletePlaylist = { viewModel.setDeleteConfirmVisible(true) },
             onSongClick = viewModel::playSong,
             onSongMoreClick = { selectedSongForSheet = it },
             onAddSongToQueue = { song ->
@@ -282,7 +279,7 @@ fun PlaylistDetailScreen(
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("GrandSoniq Playlist Link", url))
                 viewModel.setShareSheetVisible(false)
-                viewModel.notifyMessage(context.getString(R.string.playlist_link_copied))
+                viewModel.notifyMessage(resources.getString(R.string.playlist_link_copied))
             },
             onShareSms = { shareText ->
                 viewModel.setShareSheetVisible(false)
@@ -297,7 +294,7 @@ fun PlaylistDetailScreen(
                         putExtra(Intent.EXTRA_TEXT, shareText)
                     }
                     context.startActivity(
-                        Intent.createChooser(fallback, context.getString(R.string.playlist_share_via_message))
+                        Intent.createChooser(fallback, resources.getString(R.string.playlist_share_via_message))
                     )
                 }
             },
@@ -309,7 +306,7 @@ fun PlaylistDetailScreen(
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 context.startActivity(
-                    Intent.createChooser(sendIntent, context.getString(R.string.playlist_share_chooser))
+                    Intent.createChooser(sendIntent, resources.getString(R.string.playlist_share_chooser))
                 )
             }
         )
@@ -533,7 +530,6 @@ internal fun PlaylistDetailContent(
     onPlayAll: () -> Unit,
     onOpenAddSongs: () -> Unit,
     onOpenEdit: () -> Unit,
-    onDeletePlaylist: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
@@ -2293,7 +2289,6 @@ private fun PlaylistDetailScreenPreview() {
                 onPlayAll = {},
                 onOpenAddSongs = {},
                 onOpenEdit = {},
-                onDeletePlaylist = {},
                 onSongClick = {},
                 onSongMoreClick = {},
                 modifier = Modifier.weight(1f)

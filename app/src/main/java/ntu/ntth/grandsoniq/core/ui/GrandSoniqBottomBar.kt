@@ -45,7 +45,9 @@ internal fun GrandSoniqBottomBar(
     selectedTab: MainTab,
     enabledTabs: Set<MainTab>,
     onTabSelected: (MainTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedColor: Color = HomeDesign.Lime,
+    unselectedColor: Color = HomeDesign.Muted
 ) {
     val tabHeight = HomeDesign.NavHeight
     Column(modifier.widthIn(max = 480.dp).fillMaxWidth()) {
@@ -55,7 +57,7 @@ internal fun GrandSoniqBottomBar(
         ) {
             MainTab.entries.forEach { tab ->
                 val selected = tab == selectedTab
-                val color = if (selected) HomeDesign.Lime else HomeDesign.Muted
+                val color = if (selected) selectedColor else unselectedColor
                 Column(
                     Modifier.weight(1f).heightIn(min = tabHeight).selectable(
                         selected = selected,

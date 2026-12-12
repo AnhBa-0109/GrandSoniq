@@ -34,14 +34,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,13 +62,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,27 +83,33 @@ import java.text.Normalizer
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.BrowseChip
+import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
+import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
+import ntu.ntth.grandsoniq.core.ui.BrowseSwitchIndicator
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeaderAction
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
-import ntu.ntth.grandsoniq.core.ui.homeBackdrop
+import ntu.ntth.grandsoniq.core.ui.browseBackdrop
+import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
-private val Background = Color(0xFF101311)
-private val Panel = Color(0xFF191E1B)
-private val Border = Color(0xFF343D36)
-private val Accent = Color(0xFFD5F47A)
-private val Foreground = Color(0xFFF3F5EF)
-private val Muted = Color(0xFFB2BBB4)
+private val Background = BrowseDesign.Background
+private val Panel = BrowseDesign.Surface1
+private val Border = BrowseDesign.Border
+private val Accent = BrowseDesign.Lime
+private val Foreground = Color.White
+private val Muted = BrowseDesign.Muted
 private val SidePadding = 20.dp
 private val Diacritics = Regex("\\p{M}+")
 
@@ -133,6 +138,7 @@ internal fun FriendsScreen(
     val liveJamRoom by viewModel.activeLiveJamRoom.collectAsStateWithLifecycle()
     val weeklyDna by viewModel.weeklyDna.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = LocalResources.current
 
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > 0) {
@@ -236,7 +242,7 @@ internal fun FriendsScreen(
             onPlayBlend = { songIds ->
                 android.widget.Toast.makeText(
                     context,
-                    context.getString(R.string.social_blend_playing_toast, songIds.size, target.name),
+                    resources.getString(R.string.social_blend_playing_toast, songIds.size, target.name),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
                 viewModel.closeBlend()
@@ -250,10 +256,10 @@ internal fun FriendsScreen(
         LiveJamSheet(
             room = room,
             friends = friendList,
-            onInviteFriend = { friendId ->
+            onInviteFriend = {
                 android.widget.Toast.makeText(
                     context,
-                    context.getString(R.string.social_live_jam_invited_toast, room.inviteLink),
+                    resources.getString(R.string.social_live_jam_invited_toast, room.inviteLink),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             },
@@ -306,8 +312,9 @@ private fun FriendsOverview(
                 title = stringResource(R.string.nav_friends),
                 avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
                 onAvatarClick = onAvatarClick,
+                browseStyle = true,
                 trailingContent = {
-                    GrandSoniqHeaderAction(onAdd) {
+                    GrandSoniqHeaderAction(onAdd, browseStyle = true) {
                         AssetSvgIcon("social/add-friend.svg", 24.dp, stringResource(R.string.friends_add), tint = HomeDesign.Text)
                     }
                 }
@@ -334,29 +341,11 @@ private fun FriendsOverview(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 12.dp),
-                    contentPadding = PaddingValues(horizontal = SidePadding),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(tabs, key = { it.first.name }) { (filter, label, count) ->
-                        val isSelected = selectedFilter == filter
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (isSelected) Accent else Panel)
-                                .border(1.dp, if (isSelected) Accent else Border, RoundedCornerShape(50))
-                                .clickable(role = Role.Tab) { selectedFilter = filter }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "$label ($count)",
-                                color = if (isSelected) Background else Foreground,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                        BrowseChip("$label ($count)", selectedFilter == filter) { selectedFilter = filter }
                     }
                 }
             }
@@ -364,7 +353,7 @@ private fun FriendsOverview(
                 item {
                     FriendSectionTitle(
                         stringResource(R.string.social_trending_suggestions),
-                        Modifier.padding(start = SidePadding, top = 8.dp, bottom = 12.dp)
+                        Modifier.padding(start = SidePadding, top = 24.dp, bottom = 12.dp).heightIn(min = 44.dp)
                     )
                 }
                 item {
@@ -416,14 +405,14 @@ private fun FriendsOverview(
                 )
                 FriendSectionTitle(
                     sectionTitle,
-                    Modifier.padding(start = SidePadding, top = 20.dp, bottom = 10.dp)
+                    Modifier.padding(start = SidePadding, top = 24.dp, bottom = 10.dp).heightIn(min = 44.dp)
                 )
             }
             if (filteredList.isEmpty()) {
                 item {
-                    FriendsMessage(
-                        stringResource(R.string.social_empty_section),
-                        Modifier.padding(horizontal = SidePadding, vertical = 16.dp)
+                    BrowseEmptyState(
+                        stringResource(R.string.social_empty_section), Icons.Outlined.Person,
+                        Modifier.padding(horizontal = SidePadding)
                     )
                 }
             }
@@ -704,29 +693,13 @@ private fun AddFriends(
 }
 @Composable
 private fun FriendsSearch(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(16.dp)
-    BasicTextField(
+    BrowseSearchField(
         value = query,
         onValueChange = onQuery,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .background(Panel, shape).border(1.dp, Border, shape),
-        textStyle = TextStyle(color = Foreground, fontSize = 16.sp),
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        cursorBrush = SolidColor(Accent)
-    ) { field ->
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            AssetSvgIcon("social/search.svg", 22.dp, tint = Muted)
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(hint, color = Muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                field()
-            }
-        }
-    }
+        hint = hint,
+        modifier = modifier,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+    )
 }
 
 @Composable
@@ -746,7 +719,7 @@ private fun FriendSubHeader(title: String, onBack: () -> Unit) {
 internal fun FriendSectionTitle(title: String, modifier: Modifier = Modifier) {
     Text(
         title, modifier.semantics { heading() }, color = Foreground, fontSize = 22.sp,
-        lineHeight = 30.sp, fontWeight = FontWeight.SemiBold
+        lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold
     )
 }
 
@@ -805,7 +778,7 @@ private fun searchKey(value: String): String =
         .replace(Diacritics, "").replace('đ', 'd')
 
 
-@Preview(showBackground = true, backgroundColor = 0xFF101311, heightDp = 760)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 760, locale = "vi")
 @Composable
 private fun FriendsScreenPreview() {
     val samplePeople = listOf(
@@ -813,7 +786,7 @@ private fun FriendsScreenPreview() {
         FriendProfile("minh-anh", "Minh Anh", "", followerCount = 10300, totalViews = 85400)
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Box(Modifier.fillMaxSize().homeBackdrop()) {
+        Box(Modifier.fillMaxSize().browseBackdrop()) {
             PlayerDockLayout(
                 overlay = true,
                 content = {
@@ -831,7 +804,10 @@ private fun FriendsScreenPreview() {
                     )
                 },
                 dock = {
-                    GrandSoniqBottomBar(MainTab.Friends, MainTab.entries.toSet(), {})
+                    GrandSoniqBottomBar(
+                        MainTab.Friends, MainTab.entries.toSet(), {},
+                        selectedColor = BrowseDesign.Lime, unselectedColor = BrowseDesign.Muted
+                    )
                 }
             )
         }
@@ -875,13 +851,12 @@ private fun PrivateListeningBanner(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = SidePadding, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Panel)
-            .border(1.dp, if (isPrivate) Accent.copy(alpha = 0.6f) else Border, RoundedCornerShape(14.dp))
-            .clickable { onToggle(!isPrivate) }
+            .heightIn(min = 44.dp)
+            .browseSurface(RoundedCornerShape(14.dp))
+            .toggleable(value = isPrivate, role = Role.Switch, onValueChange = onToggle)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -898,20 +873,7 @@ private fun PrivateListeningBanner(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(if (isPrivate) Accent else Background)
-                .border(1.dp, if (isPrivate) Accent else Border, RoundedCornerShape(50))
-                .padding(horizontal = 12.dp, vertical = 5.dp)
-        ) {
-            Text(
-                text = stringResource(if (isPrivate) R.string.social_switch_on else R.string.social_switch_off),
-                color = if (isPrivate) Background else Muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        BrowseSwitchIndicator(isPrivate)
     }
 }
 

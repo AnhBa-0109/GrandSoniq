@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 @Composable
@@ -45,11 +46,13 @@ internal fun GrandSoniqHeader(
     avatarUrl: String,
     onAvatarClick: (() -> Unit)?,
     subtitle: String? = null,
+    browseStyle: Boolean = false,
     trailingContent: @Composable () -> Unit = {
-        GrandSoniqHeaderAction {
+        GrandSoniqHeaderAction(browseStyle = browseStyle) {
             Icon(
                 Icons.Outlined.Notifications, stringResource(R.string.header_notifications),
-                tint = HomeDesign.Text, modifier = Modifier.size(22.dp)
+                tint = if (browseStyle) Color.White else HomeDesign.Text,
+                modifier = Modifier.size(if (browseStyle) 24.dp else 22.dp)
             )
         }
     }
@@ -83,7 +86,8 @@ internal fun GrandSoniqHeader(
             }
             Text(
                 title, Modifier.semantics { heading() },
-                color = HomeDesign.Text, fontSize = 24.sp, lineHeight = 28.sp,
+                color = if (browseStyle) Color.White else HomeDesign.Text,
+                fontSize = 24.sp, lineHeight = 28.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis
             )
@@ -95,11 +99,13 @@ internal fun GrandSoniqHeader(
 @Composable
 internal fun GrandSoniqHeaderAction(
     onClick: (() -> Unit)? = null,
+    browseStyle: Boolean = false,
     icon: @Composable () -> Unit
 ) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+        Modifier.size(if (browseStyle) 48.dp else 44.dp).clip(CircleShape)
+            .background(if (browseStyle) BrowseDesign.Surface2 else Color.White.copy(alpha = 0.08f))
+            .border(1.dp, if (browseStyle) BrowseDesign.Border else Color.White.copy(alpha = 0.12f), CircleShape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) { icon() }

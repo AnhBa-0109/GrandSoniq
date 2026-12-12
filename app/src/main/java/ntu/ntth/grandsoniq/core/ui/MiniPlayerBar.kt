@@ -108,7 +108,7 @@ fun MiniPlayerBar(
     onPrevious: () -> Unit = {},
     onDismiss: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val cover = rememberCoverColor(song, HomeDesign.PlayerDefault)
     val playerColor = remember(cover) {
@@ -177,7 +177,7 @@ fun MiniPlayerBar(
                         ),
                         modifier = Modifier.size(22.dp)
                     )
-                    showNextHint -> Icon(
+                    else -> Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = null,
                         tint = GrandSoniqAccent.copy(

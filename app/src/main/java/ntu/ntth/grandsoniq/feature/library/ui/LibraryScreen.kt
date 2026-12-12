@@ -3,7 +3,6 @@ package ntu.ntth.grandsoniq.feature.library.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -48,11 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +84,11 @@ import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.ui.BrowseChip
+import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
+import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
+import ntu.ntth.grandsoniq.core.ui.BrowseSectionHeader
+import ntu.ntth.grandsoniq.core.ui.BrowseVerifiedBadge
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
@@ -103,7 +103,8 @@ import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSkeleton
-import ntu.ntth.grandsoniq.core.ui.homeBackdrop
+import ntu.ntth.grandsoniq.core.ui.browseBackdrop
+import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
@@ -111,10 +112,10 @@ import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
@@ -384,16 +385,17 @@ internal fun LibraryContent(
                     title = stringResource(R.string.nav_library),
                     avatarUrl = state.user.avatarUrl,
                     onAvatarClick = onAvatarClick,
+                    browseStyle = true,
                     trailingContent = {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GrandSoniqHeaderAction(onToggleSearch) {
+                            GrandSoniqHeaderAction(onToggleSearch, browseStyle = true) {
                                 Icon(
                                     if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
                                     stringResource(R.string.library_search_desc),
                                     tint = HomeDesign.Text
                                 )
                             }
-                            GrandSoniqHeaderAction(onOpenCreatePlaylist) {
+                            GrandSoniqHeaderAction(onOpenCreatePlaylist, browseStyle = true) {
                                 Icon(
                                     Icons.Filled.Add,
                                     stringResource(R.string.library_create_playlist_desc),
@@ -414,43 +416,12 @@ internal fun LibraryContent(
 
             if (state.isSearchActive) {
                 item {
-                    OutlinedTextField(
+                    BrowseSearchField(
                         value = state.searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = {
-                            Text(
-                                stringResource(R.string.library_search_placeholder),
-                                color = GrandSoniqTextMuted
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(Icons.Outlined.Search, contentDescription = null, tint = GrandSoniqTextMuted)
-                        },
-                        trailingIcon = {
-                            if (state.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.common_delete),
-                                        tint = GrandSoniqTextMuted
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = GrandSoniqAccent,
-                            unfocusedBorderColor = GrandSoniqDivider,
-                            focusedContainerColor = GrandSoniqPanel,
-                            unfocusedContainerColor = GrandSoniqPanel,
-                            focusedTextColor = GrandSoniqTextPrimary,
-                            unfocusedTextColor = GrandSoniqTextPrimary,
-                            cursorColor = GrandSoniqAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                        hint = stringResource(R.string.library_search_placeholder),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        showClear = true
                     )
                 }
             }
@@ -461,21 +432,10 @@ internal fun LibraryContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(LibraryFilter.entries) { filter ->
-                        val selected = filter == state.selectedFilter
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) GrandSoniqAccent else GrandSoniqPanel)
-                                .clickable { onFilterSelect(filter) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(filter.labelRes),
-                                color = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
+                        BrowseChip(
+                            stringResource(filter.labelRes), filter == state.selectedFilter,
+                            onClick = { onFilterSelect(filter) }
+                        )
                     }
                 }
             }
@@ -632,7 +592,7 @@ internal fun LibraryContent(
                         )
                         Text(
                             text = stringResource(R.string.library_recent_title),
-                            color = GrandSoniqTextPrimary,
+                            color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -671,7 +631,7 @@ internal fun LibraryContent(
                             )
                             Text(
                                 text = stringResource(R.string.library_local_title, filteredLocal.size),
-                                color = GrandSoniqTextPrimary,
+                                color = Color.White,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -768,7 +728,7 @@ internal fun LibraryContent(
                                 )
                                 Text(
                                     text = "${localSong.artistName} · ${DateTimeUtils.formatTrackDuration(localSong.durationMs)}",
-                                    color = GrandSoniqTextMuted,
+                                    color = BrowseDesign.Muted,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -825,7 +785,7 @@ internal fun LocalMusicPermissionDialog(
                 } else {
                     stringResource(R.string.library_local_perm_rationale)
                 },
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = 20.sp
             )
@@ -867,9 +827,7 @@ private fun LocalMusicPermissionCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
+            .browseSurface(RoundedCornerShape(16.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -897,7 +855,7 @@ private fun LocalMusicPermissionCard(
                 } else {
                     stringResource(R.string.library_local_card_title_needed)
                 },
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -905,7 +863,7 @@ private fun LocalMusicPermissionCard(
 
         Text(
             text = stringResource(R.string.library_local_card_desc),
-            color = GrandSoniqTextMuted,
+            color = BrowseDesign.Muted,
             fontSize = 13.sp,
             lineHeight = 19.sp
         )
@@ -958,8 +916,7 @@ private fun LikedSongsCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(GrandSoniqPanel)
+            .browseSurface(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -968,8 +925,7 @@ private fun LikedSongsCard(
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(GrandSoniqElevated),
+                .browseSurface(RoundedCornerShape(10.dp), BrowseDesign.Surface2),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -982,13 +938,13 @@ private fun LikedSongsCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.library_liked_songs_title),
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = stringResource(R.string.home_album_tracks_count, count),
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 13.sp
             )
         }
@@ -1037,8 +993,7 @@ private fun DownloadsSummaryCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(GrandSoniqPanel)
+            .browseSurface(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1047,8 +1002,7 @@ private fun DownloadsSummaryCard(
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(GrandSoniqElevated),
+                .browseSurface(RoundedCornerShape(10.dp), BrowseDesign.Surface2),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1061,13 +1015,13 @@ private fun DownloadsSummaryCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.library_downloaded_music_title),
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = subtitle,
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1088,32 +1042,10 @@ private fun LibrarySectionHeader(
     trailingAction: String? = null,
     onTrailingClick: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            color = GrandSoniqTextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-        if (trailingAction != null && onTrailingClick != null) {
-            Text(
-                text = trailingAction,
-                color = GrandSoniqAccent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onTrailingClick)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-    }
+    BrowseSectionHeader(
+        title, Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp),
+        action = trailingAction, actionColor = BrowseDesign.Lime, onAction = onTrailingClick
+    )
 }
 
 @Composable
@@ -1138,7 +1070,7 @@ private fun PlaylistRowItem(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = playlist.name,
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1168,7 +1100,7 @@ private fun PlaylistRowItem(
                 val countLabel = stringResource(R.string.home_playlist_songs_count, playlist.songIds.size)
                 Text(
                     text = "$visibilityLabel · $countLabel",
-                    color = GrandSoniqTextMuted,
+                    color = BrowseDesign.Muted,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1205,7 +1137,7 @@ private fun AlbumRowItem(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = album.title,
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1213,7 +1145,7 @@ private fun AlbumRowItem(
             )
             Text(
                 text = stringResource(R.string.library_album_subtitle, album.artistName, album.songIds.size),
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1253,27 +1185,20 @@ private fun ArtistRowItem(
             ) {
                 Text(
                     text = artist.name,
-                    color = GrandSoniqTextPrimary,
+                    color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (artist.isVerified) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = stringResource(R.string.album_verified_artist_desc),
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                if (artist.isVerified) BrowseVerifiedBadge()
             }
             Text(
                 text = stringResource(
                     R.string.library_artist_subtitle,
                     DateTimeUtils.formatFollowerCount(LocalContext.current, artist.followerCount)
                 ),
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 12.sp
             )
         }
@@ -1287,15 +1212,10 @@ private fun ArtistRowItem(
 
 @Composable
 private fun EmptyFilterMessage(text: String) {
-    Text(
-        text = text,
-        color = GrandSoniqTextMuted,
-        fontSize = 14.sp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-    )
+    BrowseEmptyState(text, Icons.Rounded.MusicNote, Modifier.padding(horizontal = 16.dp))
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 820, locale = "vi")
 @Composable
 private fun LibraryScreenPreview() {
     val sampleSongs = listOf(
@@ -1330,7 +1250,7 @@ private fun LibraryScreenPreview() {
         recentSongs = sampleSongs
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Box(Modifier.fillMaxSize().homeBackdrop()) {
+        Box(Modifier.fillMaxSize().browseBackdrop()) {
             PlayerDockLayout(
                 overlay = true,
                 content = {
@@ -1367,7 +1287,9 @@ private fun LibraryScreenPreview() {
                         GrandSoniqBottomBar(
                             selectedTab = MainTab.Library,
                             enabledTabs = MainTab.entries.toSet(),
-                            onTabSelected = {}
+                            onTabSelected = {},
+                            selectedColor = BrowseDesign.Lime,
+                            unselectedColor = BrowseDesign.Muted
                         )
                     }
                 }

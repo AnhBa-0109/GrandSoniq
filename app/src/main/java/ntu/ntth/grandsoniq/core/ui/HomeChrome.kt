@@ -38,30 +38,39 @@ import androidx.compose.ui.unit.dp
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import kotlin.math.roundToInt
 
-@Composable
-internal fun Modifier.homeBackdrop(): Modifier {
-    val statusBarHeight = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
-    return drawWithCache {
-        val height = HomeDesign.GlowHeight.toPx().coerceAtMost(size.height)
-        val radius = (size.width * 0.9f).coerceAtLeast(height)
-        val purple = Brush.radialGradient(
-            0f to HomeDesign.Violet.copy(alpha = 0.42f), 0.58f to Color.Transparent,
-            center = Offset(size.width * 0.12f, 0f), radius = radius.coerceAtLeast(1f),
-        )
-        val lime = Brush.radialGradient(
-            0f to HomeDesign.Lime.copy(alpha = 0.16f), 0.50f to Color.Transparent,
-            center = Offset(size.width, height * 0.18f), radius = radius.coerceAtLeast(1f),
-        )
-        onDrawBehind {
-            drawRect(HomeDesign.Background)
-            drawRect(purple, size = Size(size.width, height))
-            drawRect(lime, size = Size(size.width, height))
-            if (statusBarHeight > 0f) {
-                drawRect(HomeDesign.Background.copy(alpha = 0.94f), size = Size(size.width, statusBarHeight))
-            }
-        }
+internal fun Modifier.homeBackdrop(): Modifier = drawWithCache {
+    val height = HomeDesign.GlowHeight.toPx().coerceAtMost(size.height)
+    val radius = (size.width * 0.9f).coerceAtLeast(height)
+    val purple = Brush.radialGradient(
+        0f to HomeDesign.Violet.copy(alpha = 0.42f), 0.58f to Color.Transparent,
+        center = Offset(size.width * 0.12f, 0f), radius = radius.coerceAtLeast(1f),
+    )
+    val lime = Brush.radialGradient(
+        0f to HomeDesign.Lime.copy(alpha = 0.16f), 0.50f to Color.Transparent,
+        center = Offset(size.width, height * 0.18f), radius = radius.coerceAtLeast(1f),
+    )
+    onDrawBehind {
+        drawRect(HomeDesign.Background)
+        drawRect(purple, size = Size(size.width, height))
+        drawRect(lime, size = Size(size.width, height))
     }
+}
 
+@Composable
+internal fun Modifier.tabStatusBarBackground(): Modifier {
+    val statusHeight = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    if (statusHeight == 0f) return this
+    return drawWithCache {
+        val height = statusHeight + 20.dp.toPx()
+        val color = HomeDesign.Background
+        val brush = Brush.verticalGradient(
+            0f to color,
+            statusHeight / height to color,
+            1f to color.copy(alpha = 0f),
+            endY = height
+        )
+        onDrawBehind { drawRect(brush, size = Size(size.width, height.coerceAtMost(size.height))) }
+    }
 }
 
 internal fun Modifier.homeEdgeTint(top: Boolean): Modifier = drawWithCache {

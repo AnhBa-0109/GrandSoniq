@@ -101,12 +101,12 @@ fun ArtistDetailScreen(
     playbackSnapshot: PlaybackUiSnapshot,
     onBack: () -> Unit,
     onAlbumClick: (String) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onPlaylistClick: (String) -> Unit,
     onPremiumRequired: () -> Unit,
     viewModel: ArtistDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shareChooser = stringResource(R.string.artist_share_chooser)
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
 
@@ -140,7 +140,7 @@ fun ArtistDetailScreen(
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 context.startActivity(
-                    Intent.createChooser(sendIntent, context.getString(R.string.artist_share_chooser))
+                    Intent.createChooser(sendIntent, shareChooser)
                 )
             },
             onToggleFollow = viewModel::toggleFollow,

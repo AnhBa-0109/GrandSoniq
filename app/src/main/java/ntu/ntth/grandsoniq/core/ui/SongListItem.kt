@@ -67,7 +67,7 @@ fun SongListItem(
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
-    catalogDetailStyle: Boolean = false
+    catalogDetailStyle: Boolean = false,
 ) {
     val availability = songPlaybackAvailability(song, isDownloaded)
     val playbackActions = LocalSongPlaybackActions.current
