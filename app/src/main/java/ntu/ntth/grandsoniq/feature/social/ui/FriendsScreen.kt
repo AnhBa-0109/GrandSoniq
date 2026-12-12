@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -39,6 +40,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -77,22 +79,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.filled.PersonAdd
-import java.util.Locale
 import coil.compose.AsyncImage
 import java.text.Normalizer
+import java.util.Locale
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeaderAction
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
+import ntu.ntth.grandsoniq.core.ui.MainTab
+import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
+import ntu.ntth.grandsoniq.core.ui.homeBackdrop
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
-import ntu.ntth.grandsoniq.feature.social.data.SocialCollabRepository
-import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 private val Background = Color(0xFF101311)
 private val Panel = Color(0xFF191E1B)
@@ -103,7 +108,6 @@ private val Muted = Color(0xFFB2BBB4)
 private val SidePadding = 20.dp
 private val Diacritics = Regex("\\p{M}+")
 
-private val collabRepo = SocialCollabRepository()
 private enum class FriendsPage { Overview, Add, Profile }
 private enum class RelationshipFilter { Friends, Following, Followers }
 
@@ -142,7 +146,7 @@ internal fun FriendsScreen(
     val navigation = updateTransition(page to friendId.takeIf { page == FriendsPage.Profile }, label = "Friends navigation")
     BackHandler(enabled = page != FriendsPage.Overview, onBack = back)
 
-    Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         navigation.AnimatedContent(
             modifier = Modifier.widthIn(max = 480.dp).fillMaxSize().clipToBounds(),
             transitionSpec = {
@@ -161,7 +165,12 @@ internal fun FriendsScreen(
             }
         ) { (visiblePage, id) ->
             val onBack = { if (visiblePage == page) back() }
-            Column(Modifier.fillMaxSize().background(Background)) {
+            Column(
+                Modifier.fillMaxSize().then(
+                    if (visiblePage == FriendsPage.Overview) Modifier
+                    else Modifier.background(HomeDesign.Background).padding(bottom = HomeDesign.DockContentPadding)
+                )
+            ) {
                 when (visiblePage) {
                     FriendsPage.Overview -> FriendsOverview(
                         people = people,
@@ -275,72 +284,11 @@ private fun FriendsOverview(
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(RelationshipFilter.Friends) }
 
-    GrandSoniqHeader(
-        title = stringResource(R.string.nav_friends),
-        avatar = {
-            if (onAvatarClick != null || userAvatarUrl.isNotBlank()) {
-                GrandSoniqArtwork(
-                    url = userAvatarUrl,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                    shape = CircleShape,
-                    fallbackIcon = Icons.Rounded.Person,
-                    iconSizeFraction = 0.55f
-                )
-            } else {
-                FriendAvatar(profileAvatar, 40.dp)
-            }
-        },
-        trailingContent = {
-            IconButton(onClick = onAdd) {
-                AssetSvgIcon("social/add-friend.svg", 24.dp, stringResource(R.string.friends_add))
-            }
-        }
-    )
-    FriendsSearch(
-        query, onQuery, stringResource(R.string.social_search_community),
-        Modifier.padding(horizontal = SidePadding).padding(top = 4.dp)
-    )
-    PrivateListeningBanner(
-        isPrivate = isPrivateListening,
-        onToggle = onTogglePrivateListening
-    )
     val tabs = listOf(
         Triple(RelationshipFilter.Friends, stringResource(R.string.social_tab_friends), connections.friends.size),
         Triple(RelationshipFilter.Following, stringResource(R.string.social_tab_following), connections.following.size),
         Triple(RelationshipFilter.Followers, stringResource(R.string.social_tab_followers), connections.followers.size)
     )
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        contentPadding = PaddingValues(horizontal = SidePadding),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(tabs, key = { it.first.name }) { (filter, label, count) ->
-            val isSelected = selectedFilter == filter
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isSelected) Accent else Panel)
-                    .border(1.dp, if (isSelected) Accent else Border, RoundedCornerShape(50))
-                    .clickable(role = Role.Tab) { selectedFilter = filter }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "$label ($count)",
-                    color = if (isSelected) Background else Foreground,
-                    fontSize = 13.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-    }
-
     val keyword = searchKey(query)
     val targetIds = when (selectedFilter) {
         RelationshipFilter.Friends -> connections.friends
@@ -352,107 +300,168 @@ private fun FriendsOverview(
         .filter { it.id !in connections.following }
         .sortedByDescending { it.trendingScore }
 
-    LazyColumn(state = scrollState, contentPadding = PaddingValues(bottom = 16.dp)) {
-        if (keyword.isEmpty() && trendingSuggestions.isNotEmpty() && selectedFilter == RelationshipFilter.Friends) {
+    GrandSoniqTabLayout(
+        header = {
+            GrandSoniqHeader(
+                title = stringResource(R.string.nav_friends),
+                avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
+                onAvatarClick = onAvatarClick,
+                trailingContent = {
+                    GrandSoniqHeaderAction(onAdd) {
+                        AssetSvgIcon("social/add-friend.svg", 24.dp, stringResource(R.string.friends_add), tint = HomeDesign.Text)
+                    }
+                }
+            )
+        }
+    ) { headerHeight ->
+        LazyColumn(
+            state = scrollState,
+            modifier = Modifier.fillMaxSize().homeScrollBlur(),
+            contentPadding = PaddingValues(top = headerHeight, bottom = HomeDesign.DockContentPadding)
+        ) {
             item {
-                FriendSectionTitle(
-                    stringResource(R.string.social_trending_suggestions),
-                    Modifier.padding(start = SidePadding, top = 8.dp, bottom = 12.dp)
+                FriendsSearch(
+                    query, onQuery, stringResource(R.string.social_search_community),
+                    Modifier.padding(horizontal = SidePadding).padding(top = 4.dp)
+                )
+                PrivateListeningBanner(
+                    isPrivate = isPrivateListening,
+                    onToggle = onTogglePrivateListening
                 )
             }
             item {
                 LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
                     contentPadding = PaddingValues(horizontal = SidePadding),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(trendingSuggestions, key = { it.id }) { person ->
-                        Column(
-                            Modifier
-                                .width(152.dp)
-                                .clickable(role = Role.Button) { onProfile(person.id) }
+                    items(tabs, key = { it.first.name }) { (filter, label, count) ->
+                        val isSelected = selectedFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isSelected) Accent else Panel)
+                                .border(1.dp, if (isSelected) Accent else Border, RoundedCornerShape(50))
+                                .clickable(role = Role.Tab) { selectedFilter = filter }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            FriendAvatar(person.avatarUrl, 112.dp)
-                            Box(Modifier.padding(top = 9.dp, bottom = 2.dp)) { FriendName(person.name) }
-                            val statText = if (person.followerCount >= 1000 || person.totalViews >= 1000) {
-                                stringResource(
-                                    R.string.social_stats_follow_views,
-                                    formatCompact(person.followerCount.toLong()),
-                                    formatCompact(person.totalViews)
-                                )
-                            } else if (person.mutualFriends > 0) {
-                                stringResource(R.string.friends_mutual_count, person.mutualFriends)
-                            } else {
-                                stringResource(R.string.social_recently_joined)
-                            }
-                            FriendsMessage(statText)
+                            Text(
+                                text = "$label ($count)",
+                                color = if (isSelected) Background else Foreground,
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
             }
-        }
-        if (keyword.isEmpty() && selectedFilter == RelationshipFilter.Friends) {
-            item {
-                MusicDnaCard(
-                    dna = weeklyDna,
-                    modifier = Modifier.padding(horizontal = SidePadding, vertical = 6.dp)
-                )
-            }
-        }
-
-        item {
-            val sectionTitle = stringResource(
-                when (selectedFilter) {
-                    RelationshipFilter.Friends -> R.string.social_section_active_friends
-                    RelationshipFilter.Following -> R.string.social_section_following
-                    RelationshipFilter.Followers -> R.string.social_section_followers
+            if (keyword.isEmpty() && trendingSuggestions.isNotEmpty() && selectedFilter == RelationshipFilter.Friends) {
+                item {
+                    FriendSectionTitle(
+                        stringResource(R.string.social_trending_suggestions),
+                        Modifier.padding(start = SidePadding, top = 8.dp, bottom = 12.dp)
+                    )
                 }
-            )
-            FriendSectionTitle(
-                sectionTitle,
-                Modifier.padding(start = SidePadding, top = 20.dp, bottom = 10.dp)
-            )
-        }
-        if (filteredList.isEmpty()) {
-            item {
-                FriendsMessage(
-                    stringResource(R.string.social_empty_section),
-                    Modifier.padding(horizontal = SidePadding, vertical = 16.dp)
-                )
-            }
-        }
-        itemsIndexed(filteredList, key = { _, person -> person.id }) { index, person ->
-            val isFriend = person.id in connections.friends
-            Column(Modifier.padding(horizontal = SidePadding)) {
-                if (selectedFilter == RelationshipFilter.Friends) {
-                    ActiveFriendCard(
-                        person = person,
-                        isFriend = isFriend,
-                        onOpenProfile = { onProfile(person.id) },
-                        onReaction = { emoji -> onSendReaction(person.id, emoji) },
-                        onListenTogether = { onListenTogether(person) }
-                    )
-                } else {
-                    val subtitle = stringResource(
-                        R.string.social_followers_compact,
-                        formatCompact(person.followerCount.toLong())
-                    )
-                    FriendRow(
-                        person,
-                        modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
-                        subtitle = subtitle
+                item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = SidePadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (selectedFilter == RelationshipFilter.Followers && !isFriend) {
-                            FollowActionButton(person.id, connections, onToggleFollow)
-                        } else {
-                            AssetSvgIcon("social/chevron.svg", 20.dp)
+                        items(trendingSuggestions, key = { it.id }) { person ->
+                            Column(
+                                Modifier
+                                    .width(152.dp)
+                                    .clickable(role = Role.Button) { onProfile(person.id) }
+                            ) {
+                                FriendAvatar(person.avatarUrl, 112.dp)
+                                Box(Modifier.padding(top = 9.dp, bottom = 2.dp)) { FriendName(person.name) }
+                                val statText = if (person.followerCount >= 1000 || person.totalViews >= 1000) {
+                                    stringResource(
+                                        R.string.social_stats_follow_views,
+                                        formatCompact(person.followerCount.toLong()),
+                                        formatCompact(person.totalViews)
+                                    )
+                                } else if (person.mutualFriends > 0) {
+                                    stringResource(R.string.friends_mutual_count, person.mutualFriends)
+                                } else {
+                                    stringResource(R.string.social_recently_joined)
+                                }
+                                FriendsMessage(statText)
+                            }
                         }
                     }
-                    if (index < filteredList.lastIndex) FriendDivider()
+                }
+            }
+            if (keyword.isEmpty() && selectedFilter == RelationshipFilter.Friends) {
+                item {
+                    MusicDnaCard(
+                        dna = weeklyDna,
+                        modifier = Modifier.padding(horizontal = SidePadding, vertical = 6.dp)
+                    )
+                }
+            }
+
+            item {
+                val sectionTitle = stringResource(
+                    when (selectedFilter) {
+                        RelationshipFilter.Friends -> R.string.social_section_active_friends
+                        RelationshipFilter.Following -> R.string.social_section_following
+                        RelationshipFilter.Followers -> R.string.social_section_followers
+                    }
+                )
+                FriendSectionTitle(
+                    sectionTitle,
+                    Modifier.padding(start = SidePadding, top = 20.dp, bottom = 10.dp)
+                )
+            }
+            if (filteredList.isEmpty()) {
+                item {
+                    FriendsMessage(
+                        stringResource(R.string.social_empty_section),
+                        Modifier.padding(horizontal = SidePadding, vertical = 16.dp)
+                    )
+                }
+            }
+            itemsIndexed(filteredList, key = { _, person -> person.id }) { index, person ->
+                val isFriend = person.id in connections.friends
+                Column(Modifier.padding(horizontal = SidePadding)) {
+                    if (selectedFilter == RelationshipFilter.Friends) {
+                        ActiveFriendCard(
+                            person = person,
+                            isFriend = isFriend,
+                            onOpenProfile = { onProfile(person.id) },
+                            onReaction = { emoji -> onSendReaction(person.id, emoji) },
+                            onListenTogether = { onListenTogether(person) }
+                        )
+                    } else {
+                        val subtitle = stringResource(
+                            R.string.social_followers_compact,
+                            formatCompact(person.followerCount.toLong())
+                        )
+                        FriendRow(
+                            person,
+                            modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
+                            subtitle = subtitle
+                        ) {
+                            if (selectedFilter == RelationshipFilter.Followers && !isFriend) {
+                                FollowActionButton(person.id, connections, onToggleFollow)
+                            } else {
+                                AssetSvgIcon("social/chevron.svg", 20.dp)
+                            }
+                        }
+                        if (index < filteredList.lastIndex) FriendDivider()
+                    }
                 }
             }
         }
     }
 }
+
 @Composable
 private fun FollowActionButton(
     personId: String,
@@ -804,18 +813,26 @@ private fun FriendsScreenPreview() {
         FriendProfile("minh-anh", "Minh Anh", "", followerCount = 10300, totalViews = 85400)
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(Modifier.fillMaxSize().background(Background)) {
-            FriendsOverview(
-                people = samplePeople,
-                profileAvatar = "",
-                connections = FriendConnections(
-                    following = setOf("thu-ha"),
-                    followers = setOf("thu-ha", "minh-anh")
-                ),
-                query = "",
-                onQuery = {},
-                onAdd = {},
-                onProfile = {}
+        Box(Modifier.fillMaxSize().homeBackdrop()) {
+            PlayerDockLayout(
+                overlay = true,
+                content = {
+                    FriendsOverview(
+                        people = samplePeople,
+                        profileAvatar = "",
+                        connections = FriendConnections(
+                            following = setOf("thu-ha"),
+                            followers = setOf("thu-ha", "minh-anh")
+                        ),
+                        query = "",
+                        onQuery = {},
+                        onAdd = {},
+                        onProfile = {}
+                    )
+                },
+                dock = {
+                    GrandSoniqBottomBar(MainTab.Friends, MainTab.entries.toSet(), {})
+                }
             )
         }
     }

@@ -130,8 +130,8 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
-import ntu.ntth.grandsoniq.core.ui.MainNavTab
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
+import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
 import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
@@ -2306,8 +2306,9 @@ private fun PlaylistDetailScreenPreview() {
                 onNext = {},
                 onClick = {}
             )
-            GrandSoniqBottomNavBar(
-                selectedTab = MainNavTab.LIBRARY,
+            GrandSoniqBottomBar(
+                selectedTab = MainTab.Library,
+                enabledTabs = MainTab.entries.toSet(),
                 onTabSelected = {}
             )
         }

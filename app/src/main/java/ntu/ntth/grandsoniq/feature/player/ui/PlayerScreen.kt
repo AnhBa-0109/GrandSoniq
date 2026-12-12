@@ -579,7 +579,7 @@ fun PlayerScreen(
                     ) {
                         Text(
                             text = displayArtists,
-                            color = PlayerDesign.WarmText,
+                            color = Color.White,
                             fontSize = 15.sp,
                             lineHeight = 19.sp,
                             maxLines = 2,
@@ -736,6 +736,7 @@ fun PlayerScreen(
                 followingArtistIds = state.followingArtistIds,
                 base = base,
                 onViewAll = onOpenArtists,
+                onArtistClick = onArtistClick,
                 onToggleFollow = onToggleFollowArtist
             )
         }
@@ -744,7 +745,6 @@ fun PlayerScreen(
 
 private object PlayerDesign {
     val DefaultBase = Color(0xFF5C3436)
-    val WarmText = Color(0xFFF6D9D2)
     val Progress = Color(0xFFFFE2B0)
     val Credits = Color(0xFF36312F)
     val CreditsMuted = Color(0xFFBDB3B0)
@@ -950,6 +950,7 @@ private fun PlayerCreditsCard(
     followingArtistIds: Set<String>,
     base: Color,
     onViewAll: () -> Unit,
+    onArtistClick: (String) -> Unit,
     onToggleFollow: ((Artist) -> Unit)?
 ) {
     Column(
@@ -968,9 +969,20 @@ private fun PlayerCreditsCard(
         Spacer(Modifier.height(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             artists.take(3).forEachIndexed { index, artist ->
-                val canFollow = artist.id.isNotBlank() && onToggleFollow != null
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val hasProfile = artist.id.isNotBlank()
+                val canFollow = hasProfile && onToggleFollow != null
+                val profileLink = if (hasProfile) {
+                    Modifier.clip(RoundedCornerShape(12.dp))
+                        .clickable { onArtistClick(artist.id) }
+                        .testTag("player_credit_artist_${artist.id}")
+                } else {
+                    Modifier
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).then(profileLink),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     val url = artist.avatarUrl.ifBlank { artist.coverUrl }
                     if (url.isNotBlank()) {
                         GrandSoniqArtwork(url, Modifier.size(44.dp), CircleShape)
@@ -1026,6 +1038,7 @@ private fun EmptyPlayerContent(
         )
         Text(
             text = stringResource(R.string.player_empty_title),
+            modifier = Modifier.testTag("player_empty_title"),
             color = GrandSoniqTextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,

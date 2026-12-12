@@ -29,6 +29,7 @@ import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
@@ -82,7 +83,8 @@ class PlayerRepositoryImpl @Inject constructor(
                 .document(songId)
                 .get()
                 .await()
-            doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
+            val song = doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
+            firestore.hydrateSongArtists(listOf(song)).single()
         }
     }
 
@@ -427,7 +429,7 @@ class PlayerRepositoryImpl @Inject constructor(
             pool = mergedPool,
             excludeIds = excludeIds,
             limit = limit
-        )
+        ).let { firestore.hydrateSongArtists(it) }
     }
 
     companion object {

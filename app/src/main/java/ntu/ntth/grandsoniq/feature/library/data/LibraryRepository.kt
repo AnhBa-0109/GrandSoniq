@@ -39,6 +39,7 @@ import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
@@ -1306,17 +1307,7 @@ class LibraryRepository @Inject constructor(
         if (songIds.isEmpty()) return@coroutineScope songs
 
         val chunks = songIds.chunked(WHERE_IN_CHUNK)
-        val songArtistDocsDeferred = chunks.map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(COL_SONG_ARTISTS)
-                        .whereIn(FIELD_SONG_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }
+        val songsWithArtists = async { firestore.hydrateSongArtists(songs) }
         val audioTierDocsDeferred = chunks.map { chunk ->
             async {
                 runCatching {
@@ -1329,32 +1320,7 @@ class LibraryRepository @Inject constructor(
             }
         }
 
-        val songArtistDocs = songArtistDocsDeferred.awaitAll().flatten()
         val audioTierDocs = audioTierDocsDeferred.awaitAll().flatten()
-
-        val artistsBySongId = songArtistDocs
-            .groupBy { it.getString(FIELD_SONG_ID).orEmpty() }
-            .mapValues { (_, docs) ->
-                docs.sortedWith(
-                    compareBy<DocumentSnapshot> {
-                        when (it.getString("artist_role")?.lowercase()) {
-                            "primary" -> 0
-                            "featured" -> 1
-                            else -> 2
-                        }
-                    }
-                ).mapNotNull { it.getString(FIELD_ARTIST_ID)?.takeIf(String::isNotBlank) }.distinct()
-            }
-
-        val allArtistIds = (artistsBySongId.values.flatten() + songs.flatMap { it.resolvedArtistIds() })
-            .filter { it.isNotBlank() }
-            .distinct()
-        val artistNameById = if (allArtistIds.isNotEmpty()) {
-            fetchByDocumentIds(COL_ARTISTS, allArtistIds) { it.toArtistSafe() }
-                .mapValues { (_, artist) -> artist.name }
-        } else {
-            emptyMap()
-        }
 
         val audioTiersBySongId = audioTierDocs
             .groupBy { it.getString(FIELD_SONG_ID).orEmpty() }
@@ -1374,14 +1340,7 @@ class LibraryRepository @Inject constructor(
                 AudioUrls(normal = normal, high = high, lossless = lossless)
             }
 
-        songs.map { song ->
-            val resolvedIds = artistsBySongId[song.id]?.takeIf { it.isNotEmpty() } ?: song.resolvedArtistIds()
-            val resolvedNames = resolvedIds
-                .mapNotNull { id -> artistNameById[id]?.takeIf(String::isNotBlank) }
-                .ifEmpty { song.resolvedArtistNames() }
-            val resolvedPrimaryId = resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
-            val resolvedArtistName = resolvedNames.joinToString(", ").ifBlank { song.artistName }
-
+        songsWithArtists.await().map { song ->
             val tierUrls = audioTiersBySongId[song.id]
             val mergedUrls = AudioUrls(
                 normal = tierUrls?.normal?.ifBlank { song.audioUrls.normal } ?: song.audioUrls.normal,
@@ -1394,10 +1353,6 @@ class LibraryRepository @Inject constructor(
                 .ifBlank { song.audioUrl }
 
             song.copy(
-                artistId = resolvedPrimaryId,
-                artistIds = resolvedIds,
-                artistName = resolvedArtistName,
-                artistNames = resolvedNames,
                 audioUrls = mergedUrls,
                 audioUrl = fallbackAudioUrl
             )

@@ -52,6 +52,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
@@ -462,9 +464,13 @@ internal fun GrandSoniqNavHost(
             )
         }
     ) {
-        val isHome = currentRoute == AppDestination.Home.route
+        val isMainTab = AvailableTabs.any { it.route() == currentRoute }
+        val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
+            currentRoute == AppDestination.ArtistDetail.route
+        val usesOverlayDock = isMainTab || isCatalogDetail
         val backdrop = when {
-            isHome -> Modifier.homeBackdrop()
+            isMainTab -> Modifier.homeBackdrop()
+            isCatalogDetail -> Modifier.background(CatalogDetailDesign.Background)
             currentRoute == AppDestination.PremiumManagement.route -> Modifier.premiumManagementBackdrop()
             else -> Modifier.background(Color(0xFF101311))
         }
@@ -474,7 +480,7 @@ internal fun GrandSoniqNavHost(
                 .then(backdrop)
                 .safeDrawingPadding()
         ) {
-            PlayerDockLayout(overlay = isHome, content = {
+            PlayerDockLayout(overlay = usesOverlayDock, content = {
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -863,7 +869,7 @@ internal fun GrandSoniqNavHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = if (isHome) {
+                        .padding(bottom = if (usesOverlayDock) {
                             if (playbackSnapshot.currentSong != null) 142.dp else 74.dp
                         } else 8.dp)
                 )
@@ -871,7 +877,10 @@ internal fun GrandSoniqNavHost(
         }
                 }
             }, dock = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = if (usesOverlayDock) Modifier else Modifier.background(HomeDesign.Background),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
         var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }
         if (playbackSnapshot.currentSong != null) {
             lastMiniPlayerSong = playbackSnapshot.currentSong
@@ -887,7 +896,6 @@ internal fun GrandSoniqNavHost(
             lastMiniPlayerSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,
-                    homeStyle = isHome,
                     isPlaying = playbackSnapshot.isPlaying,
                     progress = playbackSnapshot.progress,
                     onTogglePlayPause = playbackController::togglePlayPause,
@@ -913,7 +921,6 @@ internal fun GrandSoniqNavHost(
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
                 enabledTabs = AvailableTabs,
-                homeStyle = isHome,
                 onTabSelected = { tab ->
                     if (tab == MainTab.Friends && accountUid == null) {
                         askGuestToSignIn(context.getString(R.string.nav_guest_friends_prompt))

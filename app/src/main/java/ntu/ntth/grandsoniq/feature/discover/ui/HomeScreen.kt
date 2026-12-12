@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -76,15 +75,17 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
-import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.EqualizerWaveBars
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
@@ -102,8 +103,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
@@ -112,7 +111,6 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SkeletonBox
 import ntu.ntth.grandsoniq.core.ui.homeBackdrop
-import ntu.ntth.grandsoniq.core.ui.homeEdgeTint
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.core.ui.rememberShimmerProgress
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
@@ -203,8 +201,6 @@ internal fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pageWidth = minOf(HomeDesign.SongPage, (maxWidth - 58.dp).coerceAtLeast(1.dp))
-        val density = LocalDensity.current
-        var headerHeight by remember { mutableStateOf(HomeDesign.Header) }
         val songSectionTitle = stringResource(
             if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
         )
@@ -214,64 +210,75 @@ internal fun HomeScreen(
         val artistSectionTitle = stringResource(
             if (state.personalizationSignals.preferredArtistIds.isNotEmpty()) R.string.home_artists_for_you else R.string.home_artists_section
         )
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().homeScrollBlur(),
-            contentPadding = PaddingValues(top = headerHeight + 22.dp, bottom = HomeDesign.DockContentPadding),
-            verticalArrangement = Arrangement.spacedBy(28.dp)
-        ) {
-            if (state.isLoading && !state.hasAnyContent) {
-                item {
-                    HomeFeedSkeleton(pageWidth)
-                }
-            } else if (state.isOfflineEmpty) {
-                item {
-                    OfflineEmptyState(
-                        onOpenDownloads = onOpenOffline,
-                        onRetry = onRetry,
-                        title = stringResource(R.string.offline_empty_title),
-                        subtitle = stringResource(R.string.home_offline_subtitle)
-                    )
-                }
-            } else if (state.errorMessage != null && !state.hasAnyContent) {
-                item {
-                    ErrorStateView(
-                        message = state.errorMessage,
-                        onRetry = onRetry,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            } else if (!state.isLoading && !state.isOfflineEmpty &&
-                state.errorMessage == null && !state.hasAnyContent
+        GrandSoniqTabLayout(header = { HomeHeader(userAvatarUrl, onAvatarClick) }) { headerHeight ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().homeScrollBlur(),
+                contentPadding = PaddingValues(top = headerHeight + 22.dp, bottom = HomeDesign.DockContentPadding),
+                verticalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                item {
-                    Text(
-                        stringResource(R.string.home_all_empty),
-                        Modifier.padding(horizontal = SidePadding),
-                        color = Muted
-                    )
+                if (state.isLoading && !state.hasAnyContent) {
+                    item {
+                        HomeFeedSkeleton(pageWidth)
+                    }
+                } else if (state.isOfflineEmpty) {
+                    item {
+                        OfflineEmptyState(
+                            onOpenDownloads = onOpenOffline,
+                            onRetry = onRetry,
+                            title = stringResource(R.string.offline_empty_title),
+                            subtitle = stringResource(R.string.home_offline_subtitle)
+                        )
+                    }
+                } else if (state.errorMessage != null && !state.hasAnyContent) {
+                    item {
+                        ErrorStateView(
+                            message = state.errorMessage,
+                            onRetry = onRetry,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else if (!state.isLoading && !state.isOfflineEmpty &&
+                    state.errorMessage == null && !state.hasAnyContent
+                ) {
+                    item {
+                        Text(
+                            stringResource(R.string.home_all_empty),
+                            Modifier.padding(horizontal = SidePadding),
+                            color = Muted
+                        )
+                    }
                 }
-            }
-            if (state.hasAnyContent && !state.isOfflineEmpty) {
-                item {
-                    WeeklyMusicDnaBanner(
-                        dna = state.musicDnaSummary,
-                        onClick = onOpenMusicDna
-                    )
+                if (state.hasAnyContent && !state.isOfflineEmpty) {
+                    item {
+                        WeeklyMusicDnaBanner(
+                            dna = state.musicDnaSummary,
+                            onClick = onOpenMusicDna
+                        )
+                    }
                 }
-            }
-            if (recommendedSongs.isNotEmpty()) {
-                item {
-                    HomeSection(songSectionTitle, snap = true, headerSpacing = 12.dp) {
-                        items(recommendedSongs.chunked(3)) { songs ->
-                            Column(Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                songs.forEach { song ->
-                                    val downloaded = song.id in state.downloadedSongIds
-                                    if (onAddToQueue != null) {
-                                        SwipeToQueueRow(
-                                            onSwipeToQueue = { onAddToQueue(song) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
+                if (recommendedSongs.isNotEmpty()) {
+                    item {
+                        HomeSection(songSectionTitle, snap = true, headerSpacing = 12.dp) {
+                            items(recommendedSongs.chunked(3)) { songs ->
+                                Column(Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    songs.forEach { song ->
+                                        val downloaded = song.id in state.downloadedSongIds
+                                        if (onAddToQueue != null) {
+                                            SwipeToQueueRow(
+                                                onSwipeToQueue = { onAddToQueue(song) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                SongTile(
+                                                    song = song,
+                                                    current = currentSongId == song.id,
+                                                    isPlaying = isPlaying,
+                                                    isDownloaded = downloaded,
+                                                    onPlaySong = onPlaySong,
+                                                    onMoreClick = onMoreClick
+                                                )
+                                            }
+                                        } else {
                                             SongTile(
                                                 song = song,
                                                 current = currentSongId == song.id,
@@ -281,97 +288,78 @@ internal fun HomeScreen(
                                                 onMoreClick = onMoreClick
                                             )
                                         }
-                                    } else {
-                                        SongTile(
-                                            song = song,
-                                            current = currentSongId == song.id,
-                                            isPlaying = isPlaying,
-                                            isDownloaded = downloaded,
-                                            onPlaySong = onPlaySong,
-                                            onMoreClick = onMoreClick
-                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-            if (state.hasAnyContent && !state.isOfflineEmpty && recommendedSongs.isEmpty()) {
-                item {
-                    EmptyHomeSection(
-                        stringResource(
-                            if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
-                        ),
-                        R.string.discover_empty
-                    )
+                if (state.hasAnyContent && !state.isOfflineEmpty && recommendedSongs.isEmpty()) {
+                    item {
+                        EmptyHomeSection(
+                            stringResource(
+                                if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
+                            ),
+                            R.string.discover_empty
+                        )
+                    }
                 }
-            }
-            if (featuredPlaylists.isNotEmpty()) {
-                item {
-                    HomeSection(playlistSectionTitle) {
-                        items(featuredPlaylists, key = { it.playlist.id }) { item ->
-                            PersonalizedPlaylistCard(
-                                item = item,
-                                onClick = { onPlaylistClick(item.playlist.id) }
-                            )
+                if (featuredPlaylists.isNotEmpty()) {
+                    item {
+                        HomeSection(playlistSectionTitle) {
+                            items(featuredPlaylists, key = { it.playlist.id }) { item ->
+                                PersonalizedPlaylistCard(
+                                    item = item,
+                                    onClick = { onPlaylistClick(item.playlist.id) }
+                                )
+                            }
                         }
                     }
                 }
-            }
-            if (featuredArtists.isNotEmpty()) {
-                item {
-                    HomeSection(artistSectionTitle, itemSpacing = 16.dp) {
-                        itemsIndexed(featuredArtists, key = { _, artist -> artist.id }) { index, artist ->
-                            val isPreferred = artist.id in state.personalizationSignals.preferredArtistIds
-                            ArtworkCard(
-                                title = artist.name,
-                                subtitle = stringResource(
-                                    if (isPreferred) R.string.home_artist_preferred else R.string.common_artist
-                                ),
-                                url = artist.avatarUrl.ifBlank { artist.coverUrl },
-                                gradientIndex = index,
-                                fallbackIcon = Icons.Rounded.Person,
-                                onClick = { onArtistClick(artist.id) }
-                            )
+                if (featuredArtists.isNotEmpty()) {
+                    item {
+                        HomeSection(artistSectionTitle, itemSpacing = 16.dp) {
+                            itemsIndexed(featuredArtists, key = { _, artist -> artist.id }) { index, artist ->
+                                val isPreferred = artist.id in state.personalizationSignals.preferredArtistIds
+                                ArtworkCard(
+                                    title = artist.name,
+                                    subtitle = stringResource(
+                                        if (isPreferred) R.string.home_artist_preferred else R.string.common_artist
+                                    ),
+                                    url = artist.avatarUrl.ifBlank { artist.coverUrl },
+                                    gradientIndex = index,
+                                    fallbackIcon = Icons.Rounded.Person,
+                                    onClick = { onArtistClick(artist.id) }
+                                )
+                            }
                         }
                     }
                 }
-            }
-            if (state.hasAnyContent && !state.isOfflineEmpty && featuredArtists.isEmpty()) {
-                item { EmptyHomeSection(stringResource(R.string.home_artists_section), R.string.home_artists_empty) }
-            }
-            if (featuredAlbums.isNotEmpty()) {
-                item {
-                    HomeSection(
-                        title = stringResource(R.string.home_albums_featured),
-                        itemSpacing = 14.dp,
-                        actionLabel = if (state.albums.size > 3) stringResource(R.string.home_see_all) else null,
-                        onActionClick = { showAllAlbumsSheet = true }
-                    ) {
-                        items(featuredAlbums, key = { it.id }) { album ->
-                            HomeAlbumCard(
-                                album = album,
-                                onClick = { onAlbumClick(album.id) }
-                            )
+                if (state.hasAnyContent && !state.isOfflineEmpty && featuredArtists.isEmpty()) {
+                    item { EmptyHomeSection(stringResource(R.string.home_artists_section), R.string.home_artists_empty) }
+                }
+                if (featuredAlbums.isNotEmpty()) {
+                    item {
+                        HomeSection(
+                            title = stringResource(R.string.home_albums_featured),
+                            itemSpacing = 14.dp,
+                            actionLabel = if (state.albums.size > 3) stringResource(R.string.home_see_all) else null,
+                            onActionClick = { showAllAlbumsSheet = true }
+                        ) {
+                            items(featuredAlbums, key = { it.id }) { album ->
+                                HomeAlbumCard(
+                                    album = album,
+                                    onClick = { onAlbumClick(album.id) }
+                                )
+                            }
                         }
                     }
                 }
-            }
-            if (state.hasAnyContent && !state.isOfflineEmpty && featuredAlbums.isEmpty()) {
-                item { EmptyHomeSection(stringResource(R.string.home_albums_featured), R.string.home_albums_empty) }
+                if (state.hasAnyContent && !state.isOfflineEmpty && featuredAlbums.isEmpty()) {
+                    item { EmptyHomeSection(stringResource(R.string.home_albums_featured), R.string.home_albums_empty) }
+                }
             }
         }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HomeDesign.DockFade).homeEdgeTint(top = false))
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(maxOf(HomeDesign.HeaderFade, headerHeight + 32.dp))
-            .homeEdgeTint(top = true))
-        HomeHeader(
-            avatarUrl = userAvatarUrl,
-            onAvatarClick = onAvatarClick,
-            modifier = Modifier.align(Alignment.TopCenter).onSizeChanged {
-                headerHeight = with(density) { it.height.toDp() }
-            }
-        )
     }
 
     if (showAllAlbumsSheet && allAlbumsSorted.isNotEmpty()) {
@@ -448,8 +436,7 @@ private fun WeeklyMusicDnaBanner(
 @Composable
 private fun HomeHeader(
     avatarUrl: String,
-    onAvatarClick: (() -> Unit)?,
-    modifier: Modifier
+    onAvatarClick: (() -> Unit)?
 ) {
     val greeting by produceState(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         while (true) {
@@ -457,39 +444,16 @@ private fun HomeHeader(
             delay(1.minutes)
         }
     }
-    val profileLabel = stringResource(R.string.home_profile)
-    val avatarRing = remember { Brush.linearGradient(listOf(Accent, HomeDesign.Violet)) }
-    Row(
-        modifier.fillMaxWidth().heightIn(min = HomeDesign.Header)
-            .padding(start = SidePadding, end = SidePadding, top = 26.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(avatarRing)
-            .then(if (onAvatarClick == null) Modifier else Modifier.clickable(onClick = onAvatarClick)
-                .semantics { contentDescription = profileLabel })
-            .padding(2.dp).background(HomeDesign.Artwork, CircleShape)) {
-            HomeArtwork(avatarUrl, Modifier.fillMaxSize(), CircleShape, Icons.Rounded.Person)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(when (greeting) {
-                in 0..11 -> R.string.home_greeting_morning
-                in 12..17 -> R.string.home_greeting_afternoon
-                else -> R.string.home_greeting_evening
-            }), color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
-            Text(stringResource(R.string.home_title), Modifier.semantics { heading() },
-                color = Foreground, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.5).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Box(
-            Modifier.size(44.dp).background(Color.White.copy(alpha = 0.08f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.Notifications, stringResource(R.string.header_notifications),
-                tint = Foreground, modifier = Modifier.size(22.dp))
-        }
-    }
+    GrandSoniqHeader(
+        title = stringResource(R.string.home_title),
+        subtitle = stringResource(when (greeting) {
+            in 0..11 -> R.string.home_greeting_morning
+            in 12..17 -> R.string.home_greeting_afternoon
+            else -> R.string.home_greeting_evening
+        }),
+        avatarUrl = avatarUrl,
+        onAvatarClick = onAvatarClick
+    )
 }
 
 @Composable
@@ -1059,9 +1023,9 @@ private fun HomeScreenPreview() {
                 Column {
                     MiniPlayerBar(
                         song = sampleSongs.first(), isPlaying = true, progress = 0.3f,
-                        onTogglePlayPause = {}, onNext = {}, onClick = {}, homeStyle = true
+                        onTogglePlayPause = {}, onNext = {}, onClick = {}
                     )
-                    GrandSoniqBottomBar(MainTab.Home, MainTab.entries.toSet(), {}, homeStyle = true)
+                    GrandSoniqBottomBar(MainTab.Home, MainTab.entries.toSet(), {})
                 }
             })
         }

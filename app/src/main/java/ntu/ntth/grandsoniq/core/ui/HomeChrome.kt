@@ -1,10 +1,17 @@
 package ntu.ntth.grandsoniq.core.ui
 
 import android.os.Build
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -22,8 +29,10 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
@@ -72,7 +81,7 @@ internal fun Modifier.homeEdgeTint(top: Boolean): Modifier = drawWithCache {
 }
 
 @Composable
-internal fun Modifier.homeScrollBlur(): Modifier {
+internal fun Modifier.homeScrollBlur(blurTop: Boolean = true): Modifier {
     if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.S) || LocalInspectionMode.current) return this
     val source = rememberGraphicsLayer()
     val blurred = rememberGraphicsLayer()
@@ -94,7 +103,7 @@ internal fun Modifier.homeScrollBlur(): Modifier {
             } else {
                 source.record { this@onDrawWithContent.drawContent() }
                 drawLayer(source)
-                repeat(2) { index ->
+                for (index in (if (blurTop) 0 else 1)..1) {
                     val isTop = index == 0
                     val bandHeight = if (isTop) top else bottom
                     val start = if (isTop) 0f else (height - bandHeight).toFloat()
@@ -116,6 +125,26 @@ internal fun Modifier.homeScrollBlur(): Modifier {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun GrandSoniqTabLayout(
+    header: @Composable () -> Unit,
+    content: @Composable (headerHeight: Dp) -> Unit
+) {
+    val density = LocalDensity.current
+    var headerHeight by remember { mutableStateOf(HomeDesign.Header) }
+    Box(Modifier.fillMaxSize()) {
+        content(headerHeight)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HomeDesign.DockFade).homeEdgeTint(top = false))
+        Box(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .height(maxOf(HomeDesign.HeaderFade, headerHeight + 32.dp)).homeEdgeTint(top = true)
+        )
+        Box(Modifier.align(Alignment.TopCenter).onSizeChanged {
+            headerHeight = with(density) { it.height.toDp() }
+        }) { header() }
     }
 }
 

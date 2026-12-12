@@ -20,13 +20,15 @@ import ntu.ntth.grandsoniq.core.model.Song
 private val coverColors = LruCache<String, Color>(48)
 
 @Composable
-internal fun rememberCoverColor(song: Song?, fallback: Color): Color {
+internal fun rememberCoverColor(song: Song?, fallback: Color): Color =
+    rememberCoverColor(song?.coverUrl.orEmpty(), fallback)
+
+@Composable
+internal fun rememberCoverColor(url: String, fallback: Color): Color {
     val context = LocalContext.current
     val inspection = LocalInspectionMode.current
-    val url = song?.coverUrl.orEmpty()
-    val key = "${song?.id}:$url"
-    val color by produceState(coverColors.get(key) ?: fallback, key, fallback, inspection) {
-        val cached = coverColors.get(key)
+    val color by produceState(coverColors.get(url) ?: fallback, url, fallback, inspection) {
+        val cached = coverColors.get(url)
         value = cached ?: if (url.isBlank() || inspection || (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1)) {
             fallback
         } else {
@@ -36,7 +38,7 @@ internal fun rememberCoverColor(song: Song?, fallback: Color): Color {
                 val extracted = runCatching {
                     Color(WallpaperColors.fromBitmap(result.drawable.toBitmap(48, 48)).primaryColor.toArgb())
                 }.getOrNull()
-                if (extracted != null) coverColors.put(key, extracted)
+                if (extracted != null) coverColors.put(url, extracted)
                 extracted ?: fallback
             }
         }

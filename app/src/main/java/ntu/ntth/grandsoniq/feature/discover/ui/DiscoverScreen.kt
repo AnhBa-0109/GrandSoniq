@@ -43,9 +43,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,17 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
-import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
-import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
-import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
-import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
 import ntu.ntth.grandsoniq.core.ui.DiscoverGenresSkeleton
 import ntu.ntth.grandsoniq.core.ui.DiscoverReleasesSkeleton
@@ -81,12 +72,24 @@ import ntu.ntth.grandsoniq.core.ui.DiscoverSongListSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 private val Background = Color(0xFF101311)
 private val Panel = Color(0xFF191E1B)
@@ -165,10 +168,15 @@ internal fun DiscoverScreen(
     }
 
     Box(
-        Modifier.fillMaxSize().background(Background),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxSize().then(
+                if (showSearch || showDetail) Modifier.padding(bottom = HomeDesign.DockContentPadding)
+                else Modifier
+            )
+        ) {
             if (showSearch) {
                 SearchScreen(
                     viewModel = searchViewModel,
@@ -238,73 +246,72 @@ internal fun DiscoverScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                GrandSoniqHeader(
-                    title = stringResource(R.string.nav_discover),
-                    avatar = {
-                        GrandSoniqArtwork(
-                            url = userAvatarUrl,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                            shape = CircleShape,
-                            fallbackIcon = Icons.Rounded.Person,
-                            iconSizeFraction = 0.55f
+                GrandSoniqTabLayout(
+                    header = {
+                        GrandSoniqHeader(
+                            title = stringResource(R.string.nav_discover),
+                            avatarUrl = userAvatarUrl,
+                            onAvatarClick = onAvatarClick
                         )
                     }
-                )
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    state = overviewScroll,
-                    contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(32.dp)
-                ) {
-                    item { DiscoverSearchEntry(
-                        onSearchClick = { showSearch = true },
-                        onVoiceClick = {
-                            autoStartRecognition = true
-                            showRecognitionSheet = true
-                        }
-                    ) }
-                    if (viewModel.isOfflineOverviewEmpty) {
-                        item {
-                            OfflineEmptyState(
-                                onOpenDownloads = onOpenOffline,
-                                onRetry = viewModel::retryAll,
-                                title = stringResource(R.string.discover_offline_title),
-                                subtitle = stringResource(R.string.discover_offline_subtitle),
-                                modifier = Modifier.padding(horizontal = 0.dp)
-                            )
-                        }
-                    } else {
-                        item {
-                            ChartPreview(
-                                state = viewModel.chart,
-                                isOfflineMode = viewModel.isOfflineMode,
-                                downloadedSongIds = viewModel.downloadedSongIds,
-                                onSeeMore = { showChart = true },
-                                onRetry = viewModel::loadChart,
-                                onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
-                                onAddToQueue = onAddToQueue
-                            )
-                        }
-                        item {
-                            NewReleases(
-                                state = viewModel.releases,
-                                isOfflineMode = viewModel.isOfflineMode,
-                                downloadedSongIds = viewModel.downloadedSongIds,
-                                onRetry = viewModel::loadReleases,
-                                onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
-                            )
-                        }
-                        item {
-                            DiscoverGenreGrid(
-                                state = viewModel.genres,
-                                onRetry = viewModel::loadGenres,
-                                onSelect = { genre ->
-                                    viewModel.loadGenre(genre.id)
-                                    genreId = genre.id
-                                }
-                            )
+                ) { headerHeight ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().homeScrollBlur(),
+                        state = overviewScroll,
+                        contentPadding = PaddingValues(
+                            start = SidePadding, end = SidePadding, top = headerHeight + 4.dp,
+                            bottom = HomeDesign.DockContentPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(32.dp)
+                    ) {
+                        item { DiscoverSearchEntry(
+                            onSearchClick = { showSearch = true },
+                            onVoiceClick = {
+                                autoStartRecognition = true
+                                showRecognitionSheet = true
+                            }
+                        ) }
+                        if (viewModel.isOfflineOverviewEmpty) {
+                            item {
+                                OfflineEmptyState(
+                                    onOpenDownloads = onOpenOffline,
+                                    onRetry = viewModel::retryAll,
+                                    title = stringResource(R.string.discover_offline_title),
+                                    subtitle = stringResource(R.string.discover_offline_subtitle),
+                                    modifier = Modifier.padding(horizontal = 0.dp)
+                                )
+                            }
+                        } else {
+                            item {
+                                ChartPreview(
+                                    state = viewModel.chart,
+                                    isOfflineMode = viewModel.isOfflineMode,
+                                    downloadedSongIds = viewModel.downloadedSongIds,
+                                    onSeeMore = { showChart = true },
+                                    onRetry = viewModel::loadChart,
+                                    onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
+                                    onAddToQueue = onAddToQueue
+                                )
+                            }
+                            item {
+                                NewReleases(
+                                    state = viewModel.releases,
+                                    isOfflineMode = viewModel.isOfflineMode,
+                                    downloadedSongIds = viewModel.downloadedSongIds,
+                                    onRetry = viewModel::loadReleases,
+                                    onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
+                                )
+                            }
+                            item {
+                                DiscoverGenreGrid(
+                                    state = viewModel.genres,
+                                    onRetry = viewModel::loadGenres,
+                                    onSelect = { genre ->
+                                        viewModel.loadGenre(genre.id)
+                                        genreId = genre.id
+                                    }
+                                )
+                            }
                         }
                     }
                 }
