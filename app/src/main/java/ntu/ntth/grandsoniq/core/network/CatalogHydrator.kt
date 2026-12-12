@@ -1,0 +1,489 @@
+package ntu.ntth.grandsoniq.core.network
+
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Album
+import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.ArtistRoles
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.AudioTiers
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.GenreFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistSongFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongArtistFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongAudioTierFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.WHERE_IN_LIMIT
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Thành phần ghép dữ liệu Kho nhạc chuẩn 3NF (`songs`, `song_artists`, `song_audio_tiers`,
+ * `artists`, `genres`, `publishers`, `playlists`, `playlist_songs`) cho toàn ứng dụng.
+ *
+ * Hỗ trợ đọc chéo cả 2 định dạng `song_audio_tiers`:
+ * 1. Chuẩn 3NF (`song_id__tier` với `quality_tier` + `audio_url`) đang dùng trên Cloud DB & `LibraryRepository`.
+ * 2. Định dạng gộp (`songId` với `normal_url`, `high_url`, `lossless_url`) từ `AdminGovernanceService` / `functions`.
+ */
+@Singleton
+class CatalogHydrator @Inject constructor(
+    private val firestore: FirebaseFirestore,
+    private val appLocaleManager: AppLocaleManager
+) {
+    private val artistCache = ConcurrentHashMap<String, Artist>()
+    private val genreNameCache = ConcurrentHashMap<String, String>()
+    private val publisherCache = ConcurrentHashMap<String, Publisher>()
+    private val metadataCacheUpdatedMs = AtomicLong(0L)
+
+    suspend fun hydrateSongs(
+        rawSongs: List<Song>,
+        includeUnapproved: Boolean = false
+    ): List<Song> = coroutineScope {
+        val visible = rawSongs
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+            .let { list ->
+                if (includeUnapproved) list else list.filter { it.isPubliclyApproved }
+            }
+        if (visible.isEmpty()) return@coroutineScope emptyList()
+
+        val remoteIds = visible
+            .map { it.id }
+            .filter { !it.startsWith("local_") }
+            .distinct()
+
+        val songArtistsDeferred = async { fetchSongArtistRows(remoteIds) }
+        val audioTiersDeferred = async { fetchAudioTierUrls(remoteIds) }
+
+        val genreIds = visible
+            .mapNotNull { it.genreID.trim().takeIf { id -> id.isNotBlank() && it.genre.isBlank() } }
+            .distinct()
+        val publisherIds = visible
+            .mapNotNull { it.publisherId.trim().takeIf { id -> id.isNotBlank() } }
+            .distinct()
+
+        val genresDeferred = async { fetchGenresByIds(genreIds) }
+        val publishersDeferred = async { fetchPublishersByIds(publisherIds) }
+
+        val songArtistRows = songArtistsDeferred.await()
+        val audioTierUrlsBySong = audioTiersDeferred.await()
+
+        val artistIds = (songArtistRows.values.flatten() + visible.flatMap { it.resolvedArtistIds() })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val artistsById = fetchArtistsByIds(artistIds)
+        val genresById = genresDeferred.await()
+        val publishersById = publishersDeferred.await()
+
+        val fallbackArtistLabel = runCatching {
+            appLocaleManager.getString(R.string.common_artist)
+        }.getOrDefault("Nghệ sĩ")
+
+        applySongHydrationMaps(
+            songs = visible,
+            artistIdsBySong = songArtistRows,
+            audioUrlsBySong = audioTierUrlsBySong,
+            artistsById = artistsById,
+            genresById = genresById,
+            publishersById = publishersById,
+            fallbackArtistLabel = fallbackArtistLabel
+        )
+    }
+
+    suspend fun fetchApprovedSongsByIds(ids: List<String>): List<Song> = coroutineScope {
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
+        if (cleanIds.isEmpty()) return@coroutineScope emptyList()
+
+        val rawById = cleanIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(Collections.SONGS)
+                        .whereIn(FieldPath.documentId(), chunk)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toSongSafe() }
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten().associateBy { it.id }
+
+        val orderedRaw = cleanIds.mapNotNull { rawById[it] }
+        val hydratedById = hydrateSongs(orderedRaw, includeUnapproved = false).associateBy { it.id }
+        cleanIds.mapNotNull { hydratedById[it] }
+    }
+
+    suspend fun hydrateAlbums(
+        rawAlbums: List<Album>,
+        includeUnapproved: Boolean = false
+    ): List<Album> = coroutineScope {
+        val visible = rawAlbums
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+            .let { list ->
+                if (includeUnapproved) list else list.filter { it.isPubliclyApproved }
+            }
+        if (visible.isEmpty()) return@coroutineScope emptyList()
+
+        val artistIds = visible
+            .mapNotNull { it.artistId.trim().takeIf(String::isNotBlank) }
+            .distinct()
+        val publisherIds = visible
+            .mapNotNull { it.publisherId.trim().takeIf(String::isNotBlank) }
+            .distinct()
+        val albumIds = visible.map { it.id }.distinct()
+
+        val artistsDeferred = async { fetchArtistsByIds(artistIds) }
+        val publishersDeferred = async { fetchPublishersByIds(publisherIds) }
+        val songsByAlbumDeferred = async { fetchSongIdsByAlbumIds(albumIds) }
+
+        val artistsById = artistsDeferred.await()
+        val publishersById = publishersDeferred.await()
+        val songIdsByAlbum = songsByAlbumDeferred.await()
+
+        val fallbackArtistLabel = runCatching {
+            appLocaleManager.getString(R.string.common_artist)
+        }.getOrDefault("Nghệ sĩ")
+
+        visible.map { album ->
+            val resolvedArtistName = album.artistName.ifBlank {
+                artistsById[album.artistId]?.name.orEmpty()
+            }.ifBlank { fallbackArtistLabel }
+            val resolvedSongIds = songIdsByAlbum[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            val resolvedPublisher = album.publisher ?: publishersById[album.publisherId]
+            album.copy(
+                artistName = resolvedArtistName,
+                songIds = resolvedSongIds,
+                publisher = resolvedPublisher
+            )
+        }
+    }
+
+    suspend fun hydratePlaylistsForHome(rawDocs: List<DocumentSnapshot>): List<Playlist> = coroutineScope {
+        val parsed = rawDocs.mapNotNull { doc ->
+            val playlist = doc.toPlaylistSafe() ?: return@mapNotNull null
+            val hasExplicitCategory = (doc.data?.get("category") as? String)?.trim()?.isNotBlank() == true
+            val resolved = resolvePlaylistForHome(playlist, hasExplicitCategory)
+            resolved.takeIf { it.isCuratedForHome }
+        }
+        if (parsed.isEmpty()) return@coroutineScope emptyList()
+
+        val playlistIds = parsed.map { it.id }.distinct()
+        val songIdsByPlaylist = playlistIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(Collections.PLAYLIST_SONGS)
+                        .whereIn(PlaylistSongFields.PLAYLIST_ID, chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+            .groupBy { it.getString(PlaylistSongFields.PLAYLIST_ID).orEmpty() }
+            .mapValues { (_, docs) ->
+                docs.sortedWith(
+                    compareBy<DocumentSnapshot> { (it.get(PlaylistSongFields.POSITION) as? Number)?.toInt() ?: Int.MAX_VALUE }
+                        .thenBy { it.get(PlaylistSongFields.ADDED_AT).toEpochMillis() }
+                ).mapNotNull { it.getString(PlaylistSongFields.SONG_ID)?.takeIf(String::isNotBlank) }.distinct()
+            }
+
+        parsed.map { playlist ->
+            val linkIds = songIdsByPlaylist[playlist.id].orEmpty()
+            if (linkIds.isNotEmpty()) playlist.copy(songIds = linkIds) else playlist
+        }
+    }
+
+    suspend fun fetchArtistsByIds(ids: List<String>): Map<String, Artist> = coroutineScope {
+        expireStaleCachesIfNeeded()
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return@coroutineScope emptyMap()
+
+        val missing = cleanIds.filterNot { artistCache.containsKey(it) }
+        if (missing.isNotEmpty()) {
+            missing.chunked(WHERE_IN_LIMIT).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(Collections.ARTISTS)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toArtistSafe() }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().forEach { artist ->
+                if (artist.id.isNotBlank()) artistCache[artist.id] = artist
+            }
+        }
+        cleanIds.mapNotNull { id -> artistCache[id]?.let { id to it } }.toMap()
+    }
+
+    suspend fun fetchGenresByIds(ids: List<String>): Map<String, String> = coroutineScope {
+        expireStaleCachesIfNeeded()
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return@coroutineScope emptyMap()
+
+        val missing = cleanIds.filterNot { genreNameCache.containsKey(it) }
+        if (missing.isNotEmpty()) {
+            missing.chunked(WHERE_IN_LIMIT).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(Collections.GENRES)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().forEach { doc ->
+                val name = doc.getString(GenreFields.NAME)?.trim().orEmpty()
+                if (doc.id.isNotBlank() && name.isNotBlank()) genreNameCache[doc.id] = name
+            }
+        }
+        cleanIds.mapNotNull { id -> genreNameCache[id]?.let { id to it } }.toMap()
+    }
+
+    suspend fun fetchPublishersByIds(ids: List<String>): Map<String, Publisher> = coroutineScope {
+        expireStaleCachesIfNeeded()
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return@coroutineScope emptyMap()
+
+        val missing = cleanIds.filterNot { publisherCache.containsKey(it) }
+        if (missing.isNotEmpty()) {
+            missing.chunked(WHERE_IN_LIMIT).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(Collections.PUBLISHERS)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toPublisherSafe() }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().forEach { pub ->
+                if (pub.id.isNotBlank()) publisherCache[pub.id] = pub
+            }
+        }
+        cleanIds.mapNotNull { id -> publisherCache[id]?.let { id to it } }.toMap()
+    }
+
+    suspend fun fetchPublisherById(publisherId: String): Publisher? =
+        if (publisherId.isBlank()) null else fetchPublishersByIds(listOf(publisherId))[publisherId.trim()]
+
+    private suspend fun fetchSongArtistRows(songIds: List<String>): Map<String, List<String>> = coroutineScope {
+        if (songIds.isEmpty()) return@coroutineScope emptyMap()
+        val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(Collections.SONG_ARTISTS)
+                        .whereIn(SongArtistFields.SONG_ID, chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+
+        extractArtistIdsBySong(docs.map { it.data.orEmpty() })
+    }
+
+    private suspend fun fetchAudioTierUrls(songIds: List<String>): Map<String, AudioUrls> = coroutineScope {
+        if (songIds.isEmpty()) return@coroutineScope emptyMap()
+        val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(Collections.SONG_AUDIO_TIERS)
+                        .whereIn(SongAudioTierFields.SONG_ID, chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+
+        extractAudioUrlsBySong(docs.map { it.id to it.data.orEmpty() })
+    }
+
+    private suspend fun fetchSongIdsByAlbumIds(albumIds: List<String>): Map<String, List<String>> = coroutineScope {
+        if (albumIds.isEmpty()) return@coroutineScope emptyMap()
+        albumIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+            async {
+                runCatching {
+                    firestore.collection(Collections.SONGS)
+                        .whereIn(SongFields.ALBUM_ID, chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten()
+            .filter { doc ->
+                val status = (doc.get(SongFields.MODERATION_STATUS) as? String)?.trim()
+                ModerationStatus.fromKey(status) == ModerationStatus.APPROVED
+            }
+            .groupBy { it.getString(SongFields.ALBUM_ID).orEmpty() }
+            .mapValues { (_, docs) ->
+                docs.sortedBy { (it.get(SongFields.TRACK_NUMBER) as? Number)?.toInt() ?: Int.MAX_VALUE }
+                    .map { it.id }
+            }
+    }
+
+    private fun expireStaleCachesIfNeeded() {
+        val now = System.currentTimeMillis()
+        val last = metadataCacheUpdatedMs.get()
+        if (last == 0L || now - last > CACHE_TTL_MS) {
+            if (metadataCacheUpdatedMs.compareAndSet(last, now)) {
+                artistCache.clear()
+                genreNameCache.clear()
+                publisherCache.clear()
+            }
+        }
+    }
+
+    companion object {
+        private const val CACHE_TTL_MS = 5 * 60 * 1000L
+
+        internal fun extractArtistIdsBySong(rawRows: List<Map<String, Any?>>): Map<String, List<String>> =
+            rawRows
+                .filter { !(it[SongArtistFields.SONG_ID] as? String).isNullOrBlank() }
+                .groupBy { (it[SongArtistFields.SONG_ID] as String).trim() }
+                .mapValues { (_, rows) ->
+                    rows.sortedWith(
+                        compareBy<Map<String, Any?>> { row ->
+                            val role = ((row[SongArtistFields.ARTIST_ROLE] as? String)
+                                ?: (row["role"] as? String))
+                                ?.trim()
+                                ?.lowercase()
+                            when (role) {
+                                ArtistRoles.PRIMARY, "main" -> 0
+                                ArtistRoles.FEATURED -> 1
+                                else -> 2
+                            }
+                        }.thenBy { row ->
+                            (row["position"] as? Number)?.toInt() ?: Int.MAX_VALUE
+                        }
+                    ).mapNotNull { row ->
+                        (row[SongArtistFields.ARTIST_ID] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                    }.distinct()
+                }
+
+        internal fun extractAudioUrlsBySong(
+            rawEntries: List<Pair<String, Map<String, Any?>>>
+        ): Map<String, AudioUrls> {
+            val grouped = linkedMapOf<String, MutableMap<String, String>>()
+            for ((docId, data) in rawEntries) {
+                val songId = (data[SongAudioTierFields.SONG_ID] as? String)?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: docId.substringBefore("__").takeIf { it.isNotBlank() }
+                    ?: continue
+                val urls = grouped.getOrPut(songId) { mutableMapOf() }
+
+                val tier = (data[SongAudioTierFields.QUALITY_TIER] as? String)?.trim()?.lowercase()
+                val singleUrl = (data[SongAudioTierFields.AUDIO_URL] as? String)?.trim().orEmpty()
+                if (!tier.isNullOrBlank() && singleUrl.isNotBlank()) {
+                    urls[tier] = singleUrl
+                }
+
+                // Hỗ trợ đọc thêm định dạng gộp (`normal_url`, `high_url`, `lossless_url`) nếu doc được ghi từ Governance/Functions.
+                (data["normal_url"] as? String)?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    urls.putIfAbsent(AudioTiers.NORMAL, it)
+                }
+                (data["high_url"] as? String)?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    urls.putIfAbsent(AudioTiers.HIGH, it)
+                }
+                (data["lossless_url"] as? String)?.trim()?.takeIf { it.isNotBlank() }?.let {
+                    urls.putIfAbsent(AudioTiers.LOSSLESS, it)
+                }
+            }
+            return grouped.mapValues { (_, urls) ->
+                AudioUrls(
+                    normal = urls[AudioTiers.NORMAL].orEmpty(),
+                    high = urls[AudioTiers.HIGH].orEmpty(),
+                    lossless = urls[AudioTiers.LOSSLESS].orEmpty()
+                )
+            }
+        }
+
+        internal fun applySongHydrationMaps(
+            songs: List<Song>,
+            artistIdsBySong: Map<String, List<String>>,
+            audioUrlsBySong: Map<String, AudioUrls>,
+            artistsById: Map<String, Artist>,
+            genresById: Map<String, String>,
+            publishersById: Map<String, Publisher>,
+            fallbackArtistLabel: String = "Nghệ sĩ"
+        ): List<Song> = songs.map { song ->
+            val resolvedIds = artistIdsBySong[song.id]?.takeIf { it.isNotEmpty() } ?: song.resolvedArtistIds()
+            val resolvedNames = resolvedIds
+                .mapNotNull { id -> artistsById[id]?.name?.trim()?.takeIf { it.isNotBlank() } }
+                .ifEmpty { song.resolvedArtistNames() }
+            val resolvedPrimaryId = resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
+            val resolvedArtistName = resolvedNames
+                .joinToString(", ")
+                .ifBlank { song.artistName }
+                .ifBlank { fallbackArtistLabel }
+
+            val tierUrls = audioUrlsBySong[song.id]
+            val mergedUrls = AudioUrls(
+                normal = tierUrls?.normal?.ifBlank { song.audioUrls.normal } ?: song.audioUrls.normal,
+                high = tierUrls?.high?.ifBlank { song.audioUrls.high } ?: song.audioUrls.high,
+                lossless = tierUrls?.lossless?.ifBlank { song.audioUrls.lossless } ?: song.audioUrls.lossless
+            )
+            val fallbackAudioUrl = mergedUrls.high
+                .ifBlank { mergedUrls.normal }
+                .ifBlank { mergedUrls.lossless }
+                .ifBlank { song.audioUrl }
+
+            val resolvedGenre = song.genre.ifBlank {
+                genresById[song.genreID.trim()].orEmpty()
+            }.ifBlank { song.genreID }
+
+            val resolvedPublisher = song.publisher ?: publishersById[song.publisherId.trim()]
+
+            song.copy(
+                artistId = resolvedPrimaryId,
+                artistIds = resolvedIds,
+                artistName = resolvedArtistName,
+                artistNames = resolvedNames,
+                genre = resolvedGenre,
+                audioUrls = mergedUrls,
+                audioUrl = fallbackAudioUrl,
+                publisher = resolvedPublisher
+            )
+        }
+
+        /**
+         * Bảng `14. playlists` chuẩn 3NF không lưu cột `category`; suy xuất `"curated"` cho playlist hệ thống
+         * khi thiếu `category` tường minh và `owner_id` thuộc admin/system.
+         */
+        internal fun resolvePlaylistForHome(
+            playlist: Playlist,
+            hasExplicitCategory: Boolean
+        ): Playlist {
+            if (hasExplicitCategory) return playlist
+            val isSystemOwner = playlist.ownerId.equals("demo_admin_01", ignoreCase = true) ||
+                playlist.ownerId.equals("system", ignoreCase = true) ||
+                playlist.ownerId.isBlank()
+            return if (isSystemOwner && playlist.isPublic) {
+                playlist.copy(category = "curated")
+            } else {
+                playlist
+            }
+        }
+    }
+}

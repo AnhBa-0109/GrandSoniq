@@ -9,7 +9,10 @@ import ntu.ntth.grandsoniq.core.database.entity.CachedFeedEntity
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
+import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -42,6 +45,13 @@ class CatalogCacheStoreTest {
         val store = CatalogCacheStore(dao)
         assertNull(store.readHomeSnapshot())
 
+        val publisher = Publisher(
+            id = "pub_sony",
+            name = "Sony Music",
+            logoUrl = "https://cdn.example/sony.png",
+            isVerified = true,
+            status = PublisherStatus.ACTIVE
+        )
         val song = Song(
             id = "s_1",
             title = "Để Mị Nói \"Cho\" Mà Nghe",
@@ -50,6 +60,8 @@ class CatalogCacheStoreTest {
             artistName = "Hoàng Thùy Linh, Đen",
             artistNames = listOf("Hoàng Thùy Linh", "Đen"),
             albumId = "alb_1",
+            trackNumber = 3,
+            publisherId = "pub_sony",
             playlistIds = listOf("pl_1"),
             genre = "Pop\nV-Pop",
             audioUrl = "https://cdn.example/s1.mp3",
@@ -62,15 +74,20 @@ class CatalogCacheStoreTest {
             duration = 215_000L,
             playCount = 12_500L,
             isPremium = true,
-            createdAt = 1_700_000_000_000L
+            moderationStatus = ModerationStatus.APPROVED,
+            createdAt = 1_700_000_000_000L,
+            publisher = publisher
         )
         val album = Album(
             id = "alb_1",
             title = "Hoàng",
             artistId = "art_1",
             artistName = "Hoàng Thùy Linh",
+            publisherId = "pub_sony",
             songIds = listOf("s_1"),
-            releaseDate = 1_650_000_000_000L
+            releaseDate = 1_650_000_000_000L,
+            moderationStatus = ModerationStatus.APPROVED,
+            publisher = publisher
         )
         val artist = Artist(
             id = "art_1",
