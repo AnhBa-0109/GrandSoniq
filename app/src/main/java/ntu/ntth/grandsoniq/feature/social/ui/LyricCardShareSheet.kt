@@ -10,6 +10,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,6 +75,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -93,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.GrandSoniqQrCode
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -231,6 +235,7 @@ internal fun LyricCardShareSheet(
                 ) { pageIndex ->
                     val template = templates[pageIndex]
                     LyricCardPreviewSurface(
+                        songId = songId,
                         songTitle = songTitle,
                         artistName = effectiveArtist,
                         coverUrl = coverUrl,
@@ -817,6 +822,7 @@ private fun ShareDestinationButton(
 
 @Composable
 private fun LyricCardPreviewSurface(
+    songId: String,
     songTitle: String,
     artistName: String,
     coverUrl: String,
@@ -987,7 +993,7 @@ private fun LyricCardPreviewSurface(
                         )
                     }
                 }
-                GrandSoniqCardBrandMark()
+                LyricCardFooterRow(songId = songId)
             }
         } else {
             Column(
@@ -1077,7 +1083,7 @@ private fun LyricCardPreviewSurface(
                         )
                     }
                 }
-                GrandSoniqCardBrandMark()
+                LyricCardFooterRow(songId = songId)
             }
         }
     }
@@ -1122,6 +1128,60 @@ private fun CardMiniHeader(
 }
 
 @Composable
+private fun LyricCardFooterRow(songId: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        GrandSoniqCardBrandMark()
+        GrandSoniqQrBadge(songId = songId)
+    }
+}
+
+@Composable
+private fun GrandSoniqQrBadge(
+    songId: String,
+    modifier: Modifier = Modifier
+) {
+    val qrMatrix = remember(songId) {
+        runCatching {
+            GrandSoniqQrCode.encode(GrandSoniqShareLinks.songUrl(songId))
+        }.getOrNull()
+    } ?: return
+
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color.White)
+            .padding(3.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val moduleCount = qrMatrix.size
+            val cellWidth = size.width / moduleCount
+            val cellHeight = size.height / moduleCount
+            val darkColor = Color(0xFF121214)
+            for (row in 0 until moduleCount) {
+                val top = row * cellHeight
+                val bottom = if (row == moduleCount - 1) size.height else (row + 1) * cellHeight + 0.35f
+                for (col in 0 until moduleCount) {
+                    if (qrMatrix[row, col]) {
+                        val left = col * cellWidth
+                        val right = if (col == moduleCount - 1) size.width else (col + 1) * cellWidth + 0.35f
+                        drawRect(
+                            color = darkColor,
+                            topLeft = Offset(left, top),
+                            size = Size(right - left, bottom - top)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GrandSoniqCardBrandMark() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1149,6 +1209,7 @@ private fun GrandSoniqCardBrandMark() {
 private fun LyricCardPreviewSongTemplate() {
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
         LyricCardPreviewSurface(
+            songId = "preview-song-1",
             songTitle = "Mất Kết Nối",
             artistName = "Dương Domic",
             coverUrl = "",

@@ -34,6 +34,7 @@ import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.GrandSoniqQrCode
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -625,7 +626,7 @@ internal object LyricCardShareRenderer {
             }
 
             val titleTop = artRect.bottom + 42f
-            val footerTop = innerRect.bottom - 94f
+            val footerTop = innerRect.bottom - 148f
             val titleLayout = fitTextLayout(
                 text = safeTitle,
                 maxWidth = contentWidth,
@@ -699,7 +700,7 @@ internal object LyricCardShareRenderer {
             canvas.restore()
 
             val lyricAreaTop = miniRect.bottom + 54f
-            val lyricAreaBottom = innerRect.bottom - 120f
+            val lyricAreaBottom = innerRect.bottom - 152f
             val availableLyricHeight = (lyricAreaBottom - lyricAreaTop).toInt().coerceAtLeast(120)
             val lyricText = request.lyricLines
                 .joinToString("\n")
@@ -726,8 +727,11 @@ internal object LyricCardShareRenderer {
         drawBrandFooter(
             canvas = canvas,
             left = contentLeft,
+            right = innerRect.right - contentPad,
             centerY = innerRect.bottom - 52f,
-            logoBitmap = logoBitmap
+            logoBitmap = logoBitmap,
+            songId = request.songId,
+            qrSize = 104f
         )
     }
 
@@ -766,7 +770,7 @@ internal object LyricCardShareRenderer {
             }
 
             val titleTop = artRect.bottom + 54f
-            val footerTop = cardRect.bottom - 120f
+            val footerTop = cardRect.bottom - 178f
             val titleLayout = fitTextLayout(
                 text = safeTitle,
                 maxWidth = contentWidth,
@@ -839,7 +843,7 @@ internal object LyricCardShareRenderer {
             canvas.restore()
 
             val lyricAreaTop = miniRect.bottom + 64f
-            val lyricAreaBottom = cardRect.bottom - 140f
+            val lyricAreaBottom = cardRect.bottom - 178f
             val availableLyricHeight = (lyricAreaBottom - lyricAreaTop).toInt().coerceAtLeast(120)
             val lyricText = request.lyricLines
                 .joinToString("\n")
@@ -866,16 +870,22 @@ internal object LyricCardShareRenderer {
         drawBrandFooter(
             canvas = canvas,
             left = contentLeft,
+            right = cardRect.right - pad,
             centerY = cardRect.bottom - 72f,
-            logoBitmap = logoBitmap
+            logoBitmap = logoBitmap,
+            songId = request.songId,
+            qrSize = 112f
         )
     }
 
     private fun drawBrandFooter(
         canvas: Canvas,
         left: Float,
+        right: Float,
         centerY: Float,
-        logoBitmap: Bitmap?
+        logoBitmap: Bitmap?,
+        songId: String,
+        qrSize: Float
     ) {
         val logoSize = 42f
         if (logoBitmap != null) {
@@ -892,6 +902,55 @@ internal object LyricCardShareRenderer {
         val baseline = centerY - (fm.ascent + fm.descent) / 2f
         val textStart = if (logoBitmap != null) left + logoSize + 14f else left
         canvas.drawText("GrandSoniq", textStart, baseline, brandPaint)
+
+        val qrBottom = centerY + logoSize / 2f
+        val qrRect = RectF(right - qrSize, qrBottom - qrSize, right, qrBottom)
+        drawSongQrBadge(
+            canvas = canvas,
+            songId = songId,
+            badgeRect = qrRect
+        )
+    }
+
+    private fun drawSongQrBadge(
+        canvas: Canvas,
+        songId: String,
+        badgeRect: RectF
+    ) {
+        val matrix = runCatching {
+            GrandSoniqQrCode.encode(GrandSoniqShareLinks.songUrl(songId))
+        }.getOrNull() ?: return
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        val radius = badgeRect.width() * 0.14f
+        canvas.drawRoundRect(badgeRect, radius, radius, bgPaint)
+
+        val quietPad = badgeRect.width() * 0.09f
+        val qrAreaSize = badgeRect.width() - quietPad * 2f
+        val cellSize = qrAreaSize / matrix.size.toFloat()
+        val startX = badgeRect.left + quietPad
+        val startY = badgeRect.top + quietPad
+
+        val modulePaint = Paint().apply {
+            color = Color.rgb(18, 18, 20)
+            style = Paint.Style.FILL
+            isAntiAlias = false
+        }
+
+        for (row in 0 until matrix.size) {
+            val top = startY + row * cellSize
+            val bottom = startY + (row + 1) * cellSize
+            for (col in 0 until matrix.size) {
+                if (matrix[row, col]) {
+                    val left = startX + col * cellSize
+                    val right = startX + (col + 1) * cellSize
+                    canvas.drawRect(left, top, right, bottom, modulePaint)
+                }
+            }
+        }
     }
 
     private fun fitTextLayout(
