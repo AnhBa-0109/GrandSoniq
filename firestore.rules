@@ -154,6 +154,29 @@ service cloud.firestore {
         (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
     }
 
+    // 3b. Lịch sử thông báo cá nhân (`user_notifications/{uid}__{dedup_key}`)
+    match /user_notifications/{notificationId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         notificationId.matches('^' + request.auth.uid + '__.*'));
+
+      allow create: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('type', 'system') in [
+          'account', 'security', 'new_song', 'new_album', 'premium', 'system'
+        ] &&
+        request.resource.data.get('is_read', false) is bool;
+
+      allow update: if isActiveAccount() &&
+        resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at']) &&
+        request.resource.data.get('is_read', false) is bool;
+
+      allow delete: if isActiveAccount() &&
+        resource.data.get('user_id', '') == request.auth.uid;
+    }
+
     // 4. OTP xác minh email (`email_verifications`, `email_verification_limits`) - Chỉ server
     match /email_verifications/{docId} {
       allow read, write: if false;

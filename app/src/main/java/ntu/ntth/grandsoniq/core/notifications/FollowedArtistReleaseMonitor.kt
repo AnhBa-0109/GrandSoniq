@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -130,7 +131,8 @@ class FollowedArtistReleaseMonitor @Inject constructor(
                 notificationManager.handleIncomingMessage(
                     data = item.payloadData,
                     fallbackTitle = item.payloadData[PushNotificationParser.EXTRA_TITLE],
-                    fallbackBody = item.payloadData[PushNotificationParser.EXTRA_BODY]
+                    fallbackBody = item.payloadData[PushNotificationParser.EXTRA_BODY],
+                    source = FirestoreSchema.NotificationSources.RELEASE_MONITOR
                 )
             }
         }
@@ -225,6 +227,7 @@ class FollowedArtistReleaseMonitor @Inject constructor(
                 PushNotificationParser.EXTRA_TITLE to appLocaleManager.getString(R.string.notif_new_song_title, artistLabel),
                 PushNotificationParser.EXTRA_BODY to appLocaleManager.getString(R.string.notif_new_song_body, title),
                 PushNotificationParser.EXTRA_SONG_ID to songId,
+                PushNotificationParser.EXTRA_ALBUM_ID to song.albumId,
                 PushNotificationParser.EXTRA_ARTIST_ID to artistIds.first()
             )
         )

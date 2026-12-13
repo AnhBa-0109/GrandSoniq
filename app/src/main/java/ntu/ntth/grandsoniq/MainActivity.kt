@@ -217,7 +217,11 @@ class MainActivity : ComponentActivity() {
         }
         val parsedPush = PushNotificationParser.fromIntent(intent, seq = pushRequestSeq + 1L)
         if (parsedPush != null) {
+            intent?.removeExtra(PushNotificationParser.EXTRA_NOTIF_ID)
             intent?.removeExtra(PushNotificationParser.EXTRA_NOTIF_TYPE)
+            intent?.removeExtra(PushNotificationParser.EXTRA_TITLE)
+            intent?.removeExtra(PushNotificationParser.EXTRA_BODY)
+            intent?.removeExtra(PushNotificationParser.EXTRA_CRITICAL)
             intent?.removeExtra(PushNotificationParser.EXTRA_SONG_ID)
             intent?.removeExtra(PushNotificationParser.EXTRA_ALBUM_ID)
             intent?.removeExtra(PushNotificationParser.EXTRA_ARTIST_ID)

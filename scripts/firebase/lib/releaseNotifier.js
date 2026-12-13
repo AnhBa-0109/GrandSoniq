@@ -1,5 +1,5 @@
 const { getMessaging } = require("firebase-admin/messaging");
-const { uniqueStrings } = require("./helpers");
+const { admin, uniqueStrings } = require("./helpers");
 
 const MUSIC_RELEASES_CHANNEL = "grandsoniq_music_releases";
 const INVALID_TOKEN_CODES = new Set([
@@ -7,6 +7,12 @@ const INVALID_TOKEN_CODES = new Set([
   "messaging/invalid-registration-token"
 ]);
 const WHERE_IN_LIMIT = 10;
+
+function normalizeLanguageCode(raw) {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (clean === "en" || clean.startsWith("en-") || clean.startsWith("en_")) return "en";
+  return "vi";
+}
 
 function extractArtistIds(raw = {}) {
   const explicit = uniqueStrings(raw.artistIds || raw.artist_ids);
@@ -21,22 +27,59 @@ function extractArtistLabel(raw = {}, fallback = "Nghệ sĩ bạn theo dõi") {
   return single || fallback;
 }
 
-function extractSongNotificationInput(songId, songData = {}) {
+function formatSongNotificationText(artistLabel, songTitle, languageCode = "vi") {
+  const lang = normalizeLanguageCode(languageCode);
+  const safeArtist = artistLabel || (lang === "en" ? "An artist you follow" : "Nghệ sĩ bạn theo dõi");
+  const safeTitle = songTitle || (lang === "en" ? "New track" : "Bài hát mới");
+  if (lang === "en") {
+    return {
+      title: `${safeArtist} released a new song`,
+      body: `Listen to "${safeTitle}" on GrandSoniq now.`
+    };
+  }
+  return {
+    title: `${safeArtist} vừa phát hành bài hát mới`,
+    body: `Nghe ngay "${safeTitle}" trên GrandSoniq.`
+  };
+}
+
+function formatAlbumNotificationText(artistLabel, albumTitle, languageCode = "vi") {
+  const lang = normalizeLanguageCode(languageCode);
+  const safeArtist = artistLabel || (lang === "en" ? "An artist you follow" : "Nghệ sĩ bạn theo dõi");
+  const safeTitle = albumTitle || (lang === "en" ? "New album" : "Album mới");
+  if (lang === "en") {
+    return {
+      title: `${safeArtist} released a new album`,
+      body: `Explore the album "${safeTitle}" today.`
+    };
+  }
+  return {
+    title: `${safeArtist} vừa phát hành album mới`,
+    body: `Khám phá album "${safeTitle}" ngay hôm nay.`
+  };
+}
+
+function extractSongNotificationInput(songId, songData = {}, languageCode = "vi") {
   const cleanId = String(songId || songData.id || "").trim();
   const artistIds = extractArtistIds(songData);
-  const title = String(songData.title || "").trim() || "Bài hát mới";
-  const artistLabel = extractArtistLabel(songData);
+  const rawTitle = String(songData.title || "").trim();
+  const rawArtist = extractArtistLabel(songData, "");
   const dedupKey = `new_song_${cleanId}`;
+  const localized = formatSongNotificationText(rawArtist, rawTitle, languageCode);
 
   return {
     kind: "song",
     targetId: cleanId,
     artistIds,
+    artistLabel: rawArtist,
+    itemTitle: rawTitle,
     dedupKey,
     payload: {
       type: "new_song",
-      title: `${artistLabel} vừa phát hành bài hát mới`,
-      body: `Nghe ngay "${title}" trên GrandSoniq.`,
+      title: localized.title,
+      body: localized.body,
+      artistName: rawArtist,
+      itemTitle: rawTitle,
       songId: cleanId,
       albumId: String(songData.album_id ?? songData.albumId ?? "").trim(),
       artistId: artistIds[0] || ""
@@ -44,22 +87,27 @@ function extractSongNotificationInput(songId, songData = {}) {
   };
 }
 
-function extractAlbumNotificationInput(albumId, albumData = {}) {
+function extractAlbumNotificationInput(albumId, albumData = {}, languageCode = "vi") {
   const cleanId = String(albumId || albumData.id || "").trim();
   const artistIds = extractArtistIds(albumData);
-  const title = String(albumData.title || "").trim() || "Album mới";
-  const artistLabel = extractArtistLabel(albumData);
+  const rawTitle = String(albumData.title || "").trim();
+  const rawArtist = extractArtistLabel(albumData, "");
   const dedupKey = `new_album_${cleanId}`;
+  const localized = formatAlbumNotificationText(rawArtist, rawTitle, languageCode);
 
   return {
     kind: "album",
     targetId: cleanId,
     artistIds,
+    artistLabel: rawArtist,
+    itemTitle: rawTitle,
     dedupKey,
     payload: {
       type: "new_album",
-      title: `${artistLabel} vừa phát hành album mới`,
-      body: `Khám phá album "${title}" ngay hôm nay.`,
+      title: localized.title,
+      body: localized.body,
+      artistName: rawArtist,
+      itemTitle: rawTitle,
       songId: "",
       albumId: cleanId,
       artistId: artistIds[0] || ""
@@ -127,6 +175,9 @@ async function buildRecipientRecord(db, uid) {
     settingsData.notif_new_releases !== undefined
       ? settingsData.notif_new_releases !== false
       : true;
+  const languageCode = normalizeLanguageCode(
+    settingsData.language_code ?? settingsData.languageCode
+  );
 
   const tokenToRefs = new Map();
   for (const doc of devicesSnap.docs || []) {
@@ -141,6 +192,7 @@ async function buildRecipientRecord(db, uid) {
   return {
     uid,
     notifNewReleases,
+    languageCode,
     tokens: Array.from(tokenToRefs.keys()),
     tokenToRefs
   };
@@ -167,11 +219,55 @@ async function findFollowerRecipients(db, artistIds) {
   return Promise.all(uids.map((uid) => buildRecipientRecord(db, uid)));
 }
 
+function sanitizeDedupKey(rawKey, fallback = "") {
+  const source = String(rawKey || fallback || "").trim();
+  return source.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
+}
+
+async function saveUserNotificationHistory(db, uid, dataMap, dedupKey) {
+  if (!db || !uid) return { created: false, existed: false };
+  const cleanDedup = sanitizeDedupKey(dedupKey || dataMap.notificationId || `${dataMap.type}_${Date.now()}`);
+  const docId = `${uid}__${cleanDedup}`.slice(0, 240);
+  const col = db.collection("user_notifications");
+  if (!col || typeof col.doc !== "function") return { created: false, existed: false };
+
+  const docRef = col.doc(docId);
+  const existing = await docRef.get();
+  if (existing && existing.exists) {
+    return { created: false, existed: true, docId };
+  }
+
+  const createdAt = admin?.firestore?.FieldValue?.serverTimestamp
+    ? admin.firestore.FieldValue.serverTimestamp()
+    : Date.now();
+  await docRef.set({
+    id: docId,
+    user_id: uid,
+    dedup_key: cleanDedup,
+    type: String(dataMap.type || "new_song"),
+    title: String(dataMap.title || "GrandSoniq"),
+    body: String(dataMap.body || ""),
+    song_id: String(dataMap.songId || ""),
+    album_id: String(dataMap.albumId || ""),
+    artist_id: String(dataMap.artistId || ""),
+    playlist_id: String(dataMap.playlistId || ""),
+    target_route: String(dataMap.targetRoute || ""),
+    is_critical: dataMap.critical === "true",
+    source: "fcm",
+    is_read: false,
+    read_at: null,
+    created_at: createdAt
+  });
+  return { created: true, existed: false, docId };
+}
+
 async function deliverToRecipient({
+  db = null,
   messaging = getMessaging(),
   recipient,
   dataMap,
   dedupKey = "",
+  historyDedupKey = "",
   seenDedupKeys = null,
   dryRun = false
 }) {
@@ -179,14 +275,24 @@ async function deliverToRecipient({
     return { sent: 0, failed: 0, skippedMuted: 1, skippedNoTokens: 0, skippedDuplicate: 0 };
   }
 
-  const tokens = uniqueStrings(recipient.tokens);
-  if (tokens.length === 0) {
-    return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 1, skippedDuplicate: 0 };
-  }
-
   const compositeDedup = dedupKey ? `${recipient.uid}__${dedupKey}` : "";
   if (compositeDedup && seenDedupKeys?.has(compositeDedup)) {
     return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 0, skippedDuplicate: 1 };
+  }
+
+  if (!dryRun && db) {
+    const effectiveHistoryKey = dedupKey || historyDedupKey || dataMap.notificationId;
+    const saved = await saveUserNotificationHistory(db, recipient.uid, dataMap, effectiveHistoryKey);
+    if (dedupKey && saved.existed) {
+      seenDedupKeys?.add(compositeDedup);
+      return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 0, skippedDuplicate: 1 };
+    }
+  }
+
+  const tokens = uniqueStrings(recipient.tokens);
+  if (tokens.length === 0) {
+    if (compositeDedup) seenDedupKeys?.add(compositeDedup);
+    return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 1, skippedDuplicate: 0 };
   }
 
   if (dryRun) {
@@ -241,6 +347,20 @@ async function deliverToRecipient({
   }
 }
 
+function localizePayloadForRecipient(payload = {}, recipient = {}) {
+  const type = String(payload.type || "new_song");
+  const lang = normalizeLanguageCode(recipient.languageCode);
+  if (type === "new_song" && (payload.artistName !== undefined || payload.itemTitle !== undefined)) {
+    const localized = formatSongNotificationText(payload.artistName, payload.itemTitle, lang);
+    return { ...payload, title: localized.title, body: localized.body };
+  }
+  if (type === "new_album" && (payload.artistName !== undefined || payload.itemTitle !== undefined)) {
+    const localized = formatAlbumNotificationText(payload.artistName, payload.itemTitle, lang);
+    return { ...payload, title: localized.title, body: localized.body };
+  }
+  return payload;
+}
+
 function buildFcmDataMap(payload = {}, notificationId = "") {
   return {
     notificationId: String(notificationId || `${payload.type || "new_song"}_${Date.now()}`),
@@ -286,10 +406,11 @@ async function notifyReleaseToFollowers({
   let skippedNoTokens = 0;
   let skippedDuplicate = 0;
 
-  const dataMap = buildFcmDataMap(payload, dedupKey);
-
   for (const recipient of recipients) {
+    const localizedPayload = localizePayloadForRecipient(payload, recipient);
+    const dataMap = buildFcmDataMap(localizedPayload, dedupKey);
     const res = await deliverToRecipient({
+      db,
       messaging,
       recipient,
       dataMap,
@@ -350,14 +471,17 @@ async function notifyUserById(
     throw new Error("Cần truyền --album <albumId> hoặc --song <songId> khi gửi test tới --uid.");
   }
 
-  const notificationId = skipDedup ? `${input.dedupKey}_test_${Date.now()}` : input.dedupKey;
-  const dataMap = buildFcmDataMap(input.payload, notificationId);
   const recipient = await buildRecipientRecord(db, cleanUid);
+  const notificationId = skipDedup ? `${input.dedupKey}_test_${Date.now()}` : input.dedupKey;
+  const localizedPayload = localizePayloadForRecipient(input.payload, recipient);
+  const dataMap = buildFcmDataMap(localizedPayload, notificationId);
   const stats = await deliverToRecipient({
+    db,
     messaging,
     recipient,
     dataMap,
     dedupKey: skipDedup ? "" : input.dedupKey,
+    historyDedupKey: notificationId,
     seenDedupKeys,
     dryRun: Boolean(dryRun)
   });

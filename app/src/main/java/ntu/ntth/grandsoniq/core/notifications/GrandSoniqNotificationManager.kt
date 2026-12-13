@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,6 +22,7 @@ import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,7 +34,9 @@ import javax.inject.Singleton
 class GrandSoniqNotificationManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val userPreferences: UserPreferences,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val firebaseAuth: FirebaseAuth,
+    private val userNotificationRepository: UserNotificationRepository
 ) {
     private val recentIds = LinkedHashMap<String, Long>()
     private val dedupLock = Any()
@@ -80,17 +84,31 @@ class GrandSoniqNotificationManager @Inject constructor(
     suspend fun handleIncomingMessage(
         data: Map<String, String>,
         fallbackTitle: String? = null,
-        fallbackBody: String? = null
+        fallbackBody: String? = null,
+        source: String = FirestoreSchema.NotificationSources.FCM
     ) {
         ensureNotificationChannels()
-        val payload = PushNotificationParser.fromDataMap(
+        val rawPayload = PushNotificationParser.fromDataMap(
             data = data,
             fallbackTitle = fallbackTitle.orEmpty(),
             fallbackBody = fallbackBody.orEmpty()
         )
+        val localized = NotificationTextLocalizer.localize(appLocaleManager, rawPayload)
+        val payload = rawPayload.copy(
+            title = localized.title,
+            body = localized.body
+        )
         val prefs = userPreferences.notificationPreferences.first()
         if (!PushNotificationParser.isCategoryAllowed(payload.category, prefs, payload.isCritical)) {
             return
+        }
+        val uid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
+        if (uid.isNotEmpty()) {
+            userNotificationRepository.recordNotification(
+                uid = uid,
+                request = payload,
+                source = source
+            )
         }
         if (isDuplicateNotification(payload.notificationId)) {
             return
@@ -120,6 +138,7 @@ class GrandSoniqNotificationManager @Inject constructor(
             putExtra(PushNotificationParser.EXTRA_NOTIF_TYPE, payload.category.wireKey)
             putExtra(PushNotificationParser.EXTRA_TITLE, payload.title)
             putExtra(PushNotificationParser.EXTRA_BODY, payload.body)
+            putExtra(PushNotificationParser.EXTRA_CRITICAL, payload.isCritical.toString())
             if (payload.songId.isNotBlank()) putExtra(PushNotificationParser.EXTRA_SONG_ID, payload.songId)
             if (payload.albumId.isNotBlank()) putExtra(PushNotificationParser.EXTRA_ALBUM_ID, payload.albumId)
             if (payload.artistId.isNotBlank()) putExtra(PushNotificationParser.EXTRA_ARTIST_ID, payload.artistId)

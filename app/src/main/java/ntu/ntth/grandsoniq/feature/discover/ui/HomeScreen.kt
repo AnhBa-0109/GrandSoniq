@@ -141,6 +141,8 @@ internal fun HomeScreen(
     onPlaylistClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
+    unreadNotificationCount: Int = 0,
+    onNotificationsClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     onOpenMusicDna: () -> Unit = {},
@@ -210,7 +212,16 @@ internal fun HomeScreen(
         val artistSectionTitle = stringResource(
             if (state.personalizationSignals.preferredArtistIds.isNotEmpty()) R.string.home_artists_for_you else R.string.home_artists_section
         )
-        GrandSoniqTabLayout(header = { HomeHeader(userAvatarUrl, onAvatarClick) }) { headerHeight ->
+        GrandSoniqTabLayout(
+            header = {
+                HomeHeader(
+                    avatarUrl = userAvatarUrl,
+                    onAvatarClick = onAvatarClick,
+                    unreadNotificationCount = unreadNotificationCount,
+                    onNotificationsClick = onNotificationsClick
+                )
+            }
+        ) { headerHeight ->
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().homeScrollBlur(),
@@ -436,7 +447,9 @@ private fun WeeklyMusicDnaBanner(
 @Composable
 private fun HomeHeader(
     avatarUrl: String,
-    onAvatarClick: (() -> Unit)?
+    onAvatarClick: (() -> Unit)?,
+    unreadNotificationCount: Int = 0,
+    onNotificationsClick: (() -> Unit)? = null
 ) {
     val greeting by produceState(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
         while (true) {
@@ -452,7 +465,9 @@ private fun HomeHeader(
             else -> R.string.home_greeting_evening
         }),
         avatarUrl = avatarUrl,
-        onAvatarClick = onAvatarClick
+        onAvatarClick = onAvatarClick,
+        unreadNotificationCount = unreadNotificationCount,
+        onNotificationsClick = onNotificationsClick
     )
 }
 

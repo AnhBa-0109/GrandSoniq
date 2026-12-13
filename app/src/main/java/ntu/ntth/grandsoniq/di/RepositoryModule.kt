@@ -4,6 +4,8 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import ntu.ntth.grandsoniq.core.notifications.FirestoreUserNotificationRepository
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepositoryImpl
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
@@ -41,4 +43,10 @@ abstract class RepositoryModule {
     abstract fun bindOfflineRepository(
         impl: OfflineRepositoryImpl
     ): OfflineRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindUserNotificationRepository(
+        impl: FirestoreUserNotificationRepository
+    ): UserNotificationRepository
 }

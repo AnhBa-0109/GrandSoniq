@@ -209,7 +209,24 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
         : "Tài khoản GrandSoniq của bạn đã được kích hoạt trở lại.";
       await sendPushToUser(
         targetUid,
-        { type: "security", title: eventTitle, body: eventDetail },
+        {
+          type: "security",
+          title: eventTitle,
+          body: eventDetail,
+          localize: (lang) => isLocked
+            ? (lang === "en"
+              ? {
+                  title: "Account temporarily locked",
+                  body: `Your GrandSoniq account has been locked${updates.lock_reason ? `: ${updates.lock_reason}` : "."}`
+                }
+              : { title: eventTitle, body: eventDetail })
+            : (lang === "en"
+              ? {
+                  title: "Account unlocked",
+                  body: "Your GrandSoniq account has been reactivated."
+                }
+              : { title: eventTitle, body: eventDetail })
+        },
         { dedupKey: `status_${updates.account_status}_${Date.now()}`, critical: true }
       );
       if (email) {
@@ -225,7 +242,16 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
         {
           type: "premium",
           title: "GrandSoniq Premium đã được kích hoạt",
-          body: "Tài khoản của bạn đã được nâng cấp lên gói Premium."
+          body: "Tài khoản của bạn đã được nâng cấp lên gói Premium.",
+          localize: (lang) => lang === "en"
+            ? {
+                title: "GrandSoniq Premium is now active",
+                body: "Your account has been upgraded to Premium."
+              }
+            : {
+                title: "GrandSoniq Premium đã được kích hoạt",
+                body: "Tài khoản của bạn đã được nâng cấp lên gói Premium."
+              }
         },
         { dedupKey: `tier_premium_${Date.now()}` }
       );
@@ -294,7 +320,16 @@ exports.verifyAndActivatePremium = onCall(async (request) => {
     {
       type: "premium",
       title: "GrandSoniq Premium đã được kích hoạt",
-      body: `${planLabel} có hiệu lực đến ${validUntilText}. Chúc bạn nghe nhạc vui vẻ!`
+      body: `${planLabel} có hiệu lực đến ${validUntilText}. Chúc bạn nghe nhạc vui vẻ!`,
+      localize: (lang) => lang === "en"
+        ? {
+            title: "GrandSoniq Premium is now active",
+            body: `Your ${planType === "yearly" ? "Annual" : "Monthly"} plan is valid until ${endDate.toDate().toLocaleDateString("en-US")}. Enjoy listening!`
+          }
+        : {
+            title: "GrandSoniq Premium đã được kích hoạt",
+            body: `${planLabel} có hiệu lực đến ${validUntilText}. Chúc bạn nghe nhạc vui vẻ!`
+          }
     },
     { dedupKey: `premium_${createdSubId || uid}` }
   );
@@ -1073,15 +1108,20 @@ exports.requestAccountDeletion = onCall(async (request) => {
     await batch.commit();
   }
 
-  // Dọn user_roles & user_devices & user_settings của tài khoản bị xóa
-  const [userRolesSnap, userDevicesSnap] = await Promise.all([
+  // Dọn user_roles, user_devices, user_notifications & user_settings của tài khoản bị xóa
+  const [userRolesSnap, userDevicesSnap, userNotificationsSnap] = await Promise.all([
     db.collection("user_roles").where("user_id", "==", uid).get(),
-    db.collection("user_devices").where("user_id", "==", uid).get()
+    db.collection("user_devices").where("user_id", "==", uid).get(),
+    db.collection("user_notifications").where("user_id", "==", uid).get()
   ]);
-  if (!userRolesSnap.empty || !userDevicesSnap.empty) {
+  const cleanupRefs = [
+    ...userRolesSnap.docs.map((d) => d.ref),
+    ...userDevicesSnap.docs.map((d) => d.ref),
+    ...userNotificationsSnap.docs.map((d) => d.ref)
+  ];
+  for (let i = 0; i < cleanupRefs.length; i += 400) {
     const cleanBatch = db.batch();
-    userRolesSnap.docs.forEach((d) => cleanBatch.delete(d.ref));
-    userDevicesSnap.docs.forEach((d) => cleanBatch.delete(d.ref));
+    cleanupRefs.slice(i, i + 400).forEach((ref) => cleanBatch.delete(ref));
     await cleanBatch.commit();
   }
 
@@ -1203,7 +1243,11 @@ exports.onSongPublished = onDocumentWritten("songs/{songId}", async (event) => {
           type: "new_song",
           title: `Bài hát mới từ ${artistName}`,
           body: `Nghe ngay "${title}" vừa phát hành trên GrandSoniq.`,
-          songId
+          artistName,
+          songTitle: title,
+          songId,
+          albumId: String(song.album_id || song.albumId || "").trim(),
+          artistId: artistIds[0] || ""
         },
         { dedupKey: `new_song_${songId}` }
       )
@@ -1243,7 +1287,10 @@ exports.onAlbumPublished = onDocumentWritten("albums/{albumId}", async (event) =
           type: "new_album",
           title: `Album mới từ ${artistName}`,
           body: `Khám phá album "${title}" vừa ra mắt trên GrandSoniq.`,
-          albumId
+          artistName,
+          albumTitle: title,
+          albumId,
+          artistId
         },
         { dedupKey: `new_album_${albumId}` }
       )

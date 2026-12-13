@@ -19,8 +19,10 @@ import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.model.UserNotification
 import ntu.ntth.grandsoniq.core.model.UserRoleAssignment
 import ntu.ntth.grandsoniq.core.model.UserSettings
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -116,6 +118,9 @@ private inline fun <T> DocumentSnapshot.mapSafely(
 
 fun DocumentSnapshot.toUserSafe(): User? = mapSafely(::mapToUser)
 fun DocumentSnapshot.toUserSettingsSafe(): UserSettings? = mapSafely { _, data -> mapToUserSettings(data) }
+fun DocumentSnapshot.toUserNotificationSafe(): UserNotification? = mapSafely { docId, data ->
+    mapToUserNotification(docId, data, pendingServerWrite = metadata.hasPendingWrites())
+}
 fun DocumentSnapshot.toSongSafe(): Song? = mapSafely(::mapToSong)
 fun DocumentSnapshot.toPlaylistSafe(): Playlist? = mapSafely(::mapToPlaylist)
 fun DocumentSnapshot.toArtistSafe(): Artist? = mapSafely(::mapToArtist)
@@ -392,3 +397,34 @@ internal fun mapToPaymentOrder(docId: String, data: Map<String, Any?>): PaymentO
     createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
     paidAt = data.schemaValue("paid_at", "paidAt").toEpochMillisOrNull()
 )
+
+internal fun mapToUserNotification(
+    docId: String,
+    data: Map<String, Any?>,
+    pendingServerWrite: Boolean = false
+): UserNotification {
+    val rawCreated = data.schemaValue("created_at", "createdAt").toEpochMillisOrNull()
+    val resolvedCreated = when {
+        rawCreated != null && rawCreated > 0L -> rawCreated
+        pendingServerWrite -> System.currentTimeMillis()
+        else -> 0L
+    }
+    return UserNotification(
+        id = data.str("id", docId),
+        userId = data.schemaStr("user_id", "userId"),
+        dedupKey = data.schemaStr("dedup_key", "dedupKey"),
+        category = PushNotificationCategory.fromWireKey(data.str("type")),
+        title = data.str("title"),
+        body = data.str("body"),
+        songId = data.schemaStr("song_id", "songId"),
+        albumId = data.schemaStr("album_id", "albumId"),
+        artistId = data.schemaStr("artist_id", "artistId"),
+        playlistId = data.schemaStr("playlist_id", "playlistId"),
+        targetRoute = data.schemaStr("target_route", "targetRoute"),
+        isCritical = data.schemaBool("is_critical", "isCritical"),
+        source = data.str("source", "system"),
+        isRead = data.schemaBool("is_read", "isRead"),
+        readAtMs = data.schemaValue("read_at", "readAt").toEpochMillisOrNull(),
+        createdAtMs = resolvedCreated
+    )
+}

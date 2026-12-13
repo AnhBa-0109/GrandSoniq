@@ -503,12 +503,15 @@ function createMockDb({
   settings = {},
   devices = [],
   songArtists = [],
-  artists = {}
+  artists = {},
+  notifications = {}
 } = {}) {
   const deletedDeviceIds = [];
+  const savedNotifications = { ...notifications };
 
   return {
     deletedDeviceIds,
+    savedNotifications,
     collection(name) {
       if (name === "user_following_artists") {
         return {
@@ -582,6 +585,21 @@ function createMockDb({
               async get() {
                 const row = artists[id];
                 return row ? { exists: true, id, data: () => row } : { exists: false, id };
+              }
+            };
+          }
+        };
+      }
+      if (name === "user_notifications") {
+        return {
+          doc(id) {
+            return {
+              async get() {
+                const row = savedNotifications[id];
+                return row ? { exists: true, id, data: () => row } : { exists: false, id };
+              },
+              async set(data) {
+                savedNotifications[id] = data;
               }
             };
           }
@@ -693,6 +711,52 @@ test("notifyReleaseToFollowers queries 3NF user_following_artists/user_settings/
   assert.equal(sentMessages[0].data.notificationId, "new_song_song_1");
   assert.equal(sentMessages[0].android.notification.channelId, "grandsoniq_music_releases");
   assert.deepEqual(mockDb.deletedDeviceIds, ["dev_stale"]);
+  assert.equal(Boolean(mockDb.savedNotifications["u_follower__new_song_song_1"]), true);
+  assert.equal(Boolean(mockDb.savedNotifications["u_no_device__new_song_song_1"]), true);
+  assert.equal(Boolean(mockDb.savedNotifications["u_muted__new_song_song_1"]), false);
+  assert.equal(mockDb.savedNotifications["u_follower__new_song_song_1"].is_read, false);
+});
+
+test("notifyReleaseToFollowers localizes notification title and body by user_settings.language_code", async () => {
+  const mockDb = createMockDb({
+    follows: [
+      { user_id: "u_en", artist_id: "art_1" },
+      { user_id: "u_vi", artist_id: "art_1" }
+    ],
+    settings: {
+      u_en: { notif_new_releases: true, language_code: "en" },
+      u_vi: { notif_new_releases: true, language_code: "vi" }
+    },
+    devices: [
+      { user_id: "u_en", device_id: "dev_en", fcm_token: "tok_en" },
+      { user_id: "u_vi", device_id: "dev_vi", fcm_token: "tok_vi" }
+    ]
+  });
+  const sent = [];
+  const mockMessaging = {
+    async sendEachForMulticast(msg) {
+      sent.push(msg);
+      return { successCount: 1, failureCount: 0, responses: [{ success: true }] };
+    }
+  };
+  const albumInput = extractAlbumNotificationInput("alb_9", {
+    title: "Vũ Trụ Cò Bay",
+    artistIds: ["art_1"],
+    artistNames: ["Phương Mỹ Chi"]
+  });
+  await notifyReleaseToFollowers({
+    db: mockDb,
+    messaging: mockMessaging,
+    artistIds: albumInput.artistIds,
+    payload: albumInput.payload,
+    dedupKey: albumInput.dedupKey
+  });
+
+  assert.equal(mockDb.savedNotifications["u_en__new_album_alb_9"].title, "Phương Mỹ Chi released a new album");
+  assert.equal(mockDb.savedNotifications["u_en__new_album_alb_9"].body, 'Explore the album "Vũ Trụ Cò Bay" today.');
+  assert.equal(mockDb.savedNotifications["u_vi__new_album_alb_9"].title, "Phương Mỹ Chi vừa phát hành album mới");
+  assert.equal(mockDb.savedNotifications["u_vi__new_album_alb_9"].body, 'Khám phá album "Vũ Trụ Cò Bay" ngay hôm nay.');
+  assert.equal(sent.length, 2);
 });
 
 test("handleNotifyReleaseHttpRequest enforces secret auth and validates method", async () => {
