@@ -33,36 +33,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowCircleDown
-import androidx.compose.material.icons.filled.BookmarkAdded
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Sms
-import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -149,6 +119,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -401,7 +372,7 @@ fun PlaylistDetailScreen(
                                     url = song.coverUrl,
                                     modifier = Modifier.size(44.dp),
                                     shape = RoundedCornerShape(7.dp),
-                                    fallbackIcon = Icons.Rounded.MusicNote
+                                    fallbackIcon = GrandSoniqIcons.MusicNote
                                 )
                             },
                             trailingContent = {
@@ -411,7 +382,7 @@ fun PlaylistDetailScreen(
                                     enabled = !isAdding
                                 ) {
                                     Icon(
-                                        Icons.Filled.Add,
+                                        GrandSoniqIcons.Add,
                                         contentDescription = stringResource(R.string.playlist_add_btn_desc),
                                         tint = if (isAdding) GrandSoniqTextMuted else GrandSoniqAccent
                                     )
@@ -447,7 +418,7 @@ fun PlaylistDetailScreen(
                     colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
                 )
                 SheetActionRow(
-                    icon = Icons.Filled.PlayArrow,
+                    icon = GrandSoniqIcons.Play,
                     label = stringResource(R.string.song_action_play),
                     onClick = {
                         viewModel.playSong(song)
@@ -455,7 +426,7 @@ fun PlaylistDetailScreen(
                     }
                 )
                 SheetActionRow(
-                    icon = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    icon = if (isFav) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
                     label = if (isFav) {
                         stringResource(R.string.song_action_unfavorite)
                     } else {
@@ -468,7 +439,7 @@ fun PlaylistDetailScreen(
                     }
                 )
                 SheetActionRow(
-                    icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
+                    icon = if (isDown) GrandSoniqIcons.ArrowCircleDownFilled else GrandSoniqIcons.DownloadCircleOutline,
                     label = if (isDown) {
                         stringResource(R.string.song_action_delete_download)
                     } else {
@@ -482,7 +453,7 @@ fun PlaylistDetailScreen(
                 )
                 song.resolvedArtists().forEach { (artistId, artistName) ->
                     SheetActionRow(
-                        icon = Icons.Rounded.Person,
+                        icon = GrandSoniqIcons.Person,
                         label = stringResource(R.string.album_view_artist_named, artistName),
                         onClick = {
                             selectedSongForSheet = null
@@ -492,7 +463,7 @@ fun PlaylistDetailScreen(
                 }
                 if (song.albumId.isNotBlank()) {
                     SheetActionRow(
-                        icon = Icons.Rounded.Album,
+                        icon = GrandSoniqIcons.Album,
                         label = stringResource(R.string.artist_view_album),
                         onClick = {
                             selectedSongForSheet = null
@@ -502,7 +473,7 @@ fun PlaylistDetailScreen(
                 }
                 if (state.canEdit) {
                     SheetActionRow(
-                        icon = Icons.Outlined.Delete,
+                        icon = GrandSoniqIcons.Delete,
                         label = stringResource(R.string.playlist_remove_from_playlist),
                         tint = Color(0xFFFF7A7A),
                         onClick = {
@@ -642,7 +613,7 @@ internal fun PlaylistDetailContent(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Outlined.Edit,
+                                    imageVector = GrandSoniqIcons.Edit,
                                     contentDescription = stringResource(R.string.playlist_edit_desc),
                                     tint = GrandSoniqTextMuted,
                                     modifier = Modifier.size(34.dp)
@@ -706,7 +677,7 @@ internal fun PlaylistDetailContent(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Add,
+                                            imageVector = GrandSoniqIcons.Add,
                                             contentDescription = stringResource(R.string.playlist_invite_collab_desc),
                                             tint = GrandSoniqTextPrimary,
                                             modifier = Modifier.size(16.dp)
@@ -725,7 +696,7 @@ internal fun PlaylistDetailContent(
                                         url = state.ownerAvatarUrl,
                                         modifier = Modifier.size(26.dp),
                                         shape = CircleShape,
-                                        fallbackIcon = Icons.Rounded.Person,
+                                        fallbackIcon = GrandSoniqIcons.Person,
                                         iconSizeFraction = 0.58f
                                     )
                                     Text(
@@ -759,7 +730,7 @@ internal fun PlaylistDetailContent(
                         if (state.canEditMetadata) {
                             IconButton(onClick = onTogglePublic) {
                                 Icon(
-                                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                                    imageVector = if (playlist.isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
                                     contentDescription = stringResource(
                                         if (playlist.isPublic) R.string.playlist_visibility_public
                                         else R.string.playlist_visibility_private
@@ -772,7 +743,7 @@ internal fun PlaylistDetailContent(
                         if (state.canShare || state.canEditMetadata) {
                             IconButton(onClick = onShare) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Share,
+                                    imageVector = GrandSoniqIcons.Share,
                                     contentDescription = stringResource(
                                         if (state.canShare) R.string.playlist_share_link_label
                                         else R.string.playlist_private_unshareable
@@ -812,7 +783,7 @@ internal fun PlaylistDetailContent(
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 13.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Add,
+                                imageVector = GrandSoniqIcons.Add,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -851,7 +822,7 @@ internal fun PlaylistDetailContent(
                             url = song.coverUrl,
                             modifier = Modifier.size(48.dp),
                             shape = RoundedCornerShape(6.dp),
-                            fallbackIcon = Icons.Rounded.MusicNote
+                            fallbackIcon = GrandSoniqIcons.MusicNote
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -878,7 +849,7 @@ internal fun PlaylistDetailContent(
                             enabled = !isAdding
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.AddCircleOutline,
+                                imageVector = GrandSoniqIcons.AddCircle,
                                 contentDescription = stringResource(R.string.playlist_add_song_desc),
                                 tint = if (isAdding) GrandSoniqTextMuted.copy(alpha = 0.45f) else GrandSoniqTextMuted,
                                 modifier = Modifier.size(24.dp)
@@ -914,7 +885,7 @@ internal fun PlaylistDetailContent(
                         url = coverUrl,
                         modifier = Modifier.size(210.dp),
                         shape = RoundedCornerShape(14.dp),
-                        fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        fallbackIcon = GrandSoniqIcons.QueueMusic,
                         iconSizeFraction = 0.36f
                     )
 
@@ -994,7 +965,7 @@ internal fun PlaylistDetailContent(
                                     else R.string.playlist_visibility_private
                                 )
                                 Icon(
-                                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                                    imageVector = if (playlist.isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
                                     contentDescription = visLabel,
                                     tint = if (playlist.isPublic) GrandSoniqAccent else GrandSoniqTextMuted,
                                     modifier = Modifier.size(16.dp)
@@ -1018,7 +989,7 @@ internal fun PlaylistDetailContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.PersonAdd,
+                                    imageVector = GrandSoniqIcons.PersonAdd,
                                     contentDescription = stringResource(R.string.playlist_invite_friends),
                                     tint = GrandSoniqTextPrimary,
                                     modifier = Modifier.size(16.dp)
@@ -1042,7 +1013,7 @@ internal fun PlaylistDetailContent(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Group,
+                                    imageVector = GrandSoniqIcons.Group,
                                     contentDescription = stringResource(R.string.playlist_members_chip, state.members.size),
                                     tint = GrandSoniqAccent,
                                     modifier = Modifier.size(16.dp)
@@ -1069,7 +1040,7 @@ internal fun PlaylistDetailContent(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (state.isReorderingSongs) Icons.Filled.Check else Icons.Outlined.SwapVert,
+                                    imageVector = if (state.isReorderingSongs) GrandSoniqIcons.Check else GrandSoniqIcons.SwapVert,
                                     contentDescription = stringResource(R.string.playlist_reorder_desc),
                                     tint = if (state.isReorderingSongs) GrandSoniqAccent else GrandSoniqTextPrimary,
                                     modifier = Modifier.size(16.dp)
@@ -1103,9 +1074,9 @@ internal fun PlaylistDetailContent(
                             IconButton(onClick = onToggleSave) {
                                 Icon(
                                     imageVector = if (state.isSaved) {
-                                        Icons.Filled.BookmarkAdded
+                                        GrandSoniqIcons.BookmarkAdded
                                     } else {
-                                        Icons.Outlined.BookmarkAdd
+                                        GrandSoniqIcons.BookmarkAdd
                                     },
                                     contentDescription = stringResource(R.string.playlist_save_desc),
                                     tint = if (state.isSaved) GrandSoniqAccent else GrandSoniqTextPrimary,
@@ -1115,9 +1086,9 @@ internal fun PlaylistDetailContent(
                             IconButton(onClick = onToggleDownload) {
                                 Icon(
                                     imageVector = if (allDownloaded) {
-                                        Icons.Filled.ArrowCircleDown
+                                        GrandSoniqIcons.ArrowCircleDownFilled
                                     } else {
-                                        Icons.Outlined.DownloadForOffline
+                                        GrandSoniqIcons.DownloadCircleOutline
                                     },
                                     contentDescription = stringResource(R.string.playlist_download_desc),
                                     tint = if (allDownloaded) GrandSoniqAccent else GrandSoniqTextPrimary,
@@ -1127,7 +1098,7 @@ internal fun PlaylistDetailContent(
                             if (state.canShare || state.canEditMetadata) {
                                 IconButton(onClick = onShare) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Share,
+                                        imageVector = GrandSoniqIcons.Share,
                                         contentDescription = stringResource(
                                             if (state.canShare) R.string.common_share
                                             else R.string.playlist_private_unshareable
@@ -1148,7 +1119,7 @@ internal fun PlaylistDetailContent(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             RoundActionIconButton(
-                                icon = Icons.Filled.Shuffle,
+                                icon = GrandSoniqIcons.Shuffle,
                                 contentDescription = stringResource(R.string.common_shuffle),
                                 onClick = onToggleShuffle,
                                 iconTint = if (playbackSnapshot.isShuffle) {
@@ -1192,7 +1163,7 @@ internal fun PlaylistDetailContent(
                                 contentColor = GrandSoniqAccent
                             )
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(GrandSoniqIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.playlist_add_songs_cta))
                         }
@@ -1312,7 +1283,7 @@ private fun PlaylistTopBar(
                 .background(GrandSoniqElevated.copy(alpha = 0.72f))
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                imageVector = GrandSoniqIcons.Back,
                 contentDescription = stringResource(R.string.common_back),
                 tint = GrandSoniqTextPrimary
             )
@@ -1326,7 +1297,7 @@ private fun PlaylistTopBar(
                     .background(GrandSoniqElevated.copy(alpha = 0.72f))
             ) {
                 Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                    imageVector = GrandSoniqIcons.MoreVert,
                     contentDescription = stringResource(R.string.playlist_options_desc),
                     tint = GrandSoniqTextPrimary
                 )
@@ -1488,7 +1459,7 @@ private fun PlaylistEditDetailsSheet(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Outlined.PhotoCamera,
+                                imageVector = GrandSoniqIcons.Camera,
                                 contentDescription = stringResource(R.string.playlist_choose_cover_desc),
                                 tint = GrandSoniqTextMuted,
                                 modifier = Modifier.size(34.dp)
@@ -1520,7 +1491,7 @@ private fun PlaylistEditDetailsSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.PhotoCamera,
+                                    imageVector = GrandSoniqIcons.Camera,
                                     contentDescription = stringResource(R.string.playlist_change_cover_desc),
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp)
@@ -1596,7 +1567,7 @@ private fun PlaylistEditDetailsSheet(
             HorizontalDivider(color = GrandSoniqDivider)
 
             SheetActionRow(
-                icon = if (isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
+                icon = if (isPublic) GrandSoniqIcons.Lock else GrandSoniqIcons.Public,
                 label = stringResource(
                     if (isPublic) R.string.playlist_set_private else R.string.playlist_set_public
                 ),
@@ -1605,7 +1576,7 @@ private fun PlaylistEditDetailsSheet(
 
             if (canDelete) {
                 SheetActionRow(
-                    icon = Icons.Outlined.Delete,
+                    icon = GrandSoniqIcons.Delete,
                     label = stringResource(R.string.playlist_delete_option),
                     onClick = { if (!isSaving) onRequestDelete() }
                 )
@@ -1653,7 +1624,7 @@ private fun PlaylistMenuBottomSheet(
                     url = coverUrl,
                     modifier = Modifier.size(48.dp),
                     shape = RoundedCornerShape(8.dp),
-                    fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic
+                    fallbackIcon = GrandSoniqIcons.QueueMusic
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1688,7 +1659,7 @@ private fun PlaylistMenuBottomSheet(
 
             if (state.canShare || state.canEditMetadata) {
                 SheetActionRow(
-                    icon = Icons.Outlined.Share,
+                    icon = GrandSoniqIcons.Share,
                     label = stringResource(
                         if (state.canShare) R.string.common_share else R.string.playlist_share_needs_public
                     ),
@@ -1697,41 +1668,41 @@ private fun PlaylistMenuBottomSheet(
             }
             if (state.canEditMetadata) {
                 SheetActionRow(
-                    icon = Icons.Outlined.Edit,
+                    icon = GrandSoniqIcons.Edit,
                     label = stringResource(R.string.playlist_edit_details_title),
                     onClick = onEditDetails
                 )
             }
             if (state.canDelete) {
                 SheetActionRow(
-                    icon = Icons.Outlined.Delete,
+                    icon = GrandSoniqIcons.Delete,
                     label = stringResource(R.string.playlist_delete_option),
                     onClick = onDelete
                 )
             }
             if (state.canManageMembers) {
                 SheetActionRow(
-                    icon = Icons.Outlined.PersonAdd,
+                    icon = GrandSoniqIcons.PersonAdd,
                     label = stringResource(R.string.playlist_invite_collaborators),
                     onClick = onInvite
                 )
             }
             if (state.members.isNotEmpty()) {
                 SheetActionRow(
-                    icon = Icons.Outlined.Group,
+                    icon = GrandSoniqIcons.Group,
                     label = stringResource(R.string.playlist_members_and_roles, state.members.size),
                     onClick = onOpenMembers
                 )
             }
             if (state.canEdit) {
                 SheetActionRow(
-                    icon = Icons.Filled.Add,
+                    icon = GrandSoniqIcons.Add,
                     label = stringResource(R.string.playlist_add_songs_cta),
                     onClick = onAddSongs
                 )
                 if (state.songs.size > 1) {
                     SheetActionRow(
-                        icon = if (state.isReorderingSongs) Icons.Filled.Check else Icons.Outlined.SwapVert,
+                        icon = if (state.isReorderingSongs) GrandSoniqIcons.Check else GrandSoniqIcons.SwapVert,
                         label = stringResource(
                             if (state.isReorderingSongs) R.string.playlist_reorder_done_option
                             else R.string.playlist_reorder_option
@@ -1742,7 +1713,7 @@ private fun PlaylistMenuBottomSheet(
             }
             if (!state.isOwner) {
                 SheetActionRow(
-                    icon = if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                    icon = if (state.isSaved) GrandSoniqIcons.BookmarkAdded else GrandSoniqIcons.BookmarkAdd,
                     label = stringResource(
                         if (state.isSaved) R.string.playlist_remove_from_library
                         else R.string.playlist_add_to_library
@@ -1752,7 +1723,7 @@ private fun PlaylistMenuBottomSheet(
             }
             if (state.canEditMetadata) {
                 SheetActionRow(
-                    icon = if (playlist.isPublic) Icons.Outlined.Lock else Icons.Outlined.Public,
+                    icon = if (playlist.isPublic) GrandSoniqIcons.Lock else GrandSoniqIcons.Public,
                     label = stringResource(
                         if (playlist.isPublic) R.string.playlist_set_private else R.string.playlist_set_public
                     ),
@@ -1826,7 +1797,7 @@ private fun PlaylistShareBottomSheet(
                     url = coverUrl,
                     modifier = Modifier.size(92.dp),
                     shape = RoundedCornerShape(10.dp),
-                    fallbackIcon = Icons.Rounded.MusicNote,
+                    fallbackIcon = GrandSoniqIcons.MusicNote,
                     iconSizeFraction = 0.45f
                 )
                 Text(
@@ -1845,7 +1816,7 @@ private fun PlaylistShareBottomSheet(
                         url = state.ownerAvatarUrl,
                         modifier = Modifier.size(20.dp),
                         shape = CircleShape,
-                        fallbackIcon = Icons.Rounded.Person,
+                        fallbackIcon = GrandSoniqIcons.Person,
                         iconSizeFraction = 0.6f
                     )
                     Text(
@@ -1923,17 +1894,17 @@ private fun PlaylistShareBottomSheet(
                 verticalAlignment = Alignment.Top
             ) {
                 ShareCircleOption(
-                    icon = Icons.Outlined.Link,
+                    icon = GrandSoniqIcons.Link,
                     label = stringResource(R.string.playlist_copy_link_multiline),
                     onClick = { onCopyLink(shareUrl) }
                 )
                 ShareCircleOption(
-                    icon = Icons.Outlined.Sms,
+                    icon = GrandSoniqIcons.Sms,
                     label = "SMS",
                     onClick = { onShareSms(shareText) }
                 )
                 ShareCircleOption(
-                    icon = Icons.Outlined.Share,
+                    icon = GrandSoniqIcons.Share,
                     label = stringResource(R.string.playlist_share_link_multiline),
                     onClick = { onShareSystem(shareText) }
                 )
@@ -2056,7 +2027,7 @@ private fun ReorderableSongRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            imageVector = Icons.Rounded.DragHandle,
+            imageVector = GrandSoniqIcons.DragHandle,
             contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
             tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
             modifier = Modifier
@@ -2075,7 +2046,7 @@ private fun ReorderableSongRow(
             url = song.coverUrl,
             modifier = Modifier.size(44.dp),
             shape = RoundedCornerShape(6.dp),
-            fallbackIcon = Icons.Rounded.MusicNote
+            fallbackIcon = GrandSoniqIcons.MusicNote
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -2140,7 +2111,7 @@ private fun CollaborativeMembersSheet(
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        Icon(Icons.Outlined.PersonAdd, null, modifier = Modifier.size(16.dp))
+                        Icon(GrandSoniqIcons.PersonAdd, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             stringResource(R.string.playlist_invite_short),
@@ -2177,7 +2148,7 @@ private fun CollaborativeMembersSheet(
                             url = member.avatarUrl,
                             modifier = Modifier.size(40.dp),
                             shape = CircleShape,
-                            fallbackIcon = Icons.Rounded.Person,
+                            fallbackIcon = GrandSoniqIcons.Person,
                             iconSizeFraction = 0.56f
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -2224,7 +2195,7 @@ private fun CollaborativeMembersSheet(
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Delete,
+                                    imageVector = GrandSoniqIcons.Delete,
                                     contentDescription = stringResource(R.string.playlist_remove_member_desc),
                                     tint = Color(0xFFFF7A7A),
                                     modifier = Modifier.size(18.dp)

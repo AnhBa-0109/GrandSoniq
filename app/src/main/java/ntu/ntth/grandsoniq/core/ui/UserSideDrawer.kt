@@ -12,11 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
@@ -40,6 +35,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val DrawerBackground = Color(0xFF1A1E1B)
 private val DrawerDivider = Color(0xFF2D332E)
@@ -104,7 +100,7 @@ internal fun UserSideDrawerSheet(
                         .clip(CircleShape)
                         .border(1.dp, DrawerAvatarBorder, CircleShape),
                     shape = CircleShape,
-                    fallbackIcon = Icons.Rounded.Person,
+                    fallbackIcon = GrandSoniqIcons.Person,
                     iconSizeFraction = 0.55f
                 )
 
@@ -144,7 +140,7 @@ internal fun UserSideDrawerSheet(
                 }
 
                 Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
+                    imageVector = GrandSoniqIcons.ChevronRight,
                     contentDescription = null,
                     tint = GrandSoniqTextMuted,
                     modifier = Modifier.size(22.dp)
@@ -157,9 +153,9 @@ internal fun UserSideDrawerSheet(
                 thickness = 1.dp
             )
 
-            DrawerAction(Icons.Outlined.Settings, stringResource(R.string.settings_title), onSettingsClick)
+            DrawerAction(GrandSoniqIcons.Settings, stringResource(R.string.settings_title), onSettingsClick)
             DrawerAction(
-                Icons.Outlined.WorkspacePremium,
+                GrandSoniqIcons.Premium,
                 stringResource(if (user?.isPremium == true) R.string.premium_already_active else R.string.premium_upgrade),
                 onUpgradeClick,
                 GrandSoniqAccent

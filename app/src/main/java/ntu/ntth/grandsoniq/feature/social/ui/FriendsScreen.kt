@@ -38,10 +38,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,7 +78,6 @@ import coil.compose.AsyncImage
 import java.text.Normalizer
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
-import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
 import ntu.ntth.grandsoniq.core.ui.BrowseChip
 import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
 import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
@@ -103,6 +98,7 @@ import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val Background = BrowseDesign.Background
 private val Panel = BrowseDesign.Surface1
@@ -315,7 +311,12 @@ private fun FriendsOverview(
                 browseStyle = true,
                 trailingContent = {
                     GrandSoniqHeaderAction(onAdd, browseStyle = true) {
-                        AssetSvgIcon("social/add-friend.svg", 24.dp, stringResource(R.string.friends_add), tint = HomeDesign.Text)
+                        Icon(
+                            imageVector = GrandSoniqIcons.PersonAdd,
+                            contentDescription = stringResource(R.string.friends_add),
+                            tint = HomeDesign.Text,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             )
@@ -411,7 +412,7 @@ private fun FriendsOverview(
             if (filteredList.isEmpty()) {
                 item {
                     BrowseEmptyState(
-                        stringResource(R.string.social_empty_section), Icons.Outlined.Person,
+                        stringResource(R.string.social_empty_section), GrandSoniqIcons.PersonOutline,
                         Modifier.padding(horizontal = SidePadding)
                     )
                 }
@@ -440,7 +441,12 @@ private fun FriendsOverview(
                             if (selectedFilter == RelationshipFilter.Followers && !isFriend) {
                                 FollowActionButton(person.id, connections, onToggleFollow)
                             } else {
-                                AssetSvgIcon("social/chevron.svg", 20.dp)
+                                Icon(
+                                    imageVector = GrandSoniqIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Muted,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                         if (index < filteredList.lastIndex) FriendDivider()
@@ -482,7 +488,7 @@ private fun FollowActionButton(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
     ) {
         if (!isFollowing) {
-            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp))
+            Icon(GrandSoniqIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -518,7 +524,7 @@ private fun FriendProfileContent(
     ) {
         item {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.friends_back), tint = Foreground)
+                Icon(GrandSoniqIcons.Back, stringResource(R.string.friends_back), tint = Foreground)
             }
 
             Row(
@@ -709,7 +715,7 @@ private fun FriendSubHeader(title: String, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.friends_back), tint = Foreground)
+            Icon(GrandSoniqIcons.Back, stringResource(R.string.friends_back), tint = Foreground)
         }
         FriendSectionTitle(title)
     }

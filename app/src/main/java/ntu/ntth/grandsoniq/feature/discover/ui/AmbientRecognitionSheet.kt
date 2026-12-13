@@ -26,16 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -95,6 +85,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -229,7 +220,7 @@ internal fun AmbientRecognitionSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.GraphicEq,
+                    imageVector = GrandSoniqIcons.AudioWave,
                     contentDescription = null,
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(22.dp)
@@ -243,7 +234,7 @@ internal fun AmbientRecognitionSheetContent(
             }
             IconButton(onClick = onClose) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = GrandSoniqIcons.Close,
                     contentDescription = stringResource(R.string.common_close),
                     tint = GrandSoniqTextMuted
                 )
@@ -383,7 +374,7 @@ private fun RecognitionCapturePane(
                         )
                     } else {
                         Icon(
-                            imageVector = if (isListening) Icons.Rounded.Stop else Icons.Outlined.Mic,
+                            imageVector = if (isListening) GrandSoniqIcons.Stop else GrandSoniqIcons.Mic,
                             contentDescription = if (isListening) {
                                 stringResource(R.string.rec_stop_listening_desc)
                             } else {
@@ -467,7 +458,7 @@ private fun RecognitionCapturePane(
                     .background(GrandSoniqAccent)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = GrandSoniqIcons.Search,
                     contentDescription = stringResource(R.string.rec_match_by_lyrics_desc),
                     tint = GrandSoniqOnAccent
                 )
@@ -538,7 +529,7 @@ private fun MatchedSongResultCard(
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(GrandSoniqIcons.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.rec_listen_now), fontWeight = FontWeight.Bold)
                 }
@@ -547,7 +538,7 @@ private fun MatchedSongResultCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        GrandSoniqIcons.PlaylistAdd,
                         contentDescription = null,
                         tint = GrandSoniqTextPrimary,
                         modifier = Modifier.size(18.dp)
@@ -577,7 +568,7 @@ private fun RecognitionHistoryPane(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = Icons.Outlined.History,
+                imageVector = GrandSoniqIcons.History,
                 contentDescription = null,
                 tint = GrandSoniqTextMuted,
                 modifier = Modifier.size(40.dp)
@@ -665,7 +656,7 @@ private fun RecognitionHistoryPane(
                     modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = GrandSoniqIcons.Play,
                         contentDescription = stringResource(R.string.rec_listen_now),
                         tint = GrandSoniqAccent
                     )
@@ -675,7 +666,7 @@ private fun RecognitionHistoryPane(
                     modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        imageVector = GrandSoniqIcons.PlaylistAdd,
                         contentDescription = stringResource(R.string.rec_add_to_playlist_desc),
                         tint = GrandSoniqTextPrimary
                     )
@@ -685,7 +676,7 @@ private fun RecognitionHistoryPane(
                     modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = GrandSoniqIcons.Delete,
                         contentDescription = stringResource(R.string.common_delete),
                         tint = GrandSoniqTextMuted
                     )

@@ -23,27 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.AllInclusive
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -96,6 +75,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import kotlin.math.roundToInt
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
 fun SettingsRoute(
@@ -233,7 +213,7 @@ fun SettingsScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
@@ -260,7 +240,7 @@ fun SettingsScreen(
                         else R.string.language_name_vi
                     )
                     SettingsActionRow(
-                        icon = Icons.Outlined.Language,
+                        icon = GrandSoniqIcons.Language,
                         title = stringResource(R.string.settings_language_title),
                         subtitle = currentLanguageName,
                         onClick = onOpenLanguageDialog
@@ -278,21 +258,21 @@ fun SettingsScreen(
                         "$streamQualityLabel · $streamQualityDesc"
                     }
                     SettingsActionRow(
-                        icon = Icons.Outlined.GraphicEq,
+                        icon = GrandSoniqIcons.AudioWave,
                         title = stringResource(R.string.settings_stream_quality_title),
                         subtitle = streamSubtitle,
                         onClick = onOpenQualityDialog
                     )
                     SectionDivider()
                     SettingsActionRow(
-                        icon = Icons.Outlined.CloudDownload,
+                        icon = GrandSoniqIcons.CloudDownload,
                         title = stringResource(R.string.settings_download_quality_title),
                         subtitle = "${stringResource(state.downloadAudioQuality.labelRes)} · ${stringResource(state.downloadAudioQuality.descriptionRes)}",
                         onClick = onOpenDownloadQualityDialog
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.Speed,
+                        icon = GrandSoniqIcons.Speed,
                         title = stringResource(R.string.settings_data_saver_title),
                         subtitle = stringResource(R.string.settings_data_saver_subtitle),
                         checked = state.dataSaverEnabled,
@@ -300,7 +280,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.Wifi,
+                        icon = GrandSoniqIcons.Wifi,
                         title = stringResource(R.string.settings_wifi_only_title),
                         subtitle = stringResource(R.string.settings_wifi_only_subtitle),
                         checked = state.wifiOnlyDownload,
@@ -312,7 +292,7 @@ fun SettingsScreen(
             item {
                 SettingsSection(title = stringResource(R.string.settings_playback_section)) {
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.AutoAwesome,
+                        icon = GrandSoniqIcons.Sparkle,
                         title = stringResource(R.string.settings_autoplay_title),
                         subtitle = stringResource(R.string.settings_autoplay_subtitle),
                         checked = state.autoplayEnabled,
@@ -320,7 +300,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.AllInclusive,
+                        icon = GrandSoniqIcons.Infinity,
                         title = stringResource(R.string.settings_gapless_title),
                         subtitle = if (state.crossfadeSeconds > 0) {
                             stringResource(R.string.settings_gapless_crossfade_subtitle, state.crossfadeSeconds)
@@ -332,7 +312,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        icon = GrandSoniqIcons.VolumeUp,
                         title = stringResource(R.string.settings_replaygain_title),
                         subtitle = stringResource(R.string.settings_replaygain_subtitle),
                         checked = state.replayGainEnabled,
@@ -340,7 +320,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsActionRow(
-                        icon = Icons.Outlined.Equalizer,
+                        icon = GrandSoniqIcons.Equalizer,
                         title = stringResource(R.string.settings_eq_title),
                         subtitle = if (state.equalizerEnabled) {
                             stringResource(R.string.settings_eq_on_subtitle, state.eqPreset)
@@ -395,7 +375,7 @@ fun SettingsScreen(
             item {
                 SettingsSection(title = stringResource(R.string.settings_notifications_section)) {
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.Security,
+                        icon = GrandSoniqIcons.Security,
                         title = stringResource(R.string.settings_notif_account_title),
                         subtitle = stringResource(R.string.settings_notif_account_subtitle),
                         checked = state.notifAccountSecurityEnabled,
@@ -403,7 +383,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.LibraryMusic,
+                        icon = GrandSoniqIcons.LibraryMusic,
                         title = stringResource(R.string.settings_notif_releases_title),
                         subtitle = stringResource(R.string.settings_notif_releases_subtitle),
                         checked = state.notifNewReleasesEnabled,
@@ -411,7 +391,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.WorkspacePremium,
+                        icon = GrandSoniqIcons.Premium,
                         title = stringResource(R.string.settings_notif_premium_title),
                         subtitle = stringResource(R.string.settings_notif_premium_subtitle),
                         checked = state.notifPremiumUpdatesEnabled,
@@ -419,7 +399,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsSwitchRow(
-                        icon = Icons.Outlined.Campaign,
+                        icon = GrandSoniqIcons.Campaign,
                         title = stringResource(R.string.settings_notif_system_title),
                         subtitle = stringResource(R.string.settings_notif_system_subtitle),
                         checked = state.notifSystemAnnouncementsEnabled,
@@ -431,7 +411,7 @@ fun SettingsScreen(
             item {
                 SettingsSection(title = stringResource(R.string.settings_account_section)) {
                     SettingsActionRow(
-                        icon = Icons.Outlined.Person,
+                        icon = GrandSoniqIcons.PersonOutline,
                         title = if (state.isSignedIn) {
                             state.userName.ifBlank { stringResource(R.string.settings_account_fallback) }
                         } else {
@@ -446,7 +426,7 @@ fun SettingsScreen(
                     )
                     SectionDivider()
                     SettingsActionRow(
-                        icon = Icons.Outlined.ManageAccounts,
+                        icon = GrandSoniqIcons.ManageAccounts,
                         title = stringResource(R.string.settings_personal_data_title),
                         subtitle = stringResource(R.string.settings_personal_data_subtitle),
                         onClick = onOpenPersonalData
@@ -460,7 +440,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Info,
+                            imageVector = GrandSoniqIcons.Info,
                             contentDescription = null,
                             tint = GrandSoniqTextMuted,
                             modifier = Modifier.size(22.dp)
@@ -494,7 +474,7 @@ fun SettingsScreen(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Logout,
+                            imageVector = GrandSoniqIcons.Logout,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
@@ -628,7 +608,7 @@ private fun SettingsActionRow(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = GrandSoniqIcons.ChevronRight,
             contentDescription = null,
             tint = GrandSoniqTextMuted
         )

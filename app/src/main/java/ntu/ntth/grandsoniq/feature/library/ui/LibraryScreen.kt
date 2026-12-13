@@ -23,25 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -123,6 +104,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 
 @Composable
@@ -390,14 +372,14 @@ internal fun LibraryContent(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GrandSoniqHeaderAction(onToggleSearch, browseStyle = true) {
                                 Icon(
-                                    if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
+                                    if (state.isSearchActive) GrandSoniqIcons.Close else GrandSoniqIcons.Search,
                                     stringResource(R.string.library_search_desc),
                                     tint = HomeDesign.Text
                                 )
                             }
                             GrandSoniqHeaderAction(onOpenCreatePlaylist, browseStyle = true) {
                                 Icon(
-                                    Icons.Filled.Add,
+                                    GrandSoniqIcons.Add,
                                     stringResource(R.string.library_create_playlist_desc),
                                     tint = HomeDesign.Text
                                 )
@@ -585,7 +567,7 @@ internal fun LibraryContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.History,
+                            imageVector = GrandSoniqIcons.History,
                             contentDescription = null,
                             tint = GrandSoniqAccent,
                             modifier = Modifier.size(18.dp)
@@ -624,7 +606,7 @@ internal fun LibraryContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
+                                imageVector = GrandSoniqIcons.FolderOpen,
                                 contentDescription = null,
                                 tint = GrandSoniqAccent,
                                 modifier = Modifier.size(20.dp)
@@ -712,7 +694,7 @@ internal fun LibraryContent(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
+                                    imageVector = GrandSoniqIcons.MusicNote,
                                     contentDescription = null,
                                     tint = GrandSoniqAccent
                                 )
@@ -736,7 +718,7 @@ internal fun LibraryContent(
                             }
                             if (isPlaying) {
                                 Icon(
-                                    imageVector = Icons.Filled.Equalizer,
+                                    imageVector = GrandSoniqIcons.Equalizer,
                                     contentDescription = stringResource(R.string.common_playing),
                                     tint = GrandSoniqAccent,
                                     modifier = Modifier.size(20.dp)
@@ -843,7 +825,7 @@ private fun LocalMusicPermissionCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Lock,
+                    imageVector = GrandSoniqIcons.Lock,
                     contentDescription = null,
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(20.dp)
@@ -895,7 +877,7 @@ private fun LocalMusicPermissionCard(
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = GrandSoniqTextPrimary)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Settings,
+                    imageVector = GrandSoniqIcons.Settings,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -929,7 +911,7 @@ private fun LikedSongsCard(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Filled.Favorite,
+                imageVector = GrandSoniqIcons.FavoriteFilled,
                 contentDescription = null,
                 tint = GrandSoniqAccent,
                 modifier = Modifier.size(26.dp)
@@ -958,7 +940,7 @@ private fun LikedSongsCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.PlayArrow,
+                    imageVector = GrandSoniqIcons.Play,
                     contentDescription = stringResource(R.string.library_play_liked_desc),
                     tint = GrandSoniqOnAccent,
                     modifier = Modifier.size(22.dp)
@@ -1006,7 +988,7 @@ private fun DownloadsSummaryCard(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Outlined.CloudDownload,
+                imageVector = GrandSoniqIcons.CloudDownload,
                 contentDescription = null,
                 tint = GrandSoniqAccent,
                 modifier = Modifier.size(26.dp)
@@ -1028,7 +1010,7 @@ private fun DownloadsSummaryCard(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = GrandSoniqIcons.ChevronRight,
             contentDescription = stringResource(R.string.library_open_downloads_desc),
             tint = GrandSoniqTextMuted,
             modifier = Modifier.size(22.dp)
@@ -1065,7 +1047,7 @@ private fun PlaylistRowItem(
             url = playlist.coverUrl,
             modifier = Modifier.size(56.dp),
             shape = RoundedCornerShape(10.dp),
-            fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic
+            fallbackIcon = GrandSoniqIcons.QueueMusic
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
@@ -1082,7 +1064,7 @@ private fun PlaylistRowItem(
             ) {
                 if (playlist.isCollaborative) {
                     Icon(
-                        imageVector = Icons.Outlined.Group,
+                        imageVector = GrandSoniqIcons.Group,
                         contentDescription = stringResource(R.string.library_collab_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(14.dp)
@@ -1092,7 +1074,7 @@ private fun PlaylistRowItem(
                     if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
                 )
                 Icon(
-                    imageVector = if (playlist.isPublic) Icons.Outlined.Public else Icons.Outlined.Lock,
+                    imageVector = if (playlist.isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
                     contentDescription = visibilityLabel,
                     tint = GrandSoniqTextMuted,
                     modifier = Modifier.size(13.dp)
@@ -1108,7 +1090,7 @@ private fun PlaylistRowItem(
             }
         }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = GrandSoniqIcons.ChevronRight,
             contentDescription = null,
             tint = GrandSoniqTextMuted
         )
@@ -1132,7 +1114,7 @@ private fun AlbumRowItem(
             url = album.coverUrl,
             modifier = Modifier.size(56.dp),
             shape = RoundedCornerShape(10.dp),
-            fallbackIcon = Icons.Rounded.Album
+            fallbackIcon = GrandSoniqIcons.Album
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
@@ -1152,7 +1134,7 @@ private fun AlbumRowItem(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = GrandSoniqIcons.ChevronRight,
             contentDescription = null,
             tint = GrandSoniqTextMuted
         )
@@ -1176,7 +1158,7 @@ private fun ArtistRowItem(
             url = artist.avatarUrl,
             modifier = Modifier.size(56.dp),
             shape = CircleShape,
-            fallbackIcon = Icons.Rounded.Person
+            fallbackIcon = GrandSoniqIcons.Person
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
@@ -1203,7 +1185,7 @@ private fun ArtistRowItem(
             )
         }
         Icon(
-            imageVector = Icons.Outlined.ChevronRight,
+            imageVector = GrandSoniqIcons.ChevronRight,
             contentDescription = null,
             tint = GrandSoniqTextMuted
         )
@@ -1212,7 +1194,7 @@ private fun ArtistRowItem(
 
 @Composable
 private fun EmptyFilterMessage(text: String) {
-    BrowseEmptyState(text, Icons.Rounded.MusicNote, Modifier.padding(horizontal = 16.dp))
+    BrowseEmptyState(text, GrandSoniqIcons.MusicNote, Modifier.padding(horizontal = 16.dp))
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 820, locale = "vi")

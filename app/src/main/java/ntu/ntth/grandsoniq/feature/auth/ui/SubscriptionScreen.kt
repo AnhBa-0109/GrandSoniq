@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +82,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val PremiumToolbarHeight = 56.dp
 private val PremiumWaveHeight = 116.dp
@@ -134,7 +132,7 @@ internal fun SubscriptionContent(
         if (!showActivationSuccess) {
             Box(Modifier.height(PremiumToolbarHeight).padding(start = 8.dp), contentAlignment = Alignment.BottomStart) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.premium_back), tint = GrandSoniqTextPrimary)
+                    Icon(GrandSoniqIcons.Back, stringResource(R.string.premium_back), tint = GrandSoniqTextPrimary)
                 }
             }
         }
@@ -411,7 +409,7 @@ private fun PremiumBenefit(label: String) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp), tint = GrandSoniqAccent)
+        Icon(GrandSoniqIcons.Check, contentDescription = null, modifier = Modifier.size(20.dp), tint = GrandSoniqAccent)
         Text(label, color = GrandSoniqTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -24,14 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -97,6 +89,7 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val Background = BrowseDesign.Background
 private val Border = BrowseDesign.Border
@@ -353,7 +346,7 @@ private fun DiscoverSearchEntry(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(24.dp))
+            Icon(GrandSoniqIcons.Search, null, tint = Muted, modifier = Modifier.size(24.dp))
             Text(
                 stringResource(R.string.discover_search_hint), color = Muted,
                 fontSize = 15.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -364,7 +357,7 @@ private fun DiscoverSearchEntry(
                 .clickable(role = Role.Button, onClick = onVoiceClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Outlined.Mic, stringResource(R.string.discover_recognize), tint = Accent, modifier = Modifier.size(24.dp))
+            Icon(GrandSoniqIcons.Mic, stringResource(R.string.discover_recognize), tint = Accent, modifier = Modifier.size(24.dp))
         }
     }
 }
@@ -457,7 +450,7 @@ private fun GenreShowcaseCard(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Rounded.MusicNote,
+                    imageVector = GrandSoniqIcons.MusicNote,
                     contentDescription = null,
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(30.dp)
@@ -590,7 +583,7 @@ private fun SongListDetail(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
+                    GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.discover_back), tint = Foreground
                 )
             }
@@ -618,7 +611,7 @@ private fun SongListDetail(
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(GrandSoniqIcons.Play, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Nghe", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
@@ -705,7 +698,7 @@ private fun DiscoverSongRow(
                 song.title.ifBlank { song.id }, Modifier.weight(1f), color = Foreground,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Icon(Icons.Outlined.ChevronRight, null, tint = Muted, modifier = Modifier.size(22.dp))
+            Icon(GrandSoniqIcons.ChevronRight, null, tint = Muted, modifier = Modifier.size(22.dp))
         } else {
             DiscoverSongText(
                 song = song, modifier = Modifier.weight(1f),
@@ -743,7 +736,7 @@ private fun DiscoverSongText(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.ArrowDownward,
+                            imageVector = GrandSoniqIcons.ArrowDownward,
                             contentDescription = stringResource(R.string.common_downloaded),
                             tint = Background,
                             modifier = Modifier.size(10.dp)
@@ -777,7 +770,7 @@ private fun DiscoverListStatus(
             modifier = Modifier.fillMaxWidth()
         )
         !state.isLoading && !state.hasError && state.items.isEmpty() ->
-            BrowseEmptyState(stringResource(emptyMessage), Icons.Rounded.MusicNote)
+            BrowseEmptyState(stringResource(emptyMessage), GrandSoniqIcons.MusicNote)
     }
 }
 

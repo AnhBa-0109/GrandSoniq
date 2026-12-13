@@ -13,12 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +79,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
  * Widget Đang phát hỗ trợ nền sáng/tối và kích thước responsive 2x2, 4x2, 4x4:
@@ -783,7 +778,7 @@ private fun MusicAppWidgetPreview() {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MusicNote,
+                        imageVector = GrandSoniqIcons.MusicNote,
                         contentDescription = null,
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(24.dp)
@@ -820,7 +815,7 @@ private fun MusicAppWidgetPreview() {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Favorite,
+                        imageVector = GrandSoniqIcons.FavoriteFilled,
                         contentDescription = null,
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(16.dp)
@@ -834,7 +829,7 @@ private fun MusicAppWidgetPreview() {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
+                        imageVector = GrandSoniqIcons.SkipPrevious,
                         contentDescription = null,
                         tint = GrandSoniqTextPrimary,
                         modifier = Modifier.size(18.dp)
@@ -848,7 +843,7 @@ private fun MusicAppWidgetPreview() {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Pause,
+                        imageVector = GrandSoniqIcons.Pause,
                         contentDescription = null,
                         tint = GrandSoniqOnAccent,
                         modifier = Modifier.size(20.dp)
@@ -862,7 +857,7 @@ private fun MusicAppWidgetPreview() {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                        imageVector = GrandSoniqIcons.SkipNext,
                         contentDescription = null,
                         tint = GrandSoniqTextPrimary,
                         modifier = Modifier.size(18.dp)

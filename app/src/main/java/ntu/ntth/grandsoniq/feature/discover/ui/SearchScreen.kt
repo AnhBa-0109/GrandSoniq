@@ -14,13 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +51,6 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
@@ -66,6 +58,7 @@ import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.QuickEntityItem
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchResultTab
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val Panel = Color(0xFF191E1B)
 private val Tile = Color(0xFF242B26)
@@ -118,7 +111,7 @@ internal fun SearchScreen(
                 if (state.showAllResults) viewModel.backToSuggestions() else onBack()
             }) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
+                    GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.discover_back),
                     tint = Foreground
                 )
@@ -134,7 +127,12 @@ internal fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                AssetSvgIcon("discover/search.svg", 20.dp)
+                Icon(
+                    imageVector = GrandSoniqIcons.Search,
+                    contentDescription = null,
+                    tint = Muted,
+                    modifier = Modifier.size(20.dp)
+                )
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (state.query.isEmpty()) {
                         Text(
@@ -163,7 +161,7 @@ internal fun SearchScreen(
                 }
                 if (state.query.isNotEmpty()) {
                     Icon(
-                        Icons.Default.Close,
+                        GrandSoniqIcons.Close,
                         contentDescription = stringResource(R.string.common_delete),
                         tint = Muted,
                         modifier = Modifier
@@ -182,10 +180,11 @@ internal fun SearchScreen(
                     .clickable { searchVoice.start() },
                 contentAlignment = Alignment.Center
             ) {
-                AssetSvgIcon(
-                    "discover/recognize.svg",
-                    22.dp,
-                    stringResource(R.string.discover_recognize)
+                Icon(
+                    imageVector = GrandSoniqIcons.Mic,
+                    contentDescription = stringResource(R.string.discover_recognize),
+                    tint = Accent,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -270,7 +269,7 @@ internal fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(Icons.Default.History, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+                                Icon(GrandSoniqIcons.History, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
                                 Text(
                                     text = keyword,
                                     color = Foreground,
@@ -284,7 +283,7 @@ internal fun SearchScreen(
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.Close,
+                                        GrandSoniqIcons.Close,
                                         contentDescription = stringResource(R.string.search_remove_item_desc),
                                         tint = Muted,
                                         modifier = Modifier.size(18.dp)
@@ -326,7 +325,7 @@ internal fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+                                Icon(GrandSoniqIcons.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
                                 Text(
                                     text = text,
                                     color = Foreground,
@@ -667,7 +666,7 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
         ) {
             if (availability == SongPlaybackAvailability.AVAILABLE) {
                 Icon(
-                    Icons.Default.PlayArrow,
+                    GrandSoniqIcons.Play,
                     contentDescription = stringResource(R.string.common_play),
                     tint = Color(0xFF101311),
                     modifier = Modifier.size(26.dp)
@@ -814,7 +813,7 @@ private fun SearchArtistRow(artist: Artist, onClick: () -> Unit) {
             )
             Text(text = stringResource(R.string.common_artist), color = Muted, fontSize = 13.sp)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
+        Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted)
     }
 }
 @Composable
@@ -845,7 +844,7 @@ private fun SearchAlbumRow(album: Album, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
+        Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted)
     }
 }
 @Composable
@@ -880,7 +879,7 @@ private fun SearchPlaylistRow(playlist: Playlist, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
+        Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted)
     }
 }
 @Composable

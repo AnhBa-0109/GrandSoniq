@@ -29,21 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -108,8 +93,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.drawWithCache
@@ -126,6 +109,7 @@ import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -522,7 +506,7 @@ fun PlayerScreen(
                     Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
                 ),
             shape = PlayerDesign.CoverShape,
-            fallbackIcon = Icons.Rounded.MusicNote,
+            fallbackIcon = GrandSoniqIcons.MusicNote,
             iconSizeFraction = 0.34f
         )
 
@@ -574,7 +558,7 @@ fun PlayerScreen(
             }
             IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
                 Icon(
-                    imageVector = if (state.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    imageVector = if (state.isFavorite) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
                     contentDescription = stringResource(if (state.isFavorite) R.string.player_action_unfavorite else R.string.player_action_favorite),
                     tint = Color.White,
                     modifier = Modifier.size(26.dp)
@@ -762,7 +746,7 @@ private fun PlayerTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onCollapse, modifier = Modifier.testTag("player_collapse_button")) {
-            Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.player_collapse_desc), Modifier.size(24.dp), tint = Color.White)
+            Icon(GrandSoniqIcons.ChevronDown, stringResource(R.string.player_collapse_desc), Modifier.size(24.dp), tint = Color.White)
         }
         Text(
             text = songTitle.ifBlank { "GrandSoniq" },
@@ -776,7 +760,7 @@ private fun PlayerTopBar(
             textAlign = TextAlign.Center
         )
         IconButton(onClick = onOpenMenu, enabled = hasSong, modifier = Modifier.testTag("player_menu_button")) {
-            Icon(Icons.Rounded.MoreVert, stringResource(R.string.player_song_options_desc), Modifier.size(22.dp), tint = Color.White)
+            Icon(GrandSoniqIcons.MoreVert, stringResource(R.string.player_song_options_desc), Modifier.size(22.dp), tint = Color.White)
         }
     }
 }
@@ -800,11 +784,11 @@ private fun PlayerTransportControls(
         val playSize = if (compact) 60.dp else 76.dp
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp).testTag("player_shuffle_button")) {
-                Icon(Icons.Rounded.Shuffle, stringResource(if (isShuffle) R.string.player_shuffle_off_desc else R.string.player_shuffle_on_desc),
+                Icon(GrandSoniqIcons.Shuffle, stringResource(if (isShuffle) R.string.player_shuffle_off_desc else R.string.player_shuffle_on_desc),
                     Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else Color.White)
             }
             IconButton(onClick = onSkipPrevious, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
-                Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = Color.White)
+                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = Color.White)
             }
             Surface(
                 onClick = onTogglePlayPause, shape = CircleShape,
@@ -816,16 +800,16 @@ private fun PlayerTransportControls(
                     when {
                         isBuffering -> CircularProgressIndicator(color = playIconColor, strokeWidth = 3.dp,
                             modifier = Modifier.size(28.dp))
-                        isPlaying -> Icon(Icons.Rounded.Pause, stringResource(R.string.common_pause), Modifier.size(30.dp))
+                        isPlaying -> Icon(GrandSoniqIcons.Pause, stringResource(R.string.common_pause), Modifier.size(30.dp))
                         else -> Icon(painterResource(R.drawable.ic_play), stringResource(R.string.common_play), Modifier.size(30.dp))
                     }
                 }
             }
             IconButton(onClick = onSkipNext, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
-                Icon(Icons.Rounded.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = Color.White)
+                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = Color.White)
             }
             IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp).testTag("player_sleep_timer_button")) {
-                Icon(Icons.Outlined.Alarm, stringResource(R.string.player_sleep_timer_desc), Modifier.size(24.dp),
+                Icon(GrandSoniqIcons.Alarm, stringResource(R.string.player_sleep_timer_desc), Modifier.size(24.dp),
                     tint = if (sleepTimerActive) PlayerDesign.Progress else Color.White)
             }
         }
@@ -847,9 +831,9 @@ private fun PlayerUtilityRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         val deviceIcon = when {
-            isBluetoothOutputDevice -> Icons.Rounded.BluetoothAudio
-            isExternalOutputDevice -> Icons.Rounded.Headphones
-            else -> Icons.Outlined.PhoneAndroid
+            isBluetoothOutputDevice -> GrandSoniqIcons.BluetoothAudio
+            isExternalOutputDevice -> GrandSoniqIcons.Headphones
+            else -> GrandSoniqIcons.Phone
         }
         Surface(onClick = onOpenOutputDevice, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
             modifier = Modifier.size(44.dp).testTag("player_output_device_button")) {
@@ -865,13 +849,13 @@ private fun PlayerUtilityRow(
             Surface(onClick = onShareCard, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
                 modifier = Modifier.size(44.dp).testTag("player_share_button")) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Share, stringResource(R.string.lyric_share_btn_desc), Modifier.size(20.dp), tint = Color.White)
+                    Icon(GrandSoniqIcons.Share, stringResource(R.string.lyric_share_btn_desc), Modifier.size(20.dp), tint = Color.White)
                 }
             }
             Surface(onClick = onOpenQueue, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
                 modifier = Modifier.size(44.dp).testTag("player_queue_button")) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.player_queue_desc), Modifier.size(22.dp), tint = Color.White)
+                    Icon(GrandSoniqIcons.QueueMusic, stringResource(R.string.player_queue_desc), Modifier.size(22.dp), tint = Color.White)
                 }
             }
         }
@@ -937,7 +921,7 @@ private fun LyricsPreviewCard(
                 IconButton(onClick = onOpenLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_card")) {
                     Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.OpenInFull, stringResource(R.string.now_playing_expand_lyrics),
+                        Icon(GrandSoniqIcons.OpenInFull, stringResource(R.string.now_playing_expand_lyrics),
                             Modifier.size(14.dp), tint = Color.White)
                     }
                 }
@@ -1033,7 +1017,7 @@ private fun EmptyPlayerContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(
-            imageVector = Icons.Rounded.MusicNote,
+            imageVector = GrandSoniqIcons.MusicNote,
             contentDescription = null,
             tint = GrandSoniqAccent,
             modifier = Modifier.size(56.dp)

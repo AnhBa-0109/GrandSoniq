@@ -18,14 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -85,6 +77,7 @@ import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
  * Route kết nối [OfflineViewModel] với [OfflineScreen] theo chuẩn UDF.
@@ -170,7 +163,7 @@ fun OfflineScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
@@ -284,7 +277,7 @@ fun OfflineScreen(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
+                            imageVector = GrandSoniqIcons.ChevronRight,
                             contentDescription = null,
                             tint = BrowseDesign.Muted
                         )
@@ -556,7 +549,7 @@ private fun NetworkConstraintBanner(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            imageVector = Icons.Outlined.CloudOff,
+            imageVector = GrandSoniqIcons.CloudOff,
             contentDescription = null,
             tint = GrandSoniqAccent,
             modifier = Modifier.size(20.dp)
@@ -602,7 +595,7 @@ private fun DownloadedSongRow(
             url = coverUri,
             modifier = Modifier.size(52.dp),
             shape = RoundedCornerShape(10.dp),
-            fallbackIcon = Icons.Rounded.MusicNote
+            fallbackIcon = GrandSoniqIcons.MusicNote
         )
 
         Column(
@@ -629,7 +622,7 @@ private fun DownloadedSongRow(
         Box {
             IconButton(onClick = { showMenu = true }, modifier = Modifier.size(44.dp)) {
                 Icon(
-                    Icons.Filled.MoreVert, stringResource(R.string.common_more_options),
+                    GrandSoniqIcons.MoreVert, stringResource(R.string.common_more_options),
                     tint = BrowseDesign.Muted, modifier = Modifier.size(24.dp)
                 )
             }
@@ -639,7 +632,7 @@ private fun DownloadedSongRow(
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.offline_delete_downloaded_desc), color = Color.White) },
-                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = BrowseDesign.Muted) },
+                    leadingIcon = { Icon(GrandSoniqIcons.Delete, null, tint = BrowseDesign.Muted) },
                     onClick = {
                         showMenu = false
                         onDelete()
@@ -692,7 +685,7 @@ private fun OfflinePlaybackNotice.stringResourceId(): Int = when (this) {
 private fun EmptyDownloadsCard() {
     BrowseEmptyState(
         message = stringResource(R.string.offline_empty_downloads_desc),
-        icon = Icons.Outlined.CloudDownload,
+        icon = GrandSoniqIcons.CloudDownload,
         title = stringResource(R.string.offline_empty_downloads_title)
     )
 }

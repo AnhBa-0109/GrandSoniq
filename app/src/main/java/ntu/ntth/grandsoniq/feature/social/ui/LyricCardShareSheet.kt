@@ -41,17 +41,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Message
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FormatQuote
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,6 +90,7 @@ import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val SheetSurfaceDark = Color(0xFF1C1C1E)
 private val SheetElevatedDark = Color(0xFF2B2B2E)
@@ -377,7 +367,7 @@ internal fun LyricCardShareSheet(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.FormatQuote,
+                                imageVector = GrandSoniqIcons.FormatQuote,
                                 contentDescription = null,
                                 tint = GrandSoniqAccent,
                                 modifier = Modifier.size(16.dp)
@@ -459,7 +449,7 @@ internal fun LyricCardShareSheet(
                                             if (isSelected) {
                                                 Spacer(Modifier.width(8.dp))
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Check,
+                                                    imageVector = GrandSoniqIcons.Check,
                                                     contentDescription = null,
                                                     tint = GrandSoniqAccent,
                                                     modifier = Modifier.size(16.dp)
@@ -530,7 +520,7 @@ internal fun LyricCardShareSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AddPhotoAlternate,
+                        imageVector = GrandSoniqIcons.AddPhoto,
                         contentDescription = stringResource(R.string.lyric_share_custom_bg_desc),
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
@@ -554,7 +544,7 @@ internal fun LyricCardShareSheet(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = GrandSoniqIcons.Close,
                                 contentDescription = null,
                                 tint = SheetCardTextSecondary,
                                 modifier = Modifier.size(13.dp)
@@ -602,7 +592,7 @@ internal fun LyricCardShareSheet(
             ) {
                 ShareDestinationButton(
                     label = stringResource(R.string.lyric_share_action_copy_link),
-                    icon = Icons.Rounded.Link,
+                    icon = GrandSoniqIcons.Link,
                     containerBrush = Brush.linearGradient(listOf(SheetElevatedDark, SheetElevatedDark)),
                     enabled = !isProcessingAction,
                     onClick = {
@@ -619,7 +609,7 @@ internal fun LyricCardShareSheet(
 
                 ShareDestinationButton(
                     label = stringResource(R.string.lyric_share_action_save),
-                    icon = Icons.Rounded.Download,
+                    icon = GrandSoniqIcons.Download,
                     containerBrush = Brush.linearGradient(listOf(SheetElevatedDark, SheetElevatedDark)),
                     enabled = !isProcessingAction,
                     onClick = {
@@ -649,7 +639,7 @@ internal fun LyricCardShareSheet(
 
                 ShareDestinationButton(
                     label = stringResource(R.string.lyric_share_action_stories),
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = GrandSoniqIcons.Sparkle,
                     containerBrush = Brush.linearGradient(
                         listOf(
                             Color(0xFFF58529),
@@ -684,7 +674,7 @@ internal fun LyricCardShareSheet(
 
                 ShareDestinationButton(
                     label = stringResource(R.string.lyric_share_action_sms),
-                    icon = Icons.AutoMirrored.Rounded.Message,
+                    icon = GrandSoniqIcons.Message,
                     containerBrush = Brush.linearGradient(listOf(Color(0xFF33363B), Color(0xFF27292D))),
                     enabled = !isProcessingAction,
                     onClick = {
@@ -698,7 +688,7 @@ internal fun LyricCardShareSheet(
 
                 ShareDestinationButton(
                     label = stringResource(R.string.lyric_share_action_tiktok),
-                    icon = Icons.Rounded.MusicNote,
+                    icon = GrandSoniqIcons.MusicNote,
                     containerBrush = Brush.linearGradient(listOf(Color(0xFF141416), Color(0xFF0A0A0C))),
                     borderBrush = Brush.linearGradient(listOf(Color(0xFF25F4EE), Color(0xFFFE2C55))),
                     enabled = !isProcessingAction,
@@ -726,7 +716,7 @@ internal fun LyricCardShareSheet(
 
                 ShareDestinationButton(
                     label = stringResource(R.string.lyric_share_action_more),
-                    icon = Icons.Rounded.Share,
+                    icon = GrandSoniqIcons.Share,
                     containerBrush = Brush.linearGradient(listOf(SheetElevatedDark, SheetElevatedDark)),
                     enabled = !isProcessingAction,
                     onClick = {
@@ -940,7 +930,7 @@ private fun LyricCardPreviewSurface(
                             .fillMaxWidth()
                             .aspectRatio(1f),
                         shape = RoundedCornerShape(10.dp),
-                        fallbackIcon = Icons.Rounded.MusicNote,
+                        fallbackIcon = GrandSoniqIcons.MusicNote,
                         iconSizeFraction = 0.38f
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1026,7 +1016,7 @@ private fun LyricCardPreviewSurface(
                                 .fillMaxWidth(0.86f)
                                 .aspectRatio(1f),
                             shape = RoundedCornerShape(14.dp),
-                            fallbackIcon = Icons.Rounded.MusicNote,
+                            fallbackIcon = GrandSoniqIcons.MusicNote,
                             iconSizeFraction = 0.36f
                         )
                         Column(
@@ -1104,7 +1094,7 @@ private fun CardMiniHeader(
             url = coverUrl,
             modifier = Modifier.size(30.dp),
             shape = RoundedCornerShape(6.dp),
-            fallbackIcon = Icons.Rounded.MusicNote,
+            fallbackIcon = GrandSoniqIcons.MusicNote,
             iconSizeFraction = 0.5f
         )
         Column(modifier = Modifier.weight(1f)) {

@@ -30,26 +30,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.MarkEmailRead
-import androidx.compose.material.icons.outlined.MarkEmailUnread
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -107,6 +87,7 @@ import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewMode
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 // ───────────────────────────── Route ─────────────────────────────
 
@@ -382,7 +363,7 @@ private fun ConfirmDialog(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
+                    imageVector = GrandSoniqIcons.Delete,
                     contentDescription = null,
                     tint = Color(0xFFFF6B6B),
                     modifier = Modifier.size(26.dp)
@@ -475,7 +456,7 @@ private fun NotificationsTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         RoundIconButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            icon = GrandSoniqIcons.Back,
             contentDescription = stringResource(R.string.common_back),
             tint = HomeDesign.Text,
             onClick = onBack
@@ -522,7 +503,7 @@ private fun NotificationsTopBar(
 
         if (unreadCount > 0) {
             RoundIconButton(
-                icon = Icons.Outlined.DoneAll,
+                icon = GrandSoniqIcons.DoneAll,
                 contentDescription = stringResource(R.string.notifications_mark_all_read),
                 tint = HomeDesign.Lime,
                 enabled = !isMutating,
@@ -531,14 +512,14 @@ private fun NotificationsTopBar(
         }
         if (hasAnyItems) {
             RoundIconButton(
-                icon = Icons.Outlined.Checklist,
+                icon = GrandSoniqIcons.Checklist,
                 contentDescription = stringResource(R.string.notifications_select_mode),
                 tint = HomeDesign.Text,
                 enabled = !isMutating,
                 onClick = onEnterSelectionMode
             )
             RoundIconButton(
-                icon = Icons.Outlined.DeleteSweep,
+                icon = GrandSoniqIcons.DeleteSweep,
                 contentDescription = stringResource(R.string.notifications_clear_all),
                 tint = HomeDesign.Muted,
                 enabled = !isMutating,
@@ -565,7 +546,7 @@ private fun NotificationsSelectionTopBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         RoundIconButton(
-            icon = Icons.Outlined.Close,
+            icon = GrandSoniqIcons.Close,
             contentDescription = stringResource(R.string.notifications_exit_selection),
             tint = HomeDesign.Text,
             enabled = !isMutating,
@@ -634,21 +615,21 @@ private fun NotificationsSelectionActionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             SelectionActionChip(
-                icon = Icons.Outlined.MarkEmailRead,
+                icon = GrandSoniqIcons.MarkEmailRead,
                 label = stringResource(R.string.notifications_action_mark_read),
                 tint = HomeDesign.Lime,
                 enabled = !isMutating && hasSelectedUnread,
                 onClick = onMarkSelectedRead
             )
             SelectionActionChip(
-                icon = Icons.Outlined.MarkEmailUnread,
+                icon = GrandSoniqIcons.MarkEmailUnread,
                 label = stringResource(R.string.notifications_action_mark_unread),
                 tint = HomeDesign.Text,
                 enabled = !isMutating && hasSelectedRead,
                 onClick = onMarkSelectedUnread
             )
             SelectionActionChip(
-                icon = Icons.Outlined.DeleteOutline,
+                icon = GrandSoniqIcons.Delete,
                 label = stringResource(R.string.notifications_action_delete_count, selectedCount),
                 tint = HomeDesign.Coral,
                 enabled = !isMutating && selectedCount > 0,
@@ -815,7 +796,7 @@ private fun SwipeToDeleteContainer(
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = GrandSoniqIcons.Delete,
                         contentDescription = stringResource(R.string.notifications_delete_item),
                         tint = HomeDesign.Coral,
                         modifier = Modifier.size(24.dp)
@@ -847,7 +828,7 @@ private fun SelectionIndicator(checked: Boolean, enabled: Boolean) {
     ) {
         if (checked) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = GrandSoniqIcons.Check,
                 contentDescription = null,
                 tint = HomeDesign.OnLime,
                 modifier = Modifier.size(15.dp)
@@ -970,7 +951,7 @@ private fun NotificationHistoryCard(
                 }
                 if (!isUnread) {
                     Icon(
-                        imageVector = Icons.Outlined.DoneAll,
+                        imageVector = GrandSoniqIcons.DoneAll,
                         contentDescription = stringResource(R.string.notifications_status_read),
                         tint = HomeDesign.Muted,
                         modifier = Modifier.size(14.dp)
@@ -1026,7 +1007,7 @@ private fun NotificationHistoryCard(
                         maxLines = 1
                     )
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        imageVector = GrandSoniqIcons.ArrowForward,
                         contentDescription = null,
                         tint = HomeDesign.Lime,
                         modifier = Modifier.size(12.dp)
@@ -1116,7 +1097,7 @@ private fun NotificationsGuestState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        GlowIconBadge(icon = Icons.Outlined.Notifications, tint = HomeDesign.Lime)
+        GlowIconBadge(icon = GrandSoniqIcons.Notifications, tint = HomeDesign.Lime)
         Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(R.string.notifications_guest_title),
@@ -1165,7 +1146,7 @@ private fun NotificationsEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        GlowIconBadge(icon = Icons.Outlined.NotificationsOff, tint = HomeDesign.Muted)
+        GlowIconBadge(icon = GrandSoniqIcons.NotificationsOff, tint = HomeDesign.Muted)
         Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(
@@ -1273,32 +1254,32 @@ private data class NotificationCategoryVisual(
 private fun resolveCategoryVisual(category: PushNotificationCategory): NotificationCategoryVisual =
     when (category) {
         PushNotificationCategory.NEW_SONG -> NotificationCategoryVisual(
-            icon = Icons.Rounded.MusicNote,
+            icon = GrandSoniqIcons.MusicNote,
             tint = HomeDesign.Lime,
             labelRes = R.string.notifications_type_new_song
         )
         PushNotificationCategory.NEW_ALBUM -> NotificationCategoryVisual(
-            icon = Icons.Rounded.Album,
+            icon = GrandSoniqIcons.Album,
             tint = HomeDesign.Lime,
             labelRes = R.string.notifications_type_new_album
         )
         PushNotificationCategory.PREMIUM -> NotificationCategoryVisual(
-            icon = Icons.Rounded.AutoAwesome,
+            icon = GrandSoniqIcons.Sparkle,
             tint = HomeDesign.Violet,
             labelRes = R.string.notifications_type_premium
         )
         PushNotificationCategory.SECURITY -> NotificationCategoryVisual(
-            icon = Icons.Rounded.Security,
+            icon = GrandSoniqIcons.Security,
             tint = HomeDesign.Coral,
             labelRes = R.string.notifications_type_security
         )
         PushNotificationCategory.ACCOUNT -> NotificationCategoryVisual(
-            icon = Icons.Rounded.Person,
+            icon = GrandSoniqIcons.Person,
             tint = Color(0xFF7FD4FF),
             labelRes = R.string.notifications_type_account
         )
         PushNotificationCategory.SYSTEM -> NotificationCategoryVisual(
-            icon = Icons.Outlined.Campaign,
+            icon = GrandSoniqIcons.Campaign,
             tint = HomeDesign.Muted,
             labelRes = R.string.notifications_type_system
         )

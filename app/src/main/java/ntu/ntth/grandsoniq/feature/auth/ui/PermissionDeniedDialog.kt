@@ -11,12 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.HourglassTop
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.TimerOff
-import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +37,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
  * Hộp thoại thông báo thống nhất khi người dùng không đủ quyền, hết hạn mức ngày,
@@ -56,13 +51,13 @@ fun PermissionDeniedDialog(
     onOpenPremium: () -> Unit
 ) {
     val icon = when (denial.reason) {
-        PermissionDenialReason.ACCOUNT_LOCKED -> Icons.Outlined.Lock
-        PermissionDenialReason.UNAUTHENTICATED_GUEST -> Icons.Outlined.PersonOutline
-        PermissionDenialReason.PREVIEW_LIMIT_REACHED -> Icons.Outlined.TimerOff
-        PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> Icons.Outlined.HourglassTop
+        PermissionDenialReason.ACCOUNT_LOCKED -> GrandSoniqIcons.Lock
+        PermissionDenialReason.UNAUTHENTICATED_GUEST -> GrandSoniqIcons.PersonOutline
+        PermissionDenialReason.PREVIEW_LIMIT_REACHED -> GrandSoniqIcons.TimerOff
+        PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> GrandSoniqIcons.Hourglass
         PermissionDenialReason.PREMIUM_REQUIRED,
-        PermissionDenialReason.PREMIUM_EXPIRED -> Icons.Outlined.WorkspacePremium
-        PermissionDenialReason.INSUFFICIENT_ROLE -> Icons.Outlined.Lock
+        PermissionDenialReason.PREMIUM_EXPIRED -> GrandSoniqIcons.Premium
+        PermissionDenialReason.INSUFFICIENT_ROLE -> GrandSoniqIcons.Lock
     }
     val isAlertRed = denial.reason == PermissionDenialReason.ACCOUNT_LOCKED ||
         denial.reason == PermissionDenialReason.PREMIUM_EXPIRED

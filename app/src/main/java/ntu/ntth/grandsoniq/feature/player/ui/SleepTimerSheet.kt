@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,6 +40,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,7 +101,7 @@ internal fun SleepTimerSheetContent(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = Icons.Outlined.Bedtime,
+                imageVector = GrandSoniqIcons.SleepTimer,
                 contentDescription = null,
                 tint = GrandSoniqAccent,
                 modifier = Modifier.size(22.dp)
@@ -165,7 +162,7 @@ internal fun SleepTimerSheetContent(
                 )
                 if (isSelected) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = GrandSoniqIcons.CheckCircle,
                         contentDescription = stringResource(R.string.timer_selected_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(20.dp)
@@ -181,7 +178,7 @@ internal fun SleepTimerSheetContent(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = Icons.Rounded.GraphicEq,
+                imageVector = GrandSoniqIcons.AudioWave,
                 contentDescription = null,
                 tint = GrandSoniqAccent,
                 modifier = Modifier.size(22.dp)
@@ -263,7 +260,7 @@ internal fun SleepTimerSheetContent(
                 }
                 if (isSelected) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = GrandSoniqIcons.CheckCircle,
                         contentDescription = stringResource(R.string.timer_selected_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(20.dp)

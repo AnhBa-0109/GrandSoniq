@@ -2,9 +2,6 @@ package ntu.ntth.grandsoniq.core.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -16,6 +13,7 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 enum class SongPlaybackAvailability {
     AVAILABLE,
@@ -110,13 +108,13 @@ fun SongPlaybackStatusIcon(
     when (availability) {
         SongPlaybackAvailability.AVAILABLE -> Unit
         SongPlaybackAvailability.PERMISSION_LOCKED -> Icon(
-            imageVector = Icons.Outlined.Lock,
+            imageVector = GrandSoniqIcons.Lock,
             contentDescription = stringResource(R.string.song_availability_premium_locked),
             tint = tint,
             modifier = modifier.size(18.dp)
         )
         SongPlaybackAvailability.NEEDS_NETWORK -> Icon(
-            imageVector = Icons.Outlined.CloudOff,
+            imageVector = GrandSoniqIcons.CloudOff,
             contentDescription = stringResource(R.string.song_availability_needs_network),
             tint = tint,
             modifier = modifier.size(18.dp)

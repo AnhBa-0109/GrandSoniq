@@ -18,13 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +70,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -183,7 +177,7 @@ internal fun QueueSheetContent(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            imageVector = GrandSoniqIcons.PlaylistAdd,
                             contentDescription = null,
                             tint = GrandSoniqAccent,
                             modifier = Modifier.size(16.dp)
@@ -212,7 +206,7 @@ internal fun QueueSheetContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
+                imageVector = GrandSoniqIcons.Sparkle,
                 contentDescription = null,
                 tint = if (autoplayEnabled) GrandSoniqAccent else GrandSoniqTextMuted,
                 modifier = Modifier.size(18.dp)
@@ -281,7 +275,7 @@ internal fun QueueSheetContent(
                                 .padding(end = 10.dp)
                                 .size(48.dp),
                             shape = RoundedCornerShape(8.dp),
-                            fallbackIcon = Icons.Rounded.MusicNote
+                            fallbackIcon = GrandSoniqIcons.MusicNote
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -301,7 +295,7 @@ internal fun QueueSheetContent(
                             )
                         }
                         Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                            imageVector = if (isPlaying) GrandSoniqIcons.AudioWave else GrandSoniqIcons.MusicNote,
                             contentDescription = stringResource(if (isPlaying) R.string.common_playing else R.string.common_paused),
                             tint = GrandSoniqAccent,
                             modifier = Modifier.padding(horizontal = 6.dp)
@@ -379,7 +373,7 @@ internal fun QueueSheetContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DragHandle,
+                            imageVector = GrandSoniqIcons.DragHandle,
                             contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
                             tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
                             modifier = Modifier
@@ -406,7 +400,7 @@ internal fun QueueSheetContent(
                                 .padding(end = 10.dp)
                                 .size(44.dp),
                             shape = RoundedCornerShape(8.dp),
-                            fallbackIcon = Icons.Rounded.MusicNote
+                            fallbackIcon = GrandSoniqIcons.MusicNote
                         )
                         Column(
                             modifier = Modifier
@@ -442,7 +436,7 @@ internal fun QueueSheetContent(
                         }
                         IconButton(onClick = { onRemoveAt(index) }) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = GrandSoniqIcons.Close,
                                 contentDescription = stringResource(R.string.queue_remove_item_desc),
                                 tint = GrandSoniqTextMuted
                             )

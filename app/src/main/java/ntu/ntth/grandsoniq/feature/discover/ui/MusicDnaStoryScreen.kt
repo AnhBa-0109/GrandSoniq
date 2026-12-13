@@ -36,18 +36,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -109,6 +97,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private enum class WrappedStorySlide {
     OVERVIEW,
@@ -204,7 +193,7 @@ internal fun MusicDnaStoryRoute(
                     .padding(12.dp)
             ) {
                 Icon(
-                    Icons.Filled.Close,
+                    GrandSoniqIcons.Close,
                     contentDescription = stringResource(R.string.common_close),
                     tint = GrandSoniqTextPrimary
                 )
@@ -405,7 +394,7 @@ internal fun MusicDnaStoryScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = GrandSoniqIcons.Sparkle,
                                 contentDescription = null,
                                 tint = currentTheme.primary,
                                 modifier = Modifier.size(16.dp)
@@ -441,7 +430,7 @@ internal fun MusicDnaStoryScreen(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Outlined.Share,
+                                        imageVector = GrandSoniqIcons.Share,
                                         contentDescription = stringResource(R.string.dna_share_btn_desc),
                                         tint = currentTheme.primary
                                     )
@@ -450,7 +439,7 @@ internal fun MusicDnaStoryScreen(
                         }
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                imageVector = GrandSoniqIcons.Close,
                                 contentDescription = stringResource(R.string.common_close),
                                 tint = GrandSoniqTextPrimary
                             )
@@ -710,7 +699,7 @@ private fun OverviewStorySlide(
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DnaStatCard(
-                    icon = Icons.Rounded.Headphones,
+                    icon = GrandSoniqIcons.Headphones,
                     accent = theme.primary,
                     label = stringResource(R.string.dna_stat_total_plays),
                     value = stringResource(
@@ -720,14 +709,14 @@ private fun OverviewStorySlide(
                     )
                 )
                 DnaStatCard(
-                    icon = Icons.Rounded.Person,
+                    icon = GrandSoniqIcons.Person,
                     accent = theme.secondary,
                     label = stringResource(R.string.dna_stat_diversity),
                     value = stringResource(R.string.dna_stat_unique_artists, dna.uniqueArtistsCount)
                 )
                 if (peakHourLabel.isNotBlank()) {
                     DnaStatCard(
-                        icon = Icons.Rounded.Schedule,
+                        icon = GrandSoniqIcons.Schedule,
                         accent = theme.tertiary,
                         label = stringResource(R.string.dna_stat_peak_hour),
                         value = peakHourLabel
@@ -735,7 +724,7 @@ private fun OverviewStorySlide(
                 }
                 if (dna.favoriteSongsCount > 0) {
                     DnaStatCard(
-                        icon = Icons.Filled.Favorite,
+                        icon = GrandSoniqIcons.FavoriteFilled,
                         accent = Color(0xFFFF4D9D),
                         label = stringResource(R.string.dna_stat_fav_songs),
                         value = stringResource(R.string.dna_stat_songs_value, dna.favoriteSongsCount)
@@ -788,7 +777,7 @@ private fun TopArtistsStorySlide(
                     .size(136.dp)
                     .border(3.dp, theme.primary, CircleShape),
                 shape = CircleShape,
-                fallbackIcon = Icons.Rounded.Person,
+                fallbackIcon = GrandSoniqIcons.Person,
                 iconSizeFraction = 0.45f
             )
             Text(
@@ -838,7 +827,7 @@ private fun TopArtistsStorySlide(
                             url = artist.avatarUrl,
                             modifier = Modifier.size(44.dp),
                             shape = CircleShape,
-                            fallbackIcon = Icons.Rounded.Person
+                            fallbackIcon = GrandSoniqIcons.Person
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -903,7 +892,7 @@ private fun TopSongsStorySlide(
                 url = lead.song.coverUrl,
                 modifier = Modifier.size(144.dp),
                 shape = RoundedCornerShape(14.dp),
-                fallbackIcon = Icons.Rounded.MusicNote
+                fallbackIcon = GrandSoniqIcons.MusicNote
             )
             Text(
                 text = lead.song.title,
@@ -961,7 +950,7 @@ private fun TopSongsStorySlide(
                             url = entry.song.coverUrl,
                             modifier = Modifier.size(44.dp),
                             shape = RoundedCornerShape(8.dp),
-                            fallbackIcon = Icons.Rounded.MusicNote
+                            fallbackIcon = GrandSoniqIcons.MusicNote
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -981,7 +970,7 @@ private fun TopSongsStorySlide(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                            imageVector = GrandSoniqIcons.Play,
                             contentDescription = stringResource(R.string.common_play),
                             tint = theme.secondary,
                             modifier = Modifier.size(20.dp)
@@ -1185,7 +1174,7 @@ private fun SummaryStorySlide(
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp)),
                         shape = RoundedCornerShape(12.dp),
-                        fallbackIcon = Icons.Rounded.MusicNote
+                        fallbackIcon = GrandSoniqIcons.MusicNote
                     )
                 }
 
@@ -1311,7 +1300,7 @@ private fun SummaryStorySlide(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
+                            imageVector = GrandSoniqIcons.AudioWave,
                             contentDescription = null,
                             tint = cardBg,
                             modifier = Modifier.size(18.dp)
@@ -1357,7 +1346,7 @@ private fun SummaryStorySlide(
                     fontSize = 15.sp
                 )
             } else {
-                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(GrandSoniqIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.dna_share_cta),
@@ -1472,7 +1461,7 @@ private fun DnaStatCard(
         // Mũi tên chỉ hiển thị khi card có thể bấm vào
         if (onClick != null) {
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = GrandSoniqIcons.ChevronRight,
                 contentDescription = null,
                 tint = GrandSoniqTextMuted.copy(alpha = 0.7f),
                 modifier = Modifier.size(18.dp)

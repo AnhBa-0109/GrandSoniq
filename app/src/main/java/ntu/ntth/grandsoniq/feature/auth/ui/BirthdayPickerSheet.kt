@@ -19,8 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +66,7 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
 import kotlin.math.abs
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private const val FirstBirthYear = 1900
 private val WheelRowHeight = 42.dp
@@ -163,7 +162,7 @@ private fun BirthdayPickerContent(
                 fontWeight = FontWeight.Bold
             )
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.birthday_close_desc))
+                Icon(GrandSoniqIcons.Close, contentDescription = stringResource(R.string.birthday_close_desc))
             }
         }
         Text(selected.label(), color = GrandSoniqTextMuted, style = MaterialTheme.typography.titleMedium)

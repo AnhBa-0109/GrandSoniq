@@ -10,10 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.discover.data.VoiceSpeechManager
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val SheetBg = Color(0xFF191E1B)
 private val SheetTile = Color(0xFF242B26)
@@ -142,7 +139,7 @@ internal fun rememberVoiceSearchController(
                     ) {
                         IconButton(onClick = { closeSheet() }) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = GrandSoniqIcons.Close,
                                 contentDescription = stringResource(R.string.common_close),
                                 tint = SheetMuted
                             )
@@ -193,7 +190,7 @@ internal fun rememberVoiceSearchController(
                                 )
                         ) {
                             Icon(
-                                imageVector = if (isRecording) Icons.Default.Check else Icons.Default.Mic,
+                                imageVector = if (isRecording) GrandSoniqIcons.Check else GrandSoniqIcons.Mic,
                                 contentDescription = stringResource(R.string.voice_record_desc),
                                 tint = if (isRecording) Color(0xFF101311) else SheetAccent,
                                 modifier = Modifier.size(32.dp)

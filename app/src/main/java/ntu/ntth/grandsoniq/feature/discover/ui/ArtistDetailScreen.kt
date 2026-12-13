@@ -22,17 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowCircleDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -94,6 +83,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -185,7 +175,7 @@ fun ArtistDetailScreen(
                     colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
                 )
                 ArtistSheetActionRow(
-                    icon = Icons.Filled.PlayArrow,
+                    icon = GrandSoniqIcons.Play,
                     label = stringResource(R.string.song_action_play),
                     onClick = {
                         viewModel.playSong(song)
@@ -193,7 +183,7 @@ fun ArtistDetailScreen(
                     }
                 )
                 ArtistSheetActionRow(
-                    icon = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    icon = if (isFav) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
                     label = if (isFav) {
                         stringResource(R.string.song_action_unfavorite)
                     } else {
@@ -206,7 +196,7 @@ fun ArtistDetailScreen(
                     }
                 )
                 ArtistSheetActionRow(
-                    icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
+                    icon = if (isDown) GrandSoniqIcons.ArrowCircleDownFilled else GrandSoniqIcons.DownloadCircleOutline,
                     label = if (isDown) {
                         stringResource(R.string.song_action_delete_download)
                     } else {
@@ -220,7 +210,7 @@ fun ArtistDetailScreen(
                 )
                 if (song.albumId.isNotBlank()) {
                     ArtistSheetActionRow(
-                        icon = Icons.Rounded.Album,
+                        icon = GrandSoniqIcons.Album,
                         label = stringResource(R.string.artist_view_album),
                         onClick = {
                             selectedSongForSheet = null
@@ -252,7 +242,7 @@ internal fun ArtistDetailContent(
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             CatalogDetailSkeleton(artist = true)
             ArtistHeaderButton(
-                Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), onBack,
+                GrandSoniqIcons.Back, stringResource(R.string.common_back), onBack,
                 Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 16.dp)
             )
         }
@@ -261,7 +251,7 @@ internal fun ArtistDetailContent(
     if (state.errorMessage != null) {
         Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), tint = Color.White)
+                Icon(GrandSoniqIcons.Back, stringResource(R.string.common_back), tint = Color.White)
             }
             ErrorStateView(
                 message = state.errorMessage,
@@ -299,10 +289,10 @@ internal fun ArtistDetailContent(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         ArtistHeaderButton(
-                            Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), onBack
+                            GrandSoniqIcons.Back, stringResource(R.string.common_back), onBack
                         )
                         ArtistHeaderButton(
-                            Icons.Outlined.Share, stringResource(R.string.artist_share_desc), onShare
+                            GrandSoniqIcons.Share, stringResource(R.string.artist_share_desc), onShare
                         )
                     }
                 }
@@ -357,7 +347,7 @@ internal fun ArtistDetailContent(
                     contentPadding = PaddingValues(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
                 ) {
                     Icon(
-                        if (state.isFollowing) Icons.Filled.Check else Icons.Outlined.PersonAdd,
+                        if (state.isFollowing) GrandSoniqIcons.Check else GrandSoniqIcons.PersonAdd,
                         null, modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(8.dp))

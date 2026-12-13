@@ -26,15 +26,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -116,6 +107,7 @@ import ntu.ntth.grandsoniq.core.ui.rememberShimmerProgress
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import java.util.Calendar
 import kotlin.time.Duration.Companion.minutes
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val Background = HomeDesign.Background
 private val Panel = HomeDesign.Artwork
@@ -339,7 +331,7 @@ internal fun HomeScreen(
                                     ),
                                     url = artist.avatarUrl.ifBlank { artist.coverUrl },
                                     gradientIndex = index,
-                                    fallbackIcon = Icons.Rounded.Person,
+                                    fallbackIcon = GrandSoniqIcons.Person,
                                     onClick = { onArtistClick(artist.id) }
                                 )
                             }
@@ -431,7 +423,7 @@ private fun WeeklyMusicDnaBanner(
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(Modifier.size(56.dp).background(HomeDesign.OnLime, HomeDesign.IconTileShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.AutoAwesome, null, tint = Accent, modifier = Modifier.size(30.dp))
+            Icon(GrandSoniqIcons.Sparkle, null, tint = Accent, modifier = Modifier.size(30.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.nav_source_music_dna), color = HomeDesign.OnLime, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.ExtraBold)
@@ -439,7 +431,7 @@ private fun WeeklyMusicDnaBanner(
                 maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.size(34.dp).background(HomeDesign.OnLime, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.ChevronRight, stringResource(R.string.home_dna_view_desc), tint = Accent)
+            Icon(GrandSoniqIcons.ChevronRight, stringResource(R.string.home_dna_view_desc), tint = Accent)
         }
     }
 }
@@ -541,7 +533,7 @@ private fun PersonalizedPlaylistCard(
                 url = item.displayCoverUrl,
                 modifier = Modifier.fillMaxSize(),
                 shape = RoundedCornerShape(10.dp),
-                fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic
+                fallbackIcon = GrandSoniqIcons.QueueMusic
             )
             if (item.matchScore > 0) {
                 Surface(
@@ -662,7 +654,7 @@ private fun HomeAlbumCard(
                 url = album.coverUrl,
                 modifier = Modifier.fillMaxSize(),
                 shape = HomeDesign.AlbumShape,
-                fallbackIcon = Icons.Rounded.Album
+                fallbackIcon = GrandSoniqIcons.Album
             )
             if (year.isNotBlank()) {
                 Surface(
@@ -745,7 +737,7 @@ private fun AllAlbumsBottomSheet(
                             url = album.coverUrl,
                             modifier = Modifier.size(54.dp),
                             shape = RoundedCornerShape(8.dp),
-                            fallbackIcon = Icons.Rounded.Album
+                            fallbackIcon = GrandSoniqIcons.Album
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -768,7 +760,7 @@ private fun AllAlbumsBottomSheet(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
+                            imageVector = GrandSoniqIcons.ChevronRight,
                             contentDescription = null,
                             tint = Muted
                         )
@@ -819,7 +811,7 @@ private fun SongTile(
             url = song.coverUrl,
             modifier = Modifier.size(HomeDesign.SongCover).alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.65f),
             shape = HomeDesign.CoverShape,
-            fallbackIcon = Icons.Rounded.MusicNote
+            fallbackIcon = GrandSoniqIcons.MusicNote
         )
         Box(Modifier.weight(1f)) {
             MediaText(song.title, song.artistName, titleColor, isDownloaded = isDownloaded)
@@ -846,7 +838,7 @@ private fun PlaybackIndicator(playing: Boolean) {
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            Icons.Filled.MoreHoriz,
+            GrandSoniqIcons.MoreHoriz,
             contentDescription = null,
             tint = Muted,
             modifier = Modifier.size(22.dp).graphicsLayer { alpha = 1f - equalizerAlpha }
@@ -911,7 +903,7 @@ internal fun Artwork(
     url: String,
     modifier: Modifier,
     shape: Shape,
-    fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    fallbackIcon: ImageVector = GrandSoniqIcons.MusicNote,
     placeholderColor: Color = Color(0xFF191919),
     placeholderTint: Color = Color(0xFFB2BBB4)
 ) {
@@ -966,7 +958,7 @@ private fun MediaText(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.ArrowDownward,
+                            imageVector = GrandSoniqIcons.ArrowDownward,
                             contentDescription = stringResource(R.string.common_downloaded),
                             tint = Background,
                             modifier = Modifier.size(9.dp)

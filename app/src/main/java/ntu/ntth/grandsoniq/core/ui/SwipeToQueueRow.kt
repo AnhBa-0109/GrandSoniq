@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +48,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import kotlin.math.roundToInt
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
  * Container hỗ trợ thao tác vuốt sang phải (Start-to-End) để thêm nhanh bài hát vào hàng đợi.
@@ -94,7 +93,7 @@ fun SwipeToQueueRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    imageVector = GrandSoniqIcons.PlaylistAdd,
                     contentDescription = "",
                     tint = if (thresholdReached) GrandSoniqOnAccent else GrandSoniqAccent,
                     modifier = Modifier

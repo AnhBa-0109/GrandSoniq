@@ -28,14 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +90,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val OnboardingShape = RoundedCornerShape(12.dp)
 
@@ -261,7 +254,7 @@ private fun OnboardingPage(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = GrandSoniqTextPrimary)
+                    Icon(GrandSoniqIcons.Back, contentDescription = stringResource(R.string.common_back), tint = GrandSoniqTextPrimary)
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(totalSteps) { index ->
@@ -348,7 +341,7 @@ private fun EmailCodeScreen(
             modifier = modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(56.dp), tint = GrandSoniqAccent)
+            Icon(GrandSoniqIcons.Email, contentDescription = null, modifier = Modifier.size(56.dp), tint = GrandSoniqAccent)
             PageTitle(stringResource(R.string.onboarding_email_title))
             if (email.isBlank()) {
                 Text(stringResource(R.string.onboarding_email_missing), color = GrandSoniqError)
@@ -450,12 +443,12 @@ private fun PersonalDetailsScreen(
                 value = displayedDate ?: stringResource(R.string.onboarding_birthday_pick),
                 enabled = !saving,
                 onClick = { showBirthdayPicker = true }
-            ) { Icon(Icons.Outlined.DateRange, contentDescription = null, tint = GrandSoniqTextMuted) }
+            ) { Icon(GrandSoniqIcons.Calendar, contentDescription = null, tint = GrandSoniqTextMuted) }
             Box {
                 val genderValueText = gender?.let { GenderLabelRes[it] }?.let { stringResource(it) }
                     ?: stringResource(R.string.onboarding_gender_pick)
                 PickerField(stringResource(R.string.onboarding_gender), genderValueText, !saving, { showGenders = true }) {
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = GrandSoniqTextMuted)
+                    Icon(GrandSoniqIcons.ArrowDropDown, contentDescription = null, tint = GrandSoniqTextMuted)
                 }
                 DropdownMenu(expanded = showGenders, onDismissRequest = { showGenders = false }) {
                     GenderLabelRes.forEach { (value, labelRes) ->
@@ -553,7 +546,7 @@ private fun FavoriteArtistsScreen(
             PageTitle(stringResource(R.string.onboarding_artists_title))
             Text(stringResource(R.string.onboarding_artists_subtitle), color = GrandSoniqTextMuted)
             OnboardingField(query, { query = it }, stringResource(R.string.onboarding_artists_search), !saving) {
-                Icon(Icons.Outlined.Search, contentDescription = null)
+                Icon(GrandSoniqIcons.Search, contentDescription = null)
             }
             when {
                 state.loadingArtists -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = GrandSoniqAccent)
@@ -584,7 +577,7 @@ private fun FavoriteArtistsScreen(
                                 GrandSoniqArtwork(
                                     url = artist.avatarUrl.ifBlank { artist.coverUrl },
                                     shape = CircleShape,
-                                    fallbackIcon = Icons.Rounded.Person,
+                                    fallbackIcon = GrandSoniqIcons.Person,
                                     modifier = Modifier.fillMaxSize().border(
                                         if (checked) 2.dp else 0.dp,
                                         if (checked) GrandSoniqAccent else Color.Transparent,
@@ -596,7 +589,7 @@ private fun FavoriteArtistsScreen(
                                         modifier = Modifier.align(Alignment.BottomEnd).size(26.dp).background(GrandSoniqAccent, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Filled.Check, contentDescription = null, tint = GrandSoniqOnAccent, modifier = Modifier.size(17.dp))
+                                        Icon(GrandSoniqIcons.Check, contentDescription = null, tint = GrandSoniqOnAccent, modifier = Modifier.size(17.dp))
                                     }
                                 }
                             }

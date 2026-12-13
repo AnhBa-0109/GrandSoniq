@@ -22,10 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -58,6 +54,7 @@ import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
 internal fun rememberCatalogAccent(artworkUrl: String): Color {
@@ -135,13 +132,13 @@ internal fun CatalogDetailList(modifier: Modifier, content: LazyListScope.() -> 
 internal fun CatalogVerifiedBadge() {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(20.dp)) {
         Icon(
-            Icons.Filled.Verified,
+            GrandSoniqIcons.Verified,
             stringResource(R.string.album_verified_artist_desc),
             modifier = Modifier.size(20.dp),
             tint = CatalogDetailDesign.Gold
         )
         Icon(
-            Icons.Filled.Check, null, modifier = Modifier.size(10.dp),
+            GrandSoniqIcons.Check, null, modifier = Modifier.size(10.dp),
             tint = GrandSoniqOnAccent
         )
     }
@@ -155,7 +152,7 @@ internal fun CatalogPlaybackButtons(
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundActionIconButton(
-            icon = Icons.Filled.Shuffle,
+            icon = GrandSoniqIcons.Shuffle,
             contentDescription = stringResource(R.string.common_shuffle),
             onClick = onToggleShuffle,
             containerColor = Color.White.copy(alpha = 0.14f),

@@ -19,11 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +87,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val ScreenGutter = 20.dp
 private val HeroShape = RoundedCornerShape(32.dp)
@@ -256,7 +252,7 @@ private fun PremiumManagementTopBar(onBack: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
+                    GrandSoniqIcons.Back,
                     stringResource(R.string.premium_back),
                     modifier = Modifier.size(24.dp),
                     tint = GrandSoniqTextPrimary
@@ -374,7 +370,7 @@ private fun PremiumHeroHeading(status: String, background: Color, foreground: Co
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.WorkspacePremium, null, Modifier.size(24.dp), tint = GrandSoniqAccent)
+                Icon(GrandSoniqIcons.Premium, null, Modifier.size(24.dp), tint = GrandSoniqAccent)
                 Text(
                     title,
                     style = titleStyle,
@@ -429,7 +425,7 @@ private fun RenewalDateCard(active: Boolean, date: String, modifier: Modifier = 
             Modifier.size(40.dp).background(GrandSoniqAccent.copy(alpha = .16f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Outlined.CalendarToday, null, Modifier.size(22.dp), tint = GrandSoniqAccent)
+            Icon(GrandSoniqIcons.Calendar, null, Modifier.size(22.dp), tint = GrandSoniqAccent)
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -463,7 +459,7 @@ private fun PaymentHistoryRow(order: PaidPayment) {
             Modifier.size(44.dp).background(receiptBrush, TransactionIconShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.AutoMirrored.Outlined.ReceiptLong, null, Modifier.size(22.dp), tint = GrandSoniqOnAccent)
+            Icon(GrandSoniqIcons.Receipt, null, Modifier.size(22.dp), tint = GrandSoniqOnAccent)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

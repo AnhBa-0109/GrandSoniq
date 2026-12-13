@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +38,7 @@ import coil.compose.AsyncImage
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
 internal fun GrandSoniqHeader(
@@ -77,7 +75,7 @@ internal fun GrandSoniqHeader(
                 .padding(2.dp).clip(CircleShape).background(HomeDesign.Artwork),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Person, null, tint = HomeDesign.Muted, modifier = Modifier.size(24.dp))
+            Icon(GrandSoniqIcons.Person, null, tint = HomeDesign.Muted, modifier = Modifier.size(24.dp))
             if (avatarUrl.isNotBlank()) {
                 AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
@@ -112,7 +110,7 @@ private fun NotificationBellAction(
     Box(contentAlignment = Alignment.TopEnd) {
         GrandSoniqHeaderAction(onClick = onClick, browseStyle = browseStyle) {
             Icon(
-                imageVector = Icons.Outlined.Notifications,
+                imageVector = GrandSoniqIcons.Notifications,
                 contentDescription = label,
                 tint = if (browseStyle) Color.White else HomeDesign.Text,
                 modifier = Modifier.size(if (browseStyle) 24.dp else 22.dp)

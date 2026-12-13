@@ -20,21 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowCircleDown
-import androidx.compose.material.icons.filled.BookmarkAdded
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.ArrowCircleDown
-import androidx.compose.material.icons.outlined.BookmarkAdd
-import androidx.compose.material.icons.outlined.DownloadForOffline
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -101,6 +86,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -203,7 +189,7 @@ fun AlbumDetailScreen(
                     colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
                 )
                 AlbumSheetActionRow(
-                    icon = Icons.Filled.PlayArrow,
+                    icon = GrandSoniqIcons.Play,
                     label = stringResource(R.string.song_action_play),
                     onClick = {
                         viewModel.playSong(song)
@@ -211,7 +197,7 @@ fun AlbumDetailScreen(
                     }
                 )
                 AlbumSheetActionRow(
-                    icon = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    icon = if (isFav) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
                     label = if (isFav) {
                         stringResource(R.string.song_action_unfavorite)
                     } else {
@@ -224,7 +210,7 @@ fun AlbumDetailScreen(
                     }
                 )
                 AlbumSheetActionRow(
-                    icon = if (isDown) Icons.Filled.ArrowCircleDown else Icons.Outlined.DownloadForOffline,
+                    icon = if (isDown) GrandSoniqIcons.ArrowCircleDownFilled else GrandSoniqIcons.DownloadCircleOutline,
                     label = if (isDown) {
                         stringResource(R.string.song_action_delete_download)
                     } else {
@@ -238,7 +224,7 @@ fun AlbumDetailScreen(
                 )
                 song.resolvedArtists().forEach { (artistId, artistName) ->
                     AlbumSheetActionRow(
-                        icon = Icons.Rounded.Person,
+                        icon = GrandSoniqIcons.Person,
                         label = stringResource(R.string.album_view_artist_named, artistName),
                         onClick = {
                             selectedSongForSheet = null
@@ -274,7 +260,7 @@ internal fun AlbumDetailContent(
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             CatalogDetailSkeleton(artist = false)
             IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), tint = Color.White)
+                Icon(GrandSoniqIcons.Back, stringResource(R.string.common_back), tint = Color.White)
             }
         }
         return
@@ -283,7 +269,7 @@ internal fun AlbumDetailContent(
         Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
+                    GrandSoniqIcons.Back,
                     stringResource(R.string.common_back),
                     tint = Color.White
                 )
@@ -325,7 +311,7 @@ internal fun AlbumDetailContent(
                     ) {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = GrandSoniqIcons.Back,
                                 contentDescription = stringResource(R.string.common_back),
                                 tint = Color.White
                             )
@@ -333,7 +319,7 @@ internal fun AlbumDetailContent(
                         Box {
                             IconButton(onClick = { showMenu = true }) {
                                 Icon(
-                                    imageVector = Icons.Filled.MoreVert,
+                                    imageVector = GrandSoniqIcons.MoreVert,
                                     contentDescription = stringResource(R.string.album_menu_desc),
                                     tint = Color.White
                                 )
@@ -352,7 +338,7 @@ internal fun AlbumDetailContent(
                                             )
                                         },
                                         leadingIcon = {
-                                            Icon(Icons.Rounded.Person, null, tint = GrandSoniqAccent)
+                                            Icon(GrandSoniqIcons.Person, null, tint = GrandSoniqAccent)
                                         },
                                         onClick = {
                                             showMenu = false
@@ -373,7 +359,7 @@ internal fun AlbumDetailContent(
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
+                                            if (state.isSaved) GrandSoniqIcons.BookmarkAdded else GrandSoniqIcons.BookmarkAdd,
                                             null,
                                             tint = Color.White
                                         )
@@ -403,7 +389,7 @@ internal fun AlbumDetailContent(
                                     )
                                 ),
                             shape = AlbumCoverShape,
-                            fallbackIcon = Icons.Rounded.Album,
+                            fallbackIcon = GrandSoniqIcons.Album,
                             iconSizeFraction = 0.36f
                         )
                     }
@@ -436,7 +422,7 @@ internal fun AlbumDetailContent(
                                     url = pub.logoUrl,
                                     modifier = Modifier.size(18.dp),
                                     shape = CircleShape,
-                                    fallbackIcon = Icons.Rounded.Album,
+                                    fallbackIcon = GrandSoniqIcons.Album,
                                     iconSizeFraction = 0.65f
                                 )
                             }
@@ -449,7 +435,7 @@ internal fun AlbumDetailContent(
                             )
                             if (pub.isVerified) {
                                 Icon(
-                                    imageVector = Icons.Filled.Verified,
+                                    imageVector = GrandSoniqIcons.Verified,
                                     contentDescription = stringResource(R.string.album_verified_publisher_desc),
                                     tint = GrandSoniqAccent,
                                     modifier = Modifier.size(14.dp)
@@ -475,7 +461,7 @@ internal fun AlbumDetailContent(
                                 url = artist?.avatarUrl.orEmpty(),
                                 modifier = Modifier.size(32.dp),
                                 shape = CircleShape,
-                                fallbackIcon = Icons.Rounded.Person,
+                                fallbackIcon = GrandSoniqIcons.Person,
                                 iconSizeFraction = 0.6f
                             )
                             Text(
@@ -527,9 +513,9 @@ internal fun AlbumDetailContent(
                                 IconButton(onClick = onToggleSave, modifier = Modifier.size(44.dp)) {
                                     Icon(
                                         imageVector = if (state.isSaved) {
-                                            Icons.Filled.BookmarkAdded
+                                            GrandSoniqIcons.BookmarkAdded
                                         } else {
-                                            Icons.Outlined.BookmarkAdd
+                                            GrandSoniqIcons.BookmarkAdd
                                         },
                                         contentDescription = stringResource(R.string.album_save_desc),
                                         tint = if (state.isSaved) GrandSoniqAccent else Color.White,
@@ -539,9 +525,9 @@ internal fun AlbumDetailContent(
                                 IconButton(onClick = onToggleDownload, modifier = Modifier.size(44.dp)) {
                                     Icon(
                                         imageVector = if (allDownloaded) {
-                                            Icons.Filled.ArrowCircleDown
+                                            GrandSoniqIcons.ArrowCircleDownFilled
                                         } else {
-                                            Icons.Outlined.ArrowCircleDown
+                                            GrandSoniqIcons.DownloadCircleOutline
                                         },
                                         contentDescription = stringResource(R.string.album_download_desc),
                                         tint = if (allDownloaded) GrandSoniqAccent else Color.White,
@@ -550,7 +536,7 @@ internal fun AlbumDetailContent(
                                 }
                                 IconButton(onClick = onShare, modifier = Modifier.size(44.dp)) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Share,
+                                        imageVector = GrandSoniqIcons.Share,
                                         contentDescription = stringResource(R.string.common_share),
                                         tint = Color.White,
                                         modifier = Modifier.size(24.dp)

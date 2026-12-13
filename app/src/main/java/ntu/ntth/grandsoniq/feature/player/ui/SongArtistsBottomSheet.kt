@@ -17,11 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +47,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
  * BottomSheet hiển thị toàn bộ nghệ sĩ tham gia bài hát đang phát,
@@ -198,7 +194,7 @@ private fun SongArtistSheetRow(
             url = artist.avatarUrl,
             modifier = Modifier.size(48.dp),
             shape = CircleShape,
-            fallbackIcon = Icons.Rounded.Person,
+            fallbackIcon = GrandSoniqIcons.Person,
             iconSizeFraction = 0.5f
         )
 
@@ -220,7 +216,7 @@ private fun SongArtistSheetRow(
                 )
                 if (artist.isVerified) {
                     Icon(
-                        imageVector = Icons.Filled.Verified,
+                        imageVector = GrandSoniqIcons.Verified,
                         contentDescription = stringResource(R.string.album_verified_artist_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(15.dp)
@@ -254,7 +250,7 @@ private fun SongArtistSheetRow(
                 modifier = Modifier.height(34.dp)
             ) {
                 Icon(
-                    imageVector = if (isFollowing) Icons.Filled.Check else Icons.Outlined.PersonAdd,
+                    imageVector = if (isFollowing) GrandSoniqIcons.Check else GrandSoniqIcons.PersonAdd,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp)
                 )

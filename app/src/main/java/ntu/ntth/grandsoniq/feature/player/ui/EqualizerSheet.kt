@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -53,6 +49,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import kotlin.math.roundToInt
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
  * Bottom sheet chỉnh Equalizer 5 dải tần, Crossfade, Phát liền mạch (Gapless) và ReplayGain.
@@ -123,7 +120,7 @@ internal fun EqualizerSheetContent(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.Equalizer,
+                    imageVector = GrandSoniqIcons.Equalizer,
                     contentDescription = null,
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(22.dp)
@@ -153,7 +150,7 @@ internal fun EqualizerSheetContent(
                     modifier = Modifier.testTag("eq_reset_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = GrandSoniqIcons.Refresh,
                         contentDescription = stringResource(R.string.eq_reset_flat),
                         tint = GrandSoniqTextMuted
                     )
@@ -256,7 +253,7 @@ internal fun EqualizerSheetContent(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = Icons.Rounded.GraphicEq,
+                imageVector = GrandSoniqIcons.AudioWave,
                 contentDescription = null,
                 tint = GrandSoniqAccent,
                 modifier = Modifier.size(20.dp)

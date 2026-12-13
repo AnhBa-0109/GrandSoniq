@@ -20,10 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -54,6 +50,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
 fun SongListItem(
@@ -103,7 +100,7 @@ fun SongListItem(
                 url = song.coverUrl,
                 modifier = Modifier.size(if (catalogDetailStyle) 52.dp else 48.dp),
                 shape = RoundedCornerShape(if (catalogDetailStyle) 10.dp else 8.dp),
-                fallbackIcon = Icons.Rounded.MusicNote
+                fallbackIcon = GrandSoniqIcons.MusicNote
             )
         }
 
@@ -136,7 +133,7 @@ fun SongListItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.ArrowDownward,
+                            imageVector = GrandSoniqIcons.ArrowDownward,
                             contentDescription = stringResource(R.string.common_downloaded),
                             tint = GrandSoniqOnAccent,
                             modifier = Modifier.size(10.dp)
@@ -179,7 +176,7 @@ fun SongListItem(
             modifier = Modifier.size(if (catalogDetailStyle) 44.dp else 32.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.MoreVert,
+                imageVector = GrandSoniqIcons.MoreVert,
                 contentDescription = stringResource(R.string.common_more_options),
                 tint = if (catalogDetailStyle) Color.White else GrandSoniqTextMuted,
                 modifier = Modifier.size(if (catalogDetailStyle) 24.dp else 19.dp)

@@ -25,14 +25,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,6 +86,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
 fun KaraokeLyricsRoute(
@@ -198,7 +191,7 @@ fun KaraokeLyricsScreen(
                 modifier = Modifier.testTag("lyrics_back_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.lyrics_back_to_player),
                     tint = GrandSoniqTextPrimary
                 )
@@ -248,7 +241,7 @@ fun KaraokeLyricsScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lyrics,
+                        imageVector = GrandSoniqIcons.Lyrics,
                         contentDescription = null,
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(48.dp)
@@ -558,7 +551,7 @@ private fun LyricsMiniTransportBar(
         ) {
             IconButton(onClick = onShare) {
                 Icon(
-                    imageVector = Icons.Rounded.Share,
+                    imageVector = GrandSoniqIcons.Share,
                     contentDescription = stringResource(R.string.common_share),
                     tint = GrandSoniqTextMuted
                 )
@@ -567,7 +560,7 @@ private fun LyricsMiniTransportBar(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onSkipPrevious) {
                     Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
+                        imageVector = GrandSoniqIcons.SkipPrevious,
                         contentDescription = stringResource(R.string.lyrics_prev_desc),
                         tint = GrandSoniqTextPrimary
                     )
@@ -584,7 +577,7 @@ private fun LyricsMiniTransportBar(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            imageVector = if (isPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
                             contentDescription = if (isPlaying) {
                                 stringResource(R.string.common_pause)
                             } else {
@@ -599,7 +592,7 @@ private fun LyricsMiniTransportBar(
 
                 IconButton(onClick = onSkipNext) {
                     Icon(
-                        imageVector = Icons.Rounded.SkipNext,
+                        imageVector = GrandSoniqIcons.SkipNext,
                         contentDescription = stringResource(R.string.common_next_track),
                         tint = GrandSoniqTextPrimary
                     )

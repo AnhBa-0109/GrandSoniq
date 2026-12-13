@@ -19,11 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +61,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -106,7 +102,7 @@ fun RoleAccessDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Security,
+                    imageVector = GrandSoniqIcons.Security,
                     contentDescription = null,
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(22.dp)
@@ -533,7 +529,7 @@ private fun WarningCallout(text: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Outlined.WarningAmber,
+            imageVector = GrandSoniqIcons.Warning,
             contentDescription = null,
             tint = GrandSoniqError,
             modifier = Modifier.size(18.dp)
@@ -560,7 +556,7 @@ private fun PermissionCheckRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            imageVector = if (allowed) Icons.Outlined.CheckCircle else Icons.Outlined.Lock,
+            imageVector = if (allowed) GrandSoniqIcons.CheckCircle else GrandSoniqIcons.Lock,
             contentDescription = null,
             tint = if (allowed) GrandSoniqAccent else GrandSoniqTextMuted,
             modifier = Modifier.size(16.dp)

@@ -16,11 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -50,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 internal fun Modifier.browseBackdrop(): Modifier = drawWithCache {
     val brush = Brush.verticalGradient(
@@ -118,7 +114,7 @@ internal fun BrowseSearchField(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.Search, null, tint = BrowseDesign.Muted, modifier = Modifier.size(24.dp))
+            Icon(GrandSoniqIcons.Search, null, tint = BrowseDesign.Muted, modifier = Modifier.size(24.dp))
             Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 if (value.isEmpty()) {
                     Text(hint, color = BrowseDesign.Muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -127,7 +123,7 @@ internal fun BrowseSearchField(
             }
             if (showClear && value.isNotEmpty()) {
                 IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Filled.Close, stringResource(R.string.common_delete), tint = BrowseDesign.Muted)
+                    Icon(GrandSoniqIcons.Close, stringResource(R.string.common_delete), tint = BrowseDesign.Muted)
                 }
             }
         }
@@ -169,9 +165,9 @@ internal fun BrowseSwitchIndicator(checked: Boolean) {
 @Composable
 internal fun BrowseVerifiedBadge() {
     Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        Icon(Icons.Filled.Verified, stringResource(R.string.album_verified_artist_desc),
+        Icon(GrandSoniqIcons.Verified, stringResource(R.string.album_verified_artist_desc),
             tint = BrowseDesign.Lime, modifier = Modifier.size(18.dp))
-        Icon(Icons.Filled.Check, null, tint = BrowseDesign.OnLime, modifier = Modifier.size(9.dp))
+        Icon(GrandSoniqIcons.Check, null, tint = BrowseDesign.OnLime, modifier = Modifier.size(9.dp))
     }
 }
 

@@ -19,12 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,6 +60,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 enum class FeedbackType {
     SUCCESS,
@@ -96,11 +91,11 @@ fun rememberFeedbackStyle(type: FeedbackType): FeedbackStyle {
         FeedbackType.CONFIRMATION -> if (isDark) GrandSoniqAccent else MaterialTheme.colorScheme.primary
     }
     val icon = when (type) {
-        FeedbackType.SUCCESS -> Icons.Rounded.CheckCircle
-        FeedbackType.ERROR -> Icons.Rounded.ErrorOutline
-        FeedbackType.WARNING -> Icons.Rounded.WarningAmber
-        FeedbackType.INFO -> Icons.Rounded.Info
-        FeedbackType.CONFIRMATION -> Icons.Rounded.HelpOutline
+        FeedbackType.SUCCESS -> GrandSoniqIcons.CheckCircle
+        FeedbackType.ERROR -> GrandSoniqIcons.Error
+        FeedbackType.WARNING -> GrandSoniqIcons.Warning
+        FeedbackType.INFO -> GrandSoniqIcons.Info
+        FeedbackType.CONFIRMATION -> GrandSoniqIcons.Help
     }
     val container = if (isDark) GrandSoniqPanel else MaterialTheme.colorScheme.surface
     val border = if (type == FeedbackType.ERROR || type == FeedbackType.WARNING) {

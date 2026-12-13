@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,6 +81,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val DangerRed = Color(0xFFFF6B6B)
 
@@ -191,7 +189,7 @@ fun PersonalDataScreen(
         ) {
             IconButton(onClick = onBack) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
@@ -458,7 +456,7 @@ private fun PrivacyActionRow(
                 fontWeight = FontWeight.SemiBold
             )
             else -> Icon(
-                imageVector = Icons.Outlined.ChevronRight,
+                imageVector = GrandSoniqIcons.ChevronRight,
                 contentDescription = null,
                 tint = GrandSoniqTextMuted
             )

@@ -20,12 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -65,13 +59,14 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
 fun GrandSoniqArtwork(
     url: String,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(10.dp),
-    fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    fallbackIcon: ImageVector = GrandSoniqIcons.MusicNote,
     iconSizeFraction: Float = 0.42f
 ) {
     Box(
@@ -114,7 +109,7 @@ fun PrimaryPlayPillButton(
         modifier = modifier.height(44.dp)
     ) {
         Icon(
-            imageVector = Icons.Filled.PlayArrow,
+            imageVector = GrandSoniqIcons.Play,
             contentDescription = null,
             modifier = Modifier.size(20.dp)
         )
@@ -212,7 +207,7 @@ fun SpotifyOfflineBanner(
     ) {
         val bgColor = if (isOnline) GrandSoniqAccent else GrandSoniqPanel
         val fgColor = if (isOnline) GrandSoniqOnAccent else GrandSoniqTextPrimary
-        val icon = if (isOnline) Icons.Outlined.Wifi else Icons.Outlined.WifiOff
+        val icon = if (isOnline) GrandSoniqIcons.Wifi else GrandSoniqIcons.WifiOff
         val message = if (isOnline) {
             stringResource(R.string.network_reconnected)
         } else {
@@ -282,7 +277,7 @@ fun OfflineEmptyState(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Outlined.CloudOff,
+                imageVector = GrandSoniqIcons.CloudOff,
                 contentDescription = null,
                 tint = GrandSoniqAccent,
                 modifier = Modifier.size(28.dp)
@@ -347,7 +342,7 @@ private fun CommonComponentsPreview() {
             ) {
                 PrimaryPlayPillButton(text = "Phát", onClick = {})
                 RoundActionIconButton(
-                    icon = Icons.Filled.PlayArrow,
+                    icon = GrandSoniqIcons.Play,
                     contentDescription = null,
                     onClick = {}
                 )

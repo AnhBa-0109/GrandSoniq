@@ -30,9 +30,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +73,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private const val CheckoutLoadTimeoutMs = 30_000L
 
@@ -134,7 +132,7 @@ internal fun VnPayCheckoutScreen(
                 Column(Modifier.fillMaxWidth().background(GrandSoniqBackground).padding(horizontal = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { confirmCancel = true }) {
-                            Icon(Icons.Default.Close, stringResource(R.string.premium_checkout_close), tint = GrandSoniqTextPrimary)
+                            Icon(GrandSoniqIcons.Close, stringResource(R.string.premium_checkout_close), tint = GrandSoniqTextPrimary)
                         }
                         Text(
                             stringResource(R.string.premium_checkout_title),
@@ -145,7 +143,7 @@ internal fun VnPayCheckoutScreen(
                         )
                         IconButton(onClick = ::openBrowser) {
                             Icon(
-                                Icons.Default.OpenInBrowser,
+                                GrandSoniqIcons.OpenInBrowser,
                                 stringResource(R.string.premium_checkout_open_browser),
                                 tint = GrandSoniqTextPrimary
                             )

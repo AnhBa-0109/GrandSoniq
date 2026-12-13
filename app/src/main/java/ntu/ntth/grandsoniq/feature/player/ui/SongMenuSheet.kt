@@ -15,21 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +48,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,7 +141,7 @@ internal fun SongMenuSheetContent(
                     url = song.coverUrl,
                     modifier = Modifier.size(50.dp),
                     shape = RoundedCornerShape(8.dp),
-                    fallbackIcon = Icons.Rounded.MusicNote
+                    fallbackIcon = GrandSoniqIcons.MusicNote
                 )
             },
             colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
@@ -164,29 +150,29 @@ internal fun SongMenuSheetContent(
         HorizontalDivider(color = GrandSoniqDivider, modifier = Modifier.padding(vertical = 4.dp))
 
         SongMenuActionItem(
-            icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            icon = if (isFavorite) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
             label = stringResource(if (isFavorite) R.string.song_action_unfavorite else R.string.song_action_favorite),
             tint = if (isFavorite) GrandSoniqAccent else GrandSoniqTextPrimary,
             onClick = onToggleFavorite
         )
         SongMenuActionItem(
-            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+            icon = GrandSoniqIcons.PlaylistAdd,
             label = stringResource(R.string.song_menu_add_to_playlist),
             onClick = onAddToPlaylist
         )
         SongMenuActionItem(
-            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+            icon = GrandSoniqIcons.PlaylistPlay,
             label = stringResource(R.string.song_menu_play_next),
             onClick = onPlayNext
         )
         SongMenuActionItem(
-            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            icon = GrandSoniqIcons.QueueMusic,
             label = stringResource(R.string.song_menu_add_to_queue),
             onClick = onAddToQueue
         )
         if (onDownloadClick != null) {
             SongMenuActionItem(
-                icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Outlined.Download,
+                icon = if (isDownloaded) GrandSoniqIcons.DownloadDone else GrandSoniqIcons.Download,
                 label = when {
                     isDownloading -> stringResource(R.string.song_menu_downloading)
                     isDownloaded -> stringResource(R.string.song_menu_downloaded_remove)
@@ -198,14 +184,14 @@ internal fun SongMenuSheetContent(
         }
         if (onOpenLyrics != null) {
             SongMenuActionItem(
-                icon = Icons.Rounded.Lyrics,
+                icon = GrandSoniqIcons.Lyrics,
                 label = stringResource(R.string.song_menu_view_lyrics),
                 onClick = onOpenLyrics
             )
         }
         if (onOpenSleepTimer != null) {
             SongMenuActionItem(
-                icon = Icons.Outlined.Bedtime,
+                icon = GrandSoniqIcons.SleepTimer,
                 label = stringResource(R.string.song_menu_timer_quality),
                 onClick = onOpenSleepTimer
             )
@@ -214,32 +200,32 @@ internal fun SongMenuSheetContent(
         if (onOpenArtistById != null && artists.isNotEmpty()) {
             artists.forEach { (artistId, artistName) ->
                 SongMenuActionItem(
-                    icon = Icons.Rounded.Person,
+                    icon = GrandSoniqIcons.Person,
                     label = stringResource(R.string.album_view_artist_named, artistName),
                     onClick = { onOpenArtistById(artistId) }
                 )
             }
         } else if (onOpenArtist != null && song.artistId.isNotBlank()) {
             SongMenuActionItem(
-                icon = Icons.Rounded.Person,
+                icon = GrandSoniqIcons.Person,
                 label = stringResource(R.string.album_view_artist_named, song.artistName),
                 onClick = onOpenArtist
             )
         }
         if (onOpenAlbum != null && song.albumId.isNotBlank()) {
             SongMenuActionItem(
-                icon = Icons.Rounded.Album,
+                icon = GrandSoniqIcons.Album,
                 label = stringResource(R.string.artist_view_album),
                 onClick = onOpenAlbum
             )
         }
         SongMenuActionItem(
-            icon = Icons.Rounded.Share,
+            icon = GrandSoniqIcons.Share,
             label = stringResource(R.string.share_song_chooser),
             onClick = onShare
         )
         SongMenuActionItem(
-            icon = Icons.Outlined.Info,
+            icon = GrandSoniqIcons.Info,
             label = stringResource(R.string.song_menu_song_info),
             onClick = onShowSongInfo
         )

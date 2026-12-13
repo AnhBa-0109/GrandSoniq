@@ -20,13 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -103,6 +96,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import java.text.NumberFormat
 import java.util.Locale
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val ProfileGradientTop = Color(0xFF5A4537)
 private val ProfileGradientMid = Color(0xFF2B211B)
@@ -275,7 +269,7 @@ internal fun ProfileScreenContent(
                 modifier = Modifier.padding(start = 0.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    imageVector = GrandSoniqIcons.Back,
                     contentDescription = stringResource(R.string.common_back),
                     tint = GrandSoniqTextPrimary
                 )
@@ -295,7 +289,7 @@ internal fun ProfileScreenContent(
                         .clip(CircleShape)
                         .border(1.dp, Color(0xFF453B35), CircleShape),
                     shape = CircleShape,
-                    fallbackIcon = Icons.Rounded.Person,
+                    fallbackIcon = GrandSoniqIcons.Person,
                     iconSizeFraction = 0.52f
                 )
 
@@ -361,7 +355,7 @@ internal fun ProfileScreenContent(
 
                 IconButton(onClick = onSettingsClick) {
                     Icon(
-                        imageVector = Icons.Outlined.Settings,
+                        imageVector = GrandSoniqIcons.Settings,
                         contentDescription = stringResource(R.string.settings_title),
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
@@ -387,7 +381,7 @@ internal fun ProfileScreenContent(
                 )
                 IconButton(onClick = onCreatePlaylistClick) {
                     Icon(
-                        imageVector = Icons.Filled.Add,
+                        imageVector = GrandSoniqIcons.Add,
                         contentDescription = stringResource(R.string.profile_add_playlist_desc),
                         tint = GrandSoniqAccent,
                         modifier = Modifier.size(24.dp)
@@ -461,7 +455,7 @@ internal fun ProfileScreenContent(
                         url = playlist.coverUrl,
                         modifier = Modifier.size(56.dp),
                         shape = RoundedCornerShape(6.dp),
-                        fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        fallbackIcon = GrandSoniqIcons.QueueMusic,
                         iconSizeFraction = 0.44f
                     )
                     Column(
@@ -655,7 +649,7 @@ private fun RecentArtistRow(
             url = artist.avatarUrl.ifBlank { artist.coverUrl },
             modifier = Modifier.size(56.dp),
             shape = CircleShape,
-            fallbackIcon = Icons.Rounded.Person,
+            fallbackIcon = GrandSoniqIcons.Person,
             iconSizeFraction = 0.52f
         )
         Column(
@@ -703,7 +697,7 @@ private fun RecentSongRow(
             url = song.coverUrl,
             modifier = Modifier.size(56.dp),
             shape = RoundedCornerShape(6.dp),
-            fallbackIcon = Icons.Rounded.MusicNote
+            fallbackIcon = GrandSoniqIcons.MusicNote
         )
         Column(
             modifier = Modifier.weight(1f),

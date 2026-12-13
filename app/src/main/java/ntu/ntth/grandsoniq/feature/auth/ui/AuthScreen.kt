@@ -29,11 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -109,6 +104,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val AuthFieldContainerColor = Color(0xFF171B18)
 private val AuthButtonShape = RoundedCornerShape(12.dp)
@@ -777,7 +773,7 @@ private fun AuthLanguageSwitcher(
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Icon(
-            imageVector = Icons.Outlined.Language,
+            imageVector = GrandSoniqIcons.Language,
             contentDescription = null,
             tint = GrandSoniqTextMuted,
             modifier = Modifier
@@ -817,7 +813,7 @@ private fun AuthTopBackButton(onBack: () -> Unit) {
         modifier = Modifier.size(36.dp)
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            imageVector = GrandSoniqIcons.Back,
             contentDescription = stringResource(R.string.common_back),
             tint = GrandSoniqTextPrimary
         )
@@ -892,9 +888,9 @@ private fun AuthLabeledTextField(
                     IconButton(onClick = onTogglePasswordVisibility) {
                         Icon(
                             imageVector = if (isPasswordVisible) {
-                                Icons.Outlined.Visibility
+                                GrandSoniqIcons.Visibility
                             } else {
-                                Icons.Outlined.VisibilityOff
+                                GrandSoniqIcons.VisibilityOff
                             },
                             contentDescription = if (isPasswordVisible) {
                                 stringResource(R.string.auth_hide_password)

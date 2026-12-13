@@ -30,12 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -85,6 +79,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 private val MiniPlayerShape = RoundedCornerShape(14.dp)
 private val MiniPlayerArtworkShape = RoundedCornerShape(8.dp)
@@ -164,13 +159,13 @@ fun MiniPlayerBar(
             ) {
                 when {
                     showDismissHint -> Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = GrandSoniqIcons.Close,
                         contentDescription = null,
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(20.dp)
                     )
                     showPrevHint -> Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
+                        imageVector = GrandSoniqIcons.SkipPrevious,
                         contentDescription = null,
                         tint = GrandSoniqAccent.copy(
                             alpha = (offsetX.value / horizontalThresholdPx).coerceIn(0.25f, 1f)
@@ -178,7 +173,7 @@ fun MiniPlayerBar(
                         modifier = Modifier.size(22.dp)
                     )
                     else -> Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                        imageVector = GrandSoniqIcons.SkipNext,
                         contentDescription = null,
                         tint = GrandSoniqAccent.copy(
                             alpha = (-offsetX.value / horizontalThresholdPx).coerceIn(0.25f, 1f)
@@ -330,7 +325,7 @@ fun MiniPlayerBar(
                                     animatedVisibilityScope = animatedVisibilityScope
                                 ),
                             shape = MiniPlayerArtworkShape,
-                            fallbackIcon = Icons.Rounded.MusicNote
+                            fallbackIcon = GrandSoniqIcons.MusicNote
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -370,7 +365,7 @@ fun MiniPlayerBar(
                 IconButton(onClick = onTogglePlayPause) {
                     if (isPlaying) {
                         Icon(
-                            imageVector = Icons.Filled.Pause,
+                            imageVector = GrandSoniqIcons.Pause,
                             contentDescription = stringResource(R.string.common_pause),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
@@ -391,7 +386,7 @@ fun MiniPlayerBar(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                        imageVector = GrandSoniqIcons.SkipNext,
                         contentDescription = stringResource(R.string.common_next_track),
                         tint = HomeDesign.Text,
                         modifier = Modifier.size(24.dp)
