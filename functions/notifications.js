@@ -99,6 +99,38 @@ async function persistUserNotification(db, uid, data, { dedupKey = "", critical 
   }
 }
 
+function normalizeLanguageCode(raw) {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (clean === "en" || clean.startsWith("en-") || clean.startsWith("en_")) return "en";
+  return "vi";
+}
+
+function resolveLocalizedPayload(payload, settingsData = {}) {
+  const lang = normalizeLanguageCode(settingsData.language_code ?? settingsData.languageCode);
+  const type = String(payload.type || "system").toLowerCase();
+  if (typeof payload.localize === "function") {
+    return payload.localize(lang);
+  }
+  if (type === "new_song" && (payload.artistName || payload.songTitle)) {
+    const artist = payload.artistName || (lang === "en" ? "An artist you follow" : "Nghệ sĩ bạn theo dõi");
+    const songTitle = payload.songTitle || (lang === "en" ? "New track" : "Bài hát mới");
+    return lang === "en"
+      ? { title: `${artist} released a new song`, body: `Listen to "${songTitle}" on GrandSoniq now.` }
+      : { title: `${artist} vừa phát hành bài hát mới`, body: `Nghe ngay "${songTitle}" trên GrandSoniq.` };
+  }
+  if (type === "new_album" && (payload.artistName || payload.albumTitle)) {
+    const artist = payload.artistName || (lang === "en" ? "An artist you follow" : "Nghệ sĩ bạn theo dõi");
+    const albumTitle = payload.albumTitle || (lang === "en" ? "New album" : "Album mới");
+    return lang === "en"
+      ? { title: `${artist} released a new album`, body: `Explore the album "${albumTitle}" today.` }
+      : { title: `${artist} vừa phát hành album mới`, body: `Khám phá album "${albumTitle}" ngay hôm nay.` };
+  }
+  return {
+    title: String(payload.title || "GrandSoniq"),
+    body: String(payload.body || "")
+  };
+}
+
 async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } = {}) {
   const db = getFirestore();
   if (!uid) return { sent: 0, reason: "missing_uid" };
@@ -125,13 +157,14 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
     if (!allowed) return { sent: 0, reason: "duplicate" };
   }
 
+  const localized = resolveLocalizedPayload(payload, settingsData);
   const channelId = CHANNEL_BY_TYPE[type] || CHANNEL_BY_TYPE.system;
   const notificationId = sanitizeDedupKey(dedupKey || `${type}_${Date.now()}`);
   const data = {
     notificationId: String(notificationId),
     type,
-    title: String(payload.title || "GrandSoniq"),
-    body: String(payload.body || ""),
+    title: String(localized.title || "GrandSoniq"),
+    body: String(localized.body || ""),
     songId: String(payload.songId || ""),
     albumId: String(payload.albumId || ""),
     artistId: String(payload.artistId || ""),

@@ -90,6 +90,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.UserNotification
+import ntu.ntth.grandsoniq.core.notifications.NotificationTextLocalizer
 import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
@@ -103,6 +104,7 @@ import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationFilter
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsUiEvent
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsUiState
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
@@ -367,7 +369,8 @@ private fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
-        containerColor = HomeDesign.Surface,
+        containerColor = GrandSoniqPanel,
+        tonalElevation = 0.dp,
         titleContentColor = HomeDesign.Text,
         textContentColor = HomeDesign.Muted,
         icon = {
@@ -375,13 +378,13 @@ private fun ConfirmDialog(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(HomeDesign.Coral.copy(alpha = 0.16f)),
+                    .background(Color(0xFFE5484D).copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = null,
-                    tint = HomeDesign.Coral,
+                    tint = Color(0xFFFF6B6B),
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -406,7 +409,7 @@ private fun ConfirmDialog(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = HomeDesign.Coral,
+                    containerColor = Color(0xFFE5484D),
                     contentColor = Color.White
                 )
             ) {
@@ -727,12 +730,6 @@ private fun NotificationFilterRow(
                     .clickable(role = Role.Button, onClick = onEnterSelectionMode)
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.CheckBox,
-                    contentDescription = null,
-                    tint = HomeDesign.Lime,
-                    modifier = Modifier.size(16.dp)
-                )
                 Text(
                     text = stringResource(R.string.notifications_select_chip),
                     color = HomeDesign.Lime,
@@ -891,6 +888,9 @@ private fun NotificationHistoryCard(
     val timeLabel = remember(item.createdAtMs, context) {
         DateTimeUtils.formatRelativeTime(context, item.createdAtMs)
     }
+    val localizedText = remember(item.category, item.title, item.body, context) {
+        NotificationTextLocalizer.localize(context, item)
+    }
     val categoryVisual = remember(item.category) { resolveCategoryVisual(item.category) }
     val actionHint = resolveActionHint(item)
 
@@ -988,7 +988,7 @@ private fun NotificationHistoryCard(
             }
 
             Text(
-                text = item.title,
+                text = localizedText.title,
                 color = HomeDesign.Text,
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
@@ -997,9 +997,9 @@ private fun NotificationHistoryCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            if (item.body.isNotBlank()) {
+            if (localizedText.body.isNotBlank()) {
                 Text(
-                    text = item.body,
+                    text = localizedText.body,
                     color = if (isUnread) HomeDesign.Text.copy(alpha = 0.82f) else HomeDesign.Muted,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,

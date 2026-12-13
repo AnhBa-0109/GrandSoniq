@@ -88,10 +88,15 @@ class GrandSoniqNotificationManager @Inject constructor(
         source: String = FirestoreSchema.NotificationSources.FCM
     ) {
         ensureNotificationChannels()
-        val payload = PushNotificationParser.fromDataMap(
+        val rawPayload = PushNotificationParser.fromDataMap(
             data = data,
             fallbackTitle = fallbackTitle.orEmpty(),
             fallbackBody = fallbackBody.orEmpty()
+        )
+        val localized = NotificationTextLocalizer.localize(appLocaleManager, rawPayload)
+        val payload = rawPayload.copy(
+            title = localized.title,
+            body = localized.body
         )
         val prefs = userPreferences.notificationPreferences.first()
         if (!PushNotificationParser.isCategoryAllowed(payload.category, prefs, payload.isCritical)) {

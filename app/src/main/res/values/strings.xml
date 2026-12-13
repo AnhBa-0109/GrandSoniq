@@ -287,6 +287,20 @@
     <string name="notif_new_song_body">Nghe ngay \"%1$s\" trên GrandSoniq.</string>
     <string name="notif_new_album_title">%1$s vừa phát hành album mới</string>
     <string name="notif_new_album_body">Khám phá album \"%1$s\" ngay hôm nay.</string>
+    <string name="notif_default_account">Thông báo tài khoản</string>
+    <string name="notif_default_security">Cảnh báo bảo mật GrandSoniq</string>
+    <string name="notif_default_premium">GrandSoniq Premium</string>
+    <string name="notif_default_system">Thông báo từ GrandSoniq</string>
+    <string name="notif_premium_activated_title">GrandSoniq Premium đã được kích hoạt</string>
+    <string name="notif_premium_activated_body_generic">Tài khoản của bạn đã được nâng cấp lên gói Premium.</string>
+    <string name="notif_premium_activated_body_until">%1$s có hiệu lực đến %2$s. Chúc bạn nghe nhạc vui vẻ!</string>
+    <string name="notif_premium_plan_monthly">Gói tháng</string>
+    <string name="notif_premium_plan_yearly">Gói năm</string>
+    <string name="notif_account_locked_title">Tài khoản tạm thời bị khóa</string>
+    <string name="notif_account_locked_body">Tài khoản GrandSoniq của bạn đã bị khóa.</string>
+    <string name="notif_account_locked_body_reason">Tài khoản GrandSoniq của bạn đã bị khóa: %1$s</string>
+    <string name="notif_account_unlocked_title">Tài khoản đã được mở khóa</string>
+    <string name="notif_account_unlocked_body">Tài khoản GrandSoniq của bạn đã được kích hoạt trở lại.</string>
 
     <!-- Phân quyền & Trạng thái nghiệp vụ -->
     <string name="tier_guest">Khách</string>

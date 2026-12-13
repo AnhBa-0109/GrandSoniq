@@ -280,6 +280,20 @@
     <string name="notif_new_song_body">Listen to \"%1$s\" on GrandSoniq now.</string>
     <string name="notif_new_album_title">%1$s released a new album</string>
     <string name="notif_new_album_body">Explore the album \"%1$s\" today.</string>
+    <string name="notif_default_account">Account notification</string>
+    <string name="notif_default_security">GrandSoniq Security Alert</string>
+    <string name="notif_default_premium">GrandSoniq Premium</string>
+    <string name="notif_default_system">GrandSoniq Notification</string>
+    <string name="notif_premium_activated_title">GrandSoniq Premium is now active</string>
+    <string name="notif_premium_activated_body_generic">Your account has been upgraded to Premium.</string>
+    <string name="notif_premium_activated_body_until">Your %1$s plan is valid until %2$s. Enjoy listening!</string>
+    <string name="notif_premium_plan_monthly">Monthly</string>
+    <string name="notif_premium_plan_yearly">Annual</string>
+    <string name="notif_account_locked_title">Account temporarily locked</string>
+    <string name="notif_account_locked_body">Your GrandSoniq account has been locked.</string>
+    <string name="notif_account_locked_body_reason">Your GrandSoniq account has been locked: %1$s</string>
+    <string name="notif_account_unlocked_title">Account unlocked</string>
+    <string name="notif_account_unlocked_body">Your GrandSoniq account has been reactivated.</string>
 
     <!-- Roles & Statuses -->
     <string name="tier_guest">Guest</string>
