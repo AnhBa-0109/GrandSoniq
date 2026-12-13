@@ -3,7 +3,6 @@ package ntu.ntth.grandsoniq.feature.library.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -48,11 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +73,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.Normalizer
+import java.util.regex.Pattern
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
@@ -87,35 +84,45 @@ import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.ui.BrowseChip
+import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
+import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
+import ntu.ntth.grandsoniq.core.ui.BrowseSectionHeader
+import ntu.ntth.grandsoniq.core.ui.BrowseVerifiedBadge
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
-import ntu.ntth.grandsoniq.core.ui.showFeedback
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeaderAction
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
 import ntu.ntth.grandsoniq.core.ui.LibraryLoadingSkeleton
-import ntu.ntth.grandsoniq.core.ui.MainNavTab
+import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSkeleton
+import ntu.ntth.grandsoniq.core.ui.browseBackdrop
+import ntu.ntth.grandsoniq.core.ui.browseSurface
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqArtworkBg
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
-import java.text.Normalizer
-import java.util.regex.Pattern
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 
 @Composable
@@ -178,11 +185,7 @@ fun LibraryScreen(
         onPlaylistClick(createdId)
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(GrandSoniqBackground)
-    ) {
+    Box(Modifier.fillMaxSize()) {
         val listState = rememberLazyListState()
         androidx.compose.runtime.LaunchedEffect(resetTrigger) {
             if (resetTrigger > 0) {
@@ -228,7 +231,10 @@ fun LibraryScreen(
             showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
+                .padding(
+                    bottom = if (playbackSnapshot.currentSong != null) HomeDesign.DockContentPadding
+                    else HomeDesign.NavHeight + 12.dp
+                )
         )
     }
 
@@ -372,135 +378,125 @@ internal fun LibraryContent(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        GrandSoniqHeader(
-            title = stringResource(R.string.nav_library),
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            avatar = {
-                GrandSoniqArtwork(
-                    url = state.user.avatarUrl,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(onClick = onAvatarClick),
-                    shape = CircleShape,
-                    fallbackIcon = Icons.Rounded.Person,
-                    iconSizeFraction = 0.55f
-                )
-            },
-            trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-
-                    IconButton(onClick = onToggleSearch) {
-                        Icon(
-                            imageVector = if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
-                            contentDescription = stringResource(R.string.library_search_desc),
-                            tint = GrandSoniqTextPrimary
-                        )
-                    }
-                    IconButton(onClick = onOpenCreatePlaylist) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = stringResource(R.string.library_create_playlist_desc),
-                            tint = GrandSoniqTextPrimary
-                        )
-                    }
-                }
-            }
-        )
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-
-        if (state.isSearchActive) {
-            item {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.library_search_placeholder),
-                            color = GrandSoniqTextMuted
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Search, contentDescription = null, tint = GrandSoniqTextMuted)
-                    },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
+    Box(modifier.fillMaxSize()) {
+        GrandSoniqTabLayout(
+            header = {
+                GrandSoniqHeader(
+                    title = stringResource(R.string.nav_library),
+                    avatarUrl = state.user.avatarUrl,
+                    onAvatarClick = onAvatarClick,
+                    browseStyle = true,
+                    trailingContent = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GrandSoniqHeaderAction(onToggleSearch, browseStyle = true) {
                                 Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.common_delete),
-                                    tint = GrandSoniqTextMuted
+                                    if (state.isSearchActive) Icons.Filled.Close else Icons.Outlined.Search,
+                                    stringResource(R.string.library_search_desc),
+                                    tint = HomeDesign.Text
+                                )
+                            }
+                            GrandSoniqHeaderAction(onOpenCreatePlaylist, browseStyle = true) {
+                                Icon(
+                                    Icons.Filled.Add,
+                                    stringResource(R.string.library_create_playlist_desc),
+                                    tint = HomeDesign.Text
                                 )
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = GrandSoniqAccent,
-                        unfocusedBorderColor = GrandSoniqDivider,
-                        focusedContainerColor = GrandSoniqPanel,
-                        unfocusedContainerColor = GrandSoniqPanel,
-                        focusedTextColor = GrandSoniqTextPrimary,
-                        unfocusedTextColor = GrandSoniqTextPrimary,
-                        cursorColor = GrandSoniqAccent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                    }
                 )
             }
-        }
-
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) { headerHeight ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().homeScrollBlur(),
+                contentPadding = PaddingValues(top = headerHeight + 4.dp, bottom = HomeDesign.DockContentPadding),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                items(LibraryFilter.entries) { filter ->
-                    val selected = filter == state.selectedFilter
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) GrandSoniqAccent else GrandSoniqPanel)
-                            .clickable { onFilterSelect(filter) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(filter.labelRes),
-                            color = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+
+            if (state.isSearchActive) {
+                item {
+                    BrowseSearchField(
+                        value = state.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        hint = stringResource(R.string.library_search_placeholder),
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        showClear = true
+                    )
+                }
+            }
+
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(LibraryFilter.entries) { filter ->
+                        BrowseChip(
+                            stringResource(filter.labelRes), filter == state.selectedFilter,
+                            onClick = { onFilterSelect(filter) }
                         )
                     }
                 }
             }
-        }
 
-        if (state.isLoading && !state.hasAnyContent && state.selectedFilter != LibraryFilter.LOCAL) {
-            item {
-                LibraryLoadingSkeleton(
-                    showRoundItems = state.selectedFilter == LibraryFilter.ALL ||
-                        state.selectedFilter == LibraryFilter.ARTISTS,
-                    showSquareItems = state.selectedFilter != LibraryFilter.ARTISTS,
-                    songOnly = state.selectedFilter == LibraryFilter.FAVORITES,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+            if (state.isLoading && !state.hasAnyContent && state.selectedFilter != LibraryFilter.LOCAL) {
+                item {
+                    LibraryLoadingSkeleton(
+                        showRoundItems = state.selectedFilter == LibraryFilter.ALL ||
+                            state.selectedFilter == LibraryFilter.ARTISTS,
+                        showSquareItems = state.selectedFilter != LibraryFilter.ARTISTS,
+                        songOnly = state.selectedFilter == LibraryFilter.FAVORITES,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                return@LazyColumn
             }
-            return@LazyColumn
-        }
 
-        val showAll = state.selectedFilter == LibraryFilter.ALL
+            val showAll = state.selectedFilter == LibraryFilter.ALL
 
-        if (state.errorMessage != null && state.selectedFilter != LibraryFilter.LOCAL) {
+            if (state.errorMessage != null && state.selectedFilter != LibraryFilter.LOCAL) {
+                if (showAll) {
+                    item {
+                        DownloadsSummaryCard(
+                            downloadedCount = state.downloadedCount,
+                            downloadingCount = state.downloadingCount,
+                            downloadedBytes = state.downloadedBytes,
+                            onClick = onOpenOffline
+                        )
+                    }
+                }
+                item {
+                    if (state.isOfflineError) {
+                        OfflineEmptyState(
+                            onOpenDownloads = onOpenOffline,
+                            onRetry = onRetry,
+                            title = stringResource(R.string.library_offline_title),
+                            subtitle = stringResource(R.string.library_offline_subtitle)
+                        )
+                    } else {
+                        ErrorStateView(
+                            message = state.errorMessage,
+                            onRetry = onRetry,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                return@LazyColumn
+            }
+
+            if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
+                item {
+                    LikedSongsCard(
+                        count = state.favoriteSongs.size,
+                        onClick = {
+                            if (showAll) onFilterSelect(LibraryFilter.FAVORITES) else onPlayFavorites()
+                        },
+                        onPlay = onPlayFavorites
+                    )
+                }
+            }
+
             if (showAll) {
                 item {
                     DownloadsSummaryCard(
@@ -511,286 +507,246 @@ internal fun LibraryContent(
                     )
                 }
             }
-            item {
-                if (state.isOfflineError) {
-                    OfflineEmptyState(
-                        onOpenDownloads = onOpenOffline,
-                        onRetry = onRetry,
-                        title = stringResource(R.string.library_offline_title),
-                        subtitle = stringResource(R.string.library_offline_subtitle)
+
+            if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
+                item {
+                    LibrarySectionHeader(
+                        title = stringResource(R.string.library_filter_playlists),
+                        trailingAction = stringResource(R.string.library_create_new_action),
+                        onTrailingClick = onOpenCreatePlaylist
                     )
+                }
+                if (filteredPlaylists.isEmpty()) {
+                    item {
+                        EmptyFilterMessage(
+                            if (query.isNotBlank()) {
+                                stringResource(R.string.library_empty_playlist_filter)
+                            } else {
+                                stringResource(R.string.library_empty_playlist)
+                            }
+                        )
+                    }
                 } else {
-                    ErrorStateView(
-                        message = state.errorMessage,
-                        onRetry = onRetry,
-                        modifier = Modifier.fillMaxWidth()
+                    items(filteredPlaylists, key = { "pl_${it.id}" }) { playlist ->
+                        PlaylistRowItem(
+                            playlist = playlist,
+                            onClick = { onPlaylistClick(playlist.id) }
+                        )
+                    }
+                }
+            }
+
+            if ((showAll || state.selectedFilter == LibraryFilter.ALBUMS) && filteredAlbums.isNotEmpty()) {
+                item { LibrarySectionHeader(title = stringResource(R.string.library_section_saved_albums)) }
+                items(filteredAlbums, key = { "alb_${it.id}" }) { album ->
+                    AlbumRowItem(
+                        album = album,
+                        onClick = { onAlbumClick(album.id) }
                     )
                 }
             }
-            return@LazyColumn
-        }
 
-        if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
-            item {
-                LikedSongsCard(
-                    count = state.favoriteSongs.size,
-                    onClick = {
-                        if (showAll) onFilterSelect(LibraryFilter.FAVORITES) else onPlayFavorites()
-                    },
-                    onPlay = onPlayFavorites
-                )
+            if ((showAll || state.selectedFilter == LibraryFilter.ARTISTS) && filteredArtists.isNotEmpty()) {
+                item { LibrarySectionHeader(title = stringResource(R.string.library_section_following_artists)) }
+                items(filteredArtists, key = { "art_${it.id}" }) { artist ->
+                    ArtistRowItem(
+                        artist = artist,
+                        onClick = { onArtistClick(artist.id) }
+                    )
+                }
             }
-        }
 
-        if (showAll) {
-            item {
-                DownloadsSummaryCard(
-                    downloadedCount = state.downloadedCount,
-                    downloadingCount = state.downloadingCount,
-                    downloadedBytes = state.downloadedBytes,
-                    onClick = onOpenOffline
-                )
+            if (state.selectedFilter == LibraryFilter.FAVORITES) {
+                if (filteredFavorites.isEmpty()) {
+                    item {
+                        EmptyFilterMessage(stringResource(R.string.library_empty_favorites))
+                    }
+                } else {
+                    items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
+                        val downloaded = song.id in state.downloadedSongIds
+                        SongListItem(
+                            song = song,
+                            isPlaying = song.id == currentPlayingSongId,
+                            isDownloaded = downloaded,
+                            onClick = { onPlaySong(song, filteredFavorites) },
+                            onMoreClick = { onToggleFavoriteSong(song) }
+                        )
+                    }
+                }
             }
-        }
 
-        if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
-            item {
-                LibrarySectionHeader(
-                    title = stringResource(R.string.library_filter_playlists),
-                    trailingAction = stringResource(R.string.library_create_new_action),
-                    onTrailingClick = onOpenCreatePlaylist
-                )
-            }
-            if (filteredPlaylists.isEmpty()) {
+            if (showAll && filteredRecent.isNotEmpty()) {
                 item {
-                    EmptyFilterMessage(
-                        if (query.isNotBlank()) {
-                            stringResource(R.string.library_empty_playlist_filter)
-                        } else {
-                            stringResource(R.string.library_empty_playlist)
-                        }
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = null,
+                            tint = GrandSoniqAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.library_recent_title),
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
-            } else {
-                items(filteredPlaylists, key = { "pl_${it.id}" }) { playlist ->
-                    PlaylistRowItem(
-                        playlist = playlist,
-                        onClick = { onPlaylistClick(playlist.id) }
-                    )
-                }
-            }
-        }
-
-        if ((showAll || state.selectedFilter == LibraryFilter.ALBUMS) && filteredAlbums.isNotEmpty()) {
-            item { LibrarySectionHeader(title = stringResource(R.string.library_section_saved_albums)) }
-            items(filteredAlbums, key = { "alb_${it.id}" }) { album ->
-                AlbumRowItem(
-                    album = album,
-                    onClick = { onAlbumClick(album.id) }
-                )
-            }
-        }
-
-        if ((showAll || state.selectedFilter == LibraryFilter.ARTISTS) && filteredArtists.isNotEmpty()) {
-            item { LibrarySectionHeader(title = stringResource(R.string.library_section_following_artists)) }
-            items(filteredArtists, key = { "art_${it.id}" }) { artist ->
-                ArtistRowItem(
-                    artist = artist,
-                    onClick = { onArtistClick(artist.id) }
-                )
-            }
-        }
-
-        if (state.selectedFilter == LibraryFilter.FAVORITES) {
-            if (filteredFavorites.isEmpty()) {
-                item {
-                    EmptyFilterMessage(stringResource(R.string.library_empty_favorites))
-                }
-            } else {
-                items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
+                items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
                     val downloaded = song.id in state.downloadedSongIds
                     SongListItem(
                         song = song,
                         isPlaying = song.id == currentPlayingSongId,
                         isDownloaded = downloaded,
-                        onClick = { onPlaySong(song, filteredFavorites) },
+                        onClick = { onPlaySong(song, filteredRecent) },
                         onMoreClick = { onToggleFavoriteSong(song) }
                     )
                 }
             }
-        }
 
-        if (showAll && filteredRecent.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = null,
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.library_recent_title),
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-            items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
-                val downloaded = song.id in state.downloadedSongIds
-                SongListItem(
-                    song = song,
-                    isPlaying = song.id == currentPlayingSongId,
-                    isDownloaded = downloaded,
-                    onClick = { onPlaySong(song, filteredRecent) },
-                    onMoreClick = { onToggleFavoriteSong(song) }
-                )
-            }
-        }
-
-        if (state.selectedFilter == LibraryFilter.LOCAL) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderOpen,
-                            contentDescription = null,
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.library_local_title, filteredLocal.size),
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Button(
-                        onClick = onScanLocal,
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GrandSoniqElevated,
-                            contentColor = GrandSoniqAccent
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = if (state.hasLocalAudioPermission) {
-                                stringResource(R.string.library_scan_device)
-                            } else {
-                                stringResource(R.string.library_grant_permission)
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            if (!state.hasLocalAudioPermission) {
+            if (state.selectedFilter == LibraryFilter.LOCAL) {
                 item {
-                    LocalMusicPermissionCard(
-                        isPreviouslyDenied = state.isLocalPermissionDenied,
-                        onRequestPermission = onRequestLocalPermission,
-                        onOpenSettings = onOpenAppSettings
-                    )
-                }
-            } else if (state.isScanningLocal && filteredLocal.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                    ) {
-                        repeat(5) {
-                            SongSkeleton(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
-                                artworkSize = 46.dp
-                            )
-                        }
-                    }
-                }
-            } else if (filteredLocal.isEmpty()) {
-                item {
-                    EmptyFilterMessage(
-                        if (state.hasScannedLocal) {
-                            stringResource(R.string.library_local_empty_found)
-                        } else {
-                            stringResource(R.string.library_local_empty_prompt)
-                        }
-                    )
-                }
-            } else {
-                items(filteredLocal, key = { "loc_${it.localId}" }) { localSong ->
-                    val isPlaying = currentPlayingSongId == "local_${localSong.localId}"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPlayLocalSong(localSong) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(GrandSoniqArtworkBg),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MusicNote,
+                                imageVector = Icons.Outlined.FolderOpen,
                                 contentDescription = null,
-                                tint = GrandSoniqAccent
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = localSong.title,
-                                color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${localSong.artistName} · ${DateTimeUtils.formatTrackDuration(localSong.durationMs)}",
-                                color = GrandSoniqTextMuted,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isPlaying) {
-                            Icon(
-                                imageVector = Icons.Filled.Equalizer,
-                                contentDescription = stringResource(R.string.common_playing),
                                 tint = GrandSoniqAccent,
                                 modifier = Modifier.size(20.dp)
                             )
+                            Text(
+                                text = stringResource(R.string.library_local_title, filteredLocal.size),
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Button(
+                            onClick = onScanLocal,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GrandSoniqElevated,
+                                contentColor = GrandSoniqAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (state.hasLocalAudioPermission) {
+                                    stringResource(R.string.library_scan_device)
+                                } else {
+                                    stringResource(R.string.library_grant_permission)
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                if (!state.hasLocalAudioPermission) {
+                    item {
+                        LocalMusicPermissionCard(
+                            isPreviouslyDenied = state.isLocalPermissionDenied,
+                            onRequestPermission = onRequestLocalPermission,
+                            onOpenSettings = onOpenAppSettings
+                        )
+                    }
+                } else if (state.isScanningLocal && filteredLocal.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            repeat(5) {
+                                SongSkeleton(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp),
+                                    artworkSize = 46.dp
+                                )
+                            }
+                        }
+                    }
+                } else if (filteredLocal.isEmpty()) {
+                    item {
+                        EmptyFilterMessage(
+                            if (state.hasScannedLocal) {
+                                stringResource(R.string.library_local_empty_found)
+                            } else {
+                                stringResource(R.string.library_local_empty_prompt)
+                            }
+                        )
+                    }
+                } else {
+                    items(filteredLocal, key = { "loc_${it.localId}" }) { localSong ->
+                        val isPlaying = currentPlayingSongId == "local_${localSong.localId}"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlayLocalSong(localSong) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(GrandSoniqArtworkBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = GrandSoniqAccent
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = localSong.title,
+                                    color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${localSong.artistName} · ${DateTimeUtils.formatTrackDuration(localSong.durationMs)}",
+                                    color = BrowseDesign.Muted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isPlaying) {
+                                Icon(
+                                    imageVector = Icons.Filled.Equalizer,
+                                    contentDescription = stringResource(R.string.common_playing),
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
+            }
         }
     }
 }
@@ -829,7 +785,7 @@ internal fun LocalMusicPermissionDialog(
                 } else {
                     stringResource(R.string.library_local_perm_rationale)
                 },
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = 20.sp
             )
@@ -871,9 +827,7 @@ private fun LocalMusicPermissionCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
+            .browseSurface(RoundedCornerShape(16.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -901,7 +855,7 @@ private fun LocalMusicPermissionCard(
                 } else {
                     stringResource(R.string.library_local_card_title_needed)
                 },
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -909,7 +863,7 @@ private fun LocalMusicPermissionCard(
 
         Text(
             text = stringResource(R.string.library_local_card_desc),
-            color = GrandSoniqTextMuted,
+            color = BrowseDesign.Muted,
             fontSize = 13.sp,
             lineHeight = 19.sp
         )
@@ -962,8 +916,7 @@ private fun LikedSongsCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(GrandSoniqPanel)
+            .browseSurface(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -972,8 +925,7 @@ private fun LikedSongsCard(
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(GrandSoniqElevated),
+                .browseSurface(RoundedCornerShape(10.dp), BrowseDesign.Surface2),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -986,13 +938,13 @@ private fun LikedSongsCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.library_liked_songs_title),
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = stringResource(R.string.home_album_tracks_count, count),
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 13.sp
             )
         }
@@ -1041,8 +993,7 @@ private fun DownloadsSummaryCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(GrandSoniqPanel)
+            .browseSurface(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1051,8 +1002,7 @@ private fun DownloadsSummaryCard(
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(GrandSoniqElevated),
+                .browseSurface(RoundedCornerShape(10.dp), BrowseDesign.Surface2),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1065,13 +1015,13 @@ private fun DownloadsSummaryCard(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.library_downloaded_music_title),
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = subtitle,
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1092,32 +1042,10 @@ private fun LibrarySectionHeader(
     trailingAction: String? = null,
     onTrailingClick: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            color = GrandSoniqTextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-        if (trailingAction != null && onTrailingClick != null) {
-            Text(
-                text = trailingAction,
-                color = GrandSoniqAccent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onTrailingClick)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-    }
+    BrowseSectionHeader(
+        title, Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp),
+        action = trailingAction, actionColor = BrowseDesign.Lime, onAction = onTrailingClick
+    )
 }
 
 @Composable
@@ -1142,7 +1070,7 @@ private fun PlaylistRowItem(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = playlist.name,
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1172,7 +1100,7 @@ private fun PlaylistRowItem(
                 val countLabel = stringResource(R.string.home_playlist_songs_count, playlist.songIds.size)
                 Text(
                     text = "$visibilityLabel · $countLabel",
-                    color = GrandSoniqTextMuted,
+                    color = BrowseDesign.Muted,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1209,7 +1137,7 @@ private fun AlbumRowItem(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = album.title,
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1217,7 +1145,7 @@ private fun AlbumRowItem(
             )
             Text(
                 text = stringResource(R.string.library_album_subtitle, album.artistName, album.songIds.size),
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1257,27 +1185,20 @@ private fun ArtistRowItem(
             ) {
                 Text(
                     text = artist.name,
-                    color = GrandSoniqTextPrimary,
+                    color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (artist.isVerified) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = stringResource(R.string.album_verified_artist_desc),
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                if (artist.isVerified) BrowseVerifiedBadge()
             }
             Text(
                 text = stringResource(
                     R.string.library_artist_subtitle,
                     DateTimeUtils.formatFollowerCount(LocalContext.current, artist.followerCount)
                 ),
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 12.sp
             )
         }
@@ -1291,15 +1212,10 @@ private fun ArtistRowItem(
 
 @Composable
 private fun EmptyFilterMessage(text: String) {
-    Text(
-        text = text,
-        color = GrandSoniqTextMuted,
-        fontSize = 14.sp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-    )
+    BrowseEmptyState(text, Icons.Rounded.MusicNote, Modifier.padding(horizontal = 16.dp))
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 820, locale = "vi")
 @Composable
 private fun LibraryScreenPreview() {
     val sampleSongs = listOf(
@@ -1334,42 +1250,49 @@ private fun LibraryScreenPreview() {
         recentSongs = sampleSongs
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(GrandSoniqBackground)
-        ) {
-            LibraryContent(
-                state = sampleState,
-                currentPlayingSongId = "s1",
-                onToggleSearch = {},
-                onSearchQueryChange = {},
-                onFilterSelect = {},
-                onOpenCreatePlaylist = {},
-                onRetry = {},
-                onPlayFavorites = {},
-                onPlaySong = { _, _ -> },
-                onPlayLocalSong = {},
-                onToggleFavoriteSong = {},
-                onScanLocal = {},
-                onRequestLocalPermission = {},
-                onOpenAppSettings = {},
-                onPlaylistClick = {},
-                onAlbumClick = {},
-                onArtistClick = {},
-                modifier = Modifier.weight(1f)
-            )
-            MiniPlayerBar(
-                song = sampleSongs.first(),
-                isPlaying = true,
-                progress = 0.32f,
-                onTogglePlayPause = {},
-                onNext = {},
-                onClick = {}
-            )
-            GrandSoniqBottomNavBar(
-                selectedTab = MainNavTab.LIBRARY,
-                onTabSelected = {}
+        Box(Modifier.fillMaxSize().browseBackdrop()) {
+            PlayerDockLayout(
+                overlay = true,
+                content = {
+                    LibraryContent(
+                        state = sampleState,
+                        currentPlayingSongId = "s1",
+                        onToggleSearch = {},
+                        onSearchQueryChange = {},
+                        onFilterSelect = {},
+                        onOpenCreatePlaylist = {},
+                        onRetry = {},
+                        onPlayFavorites = {},
+                        onPlaySong = { _, _ -> },
+                        onPlayLocalSong = {},
+                        onToggleFavoriteSong = {},
+                        onScanLocal = {},
+                        onRequestLocalPermission = {},
+                        onOpenAppSettings = {},
+                        onPlaylistClick = {},
+                        onAlbumClick = {},
+                        onArtistClick = {}
+                    )
+                },
+                dock = {
+                    Column {
+                        MiniPlayerBar(
+                            song = sampleSongs.first(),
+                            isPlaying = true,
+                            progress = 0.32f,
+                            onTogglePlayPause = {},
+                            onNext = {},
+                            onClick = {}
+                        )
+                        GrandSoniqBottomBar(
+                            selectedTab = MainTab.Library,
+                            enabledTabs = MainTab.entries.toSet(),
+                            onTabSelected = {},
+                            selectedColor = BrowseDesign.Lime,
+                            unselectedColor = BrowseDesign.Muted
+                        )
+                    }
+                }
             )
         }
     }

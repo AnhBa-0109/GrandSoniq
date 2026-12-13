@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -99,6 +100,7 @@ internal fun LiveJamSheet(
     onLeaveRoom: () -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     ModalBottomSheet(onDismissRequest = onLeaveRoom, containerColor = BgDark) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -110,7 +112,7 @@ internal fun LiveJamSheet(
                     onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("LiveJam", room.inviteLink))
-                        Toast.makeText(context, context.getString(R.string.social_live_jam_copied), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.social_live_jam_copied), Toast.LENGTH_SHORT).show()
                     },
                     border = BorderStroke(1.dp, NeonAccent),
                     shape = RoundedCornerShape(50)

@@ -17,10 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -54,11 +54,11 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
-import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
-import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
+import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
@@ -67,26 +67,28 @@ import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import ntu.ntth.grandsoniq.core.ui.FeedbackType
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
-import ntu.ntth.grandsoniq.core.ui.homeBackdrop
-import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackActions
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackEnvironment
+import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
+import ntu.ntth.grandsoniq.core.ui.browseBackdrop
+import ntu.ntth.grandsoniq.core.ui.homeBackdrop
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
+import ntu.ntth.grandsoniq.core.ui.tabStatusBarBackground
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
-import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
-import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
-import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -94,6 +96,7 @@ import ntu.ntth.grandsoniq.feature.discover.ui.HomeScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.MusicDnaStoryRoute
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
+import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
 import ntu.ntth.grandsoniq.feature.library.ui.PlaylistDetailScreen
 import ntu.ntth.grandsoniq.feature.media.ui.KaraokeLyricsRoute
@@ -101,7 +104,6 @@ import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
-import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
@@ -110,6 +112,9 @@ import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
+import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 private val AvailableTabs = MainTab.entries.toSet()
 
@@ -141,11 +146,11 @@ internal fun GrandSoniqNavHost(
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
-    val dailyUsage by authViewModel.dailyUsage.collectAsStateWithLifecycle()
     val openPremium = {
         navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
     }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val songNeedsNetworkMessage = stringResource(R.string.song_needs_network)
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -247,7 +252,7 @@ internal fun GrandSoniqNavHost(
             WidgetDeepLinks.DEST_FRIENDS -> if (accountUid != null) {
                 AppDestination.Friends.route
             } else {
-                askGuestToSignIn(context.getString(R.string.nav_guest_friends_prompt))
+                askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
                 null
             }
             WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
@@ -342,7 +347,7 @@ internal fun GrandSoniqNavHost(
             val result = snackbarHostState.showFeedback(
                 message = if (banner.body.isNotBlank()) "${banner.title}: ${banner.body}" else banner.title,
                 type = feedbackType,
-                actionLabel = context.getString(R.string.common_view)
+                actionLabel = resources.getString(R.string.common_view)
             )
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                 navigateFromPush(banner)
@@ -392,7 +397,7 @@ internal fun GrandSoniqNavHost(
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, event.shareText)
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_song_chooser)))
+                        context.startActivity(Intent.createChooser(shareIntent, resources.getString(R.string.share_song_chooser)))
                     }
                 }
             }
@@ -462,9 +467,16 @@ internal fun GrandSoniqNavHost(
             )
         }
     ) {
-        val isHome = currentRoute == AppDestination.Home.route
+        val isMainTab = AvailableTabs.any { it.route() == currentRoute }
+        val usesBrowsePalette = (isMainTab && currentRoute != AppDestination.Home.route) ||
+            currentRoute == AppDestination.Offline.route
+        val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
+            currentRoute == AppDestination.ArtistDetail.route
+        val usesOverlayDock = isMainTab || isCatalogDetail
         val backdrop = when {
-            isHome -> Modifier.homeBackdrop()
+            currentRoute == AppDestination.Home.route -> Modifier.homeBackdrop()
+            usesBrowsePalette -> Modifier.browseBackdrop()
+            isCatalogDetail -> Modifier.background(CatalogDetailDesign.Background)
             currentRoute == AppDestination.PremiumManagement.route -> Modifier.premiumManagementBackdrop()
             else -> Modifier.background(Color(0xFF101311))
         }
@@ -472,9 +484,10 @@ internal fun GrandSoniqNavHost(
             modifier = Modifier
                 .fillMaxSize()
                 .then(backdrop)
+                .then(if (isMainTab) Modifier.tabStatusBarBackground() else Modifier)
                 .safeDrawingPadding()
         ) {
-            PlayerDockLayout(overlay = isHome, content = {
+            PlayerDockLayout(overlay = usesOverlayDock, content = {
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -521,7 +534,7 @@ internal fun GrandSoniqNavHost(
                             playerViewModel.playQueue(
                                 songs = home.state.songs,
                                 startSong = song,
-                                sourceTitle = context.getString(R.string.nav_home)
+                                sourceTitle = resources.getString(R.string.nav_home)
                             )
                         },
                         onMoreClick = { song ->
@@ -708,9 +721,6 @@ internal fun GrandSoniqNavHost(
                         onBack = { navController.popBackStack() },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         }
                     )
                 }
@@ -780,9 +790,9 @@ internal fun GrandSoniqNavHost(
                         onBack = { navController.popBackStack() },
                         onAuthSuccess = { displayName, email ->
                             pendingAuthMessage = if (email.isBlank()) {
-                                context.getString(R.string.nav_auth_guest_mode, displayName)
+                                resources.getString(R.string.nav_auth_guest_mode, displayName)
                             } else {
-                                context.getString(R.string.nav_auth_signed_in, displayName, email)
+                                resources.getString(R.string.nav_auth_signed_in, displayName, email)
                             }
                             if (navController.currentDestination?.route == AppDestination.Auth.route) {
                                 navController.popBackStack()
@@ -812,7 +822,7 @@ internal fun GrandSoniqNavHost(
                             playerViewModel.playQueue(
                                 songs = queue,
                                 startSong = song,
-                                sourceTitle = context.getString(R.string.nav_source_music_dna)
+                                sourceTitle = resources.getString(R.string.nav_source_music_dna)
                             )
                         },
                         onExploreMusic = {
@@ -829,7 +839,7 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenPersonalData = {
                             if (accountUid == null) {
-                                askGuestToSignIn(context.getString(R.string.nav_guest_personal_data_prompt))
+                                askGuestToSignIn(resources.getString(R.string.nav_guest_personal_data_prompt))
                             } else {
                                 navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
                             }
@@ -863,7 +873,7 @@ internal fun GrandSoniqNavHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = if (isHome) {
+                        .padding(bottom = if (usesOverlayDock) {
                             if (playbackSnapshot.currentSong != null) 142.dp else 74.dp
                         } else 8.dp)
                 )
@@ -871,7 +881,10 @@ internal fun GrandSoniqNavHost(
         }
                 }
             }, dock = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = if (usesOverlayDock) Modifier else Modifier.background(HomeDesign.Background),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
         var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }
         if (playbackSnapshot.currentSong != null) {
             lastMiniPlayerSong = playbackSnapshot.currentSong
@@ -887,7 +900,6 @@ internal fun GrandSoniqNavHost(
             lastMiniPlayerSong?.let { activeSong ->
                 MiniPlayerBar(
                     song = activeSong,
-                    homeStyle = isHome,
                     isPlaying = playbackSnapshot.isPlaying,
                     progress = playbackSnapshot.progress,
                     onTogglePlayPause = playbackController::togglePlayPause,
@@ -913,10 +925,11 @@ internal fun GrandSoniqNavHost(
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
                 enabledTabs = AvailableTabs,
-                homeStyle = isHome,
+                selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
+                unselectedColor = if (usesBrowsePalette) BrowseDesign.Muted else HomeDesign.Muted,
                 onTabSelected = { tab ->
                     if (tab == MainTab.Friends && accountUid == null) {
-                        askGuestToSignIn(context.getString(R.string.nav_guest_friends_prompt))
+                        askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
                         return@GrandSoniqBottomBar
                     }
                     val targetRoute = tab.route()

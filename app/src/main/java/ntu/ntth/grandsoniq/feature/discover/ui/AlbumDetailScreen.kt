@@ -6,15 +6,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,8 +27,7 @@ import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.ArrowCircleDown
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -41,7 +42,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,12 +51,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -64,39 +65,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomNavBar
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
-import ntu.ntth.grandsoniq.core.ui.showFeedback
-import ntu.ntth.grandsoniq.core.ui.MainNavTab
+import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
-import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
-import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
+import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailUiState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
+import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +110,7 @@ fun AlbumDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shareChooser = stringResource(R.string.album_share_chooser)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
@@ -124,7 +126,7 @@ fun AlbumDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(GrandSoniqBackground)
+            .background(CatalogDetailDesign.Background)
     ) {
         AlbumDetailContent(
             state = state,
@@ -147,7 +149,7 @@ fun AlbumDetailScreen(
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 context.startActivity(
-                    Intent.createChooser(sendIntent, context.getString(R.string.album_share_chooser))
+                    Intent.createChooser(sendIntent, shareChooser)
                 )
             },
             onToggleShuffle = viewModel::toggleShuffle,
@@ -169,7 +171,10 @@ fun AlbumDetailScreen(
             showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
+                .padding(
+                    bottom = if (playbackSnapshot.currentSong != null) HomeDesign.DockContentPadding
+                    else HomeDesign.NavHeight + 12.dp
+                )
         )
     }
 
@@ -263,16 +268,21 @@ internal fun AlbumDetailContent(
     var showMenu by remember { mutableStateOf(false) }
 
     if (state.isLoading && state.album.id.isBlank() && state.songs.isEmpty()) {
-        DetailScreenSkeleton(isRoundHero = false, modifier = modifier)
+        Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
+            CatalogDetailSkeleton(artist = false)
+            IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), tint = Color.White)
+            }
+        }
         return
     }
     if (state.errorMessage != null) {
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     stringResource(R.string.common_back),
-                    tint = GrandSoniqTextPrimary
+                    tint = Color.White
                 )
             }
             ErrorStateView(
@@ -286,24 +296,16 @@ internal fun AlbumDetailContent(
 
     val album = state.album
     val artist = state.artist
+    val accent = rememberCatalogAccent(album.coverUrl)
     val totalMinutes = DateTimeUtils.formatTotalMinutes(state.songs.sumOf { it.duration })
     val releaseYear = DateTimeUtils.formatYear(album.releaseDate)
     val allDownloaded = state.songs.isNotEmpty() &&
         state.songs.all { it.id in state.downloadedSongIds }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
+    CatalogDetailList(modifier) {
         item {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(GrandSoniqBackgroundGlow, GrandSoniqBackground)
-                        )
-                    )
+                modifier = Modifier.fillMaxWidth().catalogHeroGradient(accent, artist = false)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -312,7 +314,9 @@ internal fun AlbumDetailContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .height(64.dp)
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -320,7 +324,7 @@ internal fun AlbumDetailContent(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.common_back),
-                                tint = GrandSoniqTextPrimary
+                                tint = Color.White
                             )
                         }
                         Box {
@@ -328,7 +332,7 @@ internal fun AlbumDetailContent(
                                 Icon(
                                     imageVector = Icons.Filled.MoreVert,
                                     contentDescription = stringResource(R.string.album_menu_desc),
-                                    tint = GrandSoniqTextPrimary
+                                    tint = Color.White
                                 )
                             }
                             DropdownMenu(
@@ -341,7 +345,7 @@ internal fun AlbumDetailContent(
                                         text = {
                                             Text(
                                                 stringResource(R.string.album_view_artist),
-                                                color = GrandSoniqTextPrimary
+                                                color = Color.White
                                             )
                                         },
                                         leadingIcon = {
@@ -361,14 +365,14 @@ internal fun AlbumDetailContent(
                                             } else {
                                                 stringResource(R.string.album_save_to_library)
                                             },
-                                            color = GrandSoniqTextPrimary
+                                            color = Color.White
                                         )
                                     },
                                     leadingIcon = {
                                         Icon(
                                             if (state.isSaved) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd,
                                             null,
-                                            tint = GrandSoniqTextPrimary
+                                            tint = Color.White
                                         )
                                     },
                                     onClick = {
@@ -380,156 +384,147 @@ internal fun AlbumDetailContent(
                         }
                     }
 
-                    Spacer(Modifier.height(6.dp))
-
-                    GrandSoniqArtwork(
-                        url = album.coverUrl,
-                        modifier = Modifier.size(210.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        fallbackIcon = Icons.Rounded.Album,
-                        iconSizeFraction = 0.36f
-                    )
-
-                    Spacer(Modifier.height(18.dp))
-
-                    Text(
-                        text = album.title,
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                    )
-
-                    Spacer(Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(enabled = album.artistId.isNotBlank()) {
-                                onArtistClick(album.artistId)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         GrandSoniqArtwork(
-                            url = artist?.avatarUrl.orEmpty(),
-                            modifier = Modifier.size(24.dp),
-                            shape = CircleShape,
-                            fallbackIcon = Icons.Rounded.Person,
-                            iconSizeFraction = 0.6f
+                            url = album.coverUrl,
+                            modifier = Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f)
+                                .dropShadow(
+                                    AlbumCoverShape,
+                                    Shadow(
+                                        radius = 48.dp,
+                                        color = lerp(accent, Color.Black, 0.92f).copy(alpha = 0.55f),
+                                        offset = DpOffset(0.dp, 24.dp)
+                                    )
+                                ),
+                            shape = AlbumCoverShape,
+                            fallbackIcon = Icons.Rounded.Album,
+                            iconSizeFraction = 0.36f
                         )
-                        Text(
-                            text = album.artistName.ifBlank {
-                                artist?.name ?: stringResource(R.string.common_artist)
-                            },
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (artist?.isVerified == true) {
-                            Icon(
-                                imageVector = Icons.Filled.Verified,
-                                contentDescription = stringResource(R.string.album_verified_artist_desc),
-                                tint = GrandSoniqAccent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
                     }
-
-                    Spacer(Modifier.height(4.dp))
-
-                    val albumTypeLabel = stringResource(R.string.home_album_fallback)
-                    val tracksCountLabel = stringResource(R.string.home_album_tracks_count, state.songs.size)
-                    val minutesLabel = if (totalMinutes > 0L) {
-                        stringResource(R.string.album_minutes_count, totalMinutes)
-                    } else {
-                        null
-                    }
-                    Text(
-                        text = buildList {
-                            add(albumTypeLabel)
-                            if (releaseYear.isNotBlank()) add(releaseYear)
-                            add(tracksCountLabel)
-                            if (minutesLabel != null) add(minutesLabel)
-                        }.joinToString(" · "),
-                        color = GrandSoniqTextMuted,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(Modifier.height(18.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Spacer(Modifier.height(24.dp))
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            IconButton(onClick = onToggleSave) {
-                                Icon(
-                                    imageVector = if (state.isSaved) {
-                                        Icons.Filled.BookmarkAdded
-                                    } else {
-                                        Icons.Outlined.BookmarkAdd
-                                    },
-                                    contentDescription = stringResource(R.string.album_save_desc),
-                                    tint = if (state.isSaved) GrandSoniqAccent else GrandSoniqTextPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            IconButton(onClick = onToggleDownload) {
-                                Icon(
-                                    imageVector = if (allDownloaded) {
-                                        Icons.Filled.ArrowCircleDown
-                                    } else {
-                                        Icons.Outlined.DownloadForOffline
-                                    },
-                                    contentDescription = stringResource(R.string.album_download_desc),
-                                    tint = if (allDownloaded) GrandSoniqAccent else GrandSoniqTextPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            IconButton(onClick = onShare) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Share,
-                                    contentDescription = stringResource(R.string.common_share),
-                                    tint = GrandSoniqTextPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = album.title,
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 32.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+
+                        Spacer(Modifier.height(12.dp))
 
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            RoundActionIconButton(
-                                icon = Icons.Filled.Shuffle,
-                                contentDescription = stringResource(R.string.common_shuffle),
-                                onClick = onToggleShuffle,
-                                iconTint = if (playbackSnapshot.isShuffle) {
-                                    GrandSoniqAccent
-                                } else {
-                                    GrandSoniqTextPrimary
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(enabled = album.artistId.isNotBlank()) {
+                                    onArtistClick(album.artistId)
                                 }
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = artist?.avatarUrl.orEmpty(),
+                                modifier = Modifier.size(32.dp),
+                                shape = CircleShape,
+                                fallbackIcon = Icons.Rounded.Person,
+                                iconSizeFraction = 0.6f
                             )
-                            PrimaryPlayPillButton(
-                                text = stringResource(R.string.common_play),
-                                onClick = onPlayAll
+                            Text(
+                                text = album.artistName.ifBlank {
+                                    artist?.name ?: stringResource(R.string.common_artist)
+                                },
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            if (artist?.isVerified == true) CatalogVerifiedBadge()
                         }
-                    }
 
-                    Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
+
+                        val albumTypeLabel = stringResource(R.string.home_album_fallback)
+                        val tracksCountLabel = stringResource(R.string.home_album_tracks_count, state.songs.size)
+                        val minutesLabel = if (totalMinutes > 0L) {
+                            stringResource(R.string.album_minutes_count, totalMinutes)
+                        } else {
+                            null
+                        }
+                        Text(
+                            text = buildList {
+                                add(albumTypeLabel)
+                                if (releaseYear.isNotBlank()) add(releaseYear)
+                                add(tracksCountLabel)
+                                if (minutesLabel != null) add(minutesLabel)
+                            }.joinToString(" · "),
+                            color = CatalogDetailDesign.Muted,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 24.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                IconButton(onClick = onToggleSave, modifier = Modifier.size(44.dp)) {
+                                    Icon(
+                                        imageVector = if (state.isSaved) {
+                                            Icons.Filled.BookmarkAdded
+                                        } else {
+                                            Icons.Outlined.BookmarkAdd
+                                        },
+                                        contentDescription = stringResource(R.string.album_save_desc),
+                                        tint = if (state.isSaved) GrandSoniqAccent else Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                IconButton(onClick = onToggleDownload, modifier = Modifier.size(44.dp)) {
+                                    Icon(
+                                        imageVector = if (allDownloaded) {
+                                            Icons.Filled.ArrowCircleDown
+                                        } else {
+                                            Icons.Outlined.ArrowCircleDown
+                                        },
+                                        contentDescription = stringResource(R.string.album_download_desc),
+                                        tint = if (allDownloaded) GrandSoniqAccent else Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                IconButton(onClick = onShare, modifier = Modifier.size(44.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Share,
+                                        contentDescription = stringResource(R.string.common_share),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+
+                            CatalogPlaybackButtons(playbackSnapshot.isShuffle, onToggleShuffle, onPlayAll)
+                        }
+                        Spacer(Modifier.height(20.dp))
+                    }
                 }
             }
         }
@@ -538,7 +533,7 @@ internal fun AlbumDetailContent(
             item {
                 Text(
                     text = stringResource(R.string.album_empty_songs),
-                    color = GrandSoniqTextMuted,
+                    color = CatalogDetailDesign.Muted,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
                 )
@@ -546,16 +541,20 @@ internal fun AlbumDetailContent(
         } else {
             itemsIndexed(state.songs, key = { _, s -> s.id }) { index, song ->
                 SwipeToQueueRow(onSwipeToQueue = { onAddSongToQueue(song) }) {
+                    val duration = DateTimeUtils.formatTrackDuration(song.duration)
+                    val artists = remember(song) { song.resolvedArtistNames().joinToString(", ") }
                     SongListItem(
                         song = song,
                         isPlaying = playbackSnapshot.currentSong?.id == song.id,
                         isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
                         isDownloaded = song.id in state.downloadedSongIds,
                         trackNumber = index + 1,
-                        subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
+                        subtitleOverride = if (artists.isBlank()) duration else "$artists · $duration",
                         showArtwork = true,
                         onClick = { onSongClick(song) },
-                        onMoreClick = { onSongMoreClick(song) }
+                        onMoreClick = { onSongMoreClick(song) },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        catalogDetailStyle = true
                     )
                 }
             }
@@ -583,7 +582,7 @@ private fun AlbumSheetActionRow(
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 820, locale = "vi")
 @Composable
 private fun AlbumDetailScreenPreview() {
     val sampleSongs = listOf(
@@ -615,38 +614,41 @@ private fun AlbumDetailScreenPreview() {
         progress = 0.4f
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(GrandSoniqBackground)
-        ) {
-            AlbumDetailContent(
-                state = state,
-                playbackSnapshot = playback,
-                onBack = {},
-                onRetry = {},
-                onArtistClick = {},
-                onToggleSave = {},
-                onToggleDownload = {},
-                onShare = {},
-                onToggleShuffle = {},
-                onPlayAll = {},
-                onSongClick = {},
-                onSongMoreClick = {},
-                modifier = Modifier.weight(1f)
-            )
-            MiniPlayerBar(
-                song = sampleSongs.first(),
-                isPlaying = true,
-                progress = 0.4f,
-                onTogglePlayPause = {},
-                onNext = {},
-                onClick = {}
-            )
-            GrandSoniqBottomNavBar(
-                selectedTab = MainNavTab.LIBRARY,
-                onTabSelected = {}
-            )
-        }
+        PlayerDockLayout(
+            overlay = true,
+            content = {
+                AlbumDetailContent(
+                    state = state,
+                    playbackSnapshot = playback,
+                    onBack = {},
+                    onRetry = {},
+                    onArtistClick = {},
+                    onToggleSave = {},
+                    onToggleDownload = {},
+                    onShare = {},
+                    onToggleShuffle = {},
+                    onPlayAll = {},
+                    onSongClick = {},
+                    onSongMoreClick = {}
+                )
+            },
+            dock = {
+                Column {
+                    MiniPlayerBar(
+                        song = sampleSongs.first(),
+                        isPlaying = true,
+                        progress = 0.4f,
+                        onTogglePlayPause = {},
+                        onNext = {},
+                        onClick = {}
+                    )
+                    GrandSoniqBottomBar(
+                        selectedTab = MainTab.Home,
+                        enabledTabs = MainTab.entries.toSet(),
+                        onTabSelected = {}
+                    )
+                }
+            }
+        )
     }
 }

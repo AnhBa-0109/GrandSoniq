@@ -27,6 +27,7 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
@@ -82,7 +83,8 @@ class PlayerRepositoryImpl @Inject constructor(
                 .document(songId)
                 .get()
                 .await()
-            doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
+            val song = doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
+            firestore.hydrateSongArtists(listOf(song)).single()
         }
     }
 
@@ -427,7 +429,7 @@ class PlayerRepositoryImpl @Inject constructor(
             pool = mergedPool,
             excludeIds = excludeIds,
             limit = limit
-        )
+        ).let { firestore.hydrateSongArtists(it) }
     }
 
     companion object {
@@ -435,7 +437,6 @@ class PlayerRepositoryImpl @Inject constructor(
         private const val COLLECTION_USERS = "users"
         private const val COLLECTION_PLAYLISTS = "playlists"
         private const val COLLECTION_ARTISTS = "artists"
-        private const val DEMO_UID = "user_demo_01"
         private const val MAX_RECENT_SONGS = 20
         private const val AUTOPLAY_CANDIDATE_POOL_LIMIT = 80L
         private const val MAX_PLAYLIST_SONG_BACKLINKS = 25

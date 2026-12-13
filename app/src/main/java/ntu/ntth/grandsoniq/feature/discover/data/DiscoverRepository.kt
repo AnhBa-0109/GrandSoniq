@@ -9,6 +9,7 @@ import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
@@ -39,6 +40,7 @@ internal class DiscoverRepository @Inject constructor(
                     .mapNotNull { it.toSongSafe() }
                     .filter { it.isPubliclyApproved }
                     .sortedByDescending { it.createdAt }
+                    .let { firestore.hydrateSongArtists(it) }
             }
         }
         val albumsDeferred = async {
