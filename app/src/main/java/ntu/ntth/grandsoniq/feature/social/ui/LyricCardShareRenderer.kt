@@ -26,6 +26,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import coil.imageLoader
@@ -407,7 +408,7 @@ internal object LyricCardShareRenderer {
     ): Bitmap {
         val coverBitmap = loadSoftwareBitmap(context, request.coverUrl)
         val customBgBitmap = request.customBackgroundUri?.let { loadUriBitmap(context, it) }
-        val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.logo)
+        val logoBitmap = loadLogoBitmap(context)
         val effectiveCover = coverBitmap ?: logoBitmap
 
         val output = Bitmap.createBitmap(STORY_WIDTH, STORY_HEIGHT, Bitmap.Config.ARGB_8888)
@@ -1062,6 +1063,19 @@ internal object LyricCardShareRenderer {
         val g = (Color.green(color1) * inv + Color.green(color2) * clamped).toInt()
         val b = (Color.blue(color1) * inv + Color.blue(color2) * clamped).toInt()
         return Color.argb(255, r, g, b)
+    }
+
+    private fun loadLogoBitmap(context: Context): Bitmap? {
+        BitmapFactory.decodeResource(context.resources, R.drawable.logo)?.let { return it }
+        return runCatching {
+            val drawable = ContextCompat.getDrawable(context, R.drawable.logo) ?: return null
+            val targetSize = 256
+            Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
+                val canvas = Canvas(bmp)
+                drawable.setBounds(0, 0, targetSize, targetSize)
+                drawable.draw(canvas)
+            }
+        }.getOrNull()
     }
 
     private suspend fun loadSoftwareBitmap(context: Context, url: String): Bitmap? {
