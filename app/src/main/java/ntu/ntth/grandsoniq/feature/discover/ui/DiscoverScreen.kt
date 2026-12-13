@@ -115,6 +115,8 @@ internal fun DiscoverScreen(
     onPlaylistClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
+    unreadNotificationCount: Int = 0,
+    onNotificationsClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     openRecognitionTrigger: Int = 0,
@@ -257,7 +259,9 @@ internal fun DiscoverScreen(
                             title = stringResource(R.string.nav_discover),
                             avatarUrl = userAvatarUrl,
                             onAvatarClick = onAvatarClick,
-                            browseStyle = true
+                            browseStyle = true,
+                            unreadNotificationCount = unreadNotificationCount,
+                            onNotificationsClick = onNotificationsClick
                         )
                     }
                 ) { headerHeight ->

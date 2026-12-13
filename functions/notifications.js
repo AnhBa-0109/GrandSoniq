@@ -28,9 +28,18 @@ function isUserSubscribedToType(settingsDoc, type, critical = false) {
   }
 }
 
+function sanitizeDedupKey(rawKey, fallback = "") {
+  const source = String(rawKey || fallback || "").trim();
+  return source.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
+}
+
+function buildUserNotificationId(uid, dedupKey) {
+  return `${uid}__${sanitizeDedupKey(dedupKey, Date.now())}`.slice(0, 240);
+}
+
 async function claimNotificationDedup(db, dedupKey) {
   if (!dedupKey) return true;
-  const cleanKey = String(dedupKey).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 140);
+  const cleanKey = sanitizeDedupKey(dedupKey);
   const logRef = db.collection("notification_logs").doc(cleanKey);
   try {
     await db.runTransaction(async (tx) => {
@@ -49,6 +58,44 @@ async function claimNotificationDedup(db, dedupKey) {
       return false;
     }
     return true;
+  }
+}
+
+async function persistUserNotification(db, uid, data, { dedupKey = "", critical = false, source = "cloud_function" } = {}) {
+  const cleanDedup = sanitizeDedupKey(dedupKey || data.notificationId || `${data.type}_${Date.now()}`);
+  const docId = buildUserNotificationId(uid, cleanDedup);
+  const docRef = db.collection("user_notifications").doc(docId);
+  try {
+    let created = false;
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      if (snap.exists) {
+        return;
+      }
+      created = true;
+      tx.set(docRef, {
+        id: docId,
+        user_id: uid,
+        dedup_key: cleanDedup,
+        type: data.type,
+        title: data.title,
+        body: data.body,
+        song_id: data.songId || "",
+        album_id: data.albumId || "",
+        artist_id: data.artistId || "",
+        playlist_id: data.playlistId || "",
+        target_route: data.targetRoute || "",
+        is_critical: Boolean(critical),
+        source,
+        is_read: false,
+        read_at: null,
+        created_at: FieldValue.serverTimestamp()
+      });
+    });
+    return { created, docId, dedupKey: cleanDedup };
+  } catch (err) {
+    console.warn(`[notif] Không thể lưu lịch sử thông báo ${docId}:`, err?.message || "unknown");
+    return { created: false, docId, dedupKey: cleanDedup };
   }
 }
 
@@ -73,22 +120,13 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
     return { sent: 0, reason: "muted_by_user_preference" };
   }
 
-  const deviceTokens = devicesSnap.docs
-    .map((d) => String(d.data()?.fcm_token || d.data()?.fcmToken || "").trim())
-    .filter(Boolean);
-  const legacyTokens = Array.isArray(userData.fcmTokens)
-    ? userData.fcmTokens.map((t) => String(t || "").trim()).filter(Boolean)
-    : [];
-  const tokens = [...new Set([...deviceTokens, ...legacyTokens])];
-  if (tokens.length === 0) return { sent: 0, reason: "no_tokens" };
-
   if (dedupKey) {
     const allowed = await claimNotificationDedup(db, `${uid}_${dedupKey}`);
     if (!allowed) return { sent: 0, reason: "duplicate" };
   }
 
   const channelId = CHANNEL_BY_TYPE[type] || CHANNEL_BY_TYPE.system;
-  const notificationId = dedupKey || `${type}_${uid}_${Date.now()}`;
+  const notificationId = sanitizeDedupKey(dedupKey || `${type}_${Date.now()}`);
   const data = {
     notificationId: String(notificationId),
     type,
@@ -101,6 +139,23 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
     targetRoute: String(payload.targetRoute || ""),
     critical: critical ? "true" : "false"
   };
+
+  const persisted = await persistUserNotification(db, uid, data, {
+    dedupKey: notificationId,
+    critical,
+    source: "cloud_function"
+  });
+
+  const deviceTokens = devicesSnap.docs
+    .map((d) => String(d.data()?.fcm_token || d.data()?.fcmToken || "").trim())
+    .filter(Boolean);
+  const legacyTokens = Array.isArray(userData.fcmTokens)
+    ? userData.fcmTokens.map((t) => String(t || "").trim()).filter(Boolean)
+    : [];
+  const tokens = [...new Set([...deviceTokens, ...legacyTokens])];
+  if (tokens.length === 0) {
+    return { sent: 0, savedHistory: persisted.created, reason: "no_tokens" };
+  }
 
   try {
     const messaging = getMessaging();

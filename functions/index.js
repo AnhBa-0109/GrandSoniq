@@ -1073,15 +1073,20 @@ exports.requestAccountDeletion = onCall(async (request) => {
     await batch.commit();
   }
 
-  // Dọn user_roles & user_devices & user_settings của tài khoản bị xóa
-  const [userRolesSnap, userDevicesSnap] = await Promise.all([
+  // Dọn user_roles, user_devices, user_notifications & user_settings của tài khoản bị xóa
+  const [userRolesSnap, userDevicesSnap, userNotificationsSnap] = await Promise.all([
     db.collection("user_roles").where("user_id", "==", uid).get(),
-    db.collection("user_devices").where("user_id", "==", uid).get()
+    db.collection("user_devices").where("user_id", "==", uid).get(),
+    db.collection("user_notifications").where("user_id", "==", uid).get()
   ]);
-  if (!userRolesSnap.empty || !userDevicesSnap.empty) {
+  const cleanupRefs = [
+    ...userRolesSnap.docs.map((d) => d.ref),
+    ...userDevicesSnap.docs.map((d) => d.ref),
+    ...userNotificationsSnap.docs.map((d) => d.ref)
+  ];
+  for (let i = 0; i < cleanupRefs.length; i += 400) {
     const cleanBatch = db.batch();
-    userRolesSnap.docs.forEach((d) => cleanBatch.delete(d.ref));
-    userDevicesSnap.docs.forEach((d) => cleanBatch.delete(d.ref));
+    cleanupRefs.slice(i, i + 400).forEach((ref) => cleanBatch.delete(ref));
     await cleanBatch.commit();
   }
 
@@ -1203,7 +1208,9 @@ exports.onSongPublished = onDocumentWritten("songs/{songId}", async (event) => {
           type: "new_song",
           title: `Bài hát mới từ ${artistName}`,
           body: `Nghe ngay "${title}" vừa phát hành trên GrandSoniq.`,
-          songId
+          songId,
+          albumId: String(song.album_id || song.albumId || "").trim(),
+          artistId: artistIds[0] || ""
         },
         { dedupKey: `new_song_${songId}` }
       )
@@ -1243,7 +1250,8 @@ exports.onAlbumPublished = onDocumentWritten("albums/{albumId}", async (event) =
           type: "new_album",
           title: `Album mới từ ${artistName}`,
           body: `Khám phá album "${title}" vừa ra mắt trên GrandSoniq.`,
-          albumId
+          albumId,
+          artistId
         },
         { dedupKey: `new_album_${albumId}` }
       )

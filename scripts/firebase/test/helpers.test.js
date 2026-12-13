@@ -503,12 +503,15 @@ function createMockDb({
   settings = {},
   devices = [],
   songArtists = [],
-  artists = {}
+  artists = {},
+  notifications = {}
 } = {}) {
   const deletedDeviceIds = [];
+  const savedNotifications = { ...notifications };
 
   return {
     deletedDeviceIds,
+    savedNotifications,
     collection(name) {
       if (name === "user_following_artists") {
         return {
@@ -582,6 +585,21 @@ function createMockDb({
               async get() {
                 const row = artists[id];
                 return row ? { exists: true, id, data: () => row } : { exists: false, id };
+              }
+            };
+          }
+        };
+      }
+      if (name === "user_notifications") {
+        return {
+          doc(id) {
+            return {
+              async get() {
+                const row = savedNotifications[id];
+                return row ? { exists: true, id, data: () => row } : { exists: false, id };
+              },
+              async set(data) {
+                savedNotifications[id] = data;
               }
             };
           }
@@ -693,6 +711,10 @@ test("notifyReleaseToFollowers queries 3NF user_following_artists/user_settings/
   assert.equal(sentMessages[0].data.notificationId, "new_song_song_1");
   assert.equal(sentMessages[0].android.notification.channelId, "grandsoniq_music_releases");
   assert.deepEqual(mockDb.deletedDeviceIds, ["dev_stale"]);
+  assert.equal(Boolean(mockDb.savedNotifications["u_follower__new_song_song_1"]), true);
+  assert.equal(Boolean(mockDb.savedNotifications["u_no_device__new_song_song_1"]), true);
+  assert.equal(Boolean(mockDb.savedNotifications["u_muted__new_song_song_1"]), false);
+  assert.equal(mockDb.savedNotifications["u_follower__new_song_song_1"].is_read, false);
 });
 
 test("handleNotifyReleaseHttpRequest enforces secret auth and validates method", async () => {

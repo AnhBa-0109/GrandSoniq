@@ -1623,4 +1623,40 @@
     <string name="lyric_share_btn_desc">Chia sẻ Lyric Card</string>
     <string name="lyric_share_quote_payload">“%1$s”\n— %2$s (%3$s)\nNghe ngay tại: %4$s</string>
     <string name="lyric_share_bg_color_desc">Màu nền %1$d</string>
+
+    <!-- Lịch sử & Trung tâm thông báo -->
+    <string name="header_notifications_unread_desc">Thông báo (%1$d chưa đọc)</string>
+    <string name="notifications_title">Thông báo</string>
+    <string name="notifications_unread_badge_count">%1$d mới</string>
+    <string name="notifications_mark_all_read">Đánh dấu tất cả đã đọc</string>
+    <string name="notifications_marked_all_read">Đã đánh dấu tất cả thông báo là đã đọc</string>
+    <string name="notifications_clear_all">Xóa tất cả thông báo</string>
+    <string name="notifications_clear_all_title">Xóa toàn bộ thông báo?</string>
+    <string name="notifications_clear_all_message">Tất cả lịch sử thông báo trên tài khoản của bạn sẽ bị xóa vĩnh viễn.</string>
+    <string name="notifications_clear_all_confirm">Xóa tất cả</string>
+    <string name="notifications_deleted_single">Đã xóa thông báo</string>
+    <string name="notifications_deleted_all">Đã xóa toàn bộ lịch sử thông báo</string>
+    <string name="notifications_delete_item">Xóa thông báo</string>
+    <string name="notifications_filter_all">Tất cả (%1$d)</string>
+    <string name="notifications_filter_unread">Chưa đọc (%1$d)</string>
+    <string name="notifications_guest_title">Đăng nhập để đồng bộ thông báo</string>
+    <string name="notifications_guest_subtitle">Lịch sử bài hát mới, cập nhật tài khoản và thông báo hệ thống sẽ được lưu và đồng bộ trên mọi thiết bị của bạn.</string>
+    <string name="notifications_sign_in">Đăng nhập</string>
+    <string name="notifications_empty_title">Chưa có thông báo nào</string>
+    <string name="notifications_empty_subtitle">Thông báo về nhạc mới từ nghệ sĩ bạn theo dõi, gói Premium và bảo mật sẽ xuất hiện tại đây.</string>
+    <string name="notifications_empty_unread_title">Bạn đã đọc hết thông báo</string>
+    <string name="notifications_empty_unread_subtitle">Không còn thông báo chưa đọc nào vào lúc này.</string>
+    <string name="notifications_view_all">Xem tất cả thông báo</string>
+    <string name="notifications_type_new_song">Bài hát mới</string>
+    <string name="notifications_type_new_album">Album mới</string>
+    <string name="notifications_type_premium">Premium</string>
+    <string name="notifications_type_security">Bảo mật</string>
+    <string name="notifications_type_account">Tài khoản</string>
+    <string name="notifications_type_system">Hệ thống</string>
+    <string name="notifications_action_play_song">Nghe bài hát</string>
+    <string name="notifications_action_open_album">Xem album</string>
+    <string name="notifications_action_open_artist">Xem nghệ sĩ</string>
+    <string name="notifications_action_open_playlist">Mở playlist</string>
+    <string name="notifications_action_open_premium">Xem gói Premium</string>
+    <string name="notifications_action_open_account">Xem tài khoản</string>
 </resources>

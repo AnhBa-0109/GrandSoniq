@@ -1623,4 +1623,40 @@
     <string name="lyric_share_btn_desc">Share Lyric Card</string>
     <string name="lyric_share_quote_payload">“%1$s”\n— %2$s (%3$s)\nListen now: %4$s</string>
     <string name="lyric_share_bg_color_desc">Background color %1$d</string>
+
+    <!-- Notification History & Center -->
+    <string name="header_notifications_unread_desc">Notifications (%1$d unread)</string>
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_unread_badge_count">%1$d new</string>
+    <string name="notifications_mark_all_read">Mark all as read</string>
+    <string name="notifications_marked_all_read">All notifications marked as read</string>
+    <string name="notifications_clear_all">Clear all notifications</string>
+    <string name="notifications_clear_all_title">Clear all notifications?</string>
+    <string name="notifications_clear_all_message">All notification history on your account will be permanently deleted.</string>
+    <string name="notifications_clear_all_confirm">Clear all</string>
+    <string name="notifications_deleted_single">Notification deleted</string>
+    <string name="notifications_deleted_all">Notification history cleared</string>
+    <string name="notifications_delete_item">Delete notification</string>
+    <string name="notifications_filter_all">All (%1$d)</string>
+    <string name="notifications_filter_unread">Unread (%1$d)</string>
+    <string name="notifications_guest_title">Sign in to sync notifications</string>
+    <string name="notifications_guest_subtitle">New release alerts, account updates, and system announcements will be saved and synced across your devices.</string>
+    <string name="notifications_sign_in">Sign in</string>
+    <string name="notifications_empty_title">No notifications yet</string>
+    <string name="notifications_empty_subtitle">Updates on new releases from artists you follow, Premium, and security will appear here.</string>
+    <string name="notifications_empty_unread_title">You are all caught up</string>
+    <string name="notifications_empty_unread_subtitle">There are no unread notifications right now.</string>
+    <string name="notifications_view_all">View all notifications</string>
+    <string name="notifications_type_new_song">New track</string>
+    <string name="notifications_type_new_album">New album</string>
+    <string name="notifications_type_premium">Premium</string>
+    <string name="notifications_type_security">Security</string>
+    <string name="notifications_type_account">Account</string>
+    <string name="notifications_type_system">System</string>
+    <string name="notifications_action_play_song">Play song</string>
+    <string name="notifications_action_open_album">View album</string>
+    <string name="notifications_action_open_artist">View artist</string>
+    <string name="notifications_action_open_playlist">Open playlist</string>
+    <string name="notifications_action_open_premium">View Premium</string>
+    <string name="notifications_action_open_account">View account</string>
 </resources>

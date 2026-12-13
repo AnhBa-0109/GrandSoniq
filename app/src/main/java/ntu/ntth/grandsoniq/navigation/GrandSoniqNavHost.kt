@@ -101,6 +101,8 @@ import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
 import ntu.ntth.grandsoniq.feature.library.ui.PlaylistDetailScreen
 import ntu.ntth.grandsoniq.feature.media.ui.KaraokeLyricsRoute
+import ntu.ntth.grandsoniq.feature.notifications.ui.NotificationsRoute
+import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
 import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
@@ -140,7 +142,8 @@ internal fun GrandSoniqNavHost(
     onPaymentReturnHandled: (Long) -> Unit = {},
     pendingPaymentOrigin: (String) -> PaymentOrigin? = { null },
     playerViewModel: PlayerViewModel = hiltViewModel(),
-    authViewModel: AuthViewModel = hiltViewModel()
+    authViewModel: AuthViewModel = hiltViewModel(),
+    notificationsViewModel: NotificationsViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -150,6 +153,10 @@ internal fun GrandSoniqNavHost(
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
+    val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
+    val openNotificationsScreen: () -> Unit = {
+        navController.navigate(AppDestination.Notifications.route) { launchSingleTop = true }
+    }
     val openPremium = {
         navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
     }
@@ -207,7 +214,8 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Settings.route ||
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
-            currentRoute == AppDestination.MusicDna.route
+            currentRoute == AppDestination.MusicDna.route ||
+            currentRoute == AppDestination.Notifications.route
 
     LaunchedEffect(pendingAuthMessage) {
         val message = pendingAuthMessage ?: return@LaunchedEffect
@@ -339,6 +347,9 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(pushNavigationRequest?.seq) {
         val req = pushNavigationRequest ?: return@LaunchedEffect
+        if (accountUid != null && req.notificationId.isNotBlank()) {
+            notificationsViewModel.markAsReadByDedupKey(req.notificationId)
+        }
         navigateFromPush(req)
     }
 
@@ -355,6 +366,9 @@ internal fun GrandSoniqNavHost(
                 actionLabel = resources.getString(R.string.common_view)
             )
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                if (accountUid != null && banner.notificationId.isNotBlank()) {
+                    notificationsViewModel.markAsReadByDedupKey(banner.notificationId)
+                }
                 navigateFromPush(banner)
             }
         }
@@ -535,6 +549,8 @@ internal fun GrandSoniqNavHost(
                         isPlaying = playbackSnapshot.isPlaying,
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
+                        unreadNotificationCount = unreadNotificationCount,
+                        onNotificationsClick = openNotificationsScreen,
                         onPlaySong = { song ->
                             playerViewModel.playQueue(
                                 songs = home.state.songs,
@@ -589,6 +605,8 @@ internal fun GrandSoniqNavHost(
                         },
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
+                        unreadNotificationCount = unreadNotificationCount,
+                        onNotificationsClick = openNotificationsScreen,
                         resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
                         openRecognitionTrigger = discoverRecognitionTrigger,
@@ -833,6 +851,18 @@ internal fun GrandSoniqNavHost(
                         onExploreMusic = {
                             navController.popBackStack(AppDestination.Home.route, inclusive = false)
                         }
+                    )
+                }
+
+                composable(AppDestination.Notifications.route) {
+                    NotificationsRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onNavigateToTarget = navigateFromPush
                     )
                 }
 

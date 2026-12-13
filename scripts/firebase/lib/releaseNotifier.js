@@ -1,5 +1,5 @@
 const { getMessaging } = require("firebase-admin/messaging");
-const { uniqueStrings } = require("./helpers");
+const { admin, uniqueStrings } = require("./helpers");
 
 const MUSIC_RELEASES_CHANNEL = "grandsoniq_music_releases";
 const INVALID_TOKEN_CODES = new Set([
@@ -167,11 +167,55 @@ async function findFollowerRecipients(db, artistIds) {
   return Promise.all(uids.map((uid) => buildRecipientRecord(db, uid)));
 }
 
+function sanitizeDedupKey(rawKey, fallback = "") {
+  const source = String(rawKey || fallback || "").trim();
+  return source.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120);
+}
+
+async function saveUserNotificationHistory(db, uid, dataMap, dedupKey) {
+  if (!db || !uid) return { created: false, existed: false };
+  const cleanDedup = sanitizeDedupKey(dedupKey || dataMap.notificationId || `${dataMap.type}_${Date.now()}`);
+  const docId = `${uid}__${cleanDedup}`.slice(0, 240);
+  const col = db.collection("user_notifications");
+  if (!col || typeof col.doc !== "function") return { created: false, existed: false };
+
+  const docRef = col.doc(docId);
+  const existing = await docRef.get();
+  if (existing && existing.exists) {
+    return { created: false, existed: true, docId };
+  }
+
+  const createdAt = admin?.firestore?.FieldValue?.serverTimestamp
+    ? admin.firestore.FieldValue.serverTimestamp()
+    : Date.now();
+  await docRef.set({
+    id: docId,
+    user_id: uid,
+    dedup_key: cleanDedup,
+    type: String(dataMap.type || "new_song"),
+    title: String(dataMap.title || "GrandSoniq"),
+    body: String(dataMap.body || ""),
+    song_id: String(dataMap.songId || ""),
+    album_id: String(dataMap.albumId || ""),
+    artist_id: String(dataMap.artistId || ""),
+    playlist_id: String(dataMap.playlistId || ""),
+    target_route: String(dataMap.targetRoute || ""),
+    is_critical: dataMap.critical === "true",
+    source: "fcm",
+    is_read: false,
+    read_at: null,
+    created_at: createdAt
+  });
+  return { created: true, existed: false, docId };
+}
+
 async function deliverToRecipient({
+  db = null,
   messaging = getMessaging(),
   recipient,
   dataMap,
   dedupKey = "",
+  historyDedupKey = "",
   seenDedupKeys = null,
   dryRun = false
 }) {
@@ -179,14 +223,24 @@ async function deliverToRecipient({
     return { sent: 0, failed: 0, skippedMuted: 1, skippedNoTokens: 0, skippedDuplicate: 0 };
   }
 
-  const tokens = uniqueStrings(recipient.tokens);
-  if (tokens.length === 0) {
-    return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 1, skippedDuplicate: 0 };
-  }
-
   const compositeDedup = dedupKey ? `${recipient.uid}__${dedupKey}` : "";
   if (compositeDedup && seenDedupKeys?.has(compositeDedup)) {
     return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 0, skippedDuplicate: 1 };
+  }
+
+  if (!dryRun && db) {
+    const effectiveHistoryKey = dedupKey || historyDedupKey || dataMap.notificationId;
+    const saved = await saveUserNotificationHistory(db, recipient.uid, dataMap, effectiveHistoryKey);
+    if (dedupKey && saved.existed) {
+      seenDedupKeys?.add(compositeDedup);
+      return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 0, skippedDuplicate: 1 };
+    }
+  }
+
+  const tokens = uniqueStrings(recipient.tokens);
+  if (tokens.length === 0) {
+    if (compositeDedup) seenDedupKeys?.add(compositeDedup);
+    return { sent: 0, failed: 0, skippedMuted: 0, skippedNoTokens: 1, skippedDuplicate: 0 };
   }
 
   if (dryRun) {
@@ -290,6 +344,7 @@ async function notifyReleaseToFollowers({
 
   for (const recipient of recipients) {
     const res = await deliverToRecipient({
+      db,
       messaging,
       recipient,
       dataMap,
@@ -354,10 +409,12 @@ async function notifyUserById(
   const dataMap = buildFcmDataMap(input.payload, notificationId);
   const recipient = await buildRecipientRecord(db, cleanUid);
   const stats = await deliverToRecipient({
+    db,
     messaging,
     recipient,
     dataMap,
     dedupKey: skipDedup ? "" : input.dedupKey,
+    historyDedupKey: notificationId,
     seenDedupKeys,
     dryRun: Boolean(dryRun)
   });

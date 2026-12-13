@@ -97,6 +97,7 @@ object PushNotificationParser {
             extras.getString(EXTRA_NOTIF_ID)?.let { put(EXTRA_NOTIF_ID, it) }
             extras.getString(EXTRA_TITLE)?.let { put(EXTRA_TITLE, it) }
             extras.getString(EXTRA_BODY)?.let { put(EXTRA_BODY, it) }
+            extras.getString(EXTRA_CRITICAL)?.let { put(EXTRA_CRITICAL, it) }
             if (songId.isNotBlank()) put(EXTRA_SONG_ID, songId)
             if (albumId.isNotBlank()) put(EXTRA_ALBUM_ID, albumId)
             if (artistId.isNotBlank()) put(EXTRA_ARTIST_ID, artistId)

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -47,14 +49,14 @@ internal fun GrandSoniqHeader(
     onAvatarClick: (() -> Unit)?,
     subtitle: String? = null,
     browseStyle: Boolean = false,
+    unreadNotificationCount: Int = 0,
+    onNotificationsClick: (() -> Unit)? = null,
     trailingContent: @Composable () -> Unit = {
-        GrandSoniqHeaderAction(browseStyle = browseStyle) {
-            Icon(
-                Icons.Outlined.Notifications, stringResource(R.string.header_notifications),
-                tint = if (browseStyle) Color.White else HomeDesign.Text,
-                modifier = Modifier.size(if (browseStyle) 24.dp else 22.dp)
-            )
-        }
+        NotificationBellAction(
+            unreadCount = unreadNotificationCount,
+            browseStyle = browseStyle,
+            onClick = onNotificationsClick
+        )
     }
 ) {
     val profileLabel = stringResource(R.string.home_profile)
@@ -93,6 +95,52 @@ internal fun GrandSoniqHeader(
             )
         }
         trailingContent()
+    }
+}
+
+@Composable
+private fun NotificationBellAction(
+    unreadCount: Int,
+    browseStyle: Boolean,
+    onClick: (() -> Unit)?
+) {
+    val label = if (unreadCount > 0) {
+        stringResource(R.string.header_notifications_unread_desc, unreadCount)
+    } else {
+        stringResource(R.string.header_notifications)
+    }
+    Box(contentAlignment = Alignment.TopEnd) {
+        GrandSoniqHeaderAction(onClick = onClick, browseStyle = browseStyle) {
+            Icon(
+                imageVector = Icons.Outlined.Notifications,
+                contentDescription = label,
+                tint = if (browseStyle) Color.White else HomeDesign.Text,
+                modifier = Modifier.size(if (browseStyle) 24.dp else 22.dp)
+            )
+        }
+        if (unreadCount > 0) {
+            val badgeText = if (unreadCount > 99) "99+" else unreadCount.toString()
+            Box(
+                modifier = Modifier
+                    .padding(top = 1.dp, end = 1.dp)
+                    .widthIn(min = 18.dp)
+                    .heightIn(min = 18.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(HomeDesign.Lime)
+                    .border(1.5.dp, HomeDesign.Background, RoundedCornerShape(50))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badgeText,
+                    color = HomeDesign.OnLime,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

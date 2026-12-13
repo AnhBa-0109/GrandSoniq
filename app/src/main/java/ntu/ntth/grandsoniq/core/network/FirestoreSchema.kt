@@ -1,7 +1,8 @@
 package ntu.ntth.grandsoniq.core.network
 
 /**
- * Hằng số chuẩn cho **31 Root Collections `snake_case`** và các tên trường trên Cloud Firestore (`grandsoniq`).
+ * Hằng số chuẩn cho **32 Root Collections `snake_case`** (31 bảng chuẩn hóa 3NF + bảng #32 `user_notifications`)
+ * và các tên trường trên Cloud Firestore (`grandsoniq`).
  */
 object FirestoreSchema {
 
@@ -11,11 +12,12 @@ object FirestoreSchema {
         parts.joinToString("__") { it.trim() }
 
     object Collections {
-        // Nhóm A: Tài khoản, Quyền, Cài đặt, OTP & Publisher
+        // Nhóm A: Tài khoản, Quyền, Cài đặt, OTP, Thiết bị, Publisher & Lịch sử thông báo
         const val USERS = "users"
         const val USER_ROLES = "user_roles"
         const val USER_SETTINGS = "user_settings"
         const val USER_DEVICES = "user_devices"
+        const val USER_NOTIFICATIONS = "user_notifications"
         const val EMAIL_VERIFICATIONS = "email_verifications"
         const val EMAIL_VERIFICATION_LIMITS = "email_verification_limits"
         const val PUBLISHERS = "publishers"
@@ -85,6 +87,32 @@ object FirestoreSchema {
         const val NOTIF_PREMIUM_UPDATES = "notif_premium_updates"
         const val NOTIF_SYSTEM_ANNOUNCEMENTS = "notif_system_announcements"
         const val UPDATED_AT = "updated_at"
+    }
+
+    object UserNotificationFields {
+        const val ID = "id"
+        const val USER_ID = "user_id"
+        const val DEDUP_KEY = "dedup_key"
+        const val TYPE = "type"
+        const val TITLE = "title"
+        const val BODY = "body"
+        const val SONG_ID = "song_id"
+        const val ALBUM_ID = "album_id"
+        const val ARTIST_ID = "artist_id"
+        const val PLAYLIST_ID = "playlist_id"
+        const val TARGET_ROUTE = "target_route"
+        const val IS_CRITICAL = "is_critical"
+        const val SOURCE = "source"
+        const val IS_READ = "is_read"
+        const val READ_AT = "read_at"
+        const val CREATED_AT = "created_at"
+    }
+
+    object NotificationSources {
+        const val FCM = "fcm"
+        const val RELEASE_MONITOR = "release_monitor"
+        const val CLOUD_FUNCTION = "cloud_function"
+        const val SYSTEM = "system"
     }
 
     object PublisherFields {
