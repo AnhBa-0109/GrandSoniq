@@ -933,15 +933,7 @@ private fun LyricsPreviewCard(
         ) {
             Text(stringResource(R.string.lyrics_title), Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (lyrics.isNotEmpty()) {
-                    IconButton(onClick = onShareLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_share_button")) {
-                        Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Share, stringResource(R.string.lyric_share_btn_desc),
-                                Modifier.size(16.dp), tint = Color.White)
-                        }
-                    }
-                }
+
                 IconButton(onClick = onOpenLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_card")) {
                     Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
                         contentAlignment = Alignment.Center) {
