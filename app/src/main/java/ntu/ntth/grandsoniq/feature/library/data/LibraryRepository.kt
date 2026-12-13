@@ -437,11 +437,15 @@ class LibraryRepository @Inject constructor(
                 }
                 else -> appLocaleManager.getString(R.string.playlist_member_fallback, memberUid.take(6))
             }
+            val avatarUrl = fetched?.avatarUrl.orEmpty()
+                .ifBlank {
+                    if (memberUid == currentUid) auth.currentUser?.photoUrl?.toString().orEmpty() else ""
+                }
             PlaylistMember(
                 uid = memberUid,
                 displayName = fetched?.displayName?.takeIf { it.isNotBlank() } ?: fallbackName,
                 email = fetched?.email.orEmpty(),
-                avatarUrl = fetched?.avatarUrl.orEmpty(),
+                avatarUrl = avatarUrl,
                 role = role
             )
         }.sortedWith(

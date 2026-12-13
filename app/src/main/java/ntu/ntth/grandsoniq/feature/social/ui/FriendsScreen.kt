@@ -91,6 +91,7 @@ import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.browseBackdrop
 import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.feature.social.data.DEFAULT_MEMBER_AVATAR_URI
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
@@ -763,10 +764,38 @@ private fun FriendName(name: String) {
 
 @Composable
 private fun FriendAvatar(url: String, size: Dp, modifier: Modifier = Modifier) {
-    AsyncImage(
-        model = url, contentDescription = null, contentScale = ContentScale.Crop,
-        modifier = modifier.size(size).clip(CircleShape).background(Panel)
-    )
+    var fallbackToDefault by remember(url) { mutableStateOf(false) }
+    val cleanUrl = url.trim()
+    val effectiveUrl = if (fallbackToDefault || cleanUrl.isBlank()) {
+        DEFAULT_MEMBER_AVATAR_URI
+    } else {
+        cleanUrl
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Panel),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = GrandSoniqIcons.Person,
+            contentDescription = null,
+            tint = Muted,
+            modifier = Modifier.size(size * 0.54f)
+        )
+        AsyncImage(
+            model = effectiveUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onError = {
+                if (!fallbackToDefault && effectiveUrl != DEFAULT_MEMBER_AVATAR_URI) {
+                    fallbackToDefault = true
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }
 
 @Composable

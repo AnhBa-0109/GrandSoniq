@@ -14,30 +14,24 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.decode.SvgDecoder
-import coil.request.ImageRequest
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
-internal enum class MainTab(@param:StringRes val label: Int, val icon: String) {
-    Home(R.string.nav_home, "home"),
-    Discover(R.string.nav_discover, "explore"),
-    Library(R.string.nav_library, "library"),
-    Friends(R.string.nav_friends, "friends")
+internal enum class MainTab(@param:StringRes val label: Int, val icon: ImageVector) {
+    Home(R.string.nav_home, GrandSoniqIcons.Nav.Home),
+    Discover(R.string.nav_discover, GrandSoniqIcons.Nav.Discover),
+    Library(R.string.nav_library, GrandSoniqIcons.Nav.Library),
+    Friends(R.string.nav_friends, GrandSoniqIcons.Nav.Friends)
 }
 
 @Composable
@@ -68,17 +62,12 @@ internal fun GrandSoniqBottomBar(
                     verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val iconSize = 22.dp
-                    if (tab == MainTab.Home) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_home_new),
-                            contentDescription = null,
-                            tint = color,
-                            modifier = Modifier.size(iconSize)
-                        )
-                    } else {
-                        AssetSvgIcon("discover/${tab.icon}.svg", iconSize, tint = color)
-                    }
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(22.dp)
+                    )
                     Text(
                         stringResource(tab.label), color = color, fontSize = 11.sp,
                         lineHeight = 16.sp, letterSpacing = 0.2.sp, maxLines = 2,
@@ -89,21 +78,4 @@ internal fun GrandSoniqBottomBar(
             }
         }
     }
-}
-
-@Composable
-internal fun AssetSvgIcon(path: String, size: Dp, description: String? = null, tint: Color? = null) {
-    val context = LocalContext.current
-    val model = remember(context, path) {
-        ImageRequest.Builder(context)
-            .data("file:///android_asset/$path")
-            .decoderFactory(SvgDecoder.Factory())
-            .build()
-    }
-    AsyncImage(
-        model = model,
-        contentDescription = description,
-        modifier = Modifier.size(size),
-        colorFilter = tint?.let { ColorFilter.tint(it) }
-    )
 }

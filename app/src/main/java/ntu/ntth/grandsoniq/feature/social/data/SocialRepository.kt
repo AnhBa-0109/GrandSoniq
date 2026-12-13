@@ -50,12 +50,14 @@ internal data class FriendConnections(
     val followBackSuggestions: Set<String> get() = followers - following
 }
 
+internal const val DEFAULT_MEMBER_AVATAR_URI = "file:///android_asset/social/member-avatar.png"
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SocialRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
-    val profileAvatar = "file:///android_asset/social/member-avatar.png"
+    val profileAvatar = DEFAULT_MEMBER_AVATAR_URI
     private val currentUid: String? get() = auth.currentUser?.uid
 
     val connections: Flow<FriendConnections> = callbackFlow {
@@ -113,17 +115,29 @@ internal class SocialRepository(
                     !isMeById && !isMeByEmail
                 }
                 .mapNotNull { doc ->
-                    val name = doc.getString("name")
-                        ?: doc.getString("displayName")
-                        ?: doc.getString("username")
+                    val name = listOf("display_name", "name", "displayName", "username")
+                        .firstNotNullOfOrNull { key ->
+                            doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+                        }
                         ?: return@mapNotNull null
+                    val rawAvatar = listOf("avatar_url", "avatarUrl", "photoUrl", "photo_url")
+                        .firstNotNullOfOrNull { key ->
+                            doc.getString(key)?.trim()?.takeIf { it.isNotEmpty() }
+                        }
+                        .orEmpty()
+                    val resolvedAvatar = if (
+                        rawAvatar.isBlank() ||
+                        (rawAvatar.contains("graph.facebook.com", ignoreCase = true) &&
+                            !rawAvatar.contains("access_token=", ignoreCase = true))
+                    ) {
+                        profileAvatar
+                    } else {
+                        rawAvatar
+                    }
                     FriendProfile(
                         id = doc.id,
                         name = name,
-                        avatarUrl = doc.getString("avatarUrl")
-                            .orEmpty()
-                            .ifBlank { doc.getString("photoUrl").orEmpty() }
-                            .ifBlank { profileAvatar },
+                        avatarUrl = resolvedAvatar,
                         username = doc.getString("username") ?: doc.id,
                         followerCount = (doc.getLong("followerCount") ?: 0L).toInt(),
                         followingCount = (doc.getLong("followingCount") ?: 0L).toInt(),

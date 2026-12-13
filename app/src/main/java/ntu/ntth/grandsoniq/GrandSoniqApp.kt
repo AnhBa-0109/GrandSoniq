@@ -2,6 +2,9 @@ package ntu.ntth.grandsoniq
 
 import android.app.Application
 import android.content.Context
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.decode.SvgDecoder
 import com.facebook.FacebookSdk
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +31,13 @@ import ntu.ntth.grandsoniq.integration.widget.WidgetSyncManager
 import javax.inject.Inject
 
 @HiltAndroidApp
-class GrandSoniqApp : Application() {
+class GrandSoniqApp : Application(), ImageLoaderFactory {
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components {
+            add(SvgDecoder.Factory())
+        }
+        .build()
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
