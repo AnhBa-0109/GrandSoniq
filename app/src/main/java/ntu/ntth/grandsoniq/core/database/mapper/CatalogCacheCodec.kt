@@ -3,10 +3,12 @@ package ntu.ntth.grandsoniq.core.database.mapper
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.mapToAlbum
 import ntu.ntth.grandsoniq.core.network.mapToArtist
 import ntu.ntth.grandsoniq.core.network.mapToPlaylist
+import ntu.ntth.grandsoniq.core.network.mapToPublisher
 import ntu.ntth.grandsoniq.core.network.mapToSong
 
 internal object CatalogCacheCodec {
@@ -18,7 +20,11 @@ internal object CatalogCacheCodec {
         if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null
         else mapToSong(id, map).let { song ->
             val explicitLower = map["titleLowercase"] as? String
-            if (explicitLower != null) song.copy(titleLowercase = explicitLower) else song
+            val restoredPublisher = decodeNestedPublisher(map)
+            song.copy(
+                titleLowercase = explicitLower ?: song.titleLowercase,
+                publisher = restoredPublisher ?: song.publisher
+            )
         }
     }
 
@@ -29,7 +35,11 @@ internal object CatalogCacheCodec {
         if (id.isBlank() && (map["title"] as? String).isNullOrBlank()) null
         else mapToAlbum(id, map).let { album ->
             val explicitLower = map["titleLowercase"] as? String
-            if (explicitLower != null) album.copy(titleLowercase = explicitLower) else album
+            val restoredPublisher = decodeNestedPublisher(map)
+            album.copy(
+                titleLowercase = explicitLower ?: album.titleLowercase,
+                publisher = restoredPublisher ?: album.publisher
+            )
         }
     }
 
@@ -116,7 +126,8 @@ internal object CatalogCacheCodec {
         "reviewedBy" to reviewedBy,
         "reviewedAt" to reviewedAt,
         "reviewNote" to reviewNote,
-        "createdAt" to createdAt
+        "createdAt" to createdAt,
+        "publisher" to publisher?.toCacheMap()
     )
 
     private fun Album.toCacheMap(): Map<String, Any?> = mapOf(
@@ -134,8 +145,28 @@ internal object CatalogCacheCodec {
         "reviewedBy" to reviewedBy,
         "reviewedAt" to reviewedAt,
         "reviewNote" to reviewNote,
+        "createdAt" to createdAt,
+        "publisher" to publisher?.toCacheMap()
+    )
+
+    private fun Publisher.toCacheMap(): Map<String, Any?> = mapOf(
+        "id" to id,
+        "name" to name,
+        "representativeUid" to representativeUid,
+        "logoUrl" to logoUrl,
+        "isVerified" to isVerified,
+        "status" to status.key,
         "createdAt" to createdAt
     )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun decodeNestedPublisher(container: Map<String, Any?>): Publisher? {
+        val raw = container["publisher"] as? Map<String, Any?> ?: return null
+        val pubId = (raw["id"] as? String).orEmpty()
+        val pubName = (raw["name"] as? String).orEmpty()
+        if (pubId.isBlank() && pubName.isBlank()) return null
+        return mapToPublisher(pubId, raw)
+    }
 
     private fun Artist.toCacheMap(): Map<String, Any?> = mapOf(
         "id" to id,

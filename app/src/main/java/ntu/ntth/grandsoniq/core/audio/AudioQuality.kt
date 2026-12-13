@@ -5,7 +5,7 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 
 /**
- * Các mức chất lượng âm thanh tương ứng với `songs.audioUrls` trên Firestore.
+ * Các mức chất lượng âm thanh tương ứng với bảng `song_audio_tiers` (`normal` / `high` / `lossless`).
  */
 enum class AudioQuality(
     val key: String,

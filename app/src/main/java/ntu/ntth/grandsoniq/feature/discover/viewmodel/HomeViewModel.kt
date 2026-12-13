@@ -6,11 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -19,6 +21,7 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
+import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
@@ -56,37 +59,45 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observePersonalization() {
         viewModelScope.launch {
             combine(
                 authRepository.observeCurrentUser().catch { emit(null) },
                 musicDnaRepository.observeWeeklyMusicDna().catch { emit(musicDnaRepository.loadWeeklyMusicDna()) }
-            ) { user, dna ->
-                val weeklyArtistPlays = dna.topArtists
-                    .filter { it.artistId.isNotBlank() && it.playCount > 0 }
-                    .associate { it.artistId to it.playCount }
-                val weeklyGenrePlays = dna.topGenres
-                    .filter { it.genre.isNotBlank() && it.playCount > 0 }
-                    .associate { it.genre to it.playCount }
-                val weeklySongPlays = dna.topSongs
-                    .filter { it.song.id.isNotBlank() && it.playCount > 0 }
-                    .associate { it.song.id to it.playCount }
+            ) { user, dna -> user to dna }
+                .mapLatest { (user, dna) ->
+                    val uid = user?.uid.orEmpty()
+                    val cloudSignals = if (uid.isNotBlank()) {
+                        repository.loadUserPersonalizationSignals(uid)
+                    } else {
+                        UserPersonalizationSnapshot()
+                    }
+                    val weeklyArtistPlays = dna.topArtists
+                        .filter { it.artistId.isNotBlank() && it.playCount > 0 }
+                        .associate { it.artistId to it.playCount }
+                    val weeklyGenrePlays = dna.topGenres
+                        .filter { it.genre.isNotBlank() && it.playCount > 0 }
+                        .associate { it.genre to it.playCount }
+                    val weeklySongPlays = dna.topSongs
+                        .filter { it.song.id.isNotBlank() && it.playCount > 0 }
+                        .associate { it.song.id to it.playCount }
 
-                HomePersonalizationSignals(
-                    preferredArtistIds = user?.preferredArtistIds?.toSet().orEmpty(),
-                    favoriteSongIds = user?.favoriteSongIds?.toSet().orEmpty(),
-                    recentSongIds = user?.recentSongIds.orEmpty(),
-                    savedAlbumIds = user?.savedAlbumIds?.toSet().orEmpty(),
-                    weeklyArtistPlayCounts = weeklyArtistPlays,
-                    weeklyGenrePlayCounts = weeklyGenrePlays,
-                    weeklySongPlayCounts = weeklySongPlays
-                ) to dna
-            }.collect { (signals, dna) ->
-                state = state.copy(
-                    personalizationSignals = signals,
-                    musicDnaSummary = dna
-                )
-            }
+                    HomePersonalizationSignals(
+                        preferredArtistIds = (cloudSignals.followingArtistIds + user?.preferredArtistIds.orEmpty()),
+                        favoriteSongIds = (cloudSignals.favoriteSongIds + user?.favoriteSongIds.orEmpty()),
+                        recentSongIds = (cloudSignals.recentSongIds + user?.recentSongIds.orEmpty()).distinct(),
+                        savedAlbumIds = (cloudSignals.savedAlbumIds + user?.savedAlbumIds.orEmpty()),
+                        weeklyArtistPlayCounts = weeklyArtistPlays,
+                        weeklyGenrePlayCounts = weeklyGenrePlays,
+                        weeklySongPlayCounts = weeklySongPlays
+                    ) to dna
+                }.collect { (signals, dna) ->
+                    state = state.copy(
+                        personalizationSignals = signals,
+                        musicDnaSummary = dna
+                    )
+                }
         }
     }
 

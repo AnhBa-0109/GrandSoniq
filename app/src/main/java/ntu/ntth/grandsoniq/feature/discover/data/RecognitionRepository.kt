@@ -17,6 +17,8 @@ import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
@@ -46,6 +48,7 @@ sealed interface RecognitionOutcome {
 class RecognitionRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val firestore: FirebaseFirestore,
+    private val catalogHydrator: CatalogHydrator,
     private val catalogCacheStore: CatalogCacheStore,
     private val historyDao: RecognitionHistoryDao,
     private val playerRepository: PlayerRepository,
@@ -198,12 +201,13 @@ class RecognitionRepository @Inject constructor(
 
         val remoteSongs = if (networkMonitor.currentStatus().isOnline) {
             runCatching {
-                firestore.collection("songs")
+                val raw = firestore.collection(Collections.SONGS)
                     .limit(80)
                     .get()
                     .await()
                     .documents
                     .mapNotNull { it.toSongSafe() }
+                catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
             }.getOrDefault(emptyList())
         } else {
             emptyList()

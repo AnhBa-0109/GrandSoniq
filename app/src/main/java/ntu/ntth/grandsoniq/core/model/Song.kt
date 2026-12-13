@@ -36,7 +36,8 @@ data class Song(
     val reviewedBy: String = "",
     val reviewedAt: Long? = null,
     val reviewNote: String = "",
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val publisher: Publisher? = null
 ) {
     val isPubliclyApproved: Boolean
         get() = moderationStatus == ModerationStatus.APPROVED
