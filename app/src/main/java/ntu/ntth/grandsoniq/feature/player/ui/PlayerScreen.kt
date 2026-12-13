@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -122,6 +123,9 @@ import androidx.compose.ui.unit.DpOffset
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -146,6 +150,7 @@ fun PlayerRoute(
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
     var showArtistsSheet by remember { mutableStateOf(false) }
+    var lyricCardInitialMode by remember { mutableStateOf<LyricCardMode?>(null) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -216,6 +221,8 @@ fun PlayerRoute(
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
+            onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
+            onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
             onToggleFollowArtist = viewModel::toggleFollowArtist,
             onDismissError = viewModel::clearError,
             sharedTransitionScope = sharedTransitionScope,
@@ -285,7 +292,7 @@ fun PlayerRoute(
             },
             onShare = {
                 showMenuSheet = false
-                viewModel.shareSong(currentSong)
+                lyricCardInitialMode = LyricCardMode.SONG
             },
             onShowSongInfo = {
                 showMenuSheet = false
@@ -377,6 +384,31 @@ fun PlayerRoute(
             onDismiss = { showArtistsSheet = false }
         )
     }
+
+    lyricCardInitialMode?.let { mode ->
+        if (currentSong != null) {
+            val fallbackArtistName = stringResource(R.string.common_artist)
+            val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty()
+            val resolvedArtist = remember(currentSong, loadedArtists, fallbackArtistName) {
+                LyricCardShareRenderer.resolveArtistDisplayName(currentSong, fallbackArtistName, loadedArtists)
+            }
+            val lyricLines = remember(currentSong.id, state.lyrics, currentSong.lyrics) {
+                LyricCardShareRenderer.resolveSongLyricLines(currentSong, state.lyrics)
+            }
+            val cardColor = rememberCoverColor(currentSong, PlayerDesign.DefaultBase)
+            LyricCardShareSheet(
+                songId = currentSong.id,
+                songTitle = currentSong.title,
+                artistName = resolvedArtist,
+                coverUrl = currentSong.coverUrl,
+                albumPrimaryColor = cardColor,
+                allLyricLines = lyricLines,
+                activeLyricIndex = state.activeLyricIndex,
+                initialMode = mode,
+                onDismiss = { lyricCardInitialMode = null }
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -398,6 +430,8 @@ fun PlayerScreen(
     modifier: Modifier = Modifier,
     onOpenArtists: () -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
+    onShareCard: () -> Unit = {},
+    onShareLyricsCard: () -> Unit = {},
     onDismissError: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
@@ -667,6 +701,7 @@ fun PlayerScreen(
             isExternalOutputDevice = state.isExternalOutputDevice,
             isBluetoothOutputDevice = state.isBluetoothOutputDevice,
             onOpenOutputDevice = onOpenOutputDevice,
+            onShareCard = onShareCard,
             onOpenQueue = onOpenQueue
         )
 
@@ -675,7 +710,8 @@ fun PlayerScreen(
                 lyrics = state.lyrics,
                 activeIndex = state.activeLyricIndex,
                 color = base,
-                onOpenLyrics = onOpenLyrics
+                onOpenLyrics = onOpenLyrics,
+                onShareLyrics = onShareLyricsCard
             )
         }
 
@@ -802,11 +838,13 @@ private fun PlayerUtilityRow(
     isExternalOutputDevice: Boolean,
     isBluetoothOutputDevice: Boolean,
     onOpenOutputDevice: () -> Unit,
+    onShareCard: () -> Unit,
     onOpenQueue: () -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth().padding(top = 20.dp).padding(horizontal = PlayerDesign.Gutter),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         val deviceIcon = when {
             isBluetoothOutputDevice -> Icons.Rounded.BluetoothAudio
@@ -820,10 +858,21 @@ private fun PlayerUtilityRow(
                     Modifier.size(20.dp), tint = PlayerDesign.Progress)
             }
         }
-        Surface(onClick = onOpenQueue, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
-            modifier = Modifier.size(44.dp).testTag("player_queue_button")) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.player_queue_desc), Modifier.size(22.dp), tint = Color.White)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(onClick = onShareCard, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier.size(44.dp).testTag("player_share_button")) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Share, stringResource(R.string.lyric_share_btn_desc), Modifier.size(20.dp), tint = Color.White)
+                }
+            }
+            Surface(onClick = onOpenQueue, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier.size(44.dp).testTag("player_queue_button")) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.player_queue_desc), Modifier.size(22.dp), tint = Color.White)
+                }
             }
         }
     }
@@ -834,7 +883,8 @@ private fun LyricsPreviewCard(
     lyrics: List<LyricLine>,
     activeIndex: Int,
     color: Color,
-    onOpenLyrics: () -> Unit
+    onOpenLyrics: () -> Unit,
+    onShareLyrics: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val activeOffset = with(LocalDensity.current) { 36.dp.roundToPx() }
@@ -882,11 +932,22 @@ private fun LyricsPreviewCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(stringResource(R.string.lyrics_title), Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = onOpenLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_card")) {
-                Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.OpenInFull, stringResource(R.string.now_playing_expand_lyrics),
-                        Modifier.size(14.dp), tint = Color.White)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (lyrics.isNotEmpty()) {
+                    IconButton(onClick = onShareLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_share_button")) {
+                        Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Share, stringResource(R.string.lyric_share_btn_desc),
+                                Modifier.size(16.dp), tint = Color.White)
+                        }
+                    }
+                }
+                IconButton(onClick = onOpenLyrics, modifier = Modifier.size(44.dp).testTag("player_lyrics_card")) {
+                    Box(Modifier.size(36.dp).background(Color.Black.copy(alpha = 0.22f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.OpenInFull, stringResource(R.string.now_playing_expand_lyrics),
+                            Modifier.size(14.dp), tint = Color.White)
+                    }
                 }
             }
         }

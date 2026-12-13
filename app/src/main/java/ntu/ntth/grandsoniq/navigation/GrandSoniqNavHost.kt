@@ -78,6 +78,7 @@ import ntu.ntth.grandsoniq.core.ui.SpotifyOfflineBanner
 import ntu.ntth.grandsoniq.core.ui.UserSideDrawerSheet
 import ntu.ntth.grandsoniq.core.ui.browseBackdrop
 import ntu.ntth.grandsoniq.core.ui.homeBackdrop
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.core.ui.tabStatusBarBackground
@@ -111,6 +112,9 @@ import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
@@ -162,6 +166,7 @@ internal fun GrandSoniqNavHost(
     var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
+    var songForShareSheet by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
@@ -1032,7 +1037,7 @@ internal fun GrandSoniqNavHost(
             },
             onShare = {
                 selectedHomeSongForSheet = null
-                playerViewModel.shareSong(sheetSong)
+                songForShareSheet = sheetSong
             },
             onShowSongInfo = {
                 selectedHomeSongForSheet = null
@@ -1059,6 +1064,27 @@ internal fun GrandSoniqNavHost(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
             onDismiss = { songForInfoDialog = null }
+        )
+    }
+
+    songForShareSheet?.let { shareSong ->
+        val fallbackArtist = stringResource(R.string.common_artist)
+        val resolvedArtist = remember(shareSong, fallbackArtist) {
+            LyricCardShareRenderer.resolveArtistDisplayName(shareSong, fallbackArtist)
+        }
+        val lyricLines = remember(shareSong.id, shareSong.lyrics) {
+            LyricCardShareRenderer.resolveSongLyricLines(shareSong)
+        }
+        val cardColor = rememberCoverColor(shareSong, Color(0xFF6B66BA))
+        LyricCardShareSheet(
+            songId = shareSong.id,
+            songTitle = shareSong.title,
+            artistName = resolvedArtist,
+            coverUrl = shareSong.coverUrl,
+            albumPrimaryColor = cardColor,
+            allLyricLines = lyricLines,
+            initialMode = LyricCardMode.SONG,
+            onDismiss = { songForShareSheet = null }
         )
     }
 

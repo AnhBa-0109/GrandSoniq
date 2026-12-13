@@ -1593,4 +1593,34 @@
     <string name="widget_dna_none">None</string>
     <string name="widget_dna_minutes_value">%1$d min</string>
     <string name="splash_tagline">Music made just for you</string>
+
+    <!-- Spotify-style Lyric Card Share -->
+    <string name="lyric_share_mode_song">Song</string>
+    <string name="lyric_share_mode_lyrics">Lyrics</string>
+    <string name="lyric_share_pick_lyrics">Select up to 4 lines (%1$d/4)</string>
+    <string name="lyric_share_pick_lyrics_btn">Edit lyrics (%1$d/4)</string>
+    <string name="lyric_share_pick_lyrics_done">Done</string>
+    <string name="lyric_share_no_lyrics">No lyrics available for this song yet. You can still share in Song mode.</string>
+    <string name="lyric_share_switch_to_song">Switch to Song card</string>
+    <string name="lyric_share_template_classic">Classic</string>
+    <string name="lyric_share_template_editorial">Editorial</string>
+    <string name="lyric_share_template_glass">Glass</string>
+    <string name="lyric_share_custom_bg_desc">Choose custom background image</string>
+    <string name="lyric_share_clear_bg">Reset background</string>
+    <string name="lyric_share_action_copy_link">Copy\nlink</string>
+    <string name="lyric_share_action_save">Save</string>
+    <string name="lyric_share_action_stories">Stories</string>
+    <string name="lyric_share_action_sms">SMS</string>
+    <string name="lyric_share_action_tiktok">TikTok</string>
+    <string name="lyric_share_action_more">More</string>
+    <string name="lyric_share_link_copied">Song link copied</string>
+    <string name="lyric_share_saved_gallery">Saved Lyric Card image to Gallery</string>
+    <string name="lyric_share_save_failed">Unable to save image to device</string>
+    <string name="lyric_share_render_failed">Unable to generate share image right now</string>
+    <string name="lyric_share_preparing">Rendering...</string>
+    <string name="lyric_share_app_not_installed_fallback">%1$s is not installed, opening system sharesheet</string>
+    <string name="lyric_share_sms_chooser">Send via message</string>
+    <string name="lyric_share_btn_desc">Share Lyric Card</string>
+    <string name="lyric_share_quote_payload">“%1$s”\n— %2$s (%3$s)\nListen now: %4$s</string>
+    <string name="lyric_share_bg_color_desc">Background color %1$d</string>
 </resources>

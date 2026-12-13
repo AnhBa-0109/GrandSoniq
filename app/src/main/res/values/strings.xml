@@ -1600,4 +1600,34 @@
     <string name="widget_dna_none">Chưa có</string>
     <string name="widget_dna_minutes_value">%1$d phút</string>
     <string name="splash_tagline">Ứng dụng nghe nhạc dành riêng cho bạn</string>
+
+    <!-- Chia sẻ Lyric Card theo phong cách Spotify -->
+    <string name="lyric_share_mode_song">Bài hát</string>
+    <string name="lyric_share_mode_lyrics">Lời bài hát</string>
+    <string name="lyric_share_pick_lyrics">Chọn tối đa 4 dòng lời (%1$d/4)</string>
+    <string name="lyric_share_pick_lyrics_btn">Chọn đoạn lời (%1$d/4)</string>
+    <string name="lyric_share_pick_lyrics_done">Xong</string>
+    <string name="lyric_share_no_lyrics">Bài hát này chưa có lời để trích dẫn. Bạn có thể chia sẻ ở chế độ Bài hát.</string>
+    <string name="lyric_share_switch_to_song">Chuyển sang thẻ Bài hát</string>
+    <string name="lyric_share_template_classic">Cổ điển</string>
+    <string name="lyric_share_template_editorial">Nổi bật</string>
+    <string name="lyric_share_template_glass">Trong suốt</string>
+    <string name="lyric_share_custom_bg_desc">Chọn ảnh nền tùy chỉnh</string>
+    <string name="lyric_share_clear_bg">Bỏ ảnh nền</string>
+    <string name="lyric_share_action_copy_link">Sao chép\nliên kết</string>
+    <string name="lyric_share_action_save">Lưu ảnh</string>
+    <string name="lyric_share_action_stories">Tin</string>
+    <string name="lyric_share_action_sms">SMS</string>
+    <string name="lyric_share_action_tiktok">TikTok</string>
+    <string name="lyric_share_action_more">Khác</string>
+    <string name="lyric_share_link_copied">Đã sao chép liên kết bài hát</string>
+    <string name="lyric_share_saved_gallery">Đã lưu ảnh Lyric Card vào thư viện</string>
+    <string name="lyric_share_save_failed">Không thể lưu ảnh về thiết bị</string>
+    <string name="lyric_share_render_failed">Không thể tạo ảnh chia sẻ lúc này</string>
+    <string name="lyric_share_preparing">Đang tạo ảnh...</string>
+    <string name="lyric_share_app_not_installed_fallback">Chưa cài %1$s, đang mở trình chia sẻ hệ thống</string>
+    <string name="lyric_share_sms_chooser">Gửi qua tin nhắn</string>
+    <string name="lyric_share_btn_desc">Chia sẻ Lyric Card</string>
+    <string name="lyric_share_quote_payload">“%1$s”\n— %2$s (%3$s)\nNghe ngay tại: %4$s</string>
+    <string name="lyric_share_bg_color_desc">Màu nền %1$d</string>
 </resources>

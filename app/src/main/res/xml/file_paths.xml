@@ -9,4 +9,7 @@
     <cache-path
         name="shared_music_dna"
         path="share_dna/" />
+    <cache-path
+        name="shared_lyric_cards"
+        path="share_lyric_cards/" />
 </paths>
