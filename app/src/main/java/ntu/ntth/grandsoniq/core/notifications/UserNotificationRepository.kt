@@ -55,8 +55,10 @@ interface UserNotificationRepository {
 
     suspend fun markAsRead(notificationId: String): Result<Unit>
     suspend fun markAsReadByDedupKey(dedupKey: String): Result<Unit>
+    suspend fun markNotificationsRead(notificationIds: Collection<String>, isRead: Boolean): Result<Int>
     suspend fun markAllAsRead(): Result<Int>
     suspend fun deleteNotification(notificationId: String): Result<Unit>
+    suspend fun deleteNotifications(notificationIds: Collection<String>): Result<Int>
     suspend fun deleteAllNotifications(): Result<Int>
 }
 
@@ -204,27 +206,46 @@ class FirestoreUserNotificationRepository @Inject constructor(
         }
     }
 
-    override suspend fun markAsRead(notificationId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun markAsRead(notificationId: String): Result<Unit> =
+        markNotificationsRead(listOf(notificationId), isRead = true).map { Unit }
+
+    override suspend fun markNotificationsRead(
+        notificationIds: Collection<String>,
+        isRead: Boolean
+    ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
-            val cleanId = notificationId.trim()
-            if (uid.isEmpty() || cleanId.isEmpty()) return@runCatching
+            val cleanIds = notificationIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (uid.isEmpty() || cleanIds.isEmpty()) return@runCatching 0
 
-            val current = (feedState.value as? NotificationFeedState.Success)
-                ?.items
-                ?.firstOrNull { it.id == cleanId }
-            if (current?.isRead == true) return@runCatching
+            val currentItems = when (val state = feedState.value) {
+                is NotificationFeedState.Success -> state.items
+                is NotificationFeedState.Error -> state.cachedItems
+                else -> emptyList()
+            }
+            val alreadyMatchingIds = currentItems
+                .filter { it.id in cleanIds && it.isRead == isRead }
+                .map { it.id }
+                .toSet()
+            val targetIds = cleanIds.filterNot { it in alreadyMatchingIds }
+            if (targetIds.isEmpty()) return@runCatching 0
 
-            firestore.collection(Collections.USER_NOTIFICATIONS)
-                .document(cleanId)
-                .update(
-                    mapOf(
-                        UserNotificationFields.IS_READ to true,
-                        UserNotificationFields.READ_AT to FieldValue.serverTimestamp()
+            val readAtValue: Any? = if (isRead) FieldValue.serverTimestamp() else null
+            targetIds.chunked(BATCH_WRITE_LIMIT).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { docId ->
+                    val ref = firestore.collection(Collections.USER_NOTIFICATIONS).document(docId)
+                    batch.update(
+                        ref,
+                        mapOf(
+                            UserNotificationFields.IS_READ to isRead,
+                            UserNotificationFields.READ_AT to readAtValue
+                        )
                     )
-                )
-                .await()
-            Unit
+                }
+                batch.commit().await()
+            }
+            targetIds.size
         }
     }
 
@@ -292,17 +313,24 @@ class FirestoreUserNotificationRepository @Inject constructor(
     }
 
     override suspend fun deleteNotification(notificationId: String): Result<Unit> =
+        deleteNotifications(listOf(notificationId)).map { Unit }
+
+    override suspend fun deleteNotifications(notificationIds: Collection<String>): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val uid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
-                val cleanId = notificationId.trim()
-                if (uid.isEmpty() || cleanId.isEmpty()) return@runCatching
+                val cleanIds = notificationIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                if (uid.isEmpty() || cleanIds.isEmpty()) return@runCatching 0
 
-                firestore.collection(Collections.USER_NOTIFICATIONS)
-                    .document(cleanId)
-                    .delete()
-                    .await()
-                Unit
+                cleanIds.chunked(BATCH_WRITE_LIMIT).forEach { chunk ->
+                    val batch = firestore.batch()
+                    chunk.forEach { docId ->
+                        val ref = firestore.collection(Collections.USER_NOTIFICATIONS).document(docId)
+                        batch.delete(ref)
+                    }
+                    batch.commit().await()
+                }
+                cleanIds.size
             }
         }
 

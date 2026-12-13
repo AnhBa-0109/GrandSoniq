@@ -35,7 +35,9 @@ internal data class NotificationsUiState(
     val unreadCount: Int = 0,
     val filter: NotificationFilter = NotificationFilter.ALL,
     val errorMessage: String? = null,
-    val isMutating: Boolean = false
+    val isMutating: Boolean = false,
+    val isSelectionMode: Boolean = false,
+    val selectedIds: Set<String> = emptySet()
 )
 
 internal sealed interface NotificationsUiEvent {
@@ -52,6 +54,8 @@ internal class NotificationsViewModel @Inject constructor(
 
     private val filterState = MutableStateFlow(NotificationFilter.ALL)
     private val mutatingState = MutableStateFlow(false)
+    private val selectionModeState = MutableStateFlow(false)
+    private val selectedIdsState = MutableStateFlow<Set<String>>(emptySet())
 
     private val _events = MutableSharedFlow<NotificationsUiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<NotificationsUiEvent> = _events.asSharedFlow()
@@ -61,14 +65,15 @@ internal class NotificationsViewModel @Inject constructor(
     val uiState: StateFlow<NotificationsUiState> = combine(
         repository.feedState,
         filterState,
-        mutatingState
-    ) { feed, filter, isMutating ->
+        mutatingState,
+        selectionModeState,
+        selectedIdsState
+    ) { feed, filter, isMutating, isSelectionMode, rawSelectedIds ->
         when (feed) {
             NotificationFeedState.Guest -> NotificationsUiState(
                 isGuest = true,
                 isLoading = false,
-                filter = filter,
-                isMutating = false
+                filter = filter
             )
             NotificationFeedState.Loading -> NotificationsUiState(
                 isGuest = false,
@@ -77,11 +82,9 @@ internal class NotificationsViewModel @Inject constructor(
                 isMutating = isMutating
             )
             is NotificationFeedState.Success -> {
-                val visible = if (filter == NotificationFilter.UNREAD) {
-                    feed.items.filter { !it.isRead }
-                } else {
-                    feed.items
-                }
+                val validIds = feed.items.mapTo(HashSet()) { it.id }
+                val activeSelected = rawSelectedIds.filterTo(HashSet()) { it in validIds }
+                val visible = filterItems(feed.items, filter)
                 NotificationsUiState(
                     isGuest = false,
                     isLoading = false,
@@ -90,15 +93,15 @@ internal class NotificationsViewModel @Inject constructor(
                     unreadCount = feed.items.count { !it.isRead },
                     filter = filter,
                     errorMessage = null,
-                    isMutating = isMutating
+                    isMutating = isMutating,
+                    isSelectionMode = isSelectionMode && feed.items.isNotEmpty(),
+                    selectedIds = if (isSelectionMode) activeSelected else emptySet()
                 )
             }
             is NotificationFeedState.Error -> {
-                val visible = if (filter == NotificationFilter.UNREAD) {
-                    feed.cachedItems.filter { !it.isRead }
-                } else {
-                    feed.cachedItems
-                }
+                val validIds = feed.cachedItems.mapTo(HashSet()) { it.id }
+                val activeSelected = rawSelectedIds.filterTo(HashSet()) { it in validIds }
+                val visible = filterItems(feed.cachedItems, filter)
                 NotificationsUiState(
                     isGuest = false,
                     isLoading = false,
@@ -107,7 +110,9 @@ internal class NotificationsViewModel @Inject constructor(
                     unreadCount = feed.cachedItems.count { !it.isRead },
                     filter = filter,
                     errorMessage = feed.message,
-                    isMutating = isMutating
+                    isMutating = isMutating,
+                    isSelectionMode = isSelectionMode && feed.cachedItems.isNotEmpty(),
+                    selectedIds = if (isSelectionMode) activeSelected else emptySet()
                 )
             }
         }
@@ -117,6 +122,15 @@ internal class NotificationsViewModel @Inject constructor(
         initialValue = NotificationsUiState(isLoading = true)
     )
 
+    private fun filterItems(
+        items: List<UserNotification>,
+        filter: NotificationFilter
+    ): List<UserNotification> = if (filter == NotificationFilter.UNREAD) {
+        items.filter { !it.isRead }
+    } else {
+        items
+    }
+
     fun setFilter(filter: NotificationFilter) {
         filterState.value = filter
     }
@@ -125,12 +139,59 @@ internal class NotificationsViewModel @Inject constructor(
         repository.retry()
     }
 
+    fun enterSelectionMode(initialId: String? = null) {
+        selectionModeState.value = true
+        if (!initialId.isNullOrBlank()) {
+            selectedIdsState.value = selectedIdsState.value + initialId
+        }
+    }
+
+    fun exitSelectionMode() {
+        selectionModeState.value = false
+        selectedIdsState.value = emptySet()
+    }
+
+    fun toggleSelection(notificationId: String) {
+        val current = selectedIdsState.value
+        selectedIdsState.value = if (notificationId in current) {
+            current - notificationId
+        } else {
+            current + notificationId
+        }
+    }
+
+    fun toggleSelectAllVisible() {
+        val visibleIds = uiState.value.visibleItems.map { it.id }.toSet()
+        if (visibleIds.isEmpty()) return
+        val current = selectedIdsState.value
+        selectedIdsState.value = if (visibleIds.all { it in current }) {
+            current - visibleIds
+        } else {
+            current + visibleIds
+        }
+    }
+
     fun onNotificationClicked(item: UserNotification) {
+        if (selectionModeState.value) {
+            toggleSelection(item.id)
+            return
+        }
         viewModelScope.launch {
-            if (!item.isRead) {
-                repository.markAsRead(item.id)
-            }
             _events.emit(NotificationsUiEvent.NavigateToTarget(item.toPushNavigationRequest()))
+            if (!item.isRead) {
+                repository.markAsRead(item.id).onFailure { err ->
+                    _events.emit(
+                        NotificationsUiEvent.ShowMessage(
+                            message = NetworkErrorMapper.toFriendlyMessage(
+                                throwable = err,
+                                isOnline = networkMonitor.currentStatus().isOnline,
+                                localeManager = appLocaleManager
+                            ),
+                            isError = true
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -138,6 +199,55 @@ internal class NotificationsViewModel @Inject constructor(
         if (dedupKey.isBlank()) return
         viewModelScope.launch {
             repository.markAsReadByDedupKey(dedupKey)
+        }
+    }
+
+    fun markSelectedRead(isRead: Boolean) {
+        val targetIds = uiState.value.selectedIds
+        if (mutatingState.value || targetIds.isEmpty()) return
+        viewModelScope.launch {
+            mutatingState.value = true
+            val result = repository.markNotificationsRead(targetIds, isRead = isRead)
+            mutatingState.value = false
+            result.onSuccess { updatedCount ->
+                exitSelectionMode()
+                if (updatedCount > 0) {
+                    val resId = if (isRead) {
+                        R.string.notifications_marked_selected_read
+                    } else {
+                        R.string.notifications_marked_selected_unread
+                    }
+                    _events.emit(
+                        NotificationsUiEvent.ShowMessage(
+                            appLocaleManager.getString(resId, updatedCount)
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                emitFriendlyError(err)
+            }
+        }
+    }
+
+    fun deleteSelectedNotifications() {
+        val targetIds = uiState.value.selectedIds
+        if (mutatingState.value || targetIds.isEmpty()) return
+        viewModelScope.launch {
+            mutatingState.value = true
+            val result = repository.deleteNotifications(targetIds)
+            mutatingState.value = false
+            result.onSuccess { deletedCount ->
+                exitSelectionMode()
+                if (deletedCount > 0) {
+                    _events.emit(
+                        NotificationsUiEvent.ShowMessage(
+                            appLocaleManager.getString(R.string.notifications_deleted_selected, deletedCount)
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                emitFriendlyError(err)
+            }
         }
     }
 
@@ -156,16 +266,7 @@ internal class NotificationsViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
-                _events.emit(
-                    NotificationsUiEvent.ShowMessage(
-                        message = NetworkErrorMapper.toFriendlyMessage(
-                            throwable = err,
-                            isOnline = networkMonitor.currentStatus().isOnline,
-                            localeManager = appLocaleManager
-                        ),
-                        isError = true
-                    )
-                )
+                emitFriendlyError(err)
             }
         }
     }
@@ -183,16 +284,7 @@ internal class NotificationsViewModel @Inject constructor(
                     )
                 )
             }.onFailure { err ->
-                _events.emit(
-                    NotificationsUiEvent.ShowMessage(
-                        message = NetworkErrorMapper.toFriendlyMessage(
-                            throwable = err,
-                            isOnline = networkMonitor.currentStatus().isOnline,
-                            localeManager = appLocaleManager
-                        ),
-                        isError = true
-                    )
-                )
+                emitFriendlyError(err)
             }
         }
     }
@@ -204,6 +296,7 @@ internal class NotificationsViewModel @Inject constructor(
             val result = repository.deleteAllNotifications()
             mutatingState.value = false
             result.onSuccess { count ->
+                exitSelectionMode()
                 if (count > 0) {
                     _events.emit(
                         NotificationsUiEvent.ShowMessage(
@@ -212,17 +305,21 @@ internal class NotificationsViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
-                _events.emit(
-                    NotificationsUiEvent.ShowMessage(
-                        message = NetworkErrorMapper.toFriendlyMessage(
-                            throwable = err,
-                            isOnline = networkMonitor.currentStatus().isOnline,
-                            localeManager = appLocaleManager
-                        ),
-                        isError = true
-                    )
-                )
+                emitFriendlyError(err)
             }
         }
+    }
+
+    private suspend fun emitFriendlyError(err: Throwable) {
+        _events.emit(
+            NotificationsUiEvent.ShowMessage(
+                message = NetworkErrorMapper.toFriendlyMessage(
+                    throwable = err,
+                    isOnline = networkMonitor.currentStatus().isOnline,
+                    localeManager = appLocaleManager
+                ),
+                isError = true
+            )
+        )
     }
 }

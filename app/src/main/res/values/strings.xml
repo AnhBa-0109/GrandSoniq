@@ -1666,4 +1666,20 @@
     <string name="notifications_action_open_playlist">Mở playlist</string>
     <string name="notifications_action_open_premium">Xem gói Premium</string>
     <string name="notifications_action_open_account">Xem tài khoản</string>
+    <string name="notifications_select_mode">Chọn nhiều thông báo</string>
+    <string name="notifications_select_chip">Chọn</string>
+    <string name="notifications_exit_selection">Thoát chế độ chọn</string>
+    <string name="notifications_selected_count">Đã chọn %1$d</string>
+    <string name="notifications_select_all">Chọn tất cả</string>
+    <string name="notifications_deselect_all">Bỏ chọn</string>
+    <string name="notifications_action_mark_read">Đã đọc</string>
+    <string name="notifications_action_mark_unread">Chưa đọc</string>
+    <string name="notifications_action_delete_count">Xóa (%1$d)</string>
+    <string name="notifications_marked_selected_read">Đã đánh dấu đã đọc %1$d thông báo</string>
+    <string name="notifications_marked_selected_unread">Đã chuyển %1$d thông báo sang chưa đọc</string>
+    <string name="notifications_deleted_selected">Đã xóa %1$d thông báo</string>
+    <string name="notifications_delete_selected_title">Xóa %1$d thông báo đã chọn?</string>
+    <string name="notifications_delete_selected_message">%1$d thông báo đã chọn sẽ bị xóa khỏi lịch sử tài khoản của bạn.</string>
+    <string name="notifications_delete_selected_confirm">Xóa</string>
+    <string name="notifications_status_read">Đã đọc</string>
 </resources>

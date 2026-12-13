@@ -1659,4 +1659,20 @@
     <string name="notifications_action_open_playlist">Open playlist</string>
     <string name="notifications_action_open_premium">View Premium</string>
     <string name="notifications_action_open_account">View account</string>
+    <string name="notifications_select_mode">Select notifications</string>
+    <string name="notifications_select_chip">Select</string>
+    <string name="notifications_exit_selection">Exit selection</string>
+    <string name="notifications_selected_count">%1$d selected</string>
+    <string name="notifications_select_all">Select all</string>
+    <string name="notifications_deselect_all">Deselect all</string>
+    <string name="notifications_action_mark_read">Mark read</string>
+    <string name="notifications_action_mark_unread">Mark unread</string>
+    <string name="notifications_action_delete_count">Delete (%1$d)</string>
+    <string name="notifications_marked_selected_read">Marked %1$d notification(s) as read</string>
+    <string name="notifications_marked_selected_unread">Marked %1$d notification(s) as unread</string>
+    <string name="notifications_deleted_selected">Deleted %1$d notification(s)</string>
+    <string name="notifications_delete_selected_title">Delete %1$d selected notification(s)?</string>
+    <string name="notifications_delete_selected_message">The %1$d selected notification(s) will be removed from your account history.</string>
+    <string name="notifications_delete_selected_confirm">Delete</string>
+    <string name="notifications_status_read">Read</string>
 </resources>

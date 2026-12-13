@@ -1,8 +1,19 @@
 package ntu.ntth.grandsoniq.feature.notifications.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,44 +26,55 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -83,6 +105,8 @@ import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsUiState
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+
+// ───────────────────────────── Route ─────────────────────────────
 
 @Composable
 internal fun NotificationsRoute(
@@ -122,6 +146,14 @@ internal fun NotificationsRoute(
             onRetry = viewModel::retry,
             onSelectFilter = viewModel::setFilter,
             onClickNotification = viewModel::onNotificationClicked,
+            onLongClickNotification = { viewModel.enterSelectionMode(it.id) },
+            onEnterSelectionMode = { viewModel.enterSelectionMode() },
+            onExitSelectionMode = viewModel::exitSelectionMode,
+            onToggleSelection = viewModel::toggleSelection,
+            onToggleSelectAllVisible = viewModel::toggleSelectAllVisible,
+            onMarkSelectedRead = { viewModel.markSelectedRead(isRead = true) },
+            onMarkSelectedUnread = { viewModel.markSelectedRead(isRead = false) },
+            onDeleteSelected = viewModel::deleteSelectedNotifications,
             onMarkAllAsRead = viewModel::markAllAsRead,
             onDeleteNotification = viewModel::deleteNotification,
             onDeleteAllNotifications = viewModel::deleteAllNotifications
@@ -137,6 +169,8 @@ internal fun NotificationsRoute(
     }
 }
 
+// ───────────────────────────── Screen ─────────────────────────────
+
 @Composable
 internal fun NotificationsScreen(
     state: NotificationsUiState,
@@ -145,131 +179,277 @@ internal fun NotificationsScreen(
     onRetry: () -> Unit,
     onSelectFilter: (NotificationFilter) -> Unit,
     onClickNotification: (UserNotification) -> Unit,
+    onLongClickNotification: (UserNotification) -> Unit = {},
+    onEnterSelectionMode: () -> Unit = {},
+    onExitSelectionMode: () -> Unit = {},
+    onToggleSelection: (String) -> Unit = {},
+    onToggleSelectAllVisible: () -> Unit = {},
+    onMarkSelectedRead: () -> Unit = {},
+    onMarkSelectedUnread: () -> Unit = {},
+    onDeleteSelected: () -> Unit = {},
     onMarkAllAsRead: () -> Unit,
     onDeleteNotification: (String) -> Unit,
     onDeleteAllNotifications: () -> Unit
 ) {
     var confirmClearAll by remember { mutableStateOf(false) }
+    var confirmDeleteSelected by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = state.isSelectionMode) {
+        onExitSelectionMode()
+    }
+
+    val allVisibleSelected = state.visibleItems.isNotEmpty() &&
+        state.visibleItems.all { it.id in state.selectedIds }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
     ) {
-        NotificationsTopBar(
-            unreadCount = state.unreadCount,
-            hasAnyItems = state.allItems.isNotEmpty(),
-            isMutating = state.isMutating,
-            onBack = onBack,
-            onMarkAllAsRead = onMarkAllAsRead,
-            onRequestClearAll = { confirmClearAll = true }
-        )
+        if (state.isSelectionMode) {
+            NotificationsSelectionTopBar(
+                selectedCount = state.selectedIds.size,
+                allVisibleSelected = allVisibleSelected,
+                hasVisibleItems = state.visibleItems.isNotEmpty(),
+                isMutating = state.isMutating,
+                onExitSelectionMode = onExitSelectionMode,
+                onToggleSelectAllVisible = onToggleSelectAllVisible
+            )
+        } else {
+            NotificationsTopBar(
+                unreadCount = state.unreadCount,
+                hasAnyItems = state.allItems.isNotEmpty(),
+                isMutating = state.isMutating,
+                onBack = onBack,
+                onEnterSelectionMode = onEnterSelectionMode,
+                onMarkAllAsRead = onMarkAllAsRead,
+                onRequestClearAll = { confirmClearAll = true }
+            )
+        }
 
         if (!state.isGuest && !state.isLoading && state.allItems.isNotEmpty()) {
             NotificationFilterRow(
                 selected = state.filter,
                 totalCount = state.allItems.size,
                 unreadCount = state.unreadCount,
-                onSelect = onSelectFilter
+                isSelectionMode = state.isSelectionMode,
+                onSelect = onSelectFilter,
+                onEnterSelectionMode = onEnterSelectionMode
             )
         }
 
-        when {
-            state.isGuest -> {
-                NotificationsGuestState(
-                    onOpenAuth = onOpenAuth,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            state.isLoading -> {
-                NotificationsLoadingSkeleton(modifier = Modifier.fillMaxSize())
-            }
-            state.errorMessage != null && state.allItems.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ErrorStateView(
-                        message = state.errorMessage,
-                        onRetry = onRetry,
-                        modifier = Modifier.fillMaxWidth()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state.isGuest -> {
+                    NotificationsGuestState(
+                        onOpenAuth = onOpenAuth,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
-            }
-            state.visibleItems.isEmpty() -> {
-                NotificationsEmptyState(
-                    isUnreadFilter = state.filter == NotificationFilter.UNREAD && state.allItems.isNotEmpty(),
-                    onShowAll = { onSelectFilter(NotificationFilter.ALL) },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = HomeDesign.Gutter,
-                        end = HomeDesign.Gutter,
-                        top = 8.dp,
-                        bottom = 32.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (state.errorMessage != null) {
-                        item(key = "sync_error_banner") {
-                            InlineSyncErrorBanner(
-                                message = state.errorMessage,
-                                onRetry = onRetry
-                            )
-                        }
-                    }
-
-                    items(state.visibleItems, key = { it.id }) { item ->
-                        NotificationHistoryCard(
-                            item = item,
-                            enabled = !state.isMutating,
-                            onClick = { onClickNotification(item) },
-                            onDelete = { onDeleteNotification(item.id) }
+                state.isLoading -> {
+                    NotificationsLoadingSkeleton(modifier = Modifier.fillMaxSize())
+                }
+                state.errorMessage != null && state.allItems.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ErrorStateView(
+                            message = state.errorMessage,
+                            onRetry = onRetry,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+                state.visibleItems.isEmpty() -> {
+                    NotificationsEmptyState(
+                        isUnreadFilter = state.filter == NotificationFilter.UNREAD && state.allItems.isNotEmpty(),
+                        onShowAll = { onSelectFilter(NotificationFilter.ALL) },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = HomeDesign.Gutter,
+                            end = HomeDesign.Gutter,
+                            top = 8.dp,
+                            bottom = if (state.isSelectionMode) 110.dp else 32.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (state.errorMessage != null) {
+                            item(key = "sync_error_banner") {
+                                InlineSyncErrorBanner(
+                                    message = state.errorMessage,
+                                    onRetry = onRetry
+                                )
+                            }
+                        }
+
+                        items(state.visibleItems, key = { it.id }) { item ->
+                            SwipeToDeleteContainer(
+                                enabled = !state.isSelectionMode && !state.isMutating,
+                                onDelete = { onDeleteNotification(item.id) }
+                            ) {
+                                NotificationHistoryCard(
+                                    item = item,
+                                    isSelectionMode = state.isSelectionMode,
+                                    isChecked = item.id in state.selectedIds,
+                                    enabled = !state.isMutating,
+                                    onClick = { onClickNotification(item) },
+                                    onLongClick = { onLongClickNotification(item) },
+                                    onToggleChecked = { onToggleSelection(item.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Thanh hành động nổi (floating pill) khi chọn nhiều
+            this@Column.AnimatedVisibility(
+                visible = state.isSelectionMode && state.selectedIds.isNotEmpty(),
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                val selectedItems = state.allItems.filter { it.id in state.selectedIds }
+                NotificationsSelectionActionBar(
+                    selectedCount = state.selectedIds.size,
+                    hasSelectedUnread = selectedItems.any { !it.isRead },
+                    hasSelectedRead = selectedItems.any { it.isRead },
+                    isMutating = state.isMutating,
+                    onMarkSelectedRead = onMarkSelectedRead,
+                    onMarkSelectedUnread = onMarkSelectedUnread,
+                    onRequestDeleteSelected = { confirmDeleteSelected = true }
+                )
             }
         }
     }
 
     if (confirmClearAll) {
-        AlertDialog(
-            onDismissRequest = { confirmClearAll = false },
-            containerColor = HomeDesign.Surface,
-            titleContentColor = HomeDesign.Text,
-            textContentColor = HomeDesign.Muted,
-            title = {
-                Text(
-                    text = stringResource(R.string.notifications_clear_all_title),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(stringResource(R.string.notifications_clear_all_message))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmClearAll = false
-                        onDeleteAllNotifications()
-                    }
-                ) {
-                    Text(
-                        text = stringResource(R.string.notifications_clear_all_confirm),
-                        color = HomeDesign.Coral,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearAll = false }) {
-                    Text(
-                        text = stringResource(R.string.common_cancel),
-                        color = HomeDesign.Text
-                    )
-                }
+        ConfirmDialog(
+            title = stringResource(R.string.notifications_clear_all_title),
+            message = stringResource(R.string.notifications_clear_all_message),
+            confirmLabel = stringResource(R.string.notifications_clear_all_confirm),
+            onDismiss = { confirmClearAll = false },
+            onConfirm = {
+                confirmClearAll = false
+                onDeleteAllNotifications()
             }
+        )
+    }
+
+    if (confirmDeleteSelected) {
+        val count = state.selectedIds.size
+        ConfirmDialog(
+            title = stringResource(R.string.notifications_delete_selected_title, count),
+            message = stringResource(R.string.notifications_delete_selected_message, count),
+            confirmLabel = stringResource(R.string.notifications_delete_selected_confirm),
+            onDismiss = { confirmDeleteSelected = false },
+            onConfirm = {
+                confirmDeleteSelected = false
+                onDeleteSelected()
+            }
+        )
+    }
+}
+
+// ───────────────────────────── Dialog ─────────────────────────────
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = HomeDesign.Surface,
+        titleContentColor = HomeDesign.Text,
+        textContentColor = HomeDesign.Muted,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(HomeDesign.Coral.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                    tint = HomeDesign.Coral,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HomeDesign.Coral,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(text = confirmLabel, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.common_cancel),
+                    color = HomeDesign.Text,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    )
+}
+
+// ───────────────────────────── Top bars ─────────────────────────────
+
+@Composable
+private fun RoundIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(HomeDesign.Surface)
+            .border(1.dp, HomeDesign.Outline, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else tint.copy(alpha = 0.4f),
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -280,102 +460,288 @@ private fun NotificationsTopBar(
     hasAnyItems: Boolean,
     isMutating: Boolean,
     onBack: () -> Unit,
+    onEnterSelectionMode: () -> Unit,
     onMarkAllAsRead: () -> Unit,
     onRequestClearAll: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = HomeDesign.Gutter, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.common_back),
-                tint = HomeDesign.Text
+        RoundIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.common_back),
+            tint = HomeDesign.Text,
+            onClick = onBack
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.notifications_title),
+                color = HomeDesign.Text,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.notifications_title),
-                    color = HomeDesign.Text,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (unreadCount > 0) {
-                    Surface(
+            if (unreadCount > 0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(HomeDesign.Lime.copy(alpha = 0.14f))
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(HomeDesign.Lime)
+                    )
+                    Text(
+                        text = stringResource(R.string.notifications_unread_badge_count, unreadCount),
                         color = HomeDesign.Lime,
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.notifications_unread_badge_count, unreadCount),
-                            color = HomeDesign.OnLime,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
+
         if (unreadCount > 0) {
-            IconButton(
-                onClick = onMarkAllAsRead,
-                enabled = !isMutating
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.DoneAll,
-                    contentDescription = stringResource(R.string.notifications_mark_all_read),
-                    tint = HomeDesign.Lime
-                )
-            }
+            RoundIconButton(
+                icon = Icons.Outlined.DoneAll,
+                contentDescription = stringResource(R.string.notifications_mark_all_read),
+                tint = HomeDesign.Lime,
+                enabled = !isMutating,
+                onClick = onMarkAllAsRead
+            )
         }
         if (hasAnyItems) {
-            IconButton(
-                onClick = onRequestClearAll,
-                enabled = !isMutating
+            RoundIconButton(
+                icon = Icons.Outlined.Checklist,
+                contentDescription = stringResource(R.string.notifications_select_mode),
+                tint = HomeDesign.Text,
+                enabled = !isMutating,
+                onClick = onEnterSelectionMode
+            )
+            RoundIconButton(
+                icon = Icons.Outlined.DeleteSweep,
+                contentDescription = stringResource(R.string.notifications_clear_all),
+                tint = HomeDesign.Muted,
+                enabled = !isMutating,
+                onClick = onRequestClearAll
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationsSelectionTopBar(
+    selectedCount: Int,
+    allVisibleSelected: Boolean,
+    hasVisibleItems: Boolean,
+    isMutating: Boolean,
+    onExitSelectionMode: () -> Unit,
+    onToggleSelectAllVisible: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HomeDesign.Gutter, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        RoundIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.notifications_exit_selection),
+            tint = HomeDesign.Text,
+            enabled = !isMutating,
+            onClick = onExitSelectionMode
+        )
+        Text(
+            text = stringResource(R.string.notifications_selected_count, selectedCount),
+            color = HomeDesign.Text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (hasVisibleItems) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(HomeDesign.Lime.copy(alpha = 0.14f))
+                    .border(1.dp, HomeDesign.Lime.copy(alpha = 0.4f), RoundedCornerShape(50))
+                    .clickable(enabled = !isMutating, role = Role.Button, onClick = onToggleSelectAllVisible)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteSweep,
-                    contentDescription = stringResource(R.string.notifications_clear_all),
-                    tint = HomeDesign.Muted
+                Text(
+                    text = stringResource(
+                        if (allVisibleSelected) R.string.notifications_deselect_all
+                        else R.string.notifications_select_all
+                    ),
+                    color = HomeDesign.Lime,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
             }
         }
     }
 }
 
+// ───────────────────────────── Selection action bar ─────────────────────────────
+
+@Composable
+private fun NotificationsSelectionActionBar(
+    selectedCount: Int,
+    hasSelectedUnread: Boolean,
+    hasSelectedRead: Boolean,
+    isMutating: Boolean,
+    onMarkSelectedRead: () -> Unit,
+    onMarkSelectedUnread: () -> Unit,
+    onRequestDeleteSelected: () -> Unit
+) {
+    Surface(
+        color = Color(0xFF1C2420),
+        shape = RoundedCornerShape(28.dp),
+        tonalElevation = 8.dp,
+        shadowElevation = 16.dp,
+        modifier = Modifier
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .fillMaxWidth()
+            .border(1.dp, HomeDesign.Outline, RoundedCornerShape(28.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SelectionActionChip(
+                icon = Icons.Outlined.MarkEmailRead,
+                label = stringResource(R.string.notifications_action_mark_read),
+                tint = HomeDesign.Lime,
+                enabled = !isMutating && hasSelectedUnread,
+                onClick = onMarkSelectedRead
+            )
+            SelectionActionChip(
+                icon = Icons.Outlined.MarkEmailUnread,
+                label = stringResource(R.string.notifications_action_mark_unread),
+                tint = HomeDesign.Text,
+                enabled = !isMutating && hasSelectedRead,
+                onClick = onMarkSelectedUnread
+            )
+            SelectionActionChip(
+                icon = Icons.Outlined.DeleteOutline,
+                label = stringResource(R.string.notifications_action_delete_count, selectedCount),
+                tint = HomeDesign.Coral,
+                enabled = !isMutating && selectedCount > 0,
+                onClick = onRequestDeleteSelected
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionActionChip(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val effectiveTint = if (enabled) tint else HomeDesign.Muted.copy(alpha = 0.45f)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = effectiveTint,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(
+            text = label,
+            color = effectiveTint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+// ───────────────────────────── Filters ─────────────────────────────
+
 @Composable
 private fun NotificationFilterRow(
     selected: NotificationFilter,
     totalCount: Int,
     unreadCount: Int,
-    onSelect: (NotificationFilter) -> Unit
+    isSelectionMode: Boolean,
+    onSelect: (NotificationFilter) -> Unit,
+    onEnterSelectionMode: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = HomeDesign.Gutter, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = HomeDesign.Gutter, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        FilterChipPill(
-            label = stringResource(R.string.notifications_filter_all, totalCount),
-            selected = selected == NotificationFilter.ALL,
-            onClick = { onSelect(NotificationFilter.ALL) }
-        )
-        FilterChipPill(
-            label = stringResource(R.string.notifications_filter_unread, unreadCount),
-            selected = selected == NotificationFilter.UNREAD,
-            onClick = { onSelect(NotificationFilter.UNREAD) }
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChipPill(
+                label = stringResource(R.string.notifications_filter_all, totalCount),
+                selected = selected == NotificationFilter.ALL,
+                onClick = { onSelect(NotificationFilter.ALL) }
+            )
+            FilterChipPill(
+                label = stringResource(R.string.notifications_filter_unread, unreadCount),
+                selected = selected == NotificationFilter.UNREAD,
+                onClick = { onSelect(NotificationFilter.UNREAD) }
+            )
+        }
+        if (!isSelectionMode) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button, onClick = onEnterSelectionMode)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CheckBox,
+                    contentDescription = null,
+                    tint = HomeDesign.Lime,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.notifications_select_chip),
+                    color = HomeDesign.Lime,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -385,38 +751,143 @@ private fun FilterChipPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val bgColor = if (selected) HomeDesign.Lime else HomeDesign.Surface
-    val fgColor = if (selected) HomeDesign.OnLime else HomeDesign.Text
-    val borderColor = if (selected) HomeDesign.Lime else HomeDesign.Outline
+    val bgColor by animateColorAsState(
+        if (selected) HomeDesign.Lime else HomeDesign.Surface,
+        label = "chipBg"
+    )
+    val fgColor by animateColorAsState(
+        if (selected) HomeDesign.OnLime else HomeDesign.Text,
+        label = "chipFg"
+    )
+    val borderColor by animateColorAsState(
+        if (selected) HomeDesign.Lime else HomeDesign.Outline,
+        label = "chipBorder"
+    )
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(50))
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
             color = fgColor,
             fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1
         )
     }
 }
 
+// ───────────────────────────── Notification card ─────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeToDeleteContainer(
+    enabled: Boolean,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                currentOnDelete()
+                true
+            } else {
+                false
+            }
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = enabled,
+        gesturesEnabled = enabled,
+        backgroundContent = {
+            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(HomeDesign.Coral.copy(alpha = 0.22f))
+                        .padding(end = 24.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = stringResource(R.string.notifications_delete_item),
+                        tint = HomeDesign.Coral,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        },
+        content = { content() }
+    )
+}
+
+@Composable
+private fun SelectionIndicator(checked: Boolean, enabled: Boolean) {
+    val bg by animateColorAsState(
+        if (checked) HomeDesign.Lime else Color.Transparent,
+        label = "selBg"
+    )
+    val border by animateColorAsState(
+        if (checked) HomeDesign.Lime else HomeDesign.Muted.copy(alpha = if (enabled) 0.8f else 0.4f),
+        label = "selBorder"
+    )
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .border(2.dp, border, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (checked) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = HomeDesign.OnLime,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NotificationHistoryCard(
     item: UserNotification,
+    isSelectionMode: Boolean,
+    isChecked: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onLongClick: () -> Unit,
+    onToggleChecked: () -> Unit
 ) {
     val context = LocalContext.current
     val isUnread = !item.isRead
-    val cardBg = if (isUnread) Color(0xFF1D261F) else HomeDesign.Surface.copy(alpha = 0.65f)
-    val cardBorder = if (isUnread) HomeDesign.Lime.copy(alpha = 0.42f) else HomeDesign.Outline
+    val shape = RoundedCornerShape(20.dp)
+
+    val cardBrush: Brush = when {
+        isSelectionMode && isChecked -> Brush.horizontalGradient(
+            listOf(Color(0xFF283D2C), Color(0xFF1B2A1F))
+        )
+        isUnread -> Brush.horizontalGradient(
+            listOf(Color(0xFF212E25), Color(0xFF171F1A))
+        )
+        else -> SolidColor(HomeDesign.Surface)
+    }
+    val cardBorder = when {
+        isSelectionMode && isChecked -> HomeDesign.Lime
+        isUnread -> HomeDesign.Lime.copy(alpha = 0.35f)
+        else -> HomeDesign.Outline
+    }
     val timeLabel = remember(item.createdAtMs, context) {
         DateTimeUtils.formatRelativeTime(context, item.createdAtMs)
     }
@@ -426,43 +897,56 @@ private fun NotificationHistoryCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(cardBg)
-            .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (isUnread) 1f else 0.80f)
-            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .clip(shape)
+            .background(cardBrush)
+            .border(1.dp, cardBorder, shape)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = if (isSelectionMode) onToggleChecked else onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.Top
     ) {
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            enter = fadeIn() + expandHorizontally(),
+            exit = fadeOut() + shrinkHorizontally()
+        ) {
+            Box(modifier = Modifier.padding(end = 12.dp, top = 12.dp)) {
+                SelectionIndicator(checked = isChecked, enabled = enabled)
+            }
+        }
+
+        // Ô icon "bìa album" mini
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(categoryVisual.tint.copy(alpha = 0.16f)),
+                .size(50.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            categoryVisual.tint.copy(alpha = 0.34f),
+                            categoryVisual.tint.copy(alpha = 0.08f)
+                        )
+                    )
+                )
+                .border(1.dp, categoryVisual.tint.copy(alpha = 0.25f), RoundedCornerShape(15.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = categoryVisual.icon,
                 contentDescription = null,
                 tint = categoryVisual.tint,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(24.dp)
             )
-            if (isUnread) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(HomeDesign.Lime)
-                )
-            }
         }
 
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -471,15 +955,34 @@ private fun NotificationHistoryCard(
                 Text(
                     text = stringResource(categoryVisual.labelRes),
                     color = categoryVisual.tint,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 if (timeLabel.isNotBlank()) {
                     Text(
-                        text = "• $timeLabel",
+                        text = timeLabel,
                         color = HomeDesign.Muted,
                         fontSize = 11.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (!isUnread) {
+                    Icon(
+                        imageVector = Icons.Outlined.DoneAll,
+                        contentDescription = stringResource(R.string.notifications_status_read),
+                        tint = HomeDesign.Muted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                if (isUnread) {
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(HomeDesign.Lime)
                     )
                 }
             }
@@ -487,9 +990,9 @@ private fun NotificationHistoryCard(
             Text(
                 text = item.title,
                 color = HomeDesign.Text,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-                fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = if (isUnread) FontWeight.ExtraBold else FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -497,7 +1000,7 @@ private fun NotificationHistoryCard(
             if (item.body.isNotBlank()) {
                 Text(
                     text = item.body,
-                    color = if (isUnread) HomeDesign.Text.copy(alpha = 0.86f) else HomeDesign.Muted,
+                    color = if (isUnread) HomeDesign.Text.copy(alpha = 0.82f) else HomeDesign.Muted,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     maxLines = 3,
@@ -506,30 +1009,35 @@ private fun NotificationHistoryCard(
             }
 
             if (actionHint != null) {
-                Text(
-                    text = actionHint,
-                    color = HomeDesign.Lime,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(HomeDesign.Lime.copy(alpha = 0.12f))
+                        .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp)
+                ) {
+                    Text(
+                        text = actionHint,
+                        color = HomeDesign.Lime,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = HomeDesign.Lime,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
             }
-        }
-
-        IconButton(
-            onClick = onDelete,
-            enabled = enabled,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.notifications_delete_item),
-                tint = HomeDesign.Muted,
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }
+
+// ───────────────────────────── States ─────────────────────────────
 
 @Composable
 private fun InlineSyncErrorBanner(
@@ -539,17 +1047,18 @@ private fun InlineSyncErrorBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(HomeDesign.Coral.copy(alpha = 0.14f))
-            .border(1.dp, HomeDesign.Coral.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .border(1.dp, HomeDesign.Coral.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = message,
             color = HomeDesign.Text,
             fontSize = 12.sp,
+            lineHeight = 17.sp,
             modifier = Modifier.weight(1f)
         )
         TextButton(onClick = onRetry) {
@@ -557,6 +1066,41 @@ private fun InlineSyncErrorBanner(
                 text = stringResource(R.string.common_retry),
                 color = HomeDesign.Lime,
                 fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+/** Vòng tròn icon có quầng sáng (glow) dùng chung cho Guest / Empty. */
+@Composable
+private fun GlowIconBadge(
+    icon: ImageVector,
+    tint: Color
+) {
+    Box(
+        modifier = Modifier
+            .size(132.dp)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(tint.copy(alpha = 0.22f), Color.Transparent)
+                ),
+                CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(80.dp)
+                .clip(CircleShape)
+                .background(HomeDesign.Surface)
+                .border(1.dp, tint.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(36.dp)
             )
         }
     }
@@ -572,48 +1116,39 @@ private fun NotificationsGuestState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(HomeDesign.Surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Notifications,
-                contentDescription = null,
-                tint = HomeDesign.Lime,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-        Spacer(Modifier.height(16.dp))
+        GlowIconBadge(icon = Icons.Outlined.Notifications, tint = HomeDesign.Lime)
+        Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(R.string.notifications_guest_title),
             color = HomeDesign.Text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.notifications_guest_subtitle),
             color = HomeDesign.Muted,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(24.dp))
         Button(
             onClick = onOpenAuth,
             shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(
                 containerColor = HomeDesign.Lime,
                 contentColor = HomeDesign.OnLime
-            )
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
         ) {
             Text(
                 text = stringResource(R.string.notifications_sign_in),
-                fontWeight = FontWeight.Bold
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold
             )
         }
     }
@@ -630,29 +1165,16 @@ private fun NotificationsEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(HomeDesign.Surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.NotificationsOff,
-                contentDescription = null,
-                tint = HomeDesign.Muted,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        Spacer(Modifier.height(16.dp))
+        GlowIconBadge(icon = Icons.Outlined.NotificationsOff, tint = HomeDesign.Muted)
+        Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(
                 if (isUnreadFilter) R.string.notifications_empty_unread_title
                 else R.string.notifications_empty_title
             ),
             color = HomeDesign.Text,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
@@ -662,16 +1184,24 @@ private fun NotificationsEmptyState(
                 else R.string.notifications_empty_subtitle
             ),
             color = HomeDesign.Muted,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             textAlign = TextAlign.Center
         )
         if (isUnreadFilter) {
-            Spacer(Modifier.height(14.dp))
-            TextButton(onClick = onShowAll) {
+            Spacer(Modifier.height(18.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(HomeDesign.Lime.copy(alpha = 0.14f))
+                    .border(1.dp, HomeDesign.Lime.copy(alpha = 0.4f), RoundedCornerShape(50))
+                    .clickable(role = Role.Button, onClick = onShowAll)
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.notifications_view_all),
                     color = HomeDesign.Lime,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -683,20 +1213,56 @@ private fun NotificationsEmptyState(
 private fun NotificationsLoadingSkeleton(modifier: Modifier = Modifier) {
     val shimmer = rememberShimmerProgress()
     Column(
-        modifier = modifier.padding(horizontal = HomeDesign.Gutter, vertical = 12.dp),
+        modifier = modifier.padding(horizontal = HomeDesign.Gutter, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         repeat(5) {
-            SkeletonBox(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(92.dp),
-                shape = RoundedCornerShape(16.dp),
-                shimmerProgress = shimmer
-            )
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(HomeDesign.Surface)
+                    .border(1.dp, HomeDesign.Outline, RoundedCornerShape(20.dp))
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SkeletonBox(
+                    modifier = Modifier.size(50.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    shimmerProgress = shimmer
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SkeletonBox(
+                        modifier = Modifier
+                            .fillMaxWidth(0.35f)
+                            .height(11.dp),
+                        shape = RoundedCornerShape(50),
+                        shimmerProgress = shimmer
+                    )
+                    SkeletonBox(
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .height(15.dp),
+                        shape = RoundedCornerShape(50),
+                        shimmerProgress = shimmer
+                    )
+                    SkeletonBox(
+                        modifier = Modifier
+                            .fillMaxWidth(0.65f)
+                            .height(12.dp),
+                        shape = RoundedCornerShape(50),
+                        shimmerProgress = shimmer
+                    )
+                }
+            }
         }
     }
 }
+
+// ───────────────────────────── Helpers ─────────────────────────────
 
 private data class NotificationCategoryVisual(
     val icon: ImageVector,
@@ -750,6 +1316,8 @@ private fun resolveActionHint(item: UserNotification): String? = when {
     else -> null
 }
 
+// ───────────────────────────── Preview ─────────────────────────────
+
 @Preview(showBackground = true, backgroundColor = 0xFF111514)
 @Composable
 private fun NotificationsScreenPreview() {
@@ -770,6 +1338,14 @@ private fun NotificationsScreenPreview() {
             body = "Tận hưởng nghe nhạc Lossless và đồng bộ đa thiết bị.",
             isRead = true,
             createdAtMs = System.currentTimeMillis() - 3 * 3_600_000L
+        ),
+        UserNotification(
+            id = "u1__security_1",
+            category = PushNotificationCategory.SECURITY,
+            title = "Đăng nhập từ thiết bị mới",
+            body = "Nếu không phải bạn, hãy đổi mật khẩu ngay.",
+            isRead = false,
+            createdAtMs = System.currentTimeMillis() - 26 * 3_600_000L
         )
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
@@ -779,7 +1355,9 @@ private fun NotificationsScreenPreview() {
                     isLoading = false,
                     allItems = sampleItems,
                     visibleItems = sampleItems,
-                    unreadCount = 1
+                    unreadCount = 2,
+                    isSelectionMode = false,
+                    selectedIds = emptySet()
                 ),
                 onBack = {},
                 onOpenAuth = {},
