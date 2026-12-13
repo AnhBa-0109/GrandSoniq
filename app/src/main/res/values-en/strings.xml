@@ -992,12 +992,8 @@
     <string name="artist_view_album">View album</string>
     <string name="artist_about">About</string>
     <string name="artist_top_songs">Popular songs</string>
-    <string name="artist_see_all_songs">See all (%1$d)</string>
     <string name="artist_empty_songs">No songs available for this artist yet.</string>
     <string name="artist_plays_format">%1$s plays</string>
-    <string name="artist_albums_singles">Albums &amp; Singles</string>
-    <string name="artist_featured_playlists">Appears on Playlists</string>
-    <string name="artist_created_by">By %1$s</string>
     <string name="artist_load_failed">Unable to load artist profile</string>
     <string name="artist_followed_msg">Followed %1$s</string>
     <string name="artist_unfollowed_msg">Unfollowed %1$s</string>
@@ -1533,8 +1529,6 @@
     <string name="social_private_listening_on">Private listening: ON</string>
     <string name="social_private_listening_off">Private listening</string>
     <string name="social_private_listening_desc">Hide listening status; excluded from Music DNA &amp; Blend</string>
-    <string name="social_switch_on">On</string>
-    <string name="social_switch_off">Off</string>
     <string name="social_badge_live">LIVE</string>
     <string name="social_card_private_status">Private listening</string>
     <string name="social_card_active_minutes_ago">Active %1$dm ago</string>

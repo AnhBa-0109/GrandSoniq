@@ -2,12 +2,34 @@ package ntu.ntth.grandsoniq.core.network
 
 import com.google.firebase.Timestamp
 import ntu.ntth.grandsoniq.core.auth.AdminRole
+import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Date
 
 class FirestoreMappersTest {
+
+    @Test
+    fun normalizedSongsResolveNamesThroughArtistLinks() {
+        val song = Song(id = "song", title = "Bài hát")
+        val legacy = Song(id = "legacy", artistName = "Ca sĩ cũ")
+        val offline = Song(id = "local_1", artistName = "Ca sĩ ngoại tuyến")
+        val songs = mergeSongArtists(
+            listOf(song, legacy, offline),
+            listOf(
+                SongArtistLink("song", "third", "featured", 3),
+                SongArtistLink("song", "first", "main", 2),
+                SongArtistLink("song", "second", "featured", 1)
+            ),
+            mapOf("first" to "Một", "second" to "Hai", "third" to "Ba")
+        )
+        assertEquals("first", songs.first().artistId)
+        assertEquals(listOf("first", "second", "third"), songs.first().artistIds)
+        assertEquals("Một, Hai, Ba", songs.first().artistName)
+        assertEquals("Ca sĩ cũ", songs[1].artistName)
+        assertEquals(offline, songs[2])
+    }
 
     @Test
     fun `toEpochMillis handles Timestamp Date Long and null safely`() {

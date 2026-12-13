@@ -583,7 +583,7 @@
     <string name="discover_genres_load_failed">Không tải được thể loại.</string>
     <string name="discover_chart">Bảng xếp hạng</string>
     <string name="discover_more">Xem thêm</string>
-    <string name="discover_releases">Mới phát hành</string>
+    <string name="discover_releases">Phát hành mới</string>
     <string name="discover_back">Quay lại</string>
     <string name="discover_empty">Chưa có bài hát.</string>
     <string name="discover_load_failed">Không tải được danh sách bài hát.</string>
@@ -999,12 +999,8 @@
     <string name="artist_view_album">Xem album</string>
     <string name="artist_about">Giới thiệu</string>
     <string name="artist_top_songs">Bài hát nổi bật</string>
-    <string name="artist_see_all_songs">Xem tất cả (%1$d)</string>
     <string name="artist_empty_songs">Chưa có bài hát nào của nghệ sĩ này.</string>
     <string name="artist_plays_format">%1$s lượt nghe</string>
-    <string name="artist_albums_singles">Album &amp; Đĩa đơn</string>
-    <string name="artist_featured_playlists">Có sự góp mặt trong Playlist</string>
-    <string name="artist_created_by">Tạo bởi %1$s</string>
     <string name="artist_load_failed">Không thể tải hồ sơ nghệ sĩ</string>
     <string name="artist_followed_msg">Đã theo dõi %1$s</string>
     <string name="artist_unfollowed_msg">Đã bỏ theo dõi %1$s</string>
@@ -1540,8 +1536,6 @@
     <string name="social_private_listening_on">Chế độ nghe riêng tư: ĐANG BẬT</string>
     <string name="social_private_listening_off">Chế độ nghe riêng tư</string>
     <string name="social_private_listening_desc">Ẩn trạng thái đang nghe, không tính vào Music DNA &amp; Blend</string>
-    <string name="social_switch_on">Bật</string>
-    <string name="social_switch_off">Tắt</string>
     <string name="social_badge_live">LIVE</string>
     <string name="social_card_private_status">Chế độ nghe riêng tư</string>
     <string name="social_card_active_minutes_ago">Hoạt động %1$d phút trước</string>

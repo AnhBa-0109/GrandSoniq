@@ -2,9 +2,7 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,31 +26,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -63,38 +66,43 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
-import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
-import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
-import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
-import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
-import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
-import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
-import ntu.ntth.grandsoniq.core.ui.AssetSvgIcon
+import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
+import ntu.ntth.grandsoniq.core.ui.BrowseSectionHeader
 import ntu.ntth.grandsoniq.core.ui.DiscoverGenresSkeleton
 import ntu.ntth.grandsoniq.core.ui.DiscoverReleasesSkeleton
 import ntu.ntth.grandsoniq.core.ui.DiscoverSongListSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackActions
+import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.browseSurface
+import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
+import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
-private val Background = Color(0xFF101311)
-private val Panel = Color(0xFF191E1B)
-private val Tile = Color(0xFF242B26)
-private val Border = Color(0xFF343D36)
-private val Foreground = Color(0xFFF3F5EF)
-private val Muted = Color(0xFFB2BBB4)
-private val Accent = Color(0xFFD5F47A)
+private val Background = BrowseDesign.Background
+private val Border = BrowseDesign.Border
+private val Foreground = Color.White
+private val Muted = BrowseDesign.Muted
+private val Accent = BrowseDesign.Lime
 private val SidePadding = 20.dp
 private val ChartPreviewSize = 2
 
@@ -165,10 +173,15 @@ internal fun DiscoverScreen(
     }
 
     Box(
-        Modifier.fillMaxSize().background(Background),
+        Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxSize().then(
+                if (showSearch || showDetail) Modifier.padding(bottom = HomeDesign.DockContentPadding)
+                else Modifier
+            )
+        ) {
             if (showSearch) {
                 SearchScreen(
                     viewModel = searchViewModel,
@@ -238,73 +251,70 @@ internal fun DiscoverScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else {
-                GrandSoniqHeader(
-                    title = stringResource(R.string.nav_discover),
-                    avatar = {
-                        GrandSoniqArtwork(
-                            url = userAvatarUrl,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(if (onAvatarClick != null) Modifier.clickable(onClick = onAvatarClick) else Modifier),
-                            shape = CircleShape,
-                            fallbackIcon = Icons.Rounded.Person,
-                            iconSizeFraction = 0.55f
+                GrandSoniqTabLayout(
+                    header = {
+                        GrandSoniqHeader(
+                            title = stringResource(R.string.nav_discover),
+                            avatarUrl = userAvatarUrl,
+                            onAvatarClick = onAvatarClick,
+                            browseStyle = true
                         )
                     }
-                )
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    state = overviewScroll,
-                    contentPadding = PaddingValues(start = SidePadding, end = SidePadding, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(32.dp)
-                ) {
-                    item { DiscoverSearchEntry(
-                        onSearchClick = { showSearch = true },
-                        onVoiceClick = {
-                            autoStartRecognition = true
-                            showRecognitionSheet = true
-                        }
-                    ) }
-                    if (viewModel.isOfflineOverviewEmpty) {
-                        item {
-                            OfflineEmptyState(
-                                onOpenDownloads = onOpenOffline,
-                                onRetry = viewModel::retryAll,
-                                title = stringResource(R.string.discover_offline_title),
-                                subtitle = stringResource(R.string.discover_offline_subtitle),
-                                modifier = Modifier.padding(horizontal = 0.dp)
-                            )
-                        }
-                    } else {
-                        item {
-                            ChartPreview(
-                                state = viewModel.chart,
-                                isOfflineMode = viewModel.isOfflineMode,
-                                downloadedSongIds = viewModel.downloadedSongIds,
-                                onSeeMore = { showChart = true },
-                                onRetry = viewModel::loadChart,
-                                onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
-                                onAddToQueue = onAddToQueue
-                            )
-                        }
-                        item {
-                            NewReleases(
-                                state = viewModel.releases,
-                                isOfflineMode = viewModel.isOfflineMode,
-                                downloadedSongIds = viewModel.downloadedSongIds,
-                                onRetry = viewModel::loadReleases,
-                                onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
-                            )
-                        }
-                        item {
-                            DiscoverGenreGrid(
-                                state = viewModel.genres,
-                                onRetry = viewModel::loadGenres,
-                                onSelect = { genre ->
-                                    viewModel.loadGenre(genre.id)
-                                    genreId = genre.id
-                                }
-                            )
+                ) { headerHeight ->
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().homeScrollBlur(),
+                        state = overviewScroll,
+                        contentPadding = PaddingValues(
+                            start = 16.dp, end = 16.dp, top = headerHeight + 16.dp,
+                            bottom = HomeDesign.DockContentPadding
+                        ),
+                    ) {
+                        item { DiscoverSearchEntry(
+                            onSearchClick = { showSearch = true },
+                            onVoiceClick = {
+                                autoStartRecognition = true
+                                showRecognitionSheet = true
+                            }
+                        ) }
+                        if (viewModel.isOfflineOverviewEmpty) {
+                            item {
+                                OfflineEmptyState(
+                                    onOpenDownloads = onOpenOffline,
+                                    onRetry = viewModel::retryAll,
+                                    title = stringResource(R.string.discover_offline_title),
+                                    subtitle = stringResource(R.string.discover_offline_subtitle),
+                                    modifier = Modifier.padding(horizontal = 0.dp)
+                                )
+                            }
+                        } else {
+                            item {
+                                ChartPreview(
+                                    state = viewModel.chart,
+                                    downloadedSongIds = viewModel.downloadedSongIds,
+                                    onSeeMore = { showChart = true },
+                                    onRetry = viewModel::loadChart,
+                                    onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
+                                    onAddToQueue = onAddToQueue
+                                )
+                            }
+                            item {
+                                NewReleases(
+                                    state = viewModel.releases,
+                                    downloadedSongIds = viewModel.downloadedSongIds,
+                                    onRetry = viewModel::loadReleases,
+                                    onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
+                                )
+                            }
+                            item {
+                                DiscoverGenreGrid(
+                                    state = viewModel.genres,
+                                    onRetry = viewModel::loadGenres,
+                                    onSelect = { genre ->
+                                        viewModel.loadGenre(genre.id)
+                                        genreId = genre.id
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -328,28 +338,29 @@ private fun DiscoverSearchEntry(
     onSearchClick: () -> Unit,
     onVoiceClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
                 .weight(1f)
                 .heightIn(min = 52.dp)
-                .clip(shape)
-                .background(Panel, shape)
-                .border(1.dp, Border, shape)
+                .browseSurface(CircleShape, BrowseDesign.Surface2)
                 .clickable(role = Role.Button, onClick = onSearchClick)
-                .padding(horizontal = 17.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AssetSvgIcon("discover/search.svg", 22.dp)
+            Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(24.dp))
             Text(
                 stringResource(R.string.discover_search_hint), color = Muted,
-                fontSize = 16.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                fontSize = 15.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        Box(Modifier.size(52.dp).clip(shape).background(Tile, shape).border(1.dp, Border, shape).clickable(role = Role.Button, onClick = onVoiceClick), Alignment.Center) {
-            AssetSvgIcon("discover/recognize.svg", 24.dp, stringResource(R.string.discover_recognize))
+        Box(
+            Modifier.size(52.dp).browseSurface(CircleShape, BrowseDesign.Surface2)
+                .clickable(role = Role.Button, onClick = onVoiceClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.Mic, stringResource(R.string.discover_recognize), tint = Accent, modifier = Modifier.size(24.dp))
         }
     }
 }
@@ -374,7 +385,7 @@ internal fun DiscoverGenreGrid(
     onSelect: (DiscoverGenre) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DiscoverHeading(stringResource(R.string.discover_genres))
+        BrowseSectionHeader(stringResource(R.string.discover_genres), Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp))
         DiscoverListStatus(
             state = state,
             onRetry = onRetry,
@@ -383,7 +394,7 @@ internal fun DiscoverGenreGrid(
             loadingSkeleton = { DiscoverGenresSkeleton() }
         )
         state.items.chunked(2).forEachIndexed { rowIndex, row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEachIndexed { colIndex, genre ->
                     val paletteIndex = rowIndex * 2 + colIndex
                     val cardColor = GenreCardColors[paletteIndex % GenreCardColors.size]
@@ -407,28 +418,23 @@ private fun GenreShowcaseCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val artworkColor = key(genre.coverUrl) { rememberCoverColor(genre.coverUrl, backgroundColor) }
+    val accent = remember(artworkColor) {
+        var color = artworkColor
+        while (color.luminance() > 0.1833f) color = lerp(color, Color.Black, 0.12f)
+        color
+    }
     Box(
-        modifier = modifier
-            .height(94.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(backgroundColor)
+        modifier = modifier.height(104.dp).clip(RoundedCornerShape(18.dp))
+            .drawWithCache {
+                val brush = Brush.linearGradient(
+                    listOf(accent, lerp(accent, Color.Black, 0.45f)),
+                    end = Offset(size.width, size.height)
+                )
+                onDrawBehind { drawRect(brush) }
+            }
             .clickable(role = Role.Button, onClick = onClick)
     ) {
-        // Vòng sóng đồng tâm tỏa nhẹ từ bên phải giống mẫu tham khảo
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val rippleCenter = Offset(w * 0.78f, h * 0.50f)
-            val baseRadius = h * 0.42f
-            listOf(1.9f, 1.45f, 1.05f).forEachIndexed { idx, scale ->
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.055f + idx * 0.015f),
-                    radius = baseRadius * scale,
-                    center = rippleCenter
-                )
-            }
-        }
-
         // Ảnh thể loại bo tròn đặt bên phải
         Box(
             modifier = Modifier
@@ -474,55 +480,44 @@ private fun GenreShowcaseCard(
 @Composable
 private fun ChartPreview(
     state: DiscoverList<Song>,
-    isOfflineMode: Boolean,
     downloadedSongIds: Set<String>,
     onSeeMore: () -> Unit,
     onRetry: () -> Unit,
     onSongClick: (Song) -> Unit,
     onAddToQueue: ((Song) -> Unit)? = null
 ) {
-    Column {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            DiscoverHeading(stringResource(R.string.discover_chart), Modifier.weight(1f))
-            Box(
-                Modifier.heightIn(min = 32.dp).clickable(role = Role.Button, onClick = onSeeMore),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    stringResource(R.string.discover_more), color = Muted, fontSize = 12.sp,
-                    lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BrowseSectionHeader(
+            stringResource(R.string.discover_chart),
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp),
+            action = stringResource(R.string.discover_more),
+            onAction = onSeeMore
+        )
         DiscoverListStatus(
             state = state,
             onRetry = onRetry,
             loadingSkeleton = { DiscoverSongListSkeleton(count = ChartPreviewSize, ranked = true) }
         )
-        state.items.take(ChartPreviewSize).forEachIndexed { index, song ->
-            if (index > 0) SongDivider()
-            val downloaded = song.id in downloadedSongIds
-            if (onAddToQueue != null) {
-                SwipeToQueueRow(onSwipeToQueue = { onAddToQueue(song) }) {
-                    DiscoverSongRow(
-                        song = song,
-                        rank = index + 1,
-                        isDownloaded = downloaded,
-                        onClick = { onSongClick(song) }
-                    )
+        if (state.items.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().browseSurface(RoundedCornerShape(20.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp)) {
+                state.items.take(ChartPreviewSize).forEachIndexed { index, song ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = Border)
+                    val row: @Composable () -> Unit = {
+                        DiscoverSongRow(
+                            song = song,
+                            rank = index + 1,
+                            isDownloaded = song.id in downloadedSongIds,
+                            onClick = { onSongClick(song) },
+                            chartPreview = true
+                        )
+                    }
+                    if (onAddToQueue != null) {
+                        SwipeToQueueRow(onSwipeToQueue = { onAddToQueue(song) }, content = row)
+                    } else {
+                        row()
+                    }
                 }
-            } else {
-                DiscoverSongRow(
-                    song = song,
-                    rank = index + 1,
-                    isDownloaded = downloaded,
-                    onClick = { onSongClick(song) }
-                )
             }
         }
     }
@@ -531,42 +526,39 @@ private fun ChartPreview(
 @Composable
 private fun NewReleases(
     state: DiscoverList<Song>,
-    isOfflineMode: Boolean,
     downloadedSongIds: Set<String>,
     onRetry: () -> Unit,
     onSongClick: (Song) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DiscoverHeading(stringResource(R.string.discover_releases))
+        BrowseSectionHeader(
+            stringResource(R.string.discover_releases), Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp)
+        )
         DiscoverListStatus(
             state = state,
             onRetry = onRetry,
             loadingSkeleton = { DiscoverReleasesSkeleton() }
         )
-        if (state.items.isNotEmpty()) {
+        state.items.chunked(2).forEach { songs ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                state.items.forEach { song ->
+                songs.forEach { song ->
                     val downloaded = song.id in downloadedSongIds
                     val availability = songPlaybackAvailability(song, downloaded)
                     val playClick = songPlaybackAvailabilityClick(song, downloaded) { onSongClick(song) }
                     Column(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = playClick)
+                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable(onClick = playClick)
                             .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Artwork(
-                            song.coverUrl, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(8.dp)
+                        Artwork(song.coverUrl, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(18.dp))
+                        Text(
+                            song.title.ifBlank { song.id }, color = Foreground,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            DiscoverSongText(song, modifier = Modifier.weight(1f), isDownloaded = downloaded)
-                            SongPlaybackStatusIcon(availability)
-                        }
                     }
                 }
-                if (state.items.size == 1) Spacer(Modifier.weight(1f))
+                if (songs.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -678,36 +670,45 @@ private fun DiscoverSongRow(
     song: Song,
     rank: Int?,
     isDownloaded: Boolean = false,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    chartPreview: Boolean = false
 ) {
     val availability = songPlaybackAvailability(song, isDownloaded)
     val playClick = songPlaybackAvailabilityClick(song, isDownloaded) { onClick?.invoke() }
-    val effectiveAvailability = availability
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .heightIn(min = if (chartPreview) 76.dp else 72.dp)
             .then(if (onClick != null) Modifier.clickable(onClick = playClick) else Modifier)
-            .alpha(if (effectiveAvailability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
+            .padding(horizontal = if (chartPreview) 8.dp else 0.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (chartPreview) 14.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (rank != null) {
             Text(
-                rank.toString(), Modifier.width(24.dp), color = if (rank == 1) Accent else Muted,
-                fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium,
+                rank.toString(), Modifier.width(if (chartPreview) 22.dp else 24.dp), color = if (rank == 1) Accent else Muted,
+                fontSize = 18.sp, lineHeight = 26.sp, fontWeight = if (chartPreview) FontWeight.ExtraBold else FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
         }
-        Artwork(song.coverUrl, Modifier.size(52.dp), RoundedCornerShape(8.dp))
-        DiscoverSongText(
-            song = song,
-            modifier = Modifier.weight(1f),
-            emphasized = rank == null || rank == 1,
-            isDownloaded = isDownloaded
+        Artwork(
+            song.coverUrl, Modifier.size(if (chartPreview) 56.dp else 52.dp),
+            RoundedCornerShape(if (chartPreview) 12.dp else 8.dp)
         )
-        SongPlaybackStatusIcon(effectiveAvailability)
+        if (chartPreview) {
+            Text(
+                song.title.ifBlank { song.id }, Modifier.weight(1f), color = Foreground,
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Icon(Icons.Outlined.ChevronRight, null, tint = Muted, modifier = Modifier.size(22.dp))
+        } else {
+            DiscoverSongText(
+                song = song, modifier = Modifier.weight(1f),
+                emphasized = rank == null || rank == 1, isDownloaded = isDownloaded
+            )
+            SongPlaybackStatusIcon(availability)
+        }
     }
 }
 
@@ -772,7 +773,7 @@ private fun DiscoverListStatus(
             modifier = Modifier.fillMaxWidth()
         )
         !state.isLoading && !state.hasError && state.items.isEmpty() ->
-            Text(stringResource(emptyMessage), color = Muted, fontSize = 14.sp)
+            BrowseEmptyState(stringResource(emptyMessage), Icons.Rounded.MusicNote)
     }
 }
 
@@ -789,7 +790,7 @@ private fun SongDivider() {
     HorizontalDivider(color = Border.copy(alpha = 0.4f))
 }
 
-@Preview(name = "Khám phá thể loại", showBackground = true, backgroundColor = 0xFF101311, widthDp = 390)
+@Preview(name = "Khám phá thể loại", showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, locale = "vi")
 @Composable
 private fun DiscoverGenreGridPreview() {
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {

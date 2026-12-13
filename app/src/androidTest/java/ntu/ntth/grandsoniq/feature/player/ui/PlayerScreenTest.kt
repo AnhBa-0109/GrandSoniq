@@ -36,6 +36,7 @@ class PlayerScreenTest {
         var queueClicked = false
         var collapseClicked = false
         var outputDeviceClicked = false
+        var openedArtistId: String? = null
 
         val state = PlayerUiState(
             currentSong = Song(
@@ -75,13 +76,12 @@ class PlayerScreenTest {
                     onSkipNext = { nextClicked = true },
                     onSkipPrevious = {},
                     onToggleShuffle = {},
-                    onCycleRepeatMode = {},
                     onToggleFavorite = { favoriteClicked = true },
                     onOpenLyrics = { lyricsClicked = true },
                     onOpenSleepTimer = { sleepTimerClicked = true },
                     onOpenQueue = { queueClicked = true },
                     onOpenOutputDevice = { outputDeviceClicked = true },
-                    onArtistClick = {}
+                    onArtistClick = { openedArtistId = it }
                 )
             }
         }
@@ -94,7 +94,8 @@ class PlayerScreenTest {
         composeRule.onNodeWithText("4:00").assertIsDisplayed()
         composeRule.onNodeWithTag("player_lyrics_card").performScrollTo()
         composeRule.onNodeWithText("Câu ca còn đọng lại mãi").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Tham gia thực hiện").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("player_credit_artist_a1").performScrollTo().performClick()
+        assertTrue(openedArtistId == "a1")
 
         composeRule.onNodeWithTag("player_play_pause_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("player_next_button").performScrollTo().performClick()
@@ -136,7 +137,6 @@ class PlayerScreenTest {
                     onSkipNext = {},
                     onSkipPrevious = {},
                     onToggleShuffle = {},
-                    onCycleRepeatMode = {},
                     onToggleFavorite = {},
                     onOpenLyrics = {},
                     onOpenSleepTimer = {},
@@ -148,7 +148,7 @@ class PlayerScreenTest {
         }
 
         composeRule.onNodeWithText("Không thể phát bài hát này").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("Chưa có bài hát nào đang phát").assertIsDisplayed()
+        composeRule.onNodeWithTag("player_empty_title").performScrollTo().assertIsDisplayed()
         assertTrue(dismissed)
     }
 }

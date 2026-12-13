@@ -31,12 +31,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.annotation.StringRes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -98,7 +100,7 @@ fun GovernanceConsoleDialog(
     governanceService: AdminGovernanceService,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val summary = remember(user) { PermissionChecker.summarize(user) }
     val availableTabs = remember(summary) {
         buildList {
@@ -147,7 +149,7 @@ fun GovernanceConsoleDialog(
                             publisherSummaries = sums
                             publisherSubmissions = subs
                         }
-                        .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_load_publisher_failed)) }
+                        .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_publisher_failed)) }
                 } else {
                     publisherSummaries = emptyList()
                     publisherSubmissions = emptyList()
@@ -281,10 +283,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.submitSongForReview(pubId, artistId, title, genreId, audioUrl, coverUrl)
                                     .onSuccess { songId ->
-                                        statusMessage = true to context.getString(R.string.gov_song_submitted, songId)
+                                        statusMessage = true to resources.getString(R.string.gov_song_submitted, songId)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_submit_song_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
                                 isBusy = false
                             }
                         },
@@ -293,10 +295,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.submitAlbumForReview(pubId, artistId, title, coverUrl)
                                     .onSuccess { albumId ->
-                                        statusMessage = true to context.getString(R.string.gov_album_submitted, albumId)
+                                        statusMessage = true to resources.getString(R.string.gov_album_submitted, albumId)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_submit_album_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_album_failed)) }
                                 isBusy = false
                             }
                         },
@@ -305,10 +307,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.updatePublisherProfile(pubId, newName)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_pub_updated)
+                                        statusMessage = true to resources.getString(R.string.gov_pub_updated)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_update_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                                 isBusy = false
                             }
                         }
@@ -324,14 +326,14 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.reviewSubmission(sub.type, sub.id, status, note)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(
+                                        statusMessage = true to resources.getString(
                                             R.string.gov_review_updated,
                                             sub.title,
-                                            context.getString(status.displayNameRes)
+                                            resources.getString(status.displayNameRes)
                                         )
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_review_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
                                 isBusy = false
                             }
                         },
@@ -340,10 +342,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.upsertArtist(id, name, bio, "", "", verified)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_artist_saved, name)
+                                        statusMessage = true to resources.getString(R.string.gov_artist_saved, name)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_save_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                                 isBusy = false
                             }
                         },
@@ -352,10 +354,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.handleFeedbackReport(rep.id, ReportStatus.RESOLVED, note)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_report_resolved, rep.id)
+                                        statusMessage = true to resources.getString(R.string.gov_report_resolved, rep.id)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_report_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
                                 isBusy = false
                             }
                         }
@@ -377,17 +379,17 @@ fun GovernanceConsoleDialog(
                                 governanceService.setAccountLocked(
                                     target.uid,
                                     locked = lockNext,
-                                    reason = if (lockNext) context.getString(R.string.gov_lock_reason_default) else ""
+                                    reason = if (lockNext) resources.getString(R.string.gov_lock_reason_default) else ""
                                 ).onSuccess {
                                     val accountLabel = target.email.ifBlank { target.uid }
                                     statusMessage = true to if (lockNext) {
-                                        context.getString(R.string.gov_account_locked_msg, accountLabel)
+                                        resources.getString(R.string.gov_account_locked_msg, accountLabel)
                                     } else {
-                                        context.getString(R.string.gov_account_unlocked_msg, accountLabel)
+                                        resources.getString(R.string.gov_account_unlocked_msg, accountLabel)
                                     }
                                     refreshNonce++
                                 }.onFailure {
-                                    statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_status_update_failed))
+                                    statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_status_update_failed))
                                 }
                                 isBusy = false
                             }
@@ -399,10 +401,10 @@ fun GovernanceConsoleDialog(
                                 if (role in currentRoles) currentRoles.remove(role) else currentRoles.add(role)
                                 governanceService.updateUserRoles(target.uid, currentRoles)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_roles_updated, target.email.ifBlank { target.uid })
+                                        statusMessage = true to resources.getString(R.string.gov_roles_updated, target.email.ifBlank { target.uid })
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_roles_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_roles_failed)) }
                                 isBusy = false
                             }
                         },
@@ -412,14 +414,14 @@ fun GovernanceConsoleDialog(
                                 val nextStatus = if (pub.isActive) PublisherStatus.SUSPENDED else PublisherStatus.ACTIVE
                                 governanceService.setPublisherStatus(pub.id, nextStatus, pub.isVerified)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(
+                                        statusMessage = true to resources.getString(
                                             R.string.gov_pub_status_updated,
                                             pub.name,
-                                            context.getString(nextStatus.displayNameRes)
+                                            resources.getString(nextStatus.displayNameRes)
                                         )
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_pub_status_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_pub_status_failed)) }
                                 isBusy = false
                             }
                         },
@@ -428,10 +430,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.upsertPublisher(null, name, repUid, "", isVerified = false, status = PublisherStatus.ACTIVE)
                                     .onSuccess { id ->
-                                        statusMessage = true to context.getString(R.string.gov_pub_created, name, id)
+                                        statusMessage = true to resources.getString(R.string.gov_pub_created, name, id)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_pub_create_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_pub_create_failed)) }
                                 isBusy = false
                             }
                         },
@@ -440,10 +442,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.updateTierPolicies(updated)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_tiers_updated)
+                                        statusMessage = true to resources.getString(R.string.gov_tiers_updated)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_tiers_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_tiers_failed)) }
                                 isBusy = false
                             }
                         },
@@ -452,10 +454,10 @@ fun GovernanceConsoleDialog(
                                 isBusy = true
                                 governanceService.upsertArtist(id, name, bio, "", "", verified)
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_artist_saved, name)
+                                        statusMessage = true to resources.getString(R.string.gov_artist_saved, name)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_save_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                                 isBusy = false
                             }
                         },
@@ -465,13 +467,13 @@ fun GovernanceConsoleDialog(
                                 governanceService.handleFeedbackReport(
                                     rep.id,
                                     ReportStatus.RESOLVED,
-                                    context.getString(R.string.gov_resolve_default_note)
+                                    resources.getString(R.string.gov_resolve_default_note)
                                 )
                                     .onSuccess {
-                                        statusMessage = true to context.getString(R.string.gov_report_resolved, rep.id)
+                                        statusMessage = true to resources.getString(R.string.gov_report_resolved, rep.id)
                                         refreshNonce++
                                     }
-                                    .onFailure { statusMessage = false to (it.localizedMessage ?: context.getString(R.string.gov_report_failed)) }
+                                    .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
                                 isBusy = false
                             }
                         }

@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -97,6 +98,7 @@ fun KaraokeLyricsRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shareChooser by rememberUpdatedState(stringResource(R.string.share_song_chooser))
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -109,7 +111,7 @@ fun KaraokeLyricsRoute(
                         putExtra(Intent.EXTRA_TEXT, event.shareText)
                     }
                     context.startActivity(
-                        Intent.createChooser(shareIntent, context.getString(R.string.share_song_chooser))
+                        Intent.createChooser(shareIntent, shareChooser)
                     )
                 }
             }

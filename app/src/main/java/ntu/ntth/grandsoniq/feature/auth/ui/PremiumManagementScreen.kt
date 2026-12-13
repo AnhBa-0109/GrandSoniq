@@ -160,7 +160,7 @@ internal fun PremiumManagementContent(
     onRetryHistory: () -> Unit
 ) {
     val now = System.currentTimeMillis()
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val term = premiumTermStatus(summary.effectiveTier, summary.premiumUntil, now)
     val expiryDate = remember(summary.premiumUntil, locale) { premiumDate(summary.premiumUntil, locale) }
     val newExpiryDate = premiumDate(renewedPremiumUntil(summary.premiumUntil, now), locale)
@@ -444,7 +444,7 @@ private fun RenewalDateCard(active: Boolean, date: String, modifier: Modifier = 
 
 @Composable
 private fun PaymentHistoryRow(order: PaidPayment) {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val date = remember(order.paidAt, locale) { premiumDate(order.paidAt, locale) }
     val amount = remember(order.amount, locale) { NumberFormat.getIntegerInstance(locale).format(order.amount) }
     val transaction = remember(order.vnpTransactionNo) {
@@ -600,7 +600,7 @@ private fun PremiumManagementActions(
     val paymentLoading = payment.step == PaymentStep.CREATING || payment.step == PaymentStep.CHECKING
     val requiresSignIn = !signedIn || payment.step == PaymentStep.SIGN_IN
     val enabled = !paymentLoading && (isOnline || requiresSignIn)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val activationExpiry = remember(payment.activatedUntilMs, locale) {
         payment.activatedUntilMs?.let { premiumDate(it, locale) }
     }

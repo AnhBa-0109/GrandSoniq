@@ -48,7 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -94,6 +96,7 @@ fun PersonalDataRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -124,10 +127,10 @@ fun PersonalDataRoute(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching {
-                    context.startActivity(Intent.createChooser(viewIntent, context.getString(R.string.privacy_chooser_open_json)))
+                    context.startActivity(Intent.createChooser(viewIntent, resources.getString(R.string.privacy_chooser_open_json)))
                 }.onFailure {
                     runCatching {
-                        context.startActivity(Intent.createChooser(shareFallback, context.getString(R.string.privacy_chooser_save_json)))
+                        context.startActivity(Intent.createChooser(shareFallback, resources.getString(R.string.privacy_chooser_save_json)))
                     }
                 }
             },
@@ -135,12 +138,12 @@ fun PersonalDataRoute(
                 val uri = result.shareUriString.toUri()
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"
-                    putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.privacy_chooser_share_subject, result.fileName))
+                    putExtra(Intent.EXTRA_SUBJECT, resources.getString(R.string.privacy_chooser_share_subject, result.fileName))
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching {
-                    context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.privacy_chooser_share_title)))
+                    context.startActivity(Intent.createChooser(sendIntent, resources.getString(R.string.privacy_chooser_share_title)))
                 }
             },
             onOpenDeleteDialog = viewModel::openDeleteIdentityDialog,
@@ -255,8 +258,9 @@ fun PersonalDataScreen(
                     )
 
                     state.exportResult?.let { result ->
-                        val exportedTimeText = remember(result.exportedAtMillis) {
-                            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                        val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+                        val exportedTimeText = remember(result.exportedAtMillis, locale) {
+                            SimpleDateFormat("dd/MM/yyyy HH:mm", locale)
                                 .format(Date(result.exportedAtMillis))
                         }
                         PrivacyDivider()

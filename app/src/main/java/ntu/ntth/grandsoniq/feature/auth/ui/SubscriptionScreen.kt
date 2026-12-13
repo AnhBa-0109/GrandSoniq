@@ -288,7 +288,7 @@ internal fun SubscriptionContent(
 @Composable
 private fun premiumPriceLabel(amount: Long?): String {
     if (amount == null || amount <= 0) return stringResource(R.string.premium_price)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val price = remember(amount, locale) { NumberFormat.getIntegerInstance(locale).format(amount) }
     return stringResource(R.string.premium_price_vnd, price)
 }

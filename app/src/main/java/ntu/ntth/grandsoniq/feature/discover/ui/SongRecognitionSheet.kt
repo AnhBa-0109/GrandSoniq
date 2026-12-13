@@ -55,6 +55,8 @@ internal fun rememberVoiceSearchController(
     val currentOnFinalResult by rememberUpdatedState(onFinalResult)
 
     val listeningDefault = stringResource(R.string.voice_listening)
+    val voicePrompt = stringResource(R.string.voice_prompt)
+    val microphoneMessage = stringResource(R.string.voice_mic_toast)
     var isSheetVisible by remember { mutableStateOf(false) }
     var isRecording by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf(listeningDefault) }
@@ -72,7 +74,7 @@ internal fun rememberVoiceSearchController(
     }
 
     fun beginListening() {
-        statusText = context.getString(R.string.voice_prompt)
+        statusText = voicePrompt
         rmsLevel = 0f
         isRecording = true
         isSheetVisible = true
@@ -106,7 +108,7 @@ internal fun rememberVoiceSearchController(
         if (granted) beginListening()
         else Toast.makeText(
             context,
-            context.getString(R.string.voice_mic_toast),
+            microphoneMessage,
             Toast.LENGTH_SHORT
         ).show()
     }
