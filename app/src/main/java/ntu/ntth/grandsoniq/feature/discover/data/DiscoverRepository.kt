@@ -17,6 +17,7 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema.GenreFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
@@ -61,6 +62,7 @@ internal class DiscoverRepository @Inject constructor(
                 catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
                     .sortedByDescending { it.createdAt }
                     .take(50)
+                    .let { firestore.hydrateSongArtists(it) }
             }
         }
         val albumsDeferred = async {

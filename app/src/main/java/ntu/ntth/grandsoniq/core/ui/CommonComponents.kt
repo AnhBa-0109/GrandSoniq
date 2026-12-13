@@ -21,22 +21,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -57,10 +48,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.delay
 import ntu.ntth.grandsoniq.R
@@ -74,13 +65,6 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
-
-enum class MainNavTab(val label: String, @param:StringRes val labelRes: Int) {
-    HOME("Trang chủ", R.string.nav_home),
-    DISCOVER("Khám phá", R.string.nav_discover),
-    LIBRARY("Thư viện", R.string.nav_library),
-    FRIENDS("Bạn bè", R.string.nav_friends)
-}
 
 @Composable
 fun GrandSoniqArtwork(
@@ -150,11 +134,13 @@ fun RoundActionIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = GrandSoniqElevated,
-    iconTint: Color = GrandSoniqTextPrimary
+    iconTint: Color = GrandSoniqTextPrimary,
+    buttonSize: Dp = 44.dp,
+    iconSize: Dp = 21.dp
 ) {
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(containerColor)
             .clickable(onClick = onClick),
@@ -164,63 +150,8 @@ fun RoundActionIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = iconTint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(iconSize)
         )
-    }
-}
-
-@Composable
-fun GrandSoniqBottomNavBar(
-    selectedTab: MainNavTab,
-    onTabSelected: (MainNavTab) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(GrandSoniqBackground)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        MainNavTab.entries.forEach { tab ->
-            val isSelected = tab == selectedTab
-            val tint = if (isSelected) GrandSoniqAccent else GrandSoniqTextMuted
-            val icon = when (tab) {
-                MainNavTab.HOME -> if (isSelected) Icons.Filled.Home else Icons.Outlined.Home
-                MainNavTab.DISCOVER -> if (isSelected) Icons.Filled.Explore else Icons.Outlined.Explore
-                MainNavTab.LIBRARY -> if (isSelected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-                MainNavTab.FRIENDS -> if (isSelected) Icons.Filled.Group else Icons.Outlined.Group
-            }
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onTabSelected(tab) }
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = stringResource(tab.labelRes),
-                    tint = tint,
-                    modifier = Modifier.size(21.dp)
-                )
-                Text(
-                    text = stringResource(tab.labelRes),
-                    color = tint,
-                    fontSize = 11.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun LoadingStateView(modifier: Modifier = Modifier) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = GrandSoniqAccent)
     }
 }
 
@@ -421,8 +352,9 @@ private fun CommonComponentsPreview() {
                     onClick = {}
                 )
             }
-            GrandSoniqBottomNavBar(
-                selectedTab = MainNavTab.LIBRARY,
+            GrandSoniqBottomBar(
+                selectedTab = MainTab.Library,
+                enabledTabs = MainTab.entries.toSet(),
                 onTabSelected = {}
             )
         }

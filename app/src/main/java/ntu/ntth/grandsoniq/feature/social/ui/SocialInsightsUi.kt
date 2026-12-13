@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -28,11 +29,11 @@ import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.LyricLine
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 
 private val BgDark = Color(0xFF101311)
 private val CardDark = Color(0xFF191E1B)
-private val LineDark = Color(0xFF343D36)
-private val NeonAccent = Color(0xFFD5F47A)
+private val NeonAccent = BrowseDesign.Lime
 private val TextMain = Color(0xFFF3F5EF)
 private val TextSub = Color(0xFFB2BBB4)
 
@@ -44,18 +45,15 @@ internal fun MusicDnaCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val weekLabel = dna.weekKey.ifBlank { stringResource(R.string.social_this_week) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF233022), Color(0xFF161B18))
-                )
-            )
-            .border(1.dp, NeonAccent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .background(BrowseDesign.Surface1)
+            .border(1.dp, BrowseDesign.Border, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -67,21 +65,21 @@ internal fun MusicDnaCard(
             OutlinedButton(
                 onClick = {
                     val shareText = buildString {
-                        appendLine(context.getString(R.string.social_dna_share_title, weekLabel))
+                        appendLine(resources.getString(R.string.social_dna_share_title, weekLabel))
                         appendLine(
-                            context.getString(
+                            resources.getString(
                                 R.string.social_dna_share_top_artists,
-                                dna.topArtists.joinToString().ifBlank { context.getString(R.string.social_dna_updating) }
+                                dna.topArtists.joinToString().ifBlank { resources.getString(R.string.social_dna_updating) }
                             )
                         )
-                        appendLine(context.getString(R.string.social_dna_share_peak_hour, dna.peakHourLabel))
-                        appendLine(context.getString(R.string.social_dna_share_compat, dna.friendCompatibilityPercent))
+                        appendLine(resources.getString(R.string.social_dna_share_peak_hour, dna.peakHourLabel))
+                        appendLine(resources.getString(R.string.social_dna_share_compat, dna.friendCompatibilityPercent))
                     }
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, shareText)
                     }
-                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.social_dna_share_chooser)))
+                    context.startActivity(Intent.createChooser(intent, resources.getString(R.string.social_dna_share_chooser)))
                 },
                 border = BorderStroke(1.dp, NeonAccent),
                 shape = RoundedCornerShape(50),
@@ -115,8 +113,10 @@ internal fun MusicDnaCard(
 
 @Composable
 private fun DnaStatBox(label: String, value: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(BgDark.copy(alpha = 0.7f)).padding(10.dp),
+        modifier = modifier.clip(shape).background(BrowseDesign.Surface2)
+            .border(1.dp, BrowseDesign.Border, shape).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(label, color = TextSub, fontSize = 11.sp)
@@ -137,6 +137,7 @@ internal fun LyricCardCreatorSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     var selectedIndices by remember { mutableStateOf(setOf(0)) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BgDark) {
@@ -226,7 +227,7 @@ internal fun LyricCardCreatorSheet(
                         .mapNotNull { allLyricLines.getOrNull(it) }
                         .joinToString("\n")
                     val deepLink = "grandsoniq://track/$songId"
-                    val sharePayload = context.getString(
+                    val sharePayload = resources.getString(
                         R.string.social_lyric_card_share_payload,
                         chosenText,
                         songTitle,
@@ -237,7 +238,7 @@ internal fun LyricCardCreatorSheet(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, sharePayload)
                     }
-                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.social_lyric_card_chooser)))
+                    context.startActivity(Intent.createChooser(intent, resources.getString(R.string.social_lyric_card_chooser)))
                 },
                 enabled = selectedIndices.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = NeonAccent, contentColor = BgDark),

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
@@ -64,7 +66,8 @@ fun SongListItem(
     showArtwork: Boolean = trackNumber == null,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    catalogDetailStyle: Boolean = false,
 ) {
     val availability = songPlaybackAvailability(song, isDownloaded)
     val playbackActions = LocalSongPlaybackActions.current
@@ -74,14 +77,21 @@ fun SongListItem(
             .fillMaxWidth()
             .clickable(onClick = handleClick)
             .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .then(
+                if (catalogDetailStyle) Modifier.heightIn(min = 68.dp).padding(vertical = 8.dp)
+                else Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (trackNumber != null) {
             Text(
                 text = trackNumber.toString(),
-                color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextMuted,
+                color = when {
+                    catalogDetailStyle -> CatalogDetailDesign.Muted
+                    isPlaying -> GrandSoniqAccent
+                    else -> GrandSoniqTextMuted
+                },
                 fontSize = 14.sp,
                 fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -91,21 +101,25 @@ fun SongListItem(
         if (showArtwork || trackNumber == null) {
             GrandSoniqArtwork(
                 url = song.coverUrl,
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.size(if (catalogDetailStyle) 52.dp else 48.dp),
+                shape = RoundedCornerShape(if (catalogDetailStyle) 10.dp else 8.dp),
                 fallbackIcon = Icons.Rounded.MusicNote
             )
         }
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(if (catalogDetailStyle) 3.dp else 2.dp)
         ) {
             Text(
                 text = song.title,
-                color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                color = when {
+                    catalogDetailStyle -> Color.White
+                    isPlaying -> GrandSoniqAccent
+                    else -> GrandSoniqTextPrimary
+                },
+                fontSize = if (catalogDetailStyle) 16.sp else 15.sp,
+                fontWeight = if (catalogDetailStyle) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -113,7 +127,7 @@ fun SongListItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (isDownloaded) {
+                if (isDownloaded && !catalogDetailStyle) {
                     Box(
                         modifier = Modifier
                             .size(14.dp)
@@ -131,7 +145,7 @@ fun SongListItem(
                 }
                 Text(
                     text = subtitleOverride ?: song.artistName,
-                    color = GrandSoniqTextMuted,
+                    color = if (catalogDetailStyle) CatalogDetailDesign.Muted else GrandSoniqTextMuted,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -139,7 +153,7 @@ fun SongListItem(
             }
         }
 
-        if (isPlaying) {
+        if (isPlaying && !catalogDetailStyle) {
             val playingDesc = stringResource(R.string.common_playing)
             val pausedDesc = stringResource(R.string.common_paused)
             Box(
@@ -158,17 +172,17 @@ fun SongListItem(
             }
         }
 
-        SongPlaybackStatusIcon(availability, Modifier.size(18.dp))
+        if (!catalogDetailStyle) SongPlaybackStatusIcon(availability, Modifier.size(18.dp))
 
         IconButton(
             onClick = onMoreClick,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(if (catalogDetailStyle) 44.dp else 32.dp)
         ) {
             Icon(
                 imageVector = Icons.Filled.MoreVert,
                 contentDescription = stringResource(R.string.common_more_options),
-                tint = GrandSoniqTextMuted,
-                modifier = Modifier.size(19.dp)
+                tint = if (catalogDetailStyle) Color.White else GrandSoniqTextMuted,
+                modifier = Modifier.size(if (catalogDetailStyle) 24.dp else 19.dp)
             )
         }
     }

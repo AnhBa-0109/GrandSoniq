@@ -1,8 +1,6 @@
 package ntu.ntth.grandsoniq.feature.offline.ui
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,31 +11,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,9 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -59,34 +58,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.res.stringResource
+import java.io.File
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
 import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
+import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
+import ntu.ntth.grandsoniq.core.ui.BrowseSectionHeader
+import ntu.ntth.grandsoniq.core.ui.BrowseSwitchIndicator
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
+import ntu.ntth.grandsoniq.core.ui.browseBackdrop
+import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.offline.data.StorageManager
 import ntu.ntth.grandsoniq.feature.offline.viewmodel.OfflineUiEvent
 import ntu.ntth.grandsoniq.feature.offline.viewmodel.OfflineUiState
 import ntu.ntth.grandsoniq.feature.offline.viewmodel.OfflineViewModel
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
-import java.io.File
 
 /**
  * Route kết nối [OfflineViewModel] với [OfflineScreen] theo chuẩn UDF.
@@ -109,9 +107,7 @@ fun OfflineRoute(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(GrandSoniqBackground)
+        modifier = Modifier.fillMaxSize()
     ) {
         OfflineScreen(
             state = state,
@@ -160,11 +156,11 @@ fun OfflineScreen(
     val access = state.offlinePlaybackAccess
     val accessNotice = access?.let(::offlinePlaybackNotice)
     val shouldShowAccessHint = accessNotice != null &&
-        (!state.isOnline || access?.result == OfflinePlaybackResult.PremiumExpired)
+        (!state.isOnline || access.result == OfflinePlaybackResult.PremiumExpired)
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(GrandSoniqBackground)
+            .browseBackdrop()
     ) {
         Row(
             modifier = Modifier
@@ -181,7 +177,7 @@ fun OfflineScreen(
             }
             Text(
                 text = stringResource(R.string.offline_screen_title),
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -229,12 +225,20 @@ fun OfflineScreen(
             }
 
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().browseSurface(RoundedCornerShape(16.dp)).padding(horizontal = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onToggleWifiOnly(!state.wifiOnlyDownload) }
+                            .heightIn(min = 44.dp)
+                            .toggleable(
+                                value = state.wifiOnlyDownload,
+                                role = Role.Switch,
+                                onValueChange = onToggleWifiOnly
+                            )
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -242,27 +246,17 @@ fun OfflineScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.offline_wifi_only_title),
-                                color = GrandSoniqTextPrimary,
+                                color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = stringResource(R.string.offline_wifi_only_subtitle),
-                                color = GrandSoniqTextMuted,
+                                color = BrowseDesign.Muted,
                                 fontSize = 13.sp
                             )
                         }
-                        Switch(
-                            checked = state.wifiOnlyDownload,
-                            onCheckedChange = onToggleWifiOnly,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = GrandSoniqOnAccent,
-                                checkedTrackColor = GrandSoniqAccent,
-                                uncheckedThumbColor = GrandSoniqTextMuted,
-                                uncheckedTrackColor = GrandSoniqElevated,
-                                uncheckedBorderColor = Color.Transparent
-                            )
-                        )
+                        BrowseSwitchIndicator(state.wifiOnlyDownload)
                     }
 
                     Row(
@@ -277,13 +271,13 @@ fun OfflineScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.offline_quality_title),
-                                color = GrandSoniqTextPrimary,
+                                color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = "${stringResource(state.audioQuality.labelRes)} · ${stringResource(state.audioQuality.descriptionRes)}",
-                                color = GrandSoniqTextMuted,
+                                color = BrowseDesign.Muted,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -292,7 +286,7 @@ fun OfflineScreen(
                         Icon(
                             imageVector = Icons.Outlined.ChevronRight,
                             contentDescription = null,
-                            tint = GrandSoniqTextMuted
+                            tint = BrowseDesign.Muted
                         )
                     }
                 }
@@ -311,7 +305,7 @@ fun OfflineScreen(
                 item {
                     Text(
                         text = stringResource(R.string.offline_downloading_section, state.downloadingSongIds.size),
-                        color = GrandSoniqTextPrimary,
+                        color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -320,8 +314,7 @@ fun OfflineScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(GrandSoniqPanel)
+                            .browseSurface(RoundedCornerShape(12.dp))
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -334,7 +327,7 @@ fun OfflineScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.offline_downloading_song, songId),
-                                color = GrandSoniqTextPrimary,
+                                color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -342,7 +335,7 @@ fun OfflineScreen(
                             )
                             Text(
                                 text = stringResource(R.string.offline_downloading_saving),
-                                color = GrandSoniqTextMuted,
+                                color = BrowseDesign.Muted,
                                 fontSize = 12.sp
                             )
                         }
@@ -351,11 +344,9 @@ fun OfflineScreen(
             }
 
             item {
-                Text(
-                    text = stringResource(R.string.offline_downloaded_section, state.downloadedSongs.size),
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                BrowseSectionHeader(
+                    stringResource(R.string.offline_downloaded_section, state.downloadedSongs.size),
+                    Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp)
                 )
             }
 
@@ -388,9 +379,9 @@ fun OfflineScreen(
         val notice = accessNotice ?: OfflinePlaybackNotice.REAUTHENTICATE
         AlertDialog(
             onDismissRequest = { showLockedSongDialog = false },
-            containerColor = GrandSoniqPanel,
+            containerColor = BrowseDesign.Surface1,
             titleContentColor = GrandSoniqTextPrimary,
-            textContentColor = GrandSoniqTextMuted,
+            textContentColor = BrowseDesign.Muted,
             title = { Text(stringResource(R.string.offline_locked_dialog_title), fontWeight = FontWeight.Bold) },
             text = { Text(stringResource(notice.stringResourceId())) },
             confirmButton = {
@@ -414,7 +405,7 @@ fun OfflineScreen(
     if (state.showQualityDialog) {
         AlertDialog(
             onDismissRequest = onDismissQualityDialog,
-            containerColor = GrandSoniqPanel,
+            containerColor = BrowseDesign.Surface1,
             titleContentColor = GrandSoniqTextPrimary,
             title = {
                 Text(
@@ -439,19 +430,19 @@ fun OfflineScreen(
                                 onClick = { onSelectQuality(quality) },
                                 colors = RadioButtonDefaults.colors(
                                     selectedColor = GrandSoniqAccent,
-                                    unselectedColor = GrandSoniqTextMuted
+                                    unselectedColor = BrowseDesign.Muted
                                 )
                             )
                             Column {
                                 Text(
                                     text = stringResource(quality.labelRes),
-                                    color = GrandSoniqTextPrimary,
+                                    color = Color.White,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = stringResource(quality.descriptionRes),
-                                    color = GrandSoniqTextMuted,
+                                    color = BrowseDesign.Muted,
                                     fontSize = 12.sp
                                 )
                             }
@@ -501,9 +492,7 @@ private fun StorageSummaryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
+            .browseSurface(RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -514,13 +503,13 @@ private fun StorageSummaryCard(
         ) {
             Text(
                 text = stringResource(R.string.offline_storage_title),
-                color = GrandSoniqTextPrimary,
+                color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "$usedText / $capacityText",
-                color = GrandSoniqTextMuted,
+                color = BrowseDesign.Muted,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -529,7 +518,7 @@ private fun StorageSummaryCard(
         LinearProgressIndicator(
             progress = { if (usedBytes > 0L) maxOf(ratio, 0.03f) else 0f },
             color = GrandSoniqAccent,
-            trackColor = GrandSoniqElevated,
+            trackColor = BrowseDesign.Surface2,
             strokeCap = StrokeCap.Round,
             modifier = Modifier
                 .fillMaxWidth()
@@ -538,7 +527,7 @@ private fun StorageSummaryCard(
 
         Text(
             text = stringResource(R.string.offline_storage_summary, usedText, freeText),
-            color = GrandSoniqTextMuted,
+            color = BrowseDesign.Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp
         )
@@ -561,9 +550,7 @@ private fun NetworkConstraintBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+            .browseSurface(RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -576,7 +563,7 @@ private fun NetworkConstraintBanner(
         )
         Text(
             text = message,
-            color = GrandSoniqTextMuted,
+            color = BrowseDesign.Muted,
             fontSize = 12.sp,
             lineHeight = 17.sp
         )
@@ -591,6 +578,7 @@ private fun DownloadedSongRow(
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
     val coverUri = remember(song.localCoverPath) {
         val raw = song.localCoverPath.trim()
         when {
@@ -603,16 +591,16 @@ private fun DownloadedSongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (isLocked) 0.55f else 1f)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 68.dp)
+            .browseSurface(RoundedCornerShape(12.dp))
             .clickable(onClick = onPlay)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
+            .padding(vertical = 8.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         GrandSoniqArtwork(
             url = coverUri,
-            modifier = Modifier.size(50.dp),
+            modifier = Modifier.size(52.dp),
             shape = RoundedCornerShape(10.dp),
             fallbackIcon = Icons.Rounded.MusicNote
         )
@@ -623,46 +611,41 @@ private fun DownloadedSongRow(
         ) {
             Text(
                 text = song.title,
-                color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
-                fontSize = 15.sp,
+                color = if (isPlaying) GrandSoniqAccent else Color.White,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(GrandSoniqAccent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDownward,
-                        contentDescription = stringResource(R.string.common_downloaded),
-                        tint = GrandSoniqOnAccent,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-                Text(
-                    text = "${song.artistName.ifBlank { stringResource(R.string.common_artist) }} · ${StorageManager.formatSize(song.fileSizeBytes)}",
-                    color = GrandSoniqTextMuted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = "${song.artistName.ifBlank { stringResource(R.string.common_artist) }} · ${StorageManager.formatSize(song.fileSizeBytes)}",
+                color = BrowseDesign.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
-        IconButton(onClick = onDelete) {
-            Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = stringResource(R.string.offline_delete_downloaded_desc),
-                tint = GrandSoniqTextMuted
-            )
+        Box {
+            IconButton(onClick = { showMenu = true }, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Filled.MoreVert, stringResource(R.string.common_more_options),
+                    tint = BrowseDesign.Muted, modifier = Modifier.size(24.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = showMenu, onDismissRequest = { showMenu = false },
+                containerColor = BrowseDesign.Surface1
+            ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.offline_delete_downloaded_desc), color = Color.White) },
+                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = BrowseDesign.Muted) },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    }
+                )
+            }
         }
         SongPlaybackStatusIcon(
             if (isLocked) SongPlaybackAvailability.PERMISSION_LOCKED else SongPlaybackAvailability.AVAILABLE,
@@ -676,15 +659,13 @@ private fun OfflinePlaybackBanner(message: String, showRenew: Boolean, onRenew: 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+            .browseSurface(RoundedCornerShape(12.dp))
             .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = message,
-            color = GrandSoniqTextMuted,
+            color = BrowseDesign.Muted,
             fontSize = 12.sp,
             lineHeight = 17.sp,
             modifier = Modifier.weight(1f)
@@ -709,31 +690,14 @@ private fun OfflinePlaybackNotice.stringResourceId(): Int = when (this) {
 
 @Composable
 private fun EmptyDownloadsCard() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(GrandSoniqPanel)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.offline_empty_downloads_title),
-            color = GrandSoniqTextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = stringResource(R.string.offline_empty_downloads_desc),
-            color = GrandSoniqTextMuted,
-            fontSize = 13.sp,
-            lineHeight = 19.sp
-        )
-    }
+    BrowseEmptyState(
+        message = stringResource(R.string.offline_empty_downloads_desc),
+        icon = Icons.Outlined.CloudDownload,
+        title = stringResource(R.string.offline_empty_downloads_title)
+    )
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, heightDp = 820)
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390, heightDp = 820, locale = "vi")
 @Composable
 private fun OfflineScreenPreview() {
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {

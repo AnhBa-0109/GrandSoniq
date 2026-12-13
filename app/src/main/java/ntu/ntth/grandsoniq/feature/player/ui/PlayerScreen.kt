@@ -32,24 +32,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.BluetoothAudio
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,7 +50,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,18 +91,11 @@ import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerArtwork
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerSurface
 import ntu.ntth.grandsoniq.core.ui.PlayerSharedTransition.sharedPlayerTitle
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
-import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiState
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
-import ntu.ntth.grandsoniq.feature.social.ui.LyricCardCreatorSheet
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
@@ -151,17 +136,16 @@ fun PlayerRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val shareChooser = stringResource(R.string.share_song_chooser)
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showMenuSheet by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
-    var showEqualizerSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
     var showArtistsSheet by remember { mutableStateOf(false) }
-    var showLyricCardSheet by remember { mutableStateOf(false) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -206,7 +190,7 @@ fun PlayerRoute(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, event.shareText)
                     }
-                    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_song_chooser)))
+                    context.startActivity(Intent.createChooser(shareIntent, shareChooser))
                 }
             }
         }
@@ -225,18 +209,15 @@ fun PlayerRoute(
             onSkipNext = viewModel::skipNext,
             onSkipPrevious = viewModel::skipPrevious,
             onToggleShuffle = viewModel::toggleShuffle,
-            onCycleRepeatMode = viewModel::cycleRepeatMode,
             onToggleFavorite = { viewModel.toggleFavorite(state.currentSong) },
             onOpenLyrics = onOpenLyrics,
             onOpenSleepTimer = { showSleepTimerSheet = true },
-            onOpenEqualizer = { showEqualizerSheet = true },
             onOpenQueue = { showQueueSheet = true },
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
             onToggleFollowArtist = viewModel::toggleFollowArtist,
             onDismissError = viewModel::clearError,
-            onOpenLyricCard = { showLyricCardSheet = true },
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             modifier = Modifier.padding(innerPadding)
@@ -326,23 +307,6 @@ fun PlayerRoute(
         )
     }
 
-    if (showEqualizerSheet) {
-        EqualizerSheet(
-            eqState = state.equalizerState,
-            crossfadeSeconds = state.crossfadeSeconds,
-            gaplessEnabled = state.gaplessEnabled,
-            replayGainState = state.replayGainState,
-            onToggleEqEnabled = viewModel::setEqualizerEnabled,
-            onSelectPreset = viewModel::selectEqualizerPreset,
-            onChangeBandLevel = viewModel::setEqualizerBandLevel,
-            onResetFlat = viewModel::resetEqualizerFlat,
-            onCrossfadeChange = viewModel::setCrossfadeSeconds,
-            onToggleGapless = viewModel::setGaplessEnabled,
-            onToggleReplayGain = viewModel::setReplayGainEnabled,
-            onDismiss = { showEqualizerSheet = false }
-        )
-    }
-
     if (showQueueSheet) {
         QueueSheet(
             queue = state.queue,
@@ -413,20 +377,8 @@ fun PlayerRoute(
             onDismiss = { showArtistsSheet = false }
         )
     }
-    if (showLyricCardSheet && currentSong != null) {
-        LyricCardCreatorSheet(
-            songId = currentSong.id,
-            songTitle = currentSong.title,
-            artistName = currentSong.artistName.ifBlank { stringResource(R.string.common_artist) },
-            allLyricLines = state.lyrics.map { it.text }.ifEmpty {
-                currentSong.lyrics.lines().filter { it.isNotBlank() }
-            },
-            onDismiss = { showLyricCardSheet = false }
-        )
-    }
 }
 
-@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerScreen(
@@ -438,7 +390,6 @@ fun PlayerScreen(
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onCycleRepeatMode: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -446,10 +397,8 @@ fun PlayerScreen(
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenArtists: () -> Unit = {},
-    onOpenEqualizer: () -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
     onDismissError: () -> Unit = {},
-    onOpenLyricCard: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onToggleFollowArtist: ((Artist) -> Unit)? = null
@@ -579,7 +528,7 @@ fun PlayerScreen(
                     ) {
                         Text(
                             text = displayArtists,
-                            color = PlayerDesign.WarmText,
+                            color = Color.White,
                             fontSize = 15.sp,
                             lineHeight = 19.sp,
                             maxLines = 2,
@@ -736,6 +685,7 @@ fun PlayerScreen(
                 followingArtistIds = state.followingArtistIds,
                 base = base,
                 onViewAll = onOpenArtists,
+                onArtistClick = onArtistClick,
                 onToggleFollow = onToggleFollowArtist
             )
         }
@@ -744,7 +694,6 @@ fun PlayerScreen(
 
 private object PlayerDesign {
     val DefaultBase = Color(0xFF5C3436)
-    val WarmText = Color(0xFFF6D9D2)
     val Progress = Color(0xFFFFE2B0)
     val Credits = Color(0xFF36312F)
     val CreditsMuted = Color(0xFFBDB3B0)
@@ -950,6 +899,7 @@ private fun PlayerCreditsCard(
     followingArtistIds: Set<String>,
     base: Color,
     onViewAll: () -> Unit,
+    onArtistClick: (String) -> Unit,
     onToggleFollow: ((Artist) -> Unit)?
 ) {
     Column(
@@ -968,9 +918,20 @@ private fun PlayerCreditsCard(
         Spacer(Modifier.height(16.dp))
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             artists.take(3).forEachIndexed { index, artist ->
-                val canFollow = artist.id.isNotBlank() && onToggleFollow != null
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val hasProfile = artist.id.isNotBlank()
+                val canFollow = hasProfile && onToggleFollow != null
+                val profileLink = if (hasProfile) {
+                    Modifier.clip(RoundedCornerShape(12.dp))
+                        .clickable { onArtistClick(artist.id) }
+                        .testTag("player_credit_artist_${artist.id}")
+                } else {
+                    Modifier
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).then(profileLink),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     val url = artist.avatarUrl.ifBlank { artist.coverUrl }
                     if (url.isNotBlank()) {
                         GrandSoniqArtwork(url, Modifier.size(44.dp), CircleShape)
@@ -1026,6 +987,7 @@ private fun EmptyPlayerContent(
         )
         Text(
             text = stringResource(R.string.player_empty_title),
+            modifier = Modifier.testTag("player_empty_title"),
             color = GrandSoniqTextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -1092,7 +1054,6 @@ private fun PlayerScreenPreview() {
             onSkipNext = {},
             onSkipPrevious = {},
             onToggleShuffle = {},
-            onCycleRepeatMode = {},
             onToggleFavorite = {},
             onOpenLyrics = {},
             onOpenSleepTimer = {},
