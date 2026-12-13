@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.offline.data.BatchDownloadOutcome
@@ -26,6 +27,7 @@ import javax.inject.Inject
 class AlbumDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
+    private val catalogHydrator: CatalogHydrator,
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
     private val offlineMusic: OfflineMusicRepository,
@@ -64,12 +66,31 @@ class AlbumDetailViewModel @Inject constructor(
             }
             runCatching { repository.loadAlbumDetail(id) }
                 .onSuccess { data ->
+                    val albumPublisher = data.album.publisher ?: catalogHydrator.fetchPublisherById(data.album.publisherId)
+                    val resolvedAlbum = if (albumPublisher != null && data.album.publisher == null) {
+                        data.album.copy(publisher = albumPublisher)
+                    } else {
+                        data.album
+                    }
+                    val resolvedSongs = if (data.songs.any { it.publisher == null && it.publisherId.isNotBlank() }) {
+                        val pubIds = data.songs.mapNotNull { it.publisherId.takeIf(String::isNotBlank) }.distinct()
+                        val pubsById = catalogHydrator.fetchPublishersByIds(pubIds)
+                        data.songs.map { song ->
+                            if (song.publisher == null && song.publisherId.isNotBlank()) {
+                                song.copy(publisher = pubsById[song.publisherId.trim()] ?: albumPublisher)
+                            } else {
+                                song
+                            }
+                        }
+                    } else {
+                        data.songs
+                    }
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            album = data.album,
+                            album = resolvedAlbum,
                             artist = data.artist,
-                            songs = data.songs,
+                            songs = resolvedSongs,
                             isSaved = data.isSaved,
                             favoriteSongIds = data.favoriteSongIds
                         )

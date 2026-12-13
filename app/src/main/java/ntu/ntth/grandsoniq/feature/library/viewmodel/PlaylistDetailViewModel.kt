@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +78,10 @@ class PlaylistDetailViewModel @Inject constructor(
             if (isCollabInvite && !joinHandled) {
                 joinHandled = true
                 val joined = runCatching { repository.joinCollaborativePlaylistIfEligible(id) }
-                    .getOrDefault(false)
+                    .getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        false
+                    }
                 if (joined) {
                     _uiState.update {
                         it.copy(
@@ -88,6 +92,7 @@ class PlaylistDetailViewModel @Inject constructor(
             }
             repository.observePlaylistDetail(id)
                 .catch { err ->
+                    if (err is CancellationException) throw err
                     _uiState.update {
                         it.copy(
                             isLoading = false,

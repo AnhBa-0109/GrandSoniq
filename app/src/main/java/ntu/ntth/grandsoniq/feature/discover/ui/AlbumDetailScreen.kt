@@ -76,6 +76,8 @@ import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.Publisher
+import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -421,7 +423,41 @@ internal fun AlbumDetailContent(
                             modifier = Modifier.padding(horizontal = 24.dp)
                         )
 
-                        Spacer(Modifier.height(12.dp))
+                    album.publisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (pub.logoUrl.isNotBlank()) {
+                                GrandSoniqArtwork(
+                                    url = pub.logoUrl,
+                                    modifier = Modifier.size(18.dp),
+                                    shape = CircleShape,
+                                    fallbackIcon = Icons.Rounded.Album,
+                                    iconSizeFraction = 0.65f
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.album_released_by, pub.name),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (pub.isVerified) {
+                                Icon(
+                                    imageVector = Icons.Filled.Verified,
+                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
 
                         Row(
                             modifier = Modifier
@@ -548,8 +584,8 @@ internal fun AlbumDetailContent(
                         isPlaying = playbackSnapshot.currentSong?.id == song.id,
                         isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
                         isDownloaded = song.id in state.downloadedSongIds,
-                        trackNumber = index + 1,
-                        subtitleOverride = if (artists.isBlank()) duration else "$artists · $duration",
+                        trackNumber = song.trackNumber.takeIf { it > 0 } ?: (index + 1),
+                        subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
                         showArtwork = true,
                         onClick = { onSongClick(song) },
                         onMoreClick = { onSongMoreClick(song) },
@@ -598,8 +634,15 @@ private fun AlbumDetailScreenPreview() {
             title = "Sau Cơn Mưa",
             artistId = "art_1",
             artistName = "An Nhiên",
+            publisherId = "pub_grandsoniq",
             songIds = sampleSongs.map { it.id },
-            releaseDate = 1_735_689_600_000L
+            releaseDate = 1_735_689_600_000L,
+            publisher = Publisher(
+                id = "pub_grandsoniq",
+                name = "GrandSoniq Music",
+                isVerified = true,
+                status = PublisherStatus.ACTIVE
+            )
         ),
         artist = Artist(id = "art_1", name = "An Nhiên", isVerified = true),
         songs = sampleSongs,
