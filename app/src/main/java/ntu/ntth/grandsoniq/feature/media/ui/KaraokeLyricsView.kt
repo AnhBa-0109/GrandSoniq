@@ -77,10 +77,14 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiState
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
+import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -135,6 +139,7 @@ fun KaraokeLyricsRoute(
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun KaraokeLyricsScreen(
     state: PlayerUiState,
@@ -147,7 +152,7 @@ fun KaraokeLyricsScreen(
     modifier: Modifier = Modifier
 ) {
     val song = state.currentSong
-    var showLyricCardSheet by remember { mutableStateOf(false) }
+    var lyricCardMode by remember { mutableStateOf<LyricCardMode?>(null) }
     var autoScrollPaused by remember(song?.id) { mutableStateOf(false) }
     val hasSyncedLyrics by rememberUpdatedState(state.hasSyncedLyrics)
     val listState = rememberLazyListState()
@@ -340,18 +345,32 @@ fun KaraokeLyricsScreen(
             onTogglePlayPause = onTogglePlayPause,
             onSkipPrevious = onSkipPrevious,
             onSkipNext = onSkipNext,
-            onShare = onShare,
-            onOpenLyricCard = { showLyricCardSheet = true }
+            onShare = { lyricCardMode = LyricCardMode.SONG },
+            onOpenLyricCard = { lyricCardMode = LyricCardMode.LYRICS }
         )
     }
-    if (showLyricCardSheet && song != null) {
-        ntu.ntth.grandsoniq.feature.social.ui.LyricCardCreatorSheet(
-            songId = song.id,
-            songTitle = song.title,
-            artistName = song.artistName.ifBlank { "Nghệ sĩ" },
-            allLyricLines = state.lyrics.map { it.text },
-            onDismiss = { showLyricCardSheet = false }
-        )
+    lyricCardMode?.let { mode ->
+        if (song != null) {
+            val fallbackArtist = stringResource(R.string.common_artist)
+            val resolvedArtist = remember(song, fallbackArtist) {
+                LyricCardShareRenderer.resolveArtistDisplayName(song, fallbackArtist)
+            }
+            val lyricLines = remember(song.id, state.lyrics, song.lyrics) {
+                LyricCardShareRenderer.resolveSongLyricLines(song, state.lyrics)
+            }
+            val coverColor = rememberCoverColor(song, GrandSoniqPanel)
+            LyricCardShareSheet(
+                songId = song.id,
+                songTitle = song.title,
+                artistName = resolvedArtist,
+                coverUrl = song.coverUrl,
+                albumPrimaryColor = coverColor,
+                allLyricLines = lyricLines,
+                activeLyricIndex = state.activeLyricIndex,
+                initialMode = mode,
+                onDismiss = { lyricCardMode = null }
+            )
+        }
     }
 }
 

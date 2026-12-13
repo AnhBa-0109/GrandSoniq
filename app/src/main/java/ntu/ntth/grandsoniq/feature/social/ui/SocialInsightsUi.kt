@@ -126,129 +126,29 @@ private fun DnaStatBox(label: String, value: String, modifier: Modifier = Modifi
 
 // ==================== 2. LYRIC CARD TỶ LỆ 9:16 ====================
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LyricCardCreatorSheet(
     songId: String,
     songTitle: String,
     artistName: String,
-    albumPrimaryColor: Color = Color(0xFF2D4635),
+    coverUrl: String = "",
+    albumPrimaryColor: Color = Color(0xFF6B66BA),
     allLyricLines: List<String>,
+    activeLyricIndex: Int = -1,
+    initialMode: LyricCardMode = LyricCardMode.LYRICS,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    var selectedIndices by remember { mutableStateOf(setOf(0)) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BgDark) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(stringResource(R.string.social_lyric_card_title), color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.social_lyric_card_hint, selectedIndices.size), color = TextSub, fontSize = 12.sp)
-
-            // Khung xem trước tỷ lệ 9:16 phối màu theo bìa album
-            Box(
-                modifier = Modifier
-                    .width(210.dp)
-                    .aspectRatio(9f / 16f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(albumPrimaryColor, Color(0xFF121614))
-                        )
-                    )
-                    .border(1.dp, NeonAccent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                    .padding(18.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("GRANDSONIQ", color = NeonAccent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-
-                    val chosenText = selectedIndices.sorted()
-                        .mapNotNull { allLyricLines.getOrNull(it) }
-                        .joinToString("\n")
-                        .ifBlank { stringResource(R.string.social_lyric_card_placeholder) }
-
-                    Text(
-                        text = "“$chosenText”",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Column {
-                        Text(songTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(artistName, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
-                    }
-                }
-            }
-
-            // Danh sách chọn tối đa 4 dòng lời
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 170.dp)) {
-                items(allLyricLines.indices.toList()) { idx ->
-                    val isSelected = idx in selectedIndices
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) NeonAccent.copy(alpha = 0.18f) else CardDark)
-                            .clickable {
-                                selectedIndices = when {
-                                    isSelected -> selectedIndices - idx
-                                    selectedIndices.size < 4 -> selectedIndices + idx
-                                    else -> selectedIndices
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = allLyricLines[idx],
-                            color = if (isSelected) NeonAccent else TextMain,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isSelected) Text("✓", color = NeonAccent, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Button(
-                onClick = {
-                    val chosenText = selectedIndices.sorted()
-                        .mapNotNull { allLyricLines.getOrNull(it) }
-                        .joinToString("\n")
-                    val deepLink = "grandsoniq://track/$songId"
-                    val sharePayload = resources.getString(
-                        R.string.social_lyric_card_share_payload,
-                        chosenText,
-                        songTitle,
-                        artistName,
-                        deepLink
-                    )
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, sharePayload)
-                    }
-                    context.startActivity(Intent.createChooser(intent, resources.getString(R.string.social_lyric_card_chooser)))
-                },
-                enabled = selectedIndices.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = NeonAccent, contentColor = BgDark),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.social_lyric_card_share_btn), fontWeight = FontWeight.Bold)
-            }
-        }
-    }
+    LyricCardShareSheet(
+        songId = songId,
+        songTitle = songTitle,
+        artistName = artistName,
+        coverUrl = coverUrl,
+        albumPrimaryColor = albumPrimaryColor,
+        allLyricLines = allLyricLines,
+        activeLyricIndex = activeLyricIndex,
+        initialMode = initialMode,
+        onDismiss = onDismiss
+    )
 }
 // ==================== 3. KARAOKE CHẠY CHỮ TỪNG TỪ ====================
 @Composable
