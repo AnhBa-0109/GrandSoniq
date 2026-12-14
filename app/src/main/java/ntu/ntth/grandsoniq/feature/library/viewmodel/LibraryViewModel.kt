@@ -26,6 +26,7 @@ import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import ntu.ntth.grandsoniq.feature.offline.viewmodel.toOfflinePlayableSong
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import javax.inject.Inject
@@ -181,12 +182,13 @@ class LibraryViewModel @Inject constructor(
             ) { downloaded, downloadingIds, totalBytes ->
                 Triple(downloaded, downloadingIds.size, totalBytes)
             }.collect { (downloaded, downloadingCount, totalBytes) ->
-                _uiState.update {
+                    _uiState.update {
                     it.copy(
                         downloadedCount = downloaded.size,
                         downloadingCount = downloadingCount,
                         downloadedBytes = totalBytes,
-                        downloadedSongIds = downloaded.mapTo(mutableSetOf()) { item -> item.songId }
+                        downloadedSongIds = downloaded.mapTo(mutableSetOf()) { item -> item.songId },
+                        downloadedSongs = downloaded.map { item -> item.toOfflinePlayableSong() }
                     )
                 }
             }

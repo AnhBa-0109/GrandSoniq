@@ -15,6 +15,7 @@ enum class LibraryFilter(@param:StringRes val labelRes: Int) {
     ALBUMS(R.string.library_filter_albums),
     ARTISTS(R.string.library_filter_artists),
     FAVORITES(R.string.library_filter_favorites),
+    DOWNLOADS(R.string.library_filter_downloaded),
     LOCAL(R.string.library_filter_local)
 }
 
@@ -41,6 +42,7 @@ data class LibraryUiState(
     val downloadingCount: Int = 0,
     val downloadedBytes: Long = 0L,
     val downloadedSongIds: Set<String> = emptySet(),
+    val downloadedSongs: List<Song> = emptyList(),
     val isOfflineMode: Boolean = false,
     val isOfflineError: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
@@ -51,5 +53,6 @@ data class LibraryUiState(
 ) {
     val hasAnyContent: Boolean
         get() = playlists.isNotEmpty() || favoriteSongs.isNotEmpty() ||
-            recentSongs.isNotEmpty() || savedAlbums.isNotEmpty() || followingArtists.isNotEmpty()
+            recentSongs.isNotEmpty() || savedAlbums.isNotEmpty() ||
+            followingArtists.isNotEmpty() || downloadedSongs.isNotEmpty()
 }

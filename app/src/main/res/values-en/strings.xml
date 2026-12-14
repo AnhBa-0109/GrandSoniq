@@ -1224,7 +1224,9 @@
     <string name="library_filter_albums">Albums</string>
     <string name="library_filter_artists">Artists</string>
     <string name="library_filter_favorites">Liked</string>
+    <string name="library_filter_downloaded">Downloaded</string>
     <string name="library_filter_local">On device</string>
+    <string name="library_manage_downloads_action">Manage</string>
     <string name="library_guest_name">Guest</string>
     <string name="library_default_user">User</string>
     <string name="library_you_name">You</string>

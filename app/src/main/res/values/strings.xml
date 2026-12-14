@@ -1231,7 +1231,9 @@
     <string name="library_filter_albums">Album</string>
     <string name="library_filter_artists">Nghệ sĩ</string>
     <string name="library_filter_favorites">Yêu thích</string>
+    <string name="library_filter_downloaded">Đã tải xuống</string>
     <string name="library_filter_local">Trên máy</string>
+    <string name="library_manage_downloads_action">Quản lý</string>
     <string name="library_guest_name">Khách</string>
     <string name="library_default_user">Người dùng</string>
     <string name="library_you_name">Bạn</string>
