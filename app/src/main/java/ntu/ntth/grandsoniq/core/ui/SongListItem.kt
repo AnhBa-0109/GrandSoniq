@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,14 +64,20 @@ fun SongListItem(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     catalogDetailStyle: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val availability = songPlaybackAvailability(song, isDownloaded)
     val playbackActions = LocalSongPlaybackActions.current
     val handleClick = { dispatchSongPlaybackAction(availability, playbackActions, onClick) }
+    val longPressFeedback = rememberSongLongPressFeedback(onLongClick)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = handleClick)
+            .songRowInteractive(
+                onClick = handleClick,
+                feedback = longPressFeedback,
+                shape = RoundedCornerShape(10.dp)
+            )
             .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .then(
                 if (catalogDetailStyle) Modifier.heightIn(min = 68.dp).padding(vertical = 8.dp)

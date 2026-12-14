@@ -74,14 +74,16 @@ import ntu.ntth.grandsoniq.core.ui.LocalSongPlaybackEnvironment
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
-import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.dispatchSongPlaybackAction
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
+import ntu.ntth.grandsoniq.core.ui.rememberSongLongPressFeedback
 import ntu.ntth.grandsoniq.core.ui.resolveSongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
+import ntu.ntth.grandsoniq.core.ui.songRowInteractive
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverGenre
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverList
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
@@ -202,7 +204,8 @@ internal fun DiscoverScreen(
                             duration = localSong.durationMs
                         )
                         onPlaySong(mappedSong, listOf(mappedSong))
-                    }
+                    },
+                    onAddToQueue = onAddToQueue
 
                 )
             } else if (showDetail) {
@@ -506,14 +509,16 @@ private fun ChartPreview(
                             rank = index + 1,
                             isDownloaded = song.id in downloadedSongIds,
                             onClick = { onSongClick(song) },
+                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } },
                             chartPreview = true
                         )
                     }
-                    if (onAddToQueue != null) {
-                        SwipeToQueueRow(onSwipeToQueue = { onAddToQueue(song) }, content = row)
-                    } else {
-                        row()
-                    }
+                    SongSwipeOptionsRow(
+                        song = song,
+                        onPlayClick = { onSongClick(song) },
+                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
+                        content = row
+                    )
                 }
             }
         }
@@ -640,21 +645,17 @@ private fun SongListDetail(
             itemsIndexed(state.items) { index, song ->
                 if (index > 0) SongDivider()
                 val downloaded = song.id in downloadedSongIds
-                if (onAddToQueue != null) {
-                    SwipeToQueueRow(onSwipeToQueue = { onAddToQueue(song) }) {
-                        DiscoverSongRow(
-                            song = song,
-                            rank = if (ranked) index + 1 else null,
-                            isDownloaded = downloaded,
-                            onClick = { onSongClick(song) }
-                        )
-                    }
-                } else {
+                SongSwipeOptionsRow(
+                    song = song,
+                    onPlayClick = { onSongClick(song) },
+                    onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } }
+                ) {
                     DiscoverSongRow(
                         song = song,
                         rank = if (ranked) index + 1 else null,
                         isDownloaded = downloaded,
-                        onClick = { onSongClick(song) }
+                        onClick = { onSongClick(song) },
+                        onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                     )
                 }
             }
@@ -668,15 +669,27 @@ private fun DiscoverSongRow(
     rank: Int?,
     isDownloaded: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     chartPreview: Boolean = false
 ) {
     val availability = songPlaybackAvailability(song, isDownloaded)
     val playClick = songPlaybackAvailabilityClick(song, isDownloaded) { onClick?.invoke() }
+    val longPressFeedback = rememberSongLongPressFeedback(onLongClick)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = if (chartPreview) 76.dp else 72.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = playClick) else Modifier)
+            .then(
+                if (onClick != null || longPressFeedback != null) {
+                    Modifier.songRowInteractive(
+                        onClick = playClick,
+                        feedback = longPressFeedback,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(horizontal = if (chartPreview) 8.dp else 0.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(if (chartPreview) 14.dp else 12.dp),

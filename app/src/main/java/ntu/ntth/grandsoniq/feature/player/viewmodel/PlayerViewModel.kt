@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -44,6 +45,7 @@ import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
@@ -101,7 +103,9 @@ class PlayerViewModel @Inject constructor(
     private data class SongArtistsCache(
         val songId: String = "",
         val artists: List<Artist> = emptyList(),
-        val isLoading: Boolean = false
+        val publisher: Publisher? = null,
+        val isLoading: Boolean = false,
+        val isLoaded: Boolean = false
     )
 
     private data class ParsedLyricsCache(
@@ -117,7 +121,10 @@ class PlayerViewModel @Inject constructor(
     private val isLoadingPlaylistsState = MutableStateFlow(false)
     private val parsedLyricsState = MutableStateFlow(ParsedLyricsCache())
     private val songArtistsState = MutableStateFlow(SongArtistsCache())
+    private val _inspectedCredits = MutableStateFlow(InspectedSongCreditsState())
+    val inspectedCredits: StateFlow<InspectedSongCreditsState> = _inspectedCredits.asStateFlow()
     private var loadArtistsJob: Job? = null
+    private var loadInspectedCreditsJob: Job? = null
     private var isSavingQueuePlaylist = false
 
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
@@ -247,6 +254,11 @@ class PlayerViewModel @Inject constructor(
                 aux.songArtists.artists
             } else {
                 emptyList()
+            },
+            songPublisher = if (currentSong != null && aux.songArtists.songId == currentSong.id) {
+                aux.songArtists.publisher ?: currentSong.publisher
+            } else {
+                currentSong?.publisher
             },
             songArtistsSongId = if (currentSong != null) aux.songArtists.songId else "",
             isLoadingSongArtists = currentSong != null &&
@@ -589,33 +601,84 @@ class PlayerViewModel @Inject constructor(
 
     fun loadArtistsForSong(song: Song) {
         val currentCache = songArtistsState.value
-        if (currentCache.songId == song.id && !currentCache.isLoading && currentCache.artists.isNotEmpty()) {
+        if (currentCache.songId == song.id && (currentCache.isLoading || currentCache.isLoaded)) {
             return
         }
         val fallbackArtists = PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
         songArtistsState.value = SongArtistsCache(
             songId = song.id,
             artists = fallbackArtists,
-            isLoading = true
+            publisher = song.publisher,
+            isLoading = true,
+            isLoaded = false
         )
         loadArtistsJob?.cancel()
         loadArtistsJob = viewModelScope.launch {
-            playerRepository.getArtistsForSong(song)
-                .onSuccess { artists ->
+            playerRepository.getCreditsForSong(song)
+                .onSuccess { credits ->
                     if (songArtistsState.value.songId == song.id) {
                         songArtistsState.value = SongArtistsCache(
                             songId = song.id,
-                            artists = artists,
-                            isLoading = false
+                            artists = credits.artists,
+                            publisher = credits.publisher ?: song.publisher,
+                            isLoading = false,
+                            isLoaded = true
                         )
                     }
                 }
                 .onFailure {
                     if (songArtistsState.value.songId == song.id) {
-                        songArtistsState.value = songArtistsState.value.copy(isLoading = false)
+                        songArtistsState.value = songArtistsState.value.copy(
+                            isLoading = false,
+                            isLoaded = true
+                        )
                     }
                 }
         }
+    }
+
+    fun openCreditsSheetForSong(song: Song) {
+        val existingCurrent = songArtistsState.value
+        if (existingCurrent.songId == song.id && existingCurrent.isLoaded) {
+            _inspectedCredits.value = InspectedSongCreditsState(
+                song = song,
+                artists = existingCurrent.artists,
+                publisher = existingCurrent.publisher ?: song.publisher,
+                isLoading = false
+            )
+            return
+        }
+        val fallbackArtists = PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
+        _inspectedCredits.value = InspectedSongCreditsState(
+            song = song,
+            artists = fallbackArtists,
+            publisher = song.publisher,
+            isLoading = true
+        )
+        loadInspectedCreditsJob?.cancel()
+        loadInspectedCreditsJob = viewModelScope.launch {
+            playerRepository.getCreditsForSong(song)
+                .onSuccess { credits ->
+                    if (_inspectedCredits.value.song?.id == song.id) {
+                        _inspectedCredits.value = InspectedSongCreditsState(
+                            song = song,
+                            artists = credits.artists,
+                            publisher = credits.publisher ?: song.publisher,
+                            isLoading = false
+                        )
+                    }
+                }
+                .onFailure {
+                    if (_inspectedCredits.value.song?.id == song.id) {
+                        _inspectedCredits.value = _inspectedCredits.value.copy(isLoading = false)
+                    }
+                }
+        }
+    }
+
+    fun closeCreditsSheetForSong() {
+        loadInspectedCreditsJob?.cancel()
+        _inspectedCredits.value = InspectedSongCreditsState()
     }
 
     fun toggleFollowArtist(artist: Artist) {
@@ -859,6 +922,18 @@ class PlayerViewModel @Inject constructor(
                             lines = parsed,
                             hasSyncedLyrics = lyricsRepository.isSyncedLyrics(parsed)
                         )
+                    }
+                }
+                if (uiState.value.currentSong?.id == freshSong.id &&
+                    (freshSong.publisher != null || freshSong.resolvedArtistIds().isNotEmpty())
+                ) {
+                    val existing = songArtistsState.value
+                    val needsRefresh = existing.songId != freshSong.id ||
+                        (existing.publisher == null && freshSong.publisher != null) ||
+                        (existing.artists.all { it.id.isBlank() } && freshSong.resolvedArtistIds().isNotEmpty())
+                    if (needsRefresh) {
+                        songArtistsState.value = SongArtistsCache()
+                        loadArtistsForSong(freshSong)
                     }
                 }
             }

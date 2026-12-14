@@ -5,11 +5,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -107,6 +111,7 @@ import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
+import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
@@ -150,6 +155,7 @@ internal fun GrandSoniqNavHost(
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
@@ -365,7 +371,7 @@ internal fun GrandSoniqNavHost(
                 type = feedbackType,
                 actionLabel = resources.getString(R.string.common_view)
             )
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+            if (result == SnackbarResult.ActionPerformed) {
                 if (accountUid != null && banner.notificationId.isNotBlank()) {
                     notificationsViewModel.markAsReadByDedupKey(banner.notificationId)
                 }
@@ -584,7 +590,8 @@ internal fun GrandSoniqNavHost(
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
-                        }
+                        },
+                        onRecommendationsDisplayed = home::onRecommendationsDisplayed
                     )
                 }
 
@@ -651,6 +658,14 @@ internal fun GrandSoniqNavHost(
                             }
                         },
                         onAvatarClick = openUserDrawer,
+                        onAddToQueue = { song ->
+                            val result = playbackController.enqueueSong(song)
+                            coroutineScope.launch {
+                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
+                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                }
+                            }
+                        },
                         resetTrigger = libraryResetTrigger
                     )
                 }
@@ -804,7 +819,10 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Lyrics.route) {
                     KaraokeLyricsRoute(
                         viewModel = playerViewModel,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onNavigateArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        }
                     )
                 }
 
@@ -929,8 +947,10 @@ internal fun GrandSoniqNavHost(
             visible = !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route &&
                 playbackSnapshot.currentSong != null,
-            enter = fadeIn(tween(260)),
-            exit = fadeOut(tween(220))
+            enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+            exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) +
+                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 }
         ) {
             lastMiniPlayerSong?.let { activeSong ->
                 MiniPlayerBar(
@@ -1057,6 +1077,10 @@ internal fun GrandSoniqNavHost(
             } else {
                 null
             },
+            onOpenCredits = {
+                selectedHomeSongForSheet = null
+                playerViewModel.openCreditsSheetForSong(sheetSong)
+            },
             onOpenAlbum = if (sheetSong.albumId.isNotBlank()) {
                 {
                     selectedHomeSongForSheet = null
@@ -1094,6 +1118,22 @@ internal fun GrandSoniqNavHost(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
             onDismiss = { songForInfoDialog = null }
+        )
+    }
+
+    inspectedCredits.song?.let { creditsSong ->
+        SongArtistsBottomSheet(
+            song = creditsSong,
+            artists = inspectedCredits.artists,
+            publisher = inspectedCredits.publisher ?: creditsSong.publisher,
+            isLoading = inspectedCredits.isLoading,
+            followingArtistIds = playerUiState.followingArtistIds,
+            onSelectArtist = { artistId ->
+                playerViewModel.closeCreditsSheetForSong()
+                navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+            },
+            onToggleFollow = playerViewModel::toggleFollowArtist,
+            onDismiss = playerViewModel::closeCreditsSheetForSong
         )
     }
 
