@@ -59,6 +59,8 @@ data class PlaybackUiSnapshot(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
     val currentIndex: Int = -1,
+    val userQueuedSongIds: Set<String> = emptySet(),
+    val autoplaySongIds: Set<String> = emptySet(),
     val isPlaying: Boolean = false,
     val isShuffle: Boolean = false,
     val autoplayEnabled: Boolean = true,
@@ -154,15 +156,42 @@ class PlaybackController internal constructor(
         queue: List<Song> = listOf(song),
         sourceTitle: String = ""
     ) {
+        playSongInternal(
+            song = song,
+            queue = queue,
+            sourceTitle = sourceTitle,
+            preserveQueueOrigins = false
+        )
+    }
+
+    private fun playSongInternal(
+        song: Song,
+        queue: List<Song>,
+        sourceTitle: String,
+        preserveQueueOrigins: Boolean
+    ) {
         val effectiveQueue = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
         val index = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
-        val title = sourceTitle.ifBlank { _snapshot.value.sourceTitle }
+        val title = if (preserveQueueOrigins) {
+            sourceTitle.ifBlank { _snapshot.value.sourceTitle }
+        } else {
+            sourceTitle
+        }
+        if (!preserveQueueOrigins) {
+            _snapshot.update {
+                it.copy(
+                    userQueuedSongIds = emptySet(),
+                    autoplaySongIds = emptySet()
+                )
+            }
+        }
         if (isNetworkOnline()) {
             queuePreparationJob?.cancel()
             queuePreparationId++
             startTrackAt(effectiveQueue, index, title)
+        } else {
+            prepareOfflineQueue(effectiveQueue, index, title)
         }
-        else prepareOfflineQueue(effectiveQueue, index, title)
     }
 
     fun playList(
@@ -178,13 +207,28 @@ class PlaybackController internal constructor(
     }
 
     fun playQueueAt(index: Int) {
-        val currentQueue = _snapshot.value.queue
+        val current = _snapshot.value
+        val currentQueue = current.queue
         if (index !in currentQueue.indices) return
-        playSong(currentQueue[index], currentQueue, _snapshot.value.sourceTitle)
+        playSongInternal(
+            song = currentQueue[index],
+            queue = currentQueue,
+            sourceTitle = current.sourceTitle,
+            preserveQueueOrigins = true
+        )
     }
 
     fun addToQueue(song: Song) {
         enqueueSong(song, preventDuplicates = true)
+    }
+
+    private fun userQueueInsertionEndIndex(snapshot: PlaybackUiSnapshot): Int {
+        val start = (snapshot.currentIndex + 1).coerceIn(0, snapshot.queue.size)
+        var idx = start
+        while (idx < snapshot.queue.size && snapshot.queue[idx].id in snapshot.userQueuedSongIds) {
+            idx++
+        }
+        return idx
     }
 
     fun enqueueSong(song: Song, preventDuplicates: Boolean = true): QueueAddResult {
@@ -193,18 +237,30 @@ class PlaybackController internal constructor(
             playSong(song)
             return QueueAddResult.STARTED_PLAYBACK
         }
-        if (preventDuplicates && current.queue.any { it.id == song.id }) {
+        val upcomingAndCurrent = current.queue.drop(current.currentIndex.coerceAtLeast(0))
+        if (preventDuplicates && upcomingAndCurrent.any { it.id == song.id }) {
             return QueueAddResult.ALREADY_IN_QUEUE
         }
-        val updatedQueue = current.queue + song
-        _snapshot.update { it.copy(queue = updatedQueue) }
+        val insertIndex = userQueueInsertionEndIndex(current)
+        val updatedQueue = current.queue.toMutableList().apply {
+            add(insertIndex, song)
+        }
+        _snapshot.update {
+            it.copy(
+                queue = updatedQueue,
+                userQueuedSongIds = it.userQueuedSongIds + song.id,
+                autoplaySongIds = it.autoplaySongIds - song.id
+            )
+        }
         refreshPreparedNextTrack()
         return QueueAddResult.ADDED_TO_QUEUE
     }
 
     fun removeLastFromQueueIfMatches(songId: String) {
         val current = _snapshot.value
-        val targetIndex = current.queue.indexOfLast { it.id == songId }
+        val upcomingIdx = ((current.currentIndex + 1).coerceAtLeast(0) until current.queue.size)
+            .lastOrNull { idx -> current.queue[idx].id == songId }
+        val targetIndex = upcomingIdx ?: current.queue.indexOfLast { it.id == songId }
         if (targetIndex >= 0 && targetIndex != current.currentIndex) {
             removeFromQueue(targetIndex)
         }
@@ -219,20 +275,36 @@ class PlaybackController internal constructor(
         val updatedQueue = current.queue.toMutableList()
         val insertIndex = (current.currentIndex + 1).coerceAtMost(updatedQueue.size)
         updatedQueue.add(insertIndex, song)
-        _snapshot.update { it.copy(queue = updatedQueue) }
+        _snapshot.update {
+            it.copy(
+                queue = updatedQueue,
+                userQueuedSongIds = it.userQueuedSongIds + song.id,
+                autoplaySongIds = it.autoplaySongIds - song.id
+            )
+        }
         refreshPreparedNextTrack()
     }
 
     fun removeFromQueue(index: Int) {
         val current = _snapshot.value
         if (index !in current.queue.indices) return
+        val removedSongId = current.queue[index].id
         val updatedQueue = current.queue.toMutableList().apply { removeAt(index) }
+        val stillInQueue = updatedQueue.any { it.id == removedSongId }
+        val nextUserQueued = if (stillInQueue) current.userQueuedSongIds else current.userQueuedSongIds - removedSongId
+        val nextAutoplay = if (stillInQueue) current.autoplaySongIds else current.autoplaySongIds - removedSongId
         if (updatedQueue.isEmpty()) {
             stopAndClearSession()
             return
         }
         if (index == current.currentIndex) {
             val nextIdx = index.coerceAtMost(updatedQueue.lastIndex)
+            _snapshot.update {
+                it.copy(
+                    userQueuedSongIds = nextUserQueued,
+                    autoplaySongIds = nextAutoplay
+                )
+            }
             startTrackAt(updatedQueue, nextIdx, current.sourceTitle)
         } else {
             val adjustedIndex = if (index < current.currentIndex) {
@@ -240,7 +312,14 @@ class PlaybackController internal constructor(
             } else {
                 current.currentIndex
             }
-            _snapshot.update { it.copy(queue = updatedQueue, currentIndex = adjustedIndex) }
+            _snapshot.update {
+                it.copy(
+                    queue = updatedQueue,
+                    currentIndex = adjustedIndex,
+                    userQueuedSongIds = nextUserQueued,
+                    autoplaySongIds = nextAutoplay
+                )
+            }
             refreshPreparedNextTrack()
         }
     }
@@ -314,6 +393,8 @@ class PlaybackController internal constructor(
                 currentSong = activeSong,
                 queue = songs,
                 currentIndex = index,
+                userQueuedSongIds = emptySet(),
+                autoplaySongIds = emptySet(),
                 sourceTitle = sourceTitle,
                 isPlaying = true,
                 isBuffering = false,
@@ -524,10 +605,12 @@ class PlaybackController internal constructor(
         }
         queuePreparationJob?.cancel()
         queuePreparationId++
-        val nextIdx = if (current.isShuffle && q.size > 1) {
-            q.indices.filter { it != current.currentIndex }.random()
-        } else {
-            (current.currentIndex + 1) % q.size
+        val immediateUserQueuedNext = (current.currentIndex + 1)
+            .takeIf { it in q.indices && q[it].id in current.userQueuedSongIds }
+        val nextIdx = when {
+            immediateUserQueuedNext != null -> immediateUserQueuedNext
+            current.isShuffle && q.size > 1 -> q.indices.filter { it != current.currentIndex }.random()
+            else -> (current.currentIndex + 1) % q.size
         }
         startTrackAt(q, nextIdx, current.sourceTitle)
     }
@@ -644,11 +727,16 @@ class PlaybackController internal constructor(
 
     private fun resolveSequentialNextIndex(snapshot: PlaybackUiSnapshot): Int? {
         if (sleepTimerManager.state.value.stopAfterCurrentSong) return null
-        if (snapshot.isShuffle || snapshot.repeatMode == RepeatMode.ONE) return null
+        if (snapshot.repeatMode == RepeatMode.ONE) return null
         val q = snapshot.queue
         if (q.size <= 1 || snapshot.currentIndex !in q.indices) return null
+        val nextPos = snapshot.currentIndex + 1
+        if (nextPos in q.indices && q[nextPos].id in snapshot.userQueuedSongIds) {
+            return nextPos
+        }
+        if (snapshot.isShuffle) return null
         return when {
-            snapshot.currentIndex < q.lastIndex -> snapshot.currentIndex + 1
+            snapshot.currentIndex < q.lastIndex -> nextPos
             snapshot.repeatMode == RepeatMode.ALL -> 0
             else -> null
         }
@@ -708,10 +796,13 @@ class PlaybackController internal constructor(
                         advanceOfflineQueue(direction = 1, wrap = false)
                         return
                     }
-                    val nextIdx = if (current.isShuffle && q.size > 1) {
+                    val nextPos = current.currentIndex + 1
+                    val nextIdx = if (current.isShuffle && q.size > 1 &&
+                        q[nextPos].id !in current.userQueuedSongIds
+                    ) {
                         q.indices.filter { it != current.currentIndex }.random()
                     } else {
-                        current.currentIndex + 1
+                        nextPos
                     }
                     startTrackAt(q, nextIdx, current.sourceTitle)
                 } else if (current.autoplayEnabled && autoplayResolver != null) {
@@ -761,6 +852,9 @@ class PlaybackController internal constructor(
             val latestQueue = _snapshot.value.queue
             val appendedQueue = latestQueue + playableCandidates
             val nextIdx = latestQueue.size
+            _snapshot.update {
+                it.copy(autoplaySongIds = it.autoplaySongIds + playableCandidates.map { c -> c.id })
+            }
             startTrackAt(
                 queue = appendedQueue,
                 index = nextIdx,

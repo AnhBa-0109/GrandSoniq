@@ -114,13 +114,13 @@ class AlbumDetailViewModel @Inject constructor(
     fun playAll(shuffle: Boolean = false) {
         val songs = _uiState.value.songs
         if (songs.isEmpty()) return
-        playbackController.playList(songs, shuffle = shuffle)
+        playbackController.playList(songs, shuffle = shuffle, sourceTitle = _uiState.value.album.title)
         viewModelScope.launch { repository.recordSongPlayed(songs.first().id) }
     }
 
     fun playSong(song: Song) {
         val songs = _uiState.value.songs
-        playbackController.playSong(song, songs)
+        playbackController.playSong(song, songs, sourceTitle = _uiState.value.album.title)
         viewModelScope.launch { repository.recordSongPlayed(song.id) }
     }
 

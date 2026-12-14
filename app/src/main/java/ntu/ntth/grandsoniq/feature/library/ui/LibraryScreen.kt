@@ -598,7 +598,7 @@ internal fun LibraryContent(
                     val downloaded = song.id in state.downloadedSongIds
                     SongSwipeOptionsRow(
                         song = song,
-                        onPlayClick = { onPlaySong(song, filteredRecent) },
+                        onPlayClick = { onPlaySong(song, listOf(song)) },
                         onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
                         onMoreClick = { onToggleFavoriteSong(song) }
                     ) {
@@ -606,7 +606,7 @@ internal fun LibraryContent(
                             song = song,
                             isPlaying = song.id == currentPlayingSongId,
                             isDownloaded = downloaded,
-                            onClick = { onPlaySong(song, filteredRecent) },
+                            onClick = { onPlaySong(song, listOf(song)) },
                             onMoreClick = { onToggleFavoriteSong(song) },
                             onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                         )

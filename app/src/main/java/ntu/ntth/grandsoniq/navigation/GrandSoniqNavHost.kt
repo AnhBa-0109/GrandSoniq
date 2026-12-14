@@ -558,11 +558,7 @@ internal fun GrandSoniqNavHost(
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
                         onPlaySong = { song ->
-                            playerViewModel.playQueue(
-                                songs = home.state.songs,
-                                startSong = song,
-                                sourceTitle = resources.getString(R.string.nav_home)
-                            )
+                            playerViewModel.playSong(song = song)
                         },
                         onMoreClick = { song ->
                             selectedHomeSongForSheet = song
@@ -731,6 +727,11 @@ internal fun GrandSoniqNavHost(
                         },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onOpenPlaylist = { newPlaylistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(newPlaylistId)) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -859,10 +860,9 @@ internal fun GrandSoniqNavHost(
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
-                        onPlaySong = { song, queue ->
-                            playerViewModel.playQueue(
-                                songs = queue,
-                                startSong = song,
+                        onPlaySong = { song, _ ->
+                            playerViewModel.playSong(
+                                song = song,
                                 sourceTitle = resources.getString(R.string.nav_source_music_dna)
                             )
                         },

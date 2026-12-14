@@ -227,6 +227,8 @@ class PlayerViewModel @Inject constructor(
             currentSong = currentSong,
             queue = snapshot.queue,
             currentIndex = snapshot.currentIndex,
+            userQueuedSongIds = snapshot.userQueuedSongIds,
+            autoplaySongIds = snapshot.autoplaySongIds,
             isPlaying = snapshot.isPlaying,
             isBuffering = snapshot.isBuffering,
             isShuffle = snapshot.isShuffle,
@@ -801,7 +803,7 @@ class PlayerViewModel @Inject constructor(
 
     fun saveQueueAsPlaylist(name: String, description: String, isPublic: Boolean) {
         if (isSavingQueuePlaylist) return
-        val currentQueue = uiState.value.queue
+        val currentQueue = uiState.value.queue.filter { it.id !in uiState.value.autoplaySongIds }
         if (currentQueue.isEmpty()) {
             _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_queue_empty_msg)))
             return

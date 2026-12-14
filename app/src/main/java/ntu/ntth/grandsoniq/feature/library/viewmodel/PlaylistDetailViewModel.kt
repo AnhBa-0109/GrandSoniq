@@ -130,31 +130,35 @@ class PlaylistDetailViewModel @Inject constructor(
                         uid,
                         PlaylistAction.SHARE_PLAYLIST
                     )
-                    val distinctServerSongs = data.songs.distinctBy { it.id }
-                    val serverIds = distinctServerSongs.map { it.id }.toSet()
+                        val distinctServerSongs = data.songs.distinctBy { it.id }
+                        val canSaveAsPersonalCopy = !isOwner &&
+                            data.playlist.isSystemOrAiPlaylist &&
+                            distinctServerSongs.isNotEmpty()
+                        val serverIds = distinctServerSongs.map { it.id }.toSet()
 
-                    _uiState.update { state ->
-                        val pendingSongs = state.songs.filter {
-                            it.id in inFlightAddSongIds && it.id !in serverIds
-                        }
-                        val mergedSongs = (distinctServerSongs + pendingSongs).distinctBy { it.id }
-                        val existingIds = mergedSongs.map { it.id }.toSet() +
-                            data.playlist.songIds.toSet() +
-                            inFlightAddSongIds
-                        state.copy(
-                            isLoading = false,
-                            errorMessage = null,
-                            playlist = data.playlist,
-                            ownerAvatarUrl = data.ownerAvatarUrl,
-                            songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
-                            availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
-                            favoriteSongIds = data.favoriteSongIds,
-                            members = data.members,
-                            currentUserUid = uid,
-                            currentUserRole = role,
-                            isSaved = data.isSaved,
-                            isOwner = isOwner,
-                            canEdit = canEditSongs,
+                        _uiState.update { state ->
+                            val pendingSongs = state.songs.filter {
+                                it.id in inFlightAddSongIds && it.id !in serverIds
+                            }
+                            val mergedSongs = (distinctServerSongs + pendingSongs).distinctBy { it.id }
+                            val existingIds = mergedSongs.map { it.id }.toSet() +
+                                data.playlist.songIds.toSet() +
+                                inFlightAddSongIds
+                            state.copy(
+                                isLoading = false,
+                                errorMessage = null,
+                                playlist = data.playlist,
+                                ownerAvatarUrl = data.ownerAvatarUrl,
+                                songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
+                                availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
+                                favoriteSongIds = data.favoriteSongIds,
+                                members = data.members,
+                                currentUserUid = uid,
+                                currentUserRole = role,
+                                isSaved = data.isSaved,
+                                isOwner = isOwner,
+                                canSaveAsPersonalCopy = canSaveAsPersonalCopy,
+                                canEdit = canEditSongs,
                             canEditMetadata = canEditMeta,
                             canManageMembers = canManageMembers,
                             canDelete = canDelete,
@@ -170,13 +174,13 @@ class PlaylistDetailViewModel @Inject constructor(
     fun playAll(shuffle: Boolean = false) {
         val songs = _uiState.value.songs
         if (songs.isEmpty()) return
-        playbackController.playList(songs, shuffle = shuffle)
+        playbackController.playList(songs, shuffle = shuffle, sourceTitle = _uiState.value.playlist.name)
         viewModelScope.launch { repository.recordSongPlayed(songs.first().id) }
     }
 
     fun playSong(song: Song) {
         val songs = _uiState.value.songs
-        playbackController.playSong(song, songs)
+        playbackController.playSong(song, songs, sourceTitle = _uiState.value.playlist.name)
         viewModelScope.launch { repository.recordSongPlayed(song.id) }
     }
 
@@ -620,52 +624,92 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     fun addSongToPlaylist(song: Song) {
+        addSongsInternal(
+            songs = listOf(song),
+            closeSheetOnSuccess = false,
+            isBatch = false
+        )
+    }
+
+    fun addSongsToPlaylist(songs: List<Song>, closeSheetOnSuccess: Boolean = true) {
+        addSongsInternal(
+            songs = songs,
+            closeSheetOnSuccess = closeSheetOnSuccess,
+            isBatch = true
+        )
+    }
+
+    private fun addSongsInternal(
+        songs: List<Song>,
+        closeSheetOnSuccess: Boolean,
+        isBatch: Boolean
+    ) {
         val state = _uiState.value
         val id = state.playlist.id
-        if (id.isBlank() || song.id.isBlank()) return
+        if (id.isBlank() || songs.isEmpty()) return
         if (!state.canEdit) {
             _uiState.update {
                 it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_no_add_perm))
             }
             return
         }
-        if (song.id in inFlightAddSongIds ||
-            song.id in state.playlist.songIds ||
-            state.songs.any { it.id == song.id }
-        ) {
+
+        val existingIds = state.playlist.songIds.toSet() +
+            state.songs.map { it.id }.toSet() +
+            inFlightAddSongIds
+        val candidateSongs = songs
+            .filter { it.id.isNotBlank() && it.id !in existingIds }
+            .distinctBy { it.id }
+        if (candidateSongs.isEmpty()) {
+            if (closeSheetOnSuccess) {
+                _uiState.update { it.copy(showAddSongsSheet = false) }
+            }
             return
         }
 
-        inFlightAddSongIds.add(song.id)
+        val candidateIds = candidateSongs.map { it.id }.toSet()
+        inFlightAddSongIds.addAll(candidateIds)
         _uiState.update { current ->
             current.copy(
-                addingSongIds = current.addingSongIds + song.id,
-                songs = (current.songs + song).distinctBy { it.id },
-                availableSongsToAdd = current.availableSongsToAdd.filterNot { it.id == song.id },
-                playlist = current.playlist.copy(songIds = (current.playlist.songIds + song.id).distinct())
+                addingSongIds = current.addingSongIds + candidateIds,
+                isBatchAddingSongs = if (isBatch) true else current.isBatchAddingSongs,
+                songs = (current.songs + candidateSongs).distinctBy { it.id },
+                availableSongsToAdd = current.availableSongsToAdd.filterNot { it.id in candidateIds },
+                playlist = current.playlist.copy(
+                    songIds = (current.playlist.songIds + candidateSongs.map { it.id }).distinct()
+                )
             )
         }
 
         viewModelScope.launch {
             try {
-                runCatching { repository.addSongToPlaylist(id, song) }
-                    .onSuccess {
+                runCatching { repository.addSongsToPlaylist(id, candidateSongs) }
+                    .onSuccess { addedCount ->
+                        val message = when {
+                            candidateSongs.size == 1 && !isBatch -> appLocaleManager.getString(
+                                R.string.playlist_msg_song_added,
+                                candidateSongs.first().title
+                            )
+                            addedCount > 0 -> appLocaleManager.getString(
+                                R.string.playlist_msg_songs_added,
+                                addedCount
+                            )
+                            else -> null
+                        }
                         _uiState.update { current ->
                             current.copy(
-                                feedbackMessage = appLocaleManager.getString(
-                                    R.string.playlist_msg_song_added,
-                                    song.title
-                                )
+                                showAddSongsSheet = if (closeSheetOnSuccess) false else current.showAddSongsSheet,
+                                feedbackMessage = message ?: current.feedbackMessage
                             )
                         }
                     }
                     .onFailure { err ->
                         _uiState.update { current ->
                             current.copy(
-                                songs = current.songs.filterNot { it.id == song.id },
-                                availableSongsToAdd = (listOf(song) + current.availableSongsToAdd).distinctBy { it.id },
+                                songs = current.songs.filterNot { it.id in candidateIds },
+                                availableSongsToAdd = (candidateSongs + current.availableSongsToAdd).distinctBy { it.id },
                                 playlist = current.playlist.copy(
-                                    songIds = current.playlist.songIds.filterNot { it == song.id }
+                                    songIds = current.playlist.songIds.filterNot { it in candidateIds }
                                 ),
                                 feedbackMessage = err.localizedMessage
                                     ?: appLocaleManager.getString(R.string.playlist_err_add_song)
@@ -673,9 +717,12 @@ class PlaylistDetailViewModel @Inject constructor(
                         }
                     }
             } finally {
-                inFlightAddSongIds.remove(song.id)
+                inFlightAddSongIds.removeAll(candidateIds)
                 _uiState.update { current ->
-                    current.copy(addingSongIds = current.addingSongIds - song.id)
+                    current.copy(
+                        addingSongIds = current.addingSongIds - candidateIds,
+                        isBatchAddingSongs = if (isBatch) false else current.isBatchAddingSongs
+                    )
                 }
             }
         }
@@ -813,6 +860,64 @@ class PlaylistDetailViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    fun setSaveAsPersonalDialogVisible(visible: Boolean) {
+        _uiState.update {
+            it.copy(
+                showSaveAsPersonalDialog = visible,
+                saveAsPersonalError = if (visible) null else it.saveAsPersonalError
+            )
+        }
+    }
+
+    fun consumeClonedPersonalPlaylist() {
+        _uiState.update { it.copy(clonedPersonalPlaylistId = null) }
+    }
+
+    fun saveAsPersonalPlaylist(customName: String, description: String, isPublic: Boolean) {
+        val current = _uiState.value
+        if (current.isSavingPersonalCopy) return
+        val cleanName = customName.trim()
+        if (cleanName.isBlank()) {
+            _uiState.update {
+                it.copy(saveAsPersonalError = appLocaleManager.getString(R.string.player_err_empty_playlist_name))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingPersonalCopy = true, saveAsPersonalError = null) }
+            runCatching {
+                repository.saveAiPlaylistAsPersonalCopy(
+                    sourcePlaylist = current.playlist,
+                    songs = current.songs,
+                    customName = cleanName,
+                    description = description,
+                    isPublic = isPublic
+                )
+            }.onSuccess { created ->
+                _uiState.update {
+                    it.copy(
+                        isSavingPersonalCopy = false,
+                        showSaveAsPersonalDialog = false,
+                        saveAsPersonalError = null,
+                        clonedPersonalPlaylistId = created.id,
+                        feedbackMessage = appLocaleManager.getString(
+                            R.string.playlist_saved_personal_msg,
+                            created.name
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingPersonalCopy = false,
+                        saveAsPersonalError = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.playlist_err_save_personal)
+                    )
+                }
+            }
         }
     }
 

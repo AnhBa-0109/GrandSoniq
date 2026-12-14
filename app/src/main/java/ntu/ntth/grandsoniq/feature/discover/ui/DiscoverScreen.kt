@@ -184,7 +184,7 @@ internal fun DiscoverScreen(
                     viewModel = searchViewModel,
                     onBack = { showSearch = false },
                     onSongClick = { song ->
-                        handleSongTap(song, searchViewModel.uiState.songs)
+                        handleSongTap(song, listOf(song))
                     },
                     onArtistClick = { artist ->
                         onArtistClick(artist.id)
@@ -244,7 +244,7 @@ internal fun DiscoverScreen(
                         else viewModel.loadGenre(selectedGenre.id)
                     },
                     onOpenOffline = onOpenOffline,
-                    onSongClick = { song -> handleSongTap(song, sortedItems) },
+                    onSongClick = { song -> handleSongTap(song, listOf(song)) },
                     onAddToQueue = onAddToQueue,
                     modifier = Modifier.weight(1f)
                 )
@@ -293,7 +293,7 @@ internal fun DiscoverScreen(
                                     downloadedSongIds = viewModel.downloadedSongIds,
                                     onSeeMore = { showChart = true },
                                     onRetry = viewModel::loadChart,
-                                    onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
+                                    onSongClick = { song -> handleSongTap(song, listOf(song)) },
                                     onAddToQueue = onAddToQueue
                                 )
                             }
@@ -302,7 +302,7 @@ internal fun DiscoverScreen(
                                     state = viewModel.releases,
                                     downloadedSongIds = viewModel.downloadedSongIds,
                                     onRetry = viewModel::loadReleases,
-                                    onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
+                                    onSongClick = { song -> handleSongTap(song, listOf(song)) }
                                 )
                             }
                             item {

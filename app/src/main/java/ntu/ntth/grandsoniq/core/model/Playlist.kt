@@ -18,11 +18,23 @@ data class Playlist(
     val lastEditedBy: String = "",
     val createdAt: Long = 0L
 ) {
-    /** Playlist do người dùng tự tạo (cá nhân) thay vì playlist biên tập của hệ thống. */
+    /** Playlist do người dùng tự tạo (cá nhân) thay vì playlist biên tập / AI tự phối của hệ thống. */
     val isPersonalUserPlaylist: Boolean
         get() = category.trim().ifBlank { "user" }.equals("user", ignoreCase = true)
 
-    /** Chỉ playlist công khai do hệ thống/biên tập phát hành mới được hiển thị ở Trang chủ. */
+    /** Playlist được AI hoặc bộ phối tự động của hệ thống tạo ra (không phải playlist cá nhân). */
+    val isAiGeneratedPlaylist: Boolean
+        get() = category.trim().lowercase() in AI_CATEGORIES
+
+    /** Playlist thuộc nhóm hệ thống / biên tập / AI tự phối (tách biệt với playlist cá nhân). */
+    val isSystemOrAiPlaylist: Boolean
+        get() = !isPersonalUserPlaylist
+
+    /** Chỉ playlist công khai do hệ thống/biên tập/AI phát hành mới được hiển thị ở Trang chủ. */
     val isCuratedForHome: Boolean
         get() = isPublic && !isPersonalUserPlaylist
+
+    companion object {
+        private val AI_CATEGORIES = setOf("ai", "ai_mix", "daily_mix", "auto_mix")
+    }
 }

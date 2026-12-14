@@ -315,6 +315,9 @@ fun PlayerRoute(
         QueueSheet(
             queue = state.queue,
             currentIndex = state.currentIndex,
+            userQueuedSongIds = state.userQueuedSongIds,
+            autoplaySongIds = state.autoplaySongIds,
+            sourceTitle = state.sourceTitle,
             isPlaying = state.isPlaying,
             autoplayEnabled = state.autoplayEnabled,
             onPlayAt = { index ->
@@ -335,9 +338,13 @@ fun PlayerRoute(
         val defaultName = state.sourceTitle.takeIf { it.isNotBlank() }
             ?.let { stringResource(R.string.player_queue_source, it) }
             ?: stringResource(R.string.player_queue_fallback_source)
+        val savableQueue = state.queue.filter { it.id !in state.autoplaySongIds }
+        val previewCoverUrl = state.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
+            ?: savableQueue.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
         SaveQueueAsPlaylistDialog(
-            songCount = state.queue.size,
+            songCount = savableQueue.size,
             defaultName = defaultName,
+            coverUrl = previewCoverUrl,
             onDismiss = { showSaveQueueDialog = false },
             onConfirm = { name, desc, isPublic ->
                 showSaveQueueDialog = false

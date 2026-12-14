@@ -85,7 +85,12 @@ internal class VoiceSpeechManager(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
 
-        recognizer.startListening(intent)
+        runCatching {
+            recognizer.startListening(intent)
+        }.onFailure {
+            stopListening()
+            onError(context.getString(R.string.voice_retry))
+        }
     }
 
     // Ép kết thúc thu âm ngay lập tức khi người dùng bấm nút Check màu xanh

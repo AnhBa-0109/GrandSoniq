@@ -202,7 +202,7 @@ class RecognitionRepository @Inject constructor(
         val remoteSongs = if (networkMonitor.currentStatus().isOnline) {
             runCatching {
                 val raw = firestore.collection(Collections.SONGS)
-                    .limit(80)
+                    .limit(150)
                     .get()
                     .await()
                     .documents
