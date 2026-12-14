@@ -90,6 +90,7 @@ import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistMember
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
@@ -108,6 +109,7 @@ import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.feature.library.viewmodel.PlaylistDetailUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.PlaylistDetailViewModel
+import ntu.ntth.grandsoniq.feature.player.ui.PublisherInfoDialog
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -137,6 +139,7 @@ fun PlaylistDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
+    var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
 
     LaunchedEffect(state.isDeleted) {
         if (state.isDeleted) onBack()
@@ -461,6 +464,16 @@ fun PlaylistDetailScreen(
                         }
                     )
                 }
+                song.publisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
+                    SheetActionRow(
+                        icon = GrandSoniqIcons.Album,
+                        label = stringResource(R.string.album_released_by, pub.name),
+                        onClick = {
+                            selectedSongForSheet = null
+                            selectedPublisherForDialog = pub
+                        }
+                    )
+                }
                 if (song.albumId.isNotBlank()) {
                     SheetActionRow(
                         icon = GrandSoniqIcons.Album,
@@ -484,6 +497,13 @@ fun PlaylistDetailScreen(
                 }
             }
         }
+    }
+
+    selectedPublisherForDialog?.let { publisher ->
+        PublisherInfoDialog(
+            publisher = publisher,
+            onDismiss = { selectedPublisherForDialog = null }
+        )
     }
 }
 

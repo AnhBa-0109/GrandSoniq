@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -107,6 +108,7 @@ import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
+import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
@@ -150,6 +152,7 @@ internal fun GrandSoniqNavHost(
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
@@ -365,7 +368,7 @@ internal fun GrandSoniqNavHost(
                 type = feedbackType,
                 actionLabel = resources.getString(R.string.common_view)
             )
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+            if (result == SnackbarResult.ActionPerformed) {
                 if (accountUid != null && banner.notificationId.isNotBlank()) {
                     notificationsViewModel.markAsReadByDedupKey(banner.notificationId)
                 }
@@ -804,7 +807,10 @@ internal fun GrandSoniqNavHost(
                 composable(AppDestination.Lyrics.route) {
                     KaraokeLyricsRoute(
                         viewModel = playerViewModel,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onNavigateArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        }
                     )
                 }
 
@@ -1057,6 +1063,10 @@ internal fun GrandSoniqNavHost(
             } else {
                 null
             },
+            onOpenCredits = {
+                selectedHomeSongForSheet = null
+                playerViewModel.openCreditsSheetForSong(sheetSong)
+            },
             onOpenAlbum = if (sheetSong.albumId.isNotBlank()) {
                 {
                     selectedHomeSongForSheet = null
@@ -1094,6 +1104,22 @@ internal fun GrandSoniqNavHost(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
             onDismiss = { songForInfoDialog = null }
+        )
+    }
+
+    inspectedCredits.song?.let { creditsSong ->
+        SongArtistsBottomSheet(
+            song = creditsSong,
+            artists = inspectedCredits.artists,
+            publisher = inspectedCredits.publisher ?: creditsSong.publisher,
+            isLoading = inspectedCredits.isLoading,
+            followingArtistIds = playerUiState.followingArtistIds,
+            onSelectArtist = { artistId ->
+                playerViewModel.closeCreditsSheetForSong()
+                navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+            },
+            onToggleFollow = playerViewModel::toggleFollowArtist,
+            onDismiss = playerViewModel::closeCreditsSheetForSong
         )
     }
 

@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
@@ -165,7 +166,13 @@ fun PlayerRoute(
     LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
         val activeSong = state.currentSong ?: return@LaunchedEffect
         val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
-        if (!alreadyLoading && (showArtistsSheet || activeSong.resolvedArtistIds().isNotEmpty())) {
+        if (!alreadyLoading && (
+                showArtistsSheet ||
+                    activeSong.resolvedArtistIds().isNotEmpty() ||
+                    activeSong.publisherId.isNotBlank() ||
+                    activeSong.publisher != null
+                )
+        ) {
             viewModel.loadArtistsForSong(activeSong)
         }
     }
@@ -266,6 +273,10 @@ fun PlayerRoute(
             } else {
                 null
             },
+            onOpenCredits = {
+                showMenuSheet = false
+                showArtistsSheet = true
+            },
             onOpenAlbum = if (currentSong.albumId.isNotBlank()) {
                 {
                     showMenuSheet = false
@@ -358,6 +369,7 @@ fun PlayerRoute(
         SongArtistsBottomSheet(
             song = currentSong,
             artists = state.songArtists,
+            publisher = state.songPublisher ?: currentSong.publisher,
             isLoading = state.isLoadingSongArtists,
             followingArtistIds = state.followingArtistIds,
             onSelectArtist = { artistId ->
@@ -516,8 +528,12 @@ fun PlayerScreen(
             PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
                 .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
         }
+        val songPublisher = state.songPublisher ?: song.publisher
         val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
             .ifEmpty { artists.map { it.name } }.joinToString(", ")
+        val clickableArtistLabel = displayArtists
+            .ifBlank { songPublisher?.name.orEmpty() }
+            .ifBlank { fallbackArtistName }
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
@@ -536,24 +552,22 @@ fun PlayerScreen(
                     modifier = Modifier.testTag("player_song_title")
                         .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
                 )
-                if (displayArtists.isNotBlank()) {
-                    Box(
-                        Modifier.padding(top = 4.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenArtists)
-                            .testTag("player_artist_line"),
-                        contentAlignment = Alignment.TopStart
-                    ) {
-                        Text(
-                            text = displayArtists,
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
-                        )
-                    }
+                Box(
+                    Modifier.padding(top = 4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenArtists)
+                        .testTag("player_artist_line"),
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    Text(
+                        text = clickableArtistLabel,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
+                    )
                 }
             }
             IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
@@ -699,9 +713,10 @@ fun PlayerScreen(
             )
         }
 
-        if (artists.isNotEmpty()) {
+        if (artists.isNotEmpty() || songPublisher != null) {
             PlayerCreditsCard(
                 artists = artists,
+                publisher = songPublisher,
                 followingArtistIds = state.followingArtistIds,
                 base = base,
                 onViewAll = onOpenArtists,
@@ -933,6 +948,7 @@ private fun LyricsPreviewCard(
 @Composable
 private fun PlayerCreditsCard(
     artists: List<Artist>,
+    publisher: Publisher?,
     followingArtistIds: Set<String>,
     base: Color,
     onViewAll: () -> Unit,
@@ -984,8 +1000,29 @@ private fun PlayerCreditsCard(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
-                        Text(artist.name, color = Color.White, fontSize = 15.sp, lineHeight = 18.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = artist.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (artist.isVerified) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Verified,
+                                    contentDescription = stringResource(R.string.album_verified_artist_desc),
+                                    tint = PlayerDesign.Progress,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                         Text(stringResource(R.string.now_playing_performer), color = PlayerDesign.CreditsMuted,
                             fontSize = 13.sp, lineHeight = 16.sp)
                     }
@@ -999,6 +1036,60 @@ private fun PlayerCreditsCard(
                                     color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                    }
+                }
+            }
+            if (publisher != null && publisher.name.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onViewAll)
+                        .testTag("player_credit_publisher_${publisher.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GrandSoniqArtwork(
+                        url = publisher.logoUrl,
+                        modifier = Modifier.size(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        fallbackIcon = GrandSoniqIcons.Album,
+                        iconSizeFraction = 0.52f
+                    )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = publisher.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (publisher.isVerified) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Verified,
+                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
+                                    tint = PlayerDesign.Progress,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.song_credits_publisher_section),
+                            color = PlayerDesign.CreditsMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp
+                        )
                     }
                 }
             }

@@ -8,6 +8,7 @@ import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
@@ -43,6 +44,7 @@ data class PlayerUiState(
     val userPlaylists: List<Playlist> = emptyList(),
     val isLoadingPlaylists: Boolean = false,
     val songArtists: List<Artist> = emptyList(),
+    val songPublisher: Publisher? = null,
     val songArtistsSongId: String = "",
     val isLoadingSongArtists: Boolean = false,
     val followingArtistIds: Set<String> = emptySet(),
@@ -56,6 +58,16 @@ data class PlayerUiState(
     val errorMessage: String? = null,
     val offlinePlaybackNotice: OfflinePlaybackNotice? = null,
     val offlinePlaybackAccess: OfflinePlaybackAccess? = null
+)
+
+/**
+ * Trạng thái chi tiết Nghệ sĩ & Đơn vị phát hành khi mở sheet cho một bài hát bất kỳ.
+ */
+data class InspectedSongCreditsState(
+    val song: Song? = null,
+    val artists: List<Artist> = emptyList(),
+    val publisher: Publisher? = null,
+    val isLoading: Boolean = false
 )
 
 /**

@@ -79,6 +79,7 @@ import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailUiState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
+import ntu.ntth.grandsoniq.feature.player.ui.PublisherInfoDialog
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
@@ -103,6 +104,7 @@ fun AlbumDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
+    var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
 
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage
@@ -123,6 +125,7 @@ fun AlbumDetailScreen(
             onBack = onBack,
             onRetry = { viewModel.load() },
             onArtistClick = onArtistClick,
+            onPublisherClick = { selectedPublisherForDialog = it },
             onToggleSave = viewModel::toggleSaveAlbum,
             onToggleDownload = { viewModel.toggleDownloadAlbum(onPremiumRequired) },
             onShare = {
@@ -232,8 +235,27 @@ fun AlbumDetailScreen(
                         }
                     )
                 }
+                val resolvedSongPublisher = (song.publisher ?: state.album.publisher)
+                    ?.takeIf { it.name.isNotBlank() }
+                if (resolvedSongPublisher != null) {
+                    AlbumSheetActionRow(
+                        icon = GrandSoniqIcons.Album,
+                        label = stringResource(R.string.album_released_by, resolvedSongPublisher.name),
+                        onClick = {
+                            selectedSongForSheet = null
+                            selectedPublisherForDialog = resolvedSongPublisher
+                        }
+                    )
+                }
             }
         }
+    }
+
+    selectedPublisherForDialog?.let { publisher ->
+        PublisherInfoDialog(
+            publisher = publisher,
+            onDismiss = { selectedPublisherForDialog = null }
+        )
     }
 }
 
@@ -252,7 +274,8 @@ internal fun AlbumDetailContent(
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
-    onAddSongToQueue: (Song) -> Unit = {}
+    onAddSongToQueue: (Song) -> Unit = {},
+    onPublisherClick: (Publisher) -> Unit = {}
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -413,7 +436,11 @@ internal fun AlbumDetailContent(
                     album.publisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
                         Spacer(Modifier.height(6.dp))
                         Row(
-                            modifier = Modifier.padding(horizontal = 24.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 24.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onPublisherClick(pub) }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
