@@ -135,6 +135,7 @@ fun PlayerRoute(
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
     var showArtistsSheet by remember { mutableStateOf(false) }
+    var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
     var lyricCardInitialMode by remember { mutableStateOf<LyricCardMode?>(null) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
@@ -212,6 +213,7 @@ fun PlayerRoute(
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
+            onPublisherClick = { selectedPublisherForDialog = it },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
             onToggleFollowArtist = viewModel::toggleFollowArtist,
@@ -365,11 +367,17 @@ fun PlayerRoute(
         )
     }
 
+    selectedPublisherForDialog?.let { publisher ->
+        PublisherInfoDialog(
+            publisher = publisher,
+            onDismiss = { selectedPublisherForDialog = null }
+        )
+    }
+
     if (showArtistsSheet && currentSong != null) {
         SongArtistsBottomSheet(
             song = currentSong,
             artists = state.songArtists,
-            publisher = state.songPublisher ?: currentSong.publisher,
             isLoading = state.isLoadingSongArtists,
             followingArtistIds = state.followingArtistIds,
             onSelectArtist = { artistId ->
@@ -425,6 +433,7 @@ fun PlayerScreen(
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenArtists: () -> Unit = {},
+    onPublisherClick: (Publisher) -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
     onShareCard: () -> Unit = {},
     onShareLyricsCard: () -> Unit = {},
@@ -531,9 +540,6 @@ fun PlayerScreen(
         val songPublisher = state.songPublisher ?: song.publisher
         val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
             .ifEmpty { artists.map { it.name } }.joinToString(", ")
-        val clickableArtistLabel = displayArtists
-            .ifBlank { songPublisher?.name.orEmpty() }
-            .ifBlank { fallbackArtistName }
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
@@ -552,22 +558,24 @@ fun PlayerScreen(
                     modifier = Modifier.testTag("player_song_title")
                         .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
                 )
-                Box(
-                    Modifier.padding(top = 4.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenArtists)
-                        .testTag("player_artist_line"),
-                    contentAlignment = Alignment.TopStart
-                ) {
-                    Text(
-                        text = clickableArtistLabel,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        lineHeight = 19.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
-                    )
+                if (displayArtists.isNotBlank()) {
+                    Box(
+                        Modifier.padding(top = 4.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenArtists)
+                            .testTag("player_artist_line"),
+                        contentAlignment = Alignment.TopStart
+                    ) {
+                        Text(
+                            text = displayArtists,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
+                        )
+                    }
                 }
             }
             IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
@@ -721,6 +729,7 @@ fun PlayerScreen(
                 base = base,
                 onViewAll = onOpenArtists,
                 onArtistClick = onArtistClick,
+                onPublisherClick = onPublisherClick,
                 onToggleFollow = onToggleFollowArtist
             )
         }
@@ -953,6 +962,7 @@ private fun PlayerCreditsCard(
     base: Color,
     onViewAll: () -> Unit,
     onArtistClick: (String) -> Unit,
+    onPublisherClick: (Publisher) -> Unit,
     onToggleFollow: ((Artist) -> Unit)?
 ) {
     Column(
@@ -1045,7 +1055,7 @@ private fun PlayerCreditsCard(
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onViewAll)
+                        .clickable { onPublisherClick(publisher) }
                         .testTag("player_credit_publisher_${publisher.id}"),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1139,6 +1149,70 @@ private fun EmptyPlayerContent(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
             )
         }
+    }
+}
+
+@Preview(name = "Nhiều nghệ sĩ & Credits", widthDp = 390, heightDp = 1240)
+@Composable
+private fun PlayerScreenMultiArtistCreditsPreview() {
+    val publisher = Publisher(
+        id = "pub_1",
+        name = "M-TP Entertainment",
+        isVerified = true
+    )
+    val artists = listOf(
+        Artist(id = "art_1", name = "Sơn Tùng M-TP", followerCount = 2_400_000L, isVerified = true),
+        Artist(id = "art_2", name = "HIEUTHUHAI", followerCount = 890_000L, isVerified = true)
+    )
+    val sampleSong = Song(
+        id = "s_preview_multi",
+        title = "Sống Cho Hết Đời Thanh Xuân",
+        artistId = "art_1",
+        artistIds = listOf("art_1", "art_2"),
+        artistName = "Sơn Tùng M-TP, HIEUTHUHAI",
+        artistNames = listOf("Sơn Tùng M-TP", "HIEUTHUHAI"),
+        publisherId = "pub_1",
+        publisher = publisher,
+        duration = 245_000L
+    )
+    val state = PlayerUiState(
+        currentSong = sampleSong,
+        queue = listOf(sampleSong),
+        currentIndex = 0,
+        isPlaying = true,
+        isShuffle = true,
+        currentPositionMs = 74_000L,
+        durationMs = 245_000L,
+        progress = 74_000f / 245_000f,
+        songArtists = artists,
+        songPublisher = publisher,
+        songArtistsSongId = sampleSong.id,
+        followingArtistIds = setOf("art_1"),
+        isFavorite = true,
+        lyrics = listOf(
+            LyricLine(0L, "Thanh xuân như cơn mưa rào"),
+            LyricLine(5_000L, "Đi qua chẳng kịp ngoái lại"),
+            LyricLine(10_000L, "Chỉ mong giữ mãi những ngày bình yên")
+        ),
+        hasSyncedLyrics = true,
+        activeLyricIndex = 1
+    )
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        PlayerScreen(
+            state = state,
+            onCollapse = {},
+            onOpenMenu = {},
+            onTogglePlayPause = {},
+            onSeekTo = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onToggleShuffle = {},
+            onToggleFavorite = {},
+            onOpenLyrics = {},
+            onOpenSleepTimer = {},
+            onOpenQueue = {},
+            onArtistClick = {}
+        )
     }
 }
 
