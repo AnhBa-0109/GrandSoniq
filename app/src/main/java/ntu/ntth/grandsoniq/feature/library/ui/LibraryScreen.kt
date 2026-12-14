@@ -366,6 +366,29 @@ internal fun LibraryContent(
         }
     }
 
+    val filterRowState = rememberLazyListState()
+    LaunchedEffect(state.selectedFilter) {
+        val index = LibraryFilter.entries.indexOf(state.selectedFilter)
+        if (index < 0) return@LaunchedEffect
+        val layoutInfo = filterRowState.layoutInfo
+        if (layoutInfo.visibleItemsInfo.isEmpty() && index == 0) return@LaunchedEffect
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        val viewportStart = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
+        val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+        val isClippedOrHidden = visibleItem == null ||
+            visibleItem.offset < viewportStart ||
+            (visibleItem.offset + visibleItem.size) > viewportEnd
+        if (isClippedOrHidden) {
+            val viewportSpan = (viewportEnd - viewportStart).coerceAtLeast(0)
+            val centerOffset = if (visibleItem != null && viewportSpan > visibleItem.size) {
+                -((viewportSpan - visibleItem.size) / 2)
+            } else {
+                -(viewportSpan / 3)
+            }
+            filterRowState.animateScrollToItem(index = index, scrollOffset = centerOffset)
+        }
+    }
+
     Box(modifier.fillMaxSize()) {
         GrandSoniqTabLayout(
             header = {
@@ -416,6 +439,7 @@ internal fun LibraryContent(
 
             item {
                 LazyRow(
+                    state = filterRowState,
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -471,6 +495,49 @@ internal fun LibraryContent(
                     }
                 }
                 return@LazyColumn
+            }
+
+            if (showAll && filteredRecent.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.History,
+                            contentDescription = null,
+                            tint = GrandSoniqAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.library_recent_title),
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
+                    val downloaded = song.id in state.downloadedSongIds
+                    SongSwipeOptionsRow(
+                        song = song,
+                        onPlayClick = { onPlaySong(song, listOf(song)) },
+                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
+                        onMoreClick = { onToggleFavoriteSong(song) }
+                    ) {
+                        SongListItem(
+                            song = song,
+                            isPlaying = song.id == currentPlayingSongId,
+                            isDownloaded = downloaded,
+                            onClick = { onPlaySong(song, listOf(song)) },
+                            onMoreClick = { onToggleFavoriteSong(song) },
+                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                        )
+                    }
+                }
             }
 
             if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
@@ -567,49 +634,6 @@ internal fun LibraryContent(
                                 onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                             )
                         }
-                    }
-                }
-            }
-
-            if (showAll && filteredRecent.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.History,
-                            contentDescription = null,
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.library_recent_title),
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
-                    val downloaded = song.id in state.downloadedSongIds
-                    SongSwipeOptionsRow(
-                        song = song,
-                        onPlayClick = { onPlaySong(song, listOf(song)) },
-                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                        onMoreClick = { onToggleFavoriteSong(song) }
-                    ) {
-                        SongListItem(
-                            song = song,
-                            isPlaying = song.id == currentPlayingSongId,
-                            isDownloaded = downloaded,
-                            onClick = { onPlaySong(song, listOf(song)) },
-                            onMoreClick = { onToggleFavoriteSong(song) },
-                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
-                        )
                     }
                 }
             }

@@ -1392,7 +1392,7 @@ class LibraryRepository @Inject constructor(
             .distinct()
     }.getOrDefault(emptyList())
 
-    private suspend fun fetchSongsByIds(ids: List<String>): List<Song> {
+    suspend fun fetchSongsByIds(ids: List<String>): List<Song> {
         val cleanIds = ids.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
         if (cleanIds.isEmpty()) return emptyList()
         val rawMap = fetchByDocumentIds(COL_SONGS, cleanIds) { it.toSongSafe() }

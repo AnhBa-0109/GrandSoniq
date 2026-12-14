@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.library.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,12 +26,14 @@ import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import javax.inject.Inject
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val repository: LibraryRepository,
+    private val playerRepository: PlayerRepository,
     private val authRepository: AuthRepository,
     private val localMusicScanner: LocalMusicScanner,
     private val userPreferences: UserPreferences,
@@ -49,9 +52,13 @@ class LibraryViewModel @Inject constructor(
         )
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+    private var favoriteResolveJob: Job? = null
+    private val knownFavoriteSongCache = linkedMapOf<String, Song>()
+    private var syncedPlayerFavoriteIds: Set<String>? = null
 
     init {
         observeAuthUser()
+        observeFavoriteSongs()
         observeLocalPermissionPrefs()
         observeOfflineDownloads()
         observeNetworkChanges()
@@ -59,6 +66,62 @@ class LibraryViewModel @Inject constructor(
         refresh()
         if (localMusicScanner.hasPermission()) {
             scanLocalMusic(showFeedback = false)
+        }
+    }
+
+    private fun observeFavoriteSongs() {
+        viewModelScope.launch {
+            playerRepository.observeFavoriteSongIds()
+                .catch { emit(emptySet()) }
+                .collect { favIds ->
+                    val effectiveIds = syncedPlayerFavoriteIds ?: favIds
+                    resolveFavoriteSongs(effectiveIds)
+                }
+        }
+    }
+
+    fun syncFromPlayer(
+        playerFavoriteIds: Set<String>,
+        knownSongs: List<Song>
+    ) {
+        knownSongs.forEach { song ->
+            if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
+        }
+        val prev = syncedPlayerFavoriteIds
+        syncedPlayerFavoriteIds = playerFavoriteIds
+        if (prev != playerFavoriteIds || _uiState.value.favoriteSongs.size != playerFavoriteIds.size) {
+            resolveFavoriteSongs(playerFavoriteIds)
+        }
+    }
+
+    private fun resolveFavoriteSongs(favIds: Set<String>) {
+        favoriteResolveJob?.cancel()
+        if (favIds.isEmpty()) {
+            if (authRepository.currentUserUid != null) {
+                _uiState.update { state -> state.copy(favoriteSongs = emptyList()) }
+            }
+            return
+        }
+        val currentState = _uiState.value
+        (currentState.favoriteSongs + currentState.recentSongs).forEach { song ->
+            if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
+        }
+        val orderedIds = favIds.toList()
+        val immediate = orderedIds.mapNotNull { knownFavoriteSongCache[it] }
+        if (immediate.isNotEmpty() || currentState.favoriteSongs.isNotEmpty()) {
+            _uiState.update { state -> state.copy(favoriteSongs = immediate) }
+        }
+        val missingIds = orderedIds.filterNot { it in knownFavoriteSongCache || it.startsWith("local_") }
+        if (missingIds.isNotEmpty()) {
+            favoriteResolveJob = viewModelScope.launch {
+                val fetched = runCatching { repository.fetchSongsByIds(missingIds) }
+                    .getOrDefault(emptyList())
+                fetched.forEach { song ->
+                    if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
+                }
+                val resolved = orderedIds.mapNotNull { knownFavoriteSongCache[it] }
+                _uiState.update { state -> state.copy(favoriteSongs = resolved) }
+            }
         }
     }
 
@@ -200,6 +263,9 @@ class LibraryViewModel @Inject constructor(
             runCatching { repository.loadLibraryOverview() }
                 .onSuccess { data ->
                     _uiState.update { state ->
+                        (data.favoriteSongs + data.recentSongs).forEach { song ->
+                            if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
+                        }
                         val resolvedAvatar = if (
                             state.isSignedIn &&
                             state.user.uid == data.user.uid &&
@@ -214,13 +280,16 @@ class LibraryViewModel @Inject constructor(
                         } else {
                             data.user.avatarUrl
                         }
+                        val mergedFavorites = syncedPlayerFavoriteIds?.let { ids ->
+                            ids.mapNotNull { knownFavoriteSongCache[it] }
+                        } ?: data.favoriteSongs
                         state.copy(
                             isLoading = false,
                             isOfflineError = false,
                             errorMessage = null,
                             user = data.user.copy(avatarUrl = resolvedAvatar),
                             playlists = data.playlists.distinctBy { it.id },
-                            favoriteSongs = data.favoriteSongs,
+                            favoriteSongs = mergedFavorites,
                             recentSongs = data.recentSongs,
                             savedAlbums = data.savedAlbums,
                             followingArtists = data.followingArtists
@@ -418,9 +487,13 @@ class LibraryViewModel @Inject constructor(
 
     fun toggleFavoriteSong(song: Song) {
         val isFav = _uiState.value.favoriteSongs.any { it.id == song.id }
+        if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
         viewModelScope.launch {
             runCatching { repository.toggleFavoriteSong(song.id, isFav) }
                 .onSuccess { nowFav ->
+                    syncedPlayerFavoriteIds = syncedPlayerFavoriteIds?.let { ids ->
+                        if (nowFav) linkedSetOf(song.id) + ids else ids - song.id
+                    }
                     _uiState.update { state ->
                         val updatedFavs = if (nowFav) {
                             listOf(song) + state.favoriteSongs.filterNot { it.id == song.id }

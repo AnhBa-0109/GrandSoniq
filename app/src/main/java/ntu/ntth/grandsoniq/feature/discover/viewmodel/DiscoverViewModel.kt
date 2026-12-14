@@ -18,6 +18,7 @@ import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import javax.inject.Inject
 
 internal data class DiscoverGenre(
@@ -37,11 +38,16 @@ internal data class DiscoverList<T>(
 @HiltViewModel
 internal class DiscoverViewModel @Inject constructor(
     private val repository: DiscoverRepository,
+    private val playerRepository: PlayerRepository,
     private val networkMonitor: NetworkMonitor,
     private val offlineRepository: OfflineRepository,
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
     private var genreLoad: Job? = null
+    private var favoriteResolveJob: Job? = null
+    private val knownSongCache = linkedMapOf<String, Song>()
+    private var remoteFavoriteIds: Set<String> = emptySet()
+    private var syncedPlayerFavoriteIds: Set<String>? = null
 
     var chart by mutableStateOf(DiscoverList<Song>())
         private set
@@ -57,6 +63,10 @@ internal class DiscoverViewModel @Inject constructor(
         private set
     var downloadedSongIds by mutableStateOf<Set<String>>(emptySet())
         private set
+    var favoriteSongIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var favoriteSongs by mutableStateOf<List<Song>>(emptyList())
+        private set
 
     val isOfflineOverviewEmpty: Boolean
         get() = !chart.isLoading && !releases.isLoading && !genres.isLoading &&
@@ -66,8 +76,98 @@ internal class DiscoverViewModel @Inject constructor(
 
     init {
         observeDownloads()
+        observeFavorites()
         observeNetworkChanges()
         retryAll()
+    }
+
+    private fun observeFavorites() {
+        viewModelScope.launch {
+            playerRepository.observeFavoriteSongIds()
+                .catch { emit(emptySet()) }
+                .collect { ids ->
+                    remoteFavoriteIds = ids
+                    val effectiveIds = syncedPlayerFavoriteIds ?: ids
+                    favoriteSongIds = effectiveIds
+                    resolveFavoriteSongsForIds(effectiveIds)
+                }
+        }
+    }
+
+    /**
+     * Đồng bộ tức thì danh sách ID bài hát yêu thích và metadata bài hát đang phát từ Player/MiniPlayer
+     * để màn hình Khám phá luôn khớp real-time với PlayerScreen (kể cả khi đang phát bài từ màn khác hoặc offline).
+     */
+    fun syncFromPlayer(
+        playerFavoriteIds: Set<String>,
+        knownSongs: List<Song>
+    ) {
+        rememberSongs(knownSongs)
+        val previous = syncedPlayerFavoriteIds
+        syncedPlayerFavoriteIds = playerFavoriteIds
+        if (previous != playerFavoriteIds || favoriteSongIds != playerFavoriteIds || favoriteSongs.size < playerFavoriteIds.size) {
+            favoriteSongIds = playerFavoriteIds
+            resolveFavoriteSongsForIds(playerFavoriteIds)
+        }
+    }
+
+    private fun rememberSongs(songs: List<Song>) {
+        songs.forEach { song ->
+            if (song.id.isNotBlank()) {
+                knownSongCache[song.id] = song
+            }
+        }
+    }
+
+    private fun resolveFavoriteSongsForIds(ids: Set<String>) {
+        favoriteResolveJob?.cancel()
+        if (ids.isEmpty()) {
+            favoriteSongs = emptyList()
+            return
+        }
+        rememberSongs(favoriteSongs + chart.items + releases.items + genreSongs.items)
+        val orderedIds = ids.toList()
+        val immediate = orderedIds.mapNotNull { knownSongCache[it] }
+        if (immediate.isNotEmpty() || favoriteSongs.isNotEmpty()) {
+            favoriteSongs = immediate
+        }
+        val missingIds = orderedIds.filterNot { it in knownSongCache || it.startsWith("local_") }
+        if (missingIds.isNotEmpty()) {
+            favoriteResolveJob = viewModelScope.launch {
+                val fetched = repository.resolveSongsByIds(missingIds)
+                rememberSongs(fetched)
+                if (favoriteSongIds == ids) {
+                    favoriteSongs = orderedIds.mapNotNull { knownSongCache[it] }
+                }
+            }
+        }
+    }
+
+    fun toggleFavorite(song: Song) {
+        if (song.id.isBlank()) return
+        rememberSongs(listOf(song))
+        val wasFavorite = song.id in favoriteSongIds
+        val optimisticIds = if (wasFavorite) {
+            favoriteSongIds - song.id
+        } else {
+            (linkedSetOf(song.id) + favoriteSongIds)
+        }
+        syncedPlayerFavoriteIds = optimisticIds
+        favoriteSongIds = optimisticIds
+        favoriteSongs = if (wasFavorite) {
+            favoriteSongs.filterNot { it.id == song.id }
+        } else {
+            (listOf(song) + favoriteSongs).distinctBy { it.id }
+        }
+        viewModelScope.launch {
+            playerRepository.toggleFavoriteSong(song.id)
+                .onFailure {
+                    // Nếu thao tác thất bại (vd: offline/thiếu quyền), đồng bộ lại theo nguồn chuẩn
+                    syncedPlayerFavoriteIds = null
+                    favoriteSongIds = remoteFavoriteIds
+                    resolveFavoriteSongsForIds(remoteFavoriteIds)
+                }
+        }
     }
 
     private fun observeDownloads() {
@@ -96,6 +196,9 @@ internal class DiscoverViewModel @Inject constructor(
                                     loadGenre(activeGenreId)
                                 }
                             }
+                        }
+                        if (favoriteSongIds.isNotEmpty() && favoriteSongs.size < favoriteSongIds.size) {
+                            resolveFavoriteSongsForIds(favoriteSongIds)
                         }
                     }
                     wasOffline = !online

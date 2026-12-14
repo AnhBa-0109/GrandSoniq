@@ -593,6 +593,11 @@
     <string name="discover_genres_empty">Chưa có thể loại.</string>
     <string name="discover_genres_load_failed">Không tải được thể loại.</string>
     <string name="discover_chart">Bảng xếp hạng</string>
+    <string name="discover_favorites_title">Bài hát yêu thích</string>
+    <string name="discover_favorites_count">%1$d bài hát</string>
+    <string name="discover_favorites_empty_hint">Chạm nút tim khi nghe để lưu bài hát yêu thích.</string>
+    <string name="discover_favorites_expand">Xem tất cả</string>
+    <string name="discover_favorites_collapse">Thu gọn</string>
     <string name="discover_more">Xem thêm</string>
     <string name="discover_releases">Phát hành mới</string>
     <string name="discover_back">Quay lại</string>

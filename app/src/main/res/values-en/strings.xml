@@ -593,6 +593,11 @@
     <string name="discover_genres_empty">No genres yet.</string>
     <string name="discover_genres_load_failed">Unable to load genres.</string>
     <string name="discover_chart">Charts</string>
+    <string name="discover_favorites_title">Favorite songs</string>
+    <string name="discover_favorites_count">%1$d songs</string>
+    <string name="discover_favorites_empty_hint">Tap the heart while listening to save favorite songs.</string>
+    <string name="discover_favorites_expand">See all</string>
+    <string name="discover_favorites_collapse">Show less</string>
     <string name="discover_more">See more</string>
     <string name="discover_releases">New releases</string>
     <string name="discover_back">Back</string>
