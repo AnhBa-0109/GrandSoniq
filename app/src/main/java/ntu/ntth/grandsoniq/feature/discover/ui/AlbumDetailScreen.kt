@@ -73,7 +73,7 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SongListItem
-import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailUiState
@@ -590,9 +590,12 @@ internal fun AlbumDetailContent(
             }
         } else {
             itemsIndexed(state.songs, key = { _, s -> s.id }) { index, song ->
-                SwipeToQueueRow(onSwipeToQueue = { onAddSongToQueue(song) }) {
-                    val duration = DateTimeUtils.formatTrackDuration(song.duration)
-                    val artists = remember(song) { song.resolvedArtistNames().joinToString(", ") }
+                SongSwipeOptionsRow(
+                    song = song,
+                    onPlayClick = { onSongClick(song) },
+                    onAddToQueue = { onAddSongToQueue(song) },
+                    onMoreClick = { onSongMoreClick(song) }
+                ) {
                     SongListItem(
                         song = song,
                         isPlaying = playbackSnapshot.currentSong?.id == song.id,
@@ -603,6 +606,7 @@ internal fun AlbumDetailContent(
                         showArtwork = true,
                         onClick = { onSongClick(song) },
                         onMoreClick = { onSongMoreClick(song) },
+                        onLongClick = { onAddSongToQueue(song) },
                         modifier = Modifier.padding(horizontal = 16.dp),
                         catalogDetailStyle = true
                     )

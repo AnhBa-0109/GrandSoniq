@@ -84,10 +84,13 @@ import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSkeleton
+import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.browseBackdrop
 import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.core.ui.rememberSongLongPressFeedback
 import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.core.ui.songRowInteractive
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryFilter
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryUiState
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
@@ -116,6 +119,7 @@ fun LibraryScreen(
     onOpenOffline: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     onAvatarClick: (() -> Unit)? = null,
+    onAddToQueue: ((Song) -> Unit)? = null,
     resetTrigger: Int = 0,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
@@ -196,6 +200,7 @@ fun LibraryScreen(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onOpenOffline = onOpenOffline,
+            onAddToQueue = onAddToQueue,
             listState = listState,
             onAvatarClick = {
                 if (onAvatarClick != null) {
@@ -313,6 +318,7 @@ internal fun LibraryContent(
     onArtistClick: (String) -> Unit,
     onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
+    onAddToQueue: ((Song) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -546,13 +552,21 @@ internal fun LibraryContent(
                 } else {
                     items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
                         val downloaded = song.id in state.downloadedSongIds
-                        SongListItem(
+                        SongSwipeOptionsRow(
                             song = song,
-                            isPlaying = song.id == currentPlayingSongId,
-                            isDownloaded = downloaded,
-                            onClick = { onPlaySong(song, filteredFavorites) },
+                            onPlayClick = { onPlaySong(song, filteredFavorites) },
+                            onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
                             onMoreClick = { onToggleFavoriteSong(song) }
-                        )
+                        ) {
+                            SongListItem(
+                                song = song,
+                                isPlaying = song.id == currentPlayingSongId,
+                                isDownloaded = downloaded,
+                                onClick = { onPlaySong(song, filteredFavorites) },
+                                onMoreClick = { onToggleFavoriteSong(song) },
+                                onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                            )
+                        }
                     }
                 }
             }
@@ -582,13 +596,21 @@ internal fun LibraryContent(
                 }
                 items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
                     val downloaded = song.id in state.downloadedSongIds
-                    SongListItem(
+                    SongSwipeOptionsRow(
                         song = song,
-                        isPlaying = song.id == currentPlayingSongId,
-                        isDownloaded = downloaded,
-                        onClick = { onPlaySong(song, filteredRecent) },
+                        onPlayClick = { onPlaySong(song, filteredRecent) },
+                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
                         onMoreClick = { onToggleFavoriteSong(song) }
-                    )
+                    ) {
+                        SongListItem(
+                            song = song,
+                            isPlaying = song.id == currentPlayingSongId,
+                            isDownloaded = downloaded,
+                            onClick = { onPlaySong(song, filteredRecent) },
+                            onMoreClick = { onToggleFavoriteSong(song) },
+                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                        )
+                    }
                 }
             }
 
@@ -678,14 +700,35 @@ internal fun LibraryContent(
                 } else {
                     items(filteredLocal, key = { "loc_${it.localId}" }) { localSong ->
                         val isPlaying = currentPlayingSongId == "local_${localSong.localId}"
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPlayLocalSong(localSong) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        val mappedSong = remember(localSong) {
+                            Song(
+                                id = "local_${localSong.localId}",
+                                title = localSong.title,
+                                artistName = localSong.artistName,
+                                audioUrl = localSong.filePath,
+                                duration = localSong.durationMs
+                            )
+                        }
+                        val localLongPress = rememberSongLongPressFeedback(
+                            onAddToQueue?.let { addFn -> { addFn(mappedSong) } }
+                        )
+                        SongSwipeOptionsRow(
+                            song = mappedSong,
+                            onPlayClick = { onPlayLocalSong(localSong) },
+                            onAddToQueue = onAddToQueue?.let { addFn -> { addFn(mappedSong) } }
                         ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .songRowInteractive(
+                                        onClick = { onPlayLocalSong(localSong) },
+                                        feedback = localLongPress,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
                             Box(
                                 modifier = Modifier
                                     .size(46.dp)

@@ -104,7 +104,7 @@ import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
 import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
 import ntu.ntth.grandsoniq.core.ui.SongListItem
-import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.feature.library.viewmodel.PlaylistDetailUiState
@@ -1252,9 +1252,12 @@ internal fun PlaylistDetailContent(
                         }
                     )
                 } else {
-                    SwipeToQueueRow(
+                    SongSwipeOptionsRow(
+                        song = song,
                         enabled = draggedSongId == null,
-                        onSwipeToQueue = { onAddSongToQueue(song) },
+                        onPlayClick = { onSongClick(song) },
+                        onAddToQueue = { onAddSongToQueue(song) },
+                        onMoreClick = { onSongMoreClick(song) },
                         modifier = dragRowModifier
                     ) {
                         SongListItem(
@@ -1264,6 +1267,11 @@ internal fun PlaylistDetailContent(
                             isDownloaded = song.id in state.downloadedSongIds,
                             onClick = { onSongClick(song) },
                             onMoreClick = { onSongMoreClick(song) },
+                            onLongClick = if (draggedSongId == null) {
+                                { onAddSongToQueue(song) }
+                            } else {
+                                null
+                            },
                             modifier = if (isDragging) {
                                 Modifier
                                     .padding(horizontal = 8.dp)

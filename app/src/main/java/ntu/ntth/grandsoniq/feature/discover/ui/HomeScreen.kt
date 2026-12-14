@@ -74,9 +74,10 @@ import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
-import ntu.ntth.grandsoniq.core.ui.SwipeToQueueRow
+import ntu.ntth.grandsoniq.core.ui.rememberSongLongPressFeedback
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
+import ntu.ntth.grandsoniq.core.ui.songRowInteractive
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
@@ -138,7 +139,8 @@ internal fun HomeScreen(
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     onOpenMusicDna: () -> Unit = {},
-    onAddToQueue: ((Song) -> Unit)? = null
+    onAddToQueue: ((Song) -> Unit)? = null,
+    onRecommendationsDisplayed: (List<String>) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -152,6 +154,11 @@ internal fun HomeScreen(
             signals = state.personalizationSignals,
             limit = MAX_LATEST_SONGS
         )
+    }
+    LaunchedEffect(recommendedSongs) {
+        if (recommendedSongs.isNotEmpty()) {
+            onRecommendationsDisplayed(recommendedSongs.map { it.id })
+        }
     }
     val featuredPlaylists = remember(
         state.playlists,
@@ -267,30 +274,15 @@ internal fun HomeScreen(
                                 Column(Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     songs.forEach { song ->
                                         val downloaded = song.id in state.downloadedSongIds
-                                        if (onAddToQueue != null) {
-                                            SwipeToQueueRow(
-                                                onSwipeToQueue = { onAddToQueue(song) },
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                SongTile(
-                                                    song = song,
-                                                    current = currentSongId == song.id,
-                                                    isPlaying = isPlaying,
-                                                    isDownloaded = downloaded,
-                                                    onPlaySong = onPlaySong,
-                                                    onMoreClick = onMoreClick
-                                                )
-                                            }
-                                        } else {
-                                            SongTile(
-                                                song = song,
-                                                current = currentSongId == song.id,
-                                                isPlaying = isPlaying,
-                                                isDownloaded = downloaded,
-                                                onPlaySong = onPlaySong,
-                                                onMoreClick = onMoreClick
-                                            )
-                                        }
+                                        SongTile(
+                                            song = song,
+                                            current = currentSongId == song.id,
+                                            isPlaying = isPlaying,
+                                            isDownloaded = downloaded,
+                                            onPlaySong = onPlaySong,
+                                            onMoreClick = onMoreClick,
+                                            onAddToQueue = onAddToQueue
+                                        )
                                     }
                                 }
                             }
@@ -779,7 +771,8 @@ private fun SongTile(
     isPlaying: Boolean,
     isDownloaded: Boolean = false,
     onPlaySong: ((Song) -> Unit)?,
-    onMoreClick: ((Song) -> Unit)? = null
+    onMoreClick: ((Song) -> Unit)? = null,
+    onAddToQueue: ((Song) -> Unit)? = null
 ) {
     val playing = current && isPlaying
     val titleColor by animateColorAsState(if (current) Accent else Foreground, label = "Song title")
@@ -787,8 +780,16 @@ private fun SongTile(
     val availability = songPlaybackAvailability(song, isDownloaded)
     val effectiveAvailability = availability
     val playClick = songPlaybackAvailabilityClick(song, isDownloaded) { onPlaySong?.invoke(song) }
-    val clickModifier = if (onPlaySong != null || effectiveAvailability != SongPlaybackAvailability.AVAILABLE) {
-        Modifier.clickable(onClick = playClick)
+    val longPressFeedback = rememberSongLongPressFeedback(
+        onAddToQueue?.let { addFn -> { addFn(song) } }
+    )
+    val canInteract = onPlaySong != null || effectiveAvailability != SongPlaybackAvailability.AVAILABLE || longPressFeedback != null
+    val clickModifier = if (canInteract) {
+        Modifier.songRowInteractive(
+            onClick = playClick,
+            feedback = longPressFeedback,
+            shape = HomeDesign.SongShape
+        )
     } else Modifier
     val moreLabel = stringResource(R.string.home_song_menu)
     val moreModifier = if (onMoreClick != null) {

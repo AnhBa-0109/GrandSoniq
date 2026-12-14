@@ -5,11 +5,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -587,7 +590,8 @@ internal fun GrandSoniqNavHost(
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
-                        }
+                        },
+                        onRecommendationsDisplayed = home::onRecommendationsDisplayed
                     )
                 }
 
@@ -654,6 +658,14 @@ internal fun GrandSoniqNavHost(
                             }
                         },
                         onAvatarClick = openUserDrawer,
+                        onAddToQueue = { song ->
+                            val result = playbackController.enqueueSong(song)
+                            coroutineScope.launch {
+                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
+                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                }
+                            }
+                        },
                         resetTrigger = libraryResetTrigger
                     )
                 }
@@ -935,8 +947,10 @@ internal fun GrandSoniqNavHost(
             visible = !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route &&
                 playbackSnapshot.currentSong != null,
-            enter = fadeIn(tween(260)),
-            exit = fadeOut(tween(220))
+            enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+            exit = fadeOut(tween(220, easing = FastOutSlowInEasing)) +
+                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 }
         ) {
             lastMiniPlayerSong?.let { activeSong ->
                 MiniPlayerBar(

@@ -53,8 +53,11 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
+import ntu.ntth.grandsoniq.core.ui.rememberSongLongPressFeedback
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
+import ntu.ntth.grandsoniq.core.ui.songRowInteractive
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.QuickEntityItem
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchResultTab
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.SearchViewModel
@@ -75,7 +78,8 @@ internal fun SearchScreen(
     onArtistClick: (Artist) -> Unit = {},
     onAlbumClick: (Album) -> Unit = {},
     onPlaylistClick: (Playlist) -> Unit = {},
-    onLocalSongClick: (LocalDeviceSong) -> Unit = {}
+    onLocalSongClick: (LocalDeviceSong) -> Unit = {},
+    onAddToQueue: ((Song) -> Unit)? = null
 ) {
     val state = viewModel.uiState
     val focusRequester = remember { FocusRequester() }
@@ -458,7 +462,17 @@ internal fun SearchScreen(
                                 if (state.titleMatchedSongs.isNotEmpty()) {
                                     item { SectionTitle(stringResource(R.string.search_tab_songs)) }
                                     items(state.titleMatchedSongs.take(4)) { song ->
-                                        SearchSongItemRow(song = song, onClick = { onSongClick(song) })
+                                        SongSwipeOptionsRow(
+                                            song = song,
+                                            onPlayClick = { onSongClick(song) },
+                                            onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } }
+                                        ) {
+                                            SearchSongItemRow(
+                                                song = song,
+                                                onClick = { onSongClick(song) },
+                                                onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                                            )
+                                        }
                                     }
                                 }
                                 // 3. Khớp trong lời bài hát
@@ -547,7 +561,17 @@ internal fun SearchScreen(
                                 }
                             } else {
                                 items(state.songs) { song ->
-                                    SearchSongItemRow(song = song, onClick = { onSongClick(song) })
+                                    SongSwipeOptionsRow(
+                                        song = song,
+                                        onPlayClick = { onSongClick(song) },
+                                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } }
+                                    ) {
+                                        SearchSongItemRow(
+                                            song = song,
+                                            onClick = { onSongClick(song) },
+                                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -889,13 +913,22 @@ private fun EmptyTabMessage(message: String) {
     }
 }
 @Composable
-private fun SearchSongItemRow(song: Song, onClick: () -> Unit) {
+private fun SearchSongItemRow(
+    song: Song,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
     val availability = songPlaybackAvailability(song)
     val playClick = songPlaybackAvailabilityClick(song, onPlay = onClick)
+    val longPressFeedback = rememberSongLongPressFeedback(onLongClick)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = playClick)
+            .songRowInteractive(
+                onClick = playClick,
+                feedback = longPressFeedback,
+                shape = RoundedCornerShape(10.dp)
+            )
             .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

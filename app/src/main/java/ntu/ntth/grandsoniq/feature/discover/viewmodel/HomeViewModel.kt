@@ -16,12 +16,14 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
+import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
@@ -40,6 +42,10 @@ internal class HomeViewModel @Inject constructor(
         private set
 
     private var loadJob: Job? = null
+    private var candidateFetchJob: Job? = null
+    private var previousRecommendedIds: Set<String> = emptySet()
+    private var displayedRecommendedIds: Set<String> = emptySet()
+    private var lastDiscoveryFetchKey: String = ""
 
     init {
         observeDownloads()
@@ -87,16 +93,20 @@ internal class HomeViewModel @Inject constructor(
                         preferredArtistIds = (cloudSignals.followingArtistIds + user?.preferredArtistIds.orEmpty()),
                         favoriteSongIds = (cloudSignals.favoriteSongIds + user?.favoriteSongIds.orEmpty()),
                         recentSongIds = (cloudSignals.recentSongIds + user?.recentSongIds.orEmpty()).distinct(),
+                        recentPlayCounts = cloudSignals.recentPlayCounts,
                         savedAlbumIds = (cloudSignals.savedAlbumIds + user?.savedAlbumIds.orEmpty()),
                         weeklyArtistPlayCounts = weeklyArtistPlays,
                         weeklyGenrePlayCounts = weeklyGenrePlays,
-                        weeklySongPlayCounts = weeklySongPlays
+                        weeklySongPlayCounts = weeklySongPlays,
+                        signalReferenceSongs = cloudSignals.signalReferenceSongs,
+                        recentlyRecommendedIds = previousRecommendedIds
                     ) to dna
                 }.collect { (signals, dna) ->
                     state = state.copy(
                         personalizationSignals = signals,
                         musicDnaSummary = dna
                     )
+                    refreshPersonalizedCandidatesIfNeeded(state.songs, signals)
                 }
         }
     }
@@ -127,7 +137,25 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 
+    fun onRecommendationsDisplayed(songIds: List<String>) {
+        val clean = songIds.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        if (clean.isNotEmpty()) {
+            displayedRecommendedIds = clean
+        }
+    }
+
     fun reload(silent: Boolean = false) {
+        if (!silent && displayedRecommendedIds.isNotEmpty()) {
+            previousRecommendedIds = displayedRecommendedIds
+            lastDiscoveryFetchKey = ""
+            if (state.personalizationSignals.recentlyRecommendedIds != previousRecommendedIds) {
+                state = state.copy(
+                    personalizationSignals = state.personalizationSignals.copy(
+                        recentlyRecommendedIds = previousRecommendedIds
+                    )
+                )
+            }
+        }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val cached = repository.loadCachedHome()
@@ -179,6 +207,7 @@ internal class HomeViewModel @Inject constructor(
                         isOfflineEmpty = false,
                         isShowingCachedData = false
                     )
+                    refreshPersonalizedCandidatesIfNeeded(fresh.songs, state.personalizationSignals)
                 }
                 .onFailure { error ->
                     val hasContent = state.hasAnyContent
@@ -200,6 +229,36 @@ internal class HomeViewModel @Inject constructor(
                         }
                     )
                 }
+        }
+    }
+
+    private fun refreshPersonalizedCandidatesIfNeeded(
+        catalogSongs: List<Song>,
+        signals: HomePersonalizationSignals
+    ) {
+        if (!networkMonitor.currentStatus().isOnline || !signals.hasSignals) return
+        val hints = HomePersonalization.extractDiscoveryHints(catalogSongs, signals)
+        if (hints.topGenreIds.isEmpty() && hints.topArtistIds.isEmpty()) return
+
+        val fetchKey = "${hints.topGenreIds.joinToString(",")}|${hints.topArtistIds.joinToString(",")}"
+        if (fetchKey == lastDiscoveryFetchKey) return
+        lastDiscoveryFetchKey = fetchKey
+
+        candidateFetchJob?.cancel()
+        candidateFetchJob = viewModelScope.launch {
+            val candidates = repository.fetchPersonalizedCandidateSongs(
+                genreIds = hints.topGenreIds,
+                artistIds = hints.topArtistIds,
+                excludeSongIds = signals.recentSongIds.take(10).toSet()
+            )
+            if (candidates.isEmpty()) return@launch
+            val existingIds = state.songs.mapTo(mutableSetOf()) { it.id }
+            val newlyDiscovered = candidates.filter { it.id !in existingIds && it.isPubliclyApproved }
+            if (newlyDiscovered.isNotEmpty()) {
+                state = state.copy(
+                    songs = (state.songs + newlyDiscovered).distinctBy { it.id }
+                )
+            }
         }
     }
 }

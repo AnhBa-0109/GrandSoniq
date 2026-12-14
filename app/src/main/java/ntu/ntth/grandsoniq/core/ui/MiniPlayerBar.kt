@@ -4,15 +4,17 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -120,7 +121,6 @@ fun MiniPlayerBar(
     val offsetX = remember { Animatable(0f) }
     val offsetY = remember { Animatable(0f) }
     val contentAlpha = remember { Animatable(1f) }
-    var slideDirection by remember { mutableIntStateOf(1) }
     var isDismissing by remember { mutableStateOf(false) }
 
     val currentOnNext by rememberUpdatedState(onNext)
@@ -128,11 +128,10 @@ fun MiniPlayerBar(
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     LaunchedEffect(song.id) {
-        if (!isDismissing) {
-            offsetX.snapTo(0f)
-            offsetY.snapTo(0f)
-            contentAlpha.snapTo(1f)
-        }
+        isDismissing = false
+        offsetX.snapTo(0f)
+        offsetY.snapTo(0f)
+        contentAlpha.snapTo(1f)
     }
 
     Box(
@@ -188,7 +187,12 @@ fun MiniPlayerBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
-                .graphicsLayer { alpha = contentAlpha.value }
+                .graphicsLayer {
+                    alpha = contentAlpha.value
+                    val settleScale = 0.96f + 0.04f * contentAlpha.value
+                    scaleX = settleScale
+                    scaleY = settleScale
+                }
                 .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
                 .clip(MiniPlayerShape)
                 .drawWithCache {
@@ -223,15 +227,11 @@ fun MiniPlayerBar(
                                 when (resolvedAxis) {
                                     MiniPlayerDragAxis.HORIZONTAL -> {
                                         if (currentX <= -horizontalThresholdPx) {
-                                            slideDirection = 1
-                                            offsetX.animateTo(-maxHorizontalOffsetPx * 0.45f, tween(90))
+                                            offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
                                             currentOnNext()
-                                            offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
                                         } else if (currentX >= horizontalThresholdPx) {
-                                            slideDirection = -1
-                                            offsetX.animateTo(maxHorizontalOffsetPx * 0.45f, tween(90))
-                                            currentOnPrevious()
                                             offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                                            currentOnPrevious()
                                         } else {
                                             offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
                                         }
@@ -239,12 +239,17 @@ fun MiniPlayerBar(
                                     MiniPlayerDragAxis.VERTICAL_DOWN -> {
                                         if (currentY >= dismissThresholdPx) {
                                             isDismissing = true
-                                            launch { offsetY.animateTo(maxVerticalOffsetPx, tween(160)) }
-                                            contentAlpha.animateTo(0f, tween(160))
+                                            launch {
+                                                offsetY.animateTo(
+                                                    maxVerticalOffsetPx * 0.65f,
+                                                    tween(210, easing = FastOutSlowInEasing)
+                                                )
+                                            }
+                                            contentAlpha.animateTo(
+                                                0f,
+                                                tween(210, easing = FastOutSlowInEasing)
+                                            )
                                             currentOnDismiss()
-                                            isDismissing = false
-                                            offsetY.snapTo(0f)
-                                            contentAlpha.snapTo(1f)
                                         } else {
                                             launch { offsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
                                             contentAlpha.animateTo(1f, tween(150))
@@ -300,13 +305,21 @@ fun MiniPlayerBar(
             ) {
                 AnimatedContent(
                     targetState = song,
+                    contentKey = { it.id },
                     transitionSpec = {
-                        val enterOffset = if (slideDirection >= 0) { fullWidth: Int -> fullWidth / 3 } else { fullWidth: Int -> -fullWidth / 3 }
-                        val exitOffset = if (slideDirection >= 0) { fullWidth: Int -> -fullWidth / 3 } else { fullWidth: Int -> fullWidth / 3 }
-                        (slideInHorizontally(tween(200), initialOffsetX = enterOffset) + fadeIn(tween(200)))
-                            .togetherWith(
-                                slideOutHorizontally(tween(180), targetOffsetX = exitOffset) + fadeOut(tween(150))
+                        // Nội dung cũ mờ dần hoàn toàn trước khi nội dung mới xuất hiện để tránh chồng chéo/nhấp nháy.
+                        fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 180,
+                                delayMillis = 120,
+                                easing = LinearOutSlowInEasing
                             )
+                        ) togetherWith fadeOut(
+                            animationSpec = tween(
+                                durationMillis = 120,
+                                easing = FastOutLinearInEasing
+                            )
+                        ) using SizeTransform(clip = false)
                     },
                     modifier = Modifier.weight(1f),
                     label = "mini_player_track_transition"
@@ -379,12 +392,7 @@ fun MiniPlayerBar(
                         )
                     }
                 }
-                IconButton(
-                    onClick = {
-                        slideDirection = 1
-                        onNext()
-                    }
-                ) {
+                IconButton(onClick = onNext) {
                     Icon(
                         imageVector = GrandSoniqIcons.SkipNext,
                         contentDescription = stringResource(R.string.common_next_track),

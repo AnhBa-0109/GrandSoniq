@@ -256,6 +256,10 @@
     <string name="queue_added">Added to queue</string>
     <string name="queue_started_playback">Now playing \"%1$s\"</string>
     <string name="queue_already_in_queue">\"%1$s\" is already in the queue</string>
+    <string name="song_swipe_play">Play</string>
+    <string name="song_swipe_queue">Queue</string>
+    <string name="song_swipe_options">Options</string>
+    <string name="song_swipe_back">Back to track</string>
     <string name="error_network_offline">No internet connection. Please check your Wi-Fi or mobile data.</string>
     <string name="error_generic_load">Unable to load data right now. Please try again.</string>
     <string name="share_song_chooser">Share song</string>
