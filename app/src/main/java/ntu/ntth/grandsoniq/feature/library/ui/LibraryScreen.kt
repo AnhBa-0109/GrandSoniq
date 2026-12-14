@@ -729,43 +729,44 @@ internal fun LibraryContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(GrandSoniqArtworkBg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.MusicNote,
-                                    contentDescription = null,
-                                    tint = GrandSoniqAccent
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = localSong.title,
-                                    color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${localSong.artistName} · ${DateTimeUtils.formatTrackDuration(localSong.durationMs)}",
-                                    color = BrowseDesign.Muted,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (isPlaying) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Equalizer,
-                                    contentDescription = stringResource(R.string.common_playing),
-                                    tint = GrandSoniqAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(GrandSoniqArtworkBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.MusicNote,
+                                        contentDescription = null,
+                                        tint = GrandSoniqAccent
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = localSong.title,
+                                        color = if (isPlaying) GrandSoniqAccent else GrandSoniqTextPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${localSong.artistName} · ${DateTimeUtils.formatTrackDuration(localSong.durationMs)}",
+                                        color = BrowseDesign.Muted,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isPlaying) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.Equalizer,
+                                        contentDescription = stringResource(R.string.common_playing),
+                                        tint = GrandSoniqAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -775,6 +776,7 @@ internal fun LibraryContent(
         }
     }
 }
+
 private fun String.removeAccents(): String {
     val normalized = Normalizer.normalize(this, Normalizer.Form.NFD)
     val pattern = Pattern.compile("\\p{InCombiningDiacriticalMarks}+")
