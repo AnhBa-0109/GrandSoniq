@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
@@ -128,7 +129,7 @@ fun KaraokeLyricsRoute(
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = { GrandSoniqSnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         KaraokeLyricsScreen(
             state = state,

@@ -49,17 +49,20 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 enum class FeedbackType {
@@ -245,7 +248,7 @@ suspend fun SnackbarHostState.showFeedback(
 fun GrandSoniqSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
-    showIcon: Boolean = true
+    showIcon: Boolean = false
 ) {
     SnackbarHost(
         hostState = hostState,
@@ -258,66 +261,89 @@ fun GrandSoniqSnackbarHost(
 @Composable
 private fun GrandSoniqSnackbarCard(
     data: SnackbarData,
-    showIcon: Boolean = true
+    showIcon: Boolean = false
 ) {
     val visuals = data.visuals
     val type = (visuals as? GrandSoniqSnackbarVisuals)?.type
         ?: GrandSoniqSnackbarGuard.inferTypeFromMessage(visuals.message)
+    GrandSoniqSnackbarBanner(
+        message = visuals.message,
+        type = type,
+        actionLabel = visuals.actionLabel,
+        showIcon = showIcon,
+        onAction = { data.performAction() }
+    )
+}
+
+@Composable
+private fun GrandSoniqSnackbarBanner(
+    message: String,
+    type: FeedbackType = FeedbackType.INFO,
+    actionLabel: String? = null,
+    showIcon: Boolean = false,
+    onAction: () -> Unit = {}
+) {
     val style = rememberFeedbackStyle(type)
+    val cardTextColor = Color(0xFF121212)
+    val actionColor = if (type == FeedbackType.ERROR) {
+        Color(0xFFD32F2F)
+    } else {
+        Color(0xFF15803D)
+    }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = style.containerColor,
-        border = BorderStroke(1.dp, style.borderColor),
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White,
+        border = BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.08f)),
         shadowElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 520.dp)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (showIcon) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
-                        .background(style.accentColor.copy(alpha = 0.16f)),
+                        .background(style.accentColor.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = style.icon,
                         contentDescription = null,
                         tint = style.accentColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
             Text(
-                text = visuals.message,
-                color = style.textColor,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                text = message,
+                color = cardTextColor,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
 
-            visuals.actionLabel?.let { label ->
+            actionLabel?.let { label ->
                 TextButton(
-                    onClick = { data.performAction() },
+                    onClick = onAction,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = label,
-                        color = style.accentColor,
+                        color = actionColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -506,4 +532,32 @@ fun GrandSoniqConfirmDialog(
         onDismiss = onDismiss,
         showIcon = showIcon
     )
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, widthDp = 390)
+@Composable
+private fun GrandSoniqSnackbarPlainPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(GrandSoniqBackground)
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GrandSoniqSnackbarBanner(
+                message = "Đã thêm vào Thư viện",
+                type = FeedbackType.SUCCESS
+            )
+            GrandSoniqSnackbarBanner(
+                message = "Đã thêm vào hàng đợi",
+                type = FeedbackType.SUCCESS,
+                actionLabel = "Hoàn tác"
+            )
+            GrandSoniqSnackbarBanner(
+                message = "Đang tải \"Sau cơn mưa\" để nghe ngoại tuyến...",
+                type = FeedbackType.INFO
+            )
+        }
+    }
 }
