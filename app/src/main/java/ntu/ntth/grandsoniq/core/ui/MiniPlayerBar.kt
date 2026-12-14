@@ -121,6 +121,7 @@ fun MiniPlayerBar(
     val offsetX = remember { Animatable(0f) }
     val offsetY = remember { Animatable(0f) }
     val contentAlpha = remember { Animatable(1f) }
+    val dismissHintAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     val currentOnNext by rememberUpdatedState(onNext)
@@ -132,6 +133,7 @@ fun MiniPlayerBar(
         offsetX.snapTo(0f)
         offsetY.snapTo(0f)
         contentAlpha.snapTo(1f)
+        dismissHintAlpha.snapTo(0f)
     }
 
     Box(
@@ -142,12 +144,19 @@ fun MiniPlayerBar(
     ) {
         val showPrevHint = offsetX.value > 18f
         val showNextHint = offsetX.value < -18f
-        val showDismissHint = offsetY.value > 14f
+        val showDismissHint = offsetY.value > 10f && dismissHintAlpha.value > 0.01f
+        val backdropAlpha = when {
+            showDismissHint -> dismissHintAlpha.value
+            showPrevHint -> (offsetX.value / horizontalThresholdPx).coerceIn(0f, 1f)
+            showNextHint -> (-offsetX.value / horizontalThresholdPx).coerceIn(0f, 1f)
+            else -> 0f
+        }
 
-        if (showPrevHint || showNextHint || showDismissHint) {
+        if (backdropAlpha > 0.01f && (showPrevHint || showNextHint || showDismissHint)) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .graphicsLayer { alpha = backdropAlpha }
                     .background(GrandSoniqPanel.copy(alpha = 0.7f))
                     .padding(horizontal = 16.dp),
                 contentAlignment = when {
@@ -160,23 +169,23 @@ fun MiniPlayerBar(
                     showDismissHint -> Icon(
                         imageVector = GrandSoniqIcons.Close,
                         contentDescription = null,
-                        tint = GrandSoniqTextMuted,
+                        tint = if (offsetY.value >= dismissThresholdPx) {
+                            GrandSoniqAccent
+                        } else {
+                            GrandSoniqTextMuted
+                        },
                         modifier = Modifier.size(20.dp)
                     )
                     showPrevHint -> Icon(
                         imageVector = GrandSoniqIcons.SkipPrevious,
                         contentDescription = null,
-                        tint = GrandSoniqAccent.copy(
-                            alpha = (offsetX.value / horizontalThresholdPx).coerceIn(0.25f, 1f)
-                        ),
+                        tint = GrandSoniqAccent,
                         modifier = Modifier.size(22.dp)
                     )
                     else -> Icon(
                         imageVector = GrandSoniqIcons.SkipNext,
                         contentDescription = null,
-                        tint = GrandSoniqAccent.copy(
-                            alpha = (-offsetX.value / horizontalThresholdPx).coerceIn(0.25f, 1f)
-                        ),
+                        tint = GrandSoniqAccent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -215,6 +224,7 @@ fun MiniPlayerBar(
                                 launch { offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
                                 launch { offsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
                                 launch { contentAlpha.animateTo(1f, tween(150)) }
+                                launch { dismissHintAlpha.animateTo(0f, tween(150)) }
                             }
                         },
                         onDragEnd = {
@@ -239,9 +249,15 @@ fun MiniPlayerBar(
                                     MiniPlayerDragAxis.VERTICAL_DOWN -> {
                                         if (currentY >= dismissThresholdPx) {
                                             isDismissing = true
-                                            launch {
+                                            val offsetJob = launch {
                                                 offsetY.animateTo(
                                                     maxVerticalOffsetPx * 0.65f,
+                                                    tween(210, easing = FastOutSlowInEasing)
+                                                )
+                                            }
+                                            val hintFadeJob = launch {
+                                                dismissHintAlpha.animateTo(
+                                                    0f,
                                                     tween(210, easing = FastOutSlowInEasing)
                                                 )
                                             }
@@ -249,9 +265,12 @@ fun MiniPlayerBar(
                                                 0f,
                                                 tween(210, easing = FastOutSlowInEasing)
                                             )
+                                            offsetJob.join()
+                                            hintFadeJob.join()
                                             currentOnDismiss()
                                         } else {
                                             launch { offsetY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                                            launch { dismissHintAlpha.animateTo(0f, tween(150)) }
                                             contentAlpha.animateTo(1f, tween(150))
                                         }
                                     }
@@ -281,11 +300,13 @@ fun MiniPlayerBar(
                                     change.consume()
                                     val nextY = (offsetY.value + dragAmount.y)
                                         .coerceIn(0f, maxVerticalOffsetPx)
+                                    val dragFraction = (nextY / dismissThresholdPx).coerceIn(0f, 1f)
                                     val nextAlpha = (1f - (nextY / maxVerticalOffsetPx) * 0.65f)
                                         .coerceIn(0.35f, 1f)
                                     scope.launch {
                                         offsetY.snapTo(nextY)
                                         contentAlpha.snapTo(nextAlpha)
+                                        dismissHintAlpha.snapTo(dragFraction)
                                     }
                                 }
                                 MiniPlayerDragAxis.NONE -> Unit
