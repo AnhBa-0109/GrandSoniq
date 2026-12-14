@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -79,9 +80,12 @@ import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.homeEdgeTint
+import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiEvent
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileSheet
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.feature.library.ui.CreatePlaylistDialog
@@ -94,6 +98,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import java.text.NumberFormat
 import java.util.Locale
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -107,9 +112,6 @@ fun ProfileRoute(
     onBack: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenAuth: () -> Unit,
-    onOpenPersonalData: () -> Unit = {},
     onOpenMusicDna: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
@@ -150,15 +152,22 @@ fun ProfileRoute(
         ProfileScreenContent(
             state = state,
             onBack = onBack,
-            onEditProfileClick = { viewModel.setEditDialogVisible(true) },
-            onSettingsClick = onOpenSettings,
+            onEditProfileClick = { viewModel.setProfileSheet(ProfileSheet.EDIT) },
+            onSettingsClick = { viewModel.setProfileSheet(ProfileSheet.PRIVACY) },
             onCreatePlaylistClick = { viewModel.setCreatePlaylistDialogVisible(true) },
             onPlaylistClick = onOpenPlaylist,
             onSelectRecentTab = viewModel::selectRecentTab,
             onToggleShowAllRecent = viewModel::toggleShowAllRecent,
             onArtistClick = onOpenArtist,
             onPlayRecentSong = viewModel::playRecentSong,
-            onOpenMusicDna = onOpenMusicDna
+            onOpenMusicDna = onOpenMusicDna,
+            modifier = Modifier.homeScrollBlur(blurTop = false),
+            contentBottomPadding = HomeDesign.DockContentPadding
+        )
+
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .height(HomeDesign.DockFade).homeEdgeTint(top = false)
         )
 
         GrandSoniqSnackbarHost(
@@ -166,21 +175,7 @@ fun ProfileRoute(
             showIcon = false,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp)
-        )
-    }
-
-    if (state.showEditDialog) {
-        EditProfileDialog(
-            initialName = state.user?.displayName.orEmpty(),
-            isSaving = state.isSaving,
-            onDismiss = { viewModel.setEditDialogVisible(false) },
-            onSave = viewModel::updateDisplayName,
-            onSwitchAccount = {
-                viewModel.setEditDialogVisible(false)
-                onOpenAuth()
-            },
-            onSignOut = viewModel::signOut
+                .padding(bottom = HomeDesign.DockContentPadding)
         )
     }
 
@@ -206,7 +201,8 @@ internal fun ProfileScreenContent(
     onArtistClick: (String) -> Unit,
     onPlayRecentSong: (Song) -> Unit,
     onOpenMusicDna: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentBottomPadding: Dp = 28.dp
 ) {
     val user = state.user
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
@@ -261,7 +257,7 @@ internal fun ProfileScreenContent(
                     )
                 )
             },
-        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 28.dp)
+        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = contentBottomPadding)
     ) {
         item {
             IconButton(
@@ -356,7 +352,7 @@ internal fun ProfileScreenContent(
                 IconButton(onClick = onSettingsClick) {
                     Icon(
                         imageVector = GrandSoniqIcons.Settings,
-                        contentDescription = stringResource(R.string.settings_title),
+                        contentDescription = stringResource(R.string.profile_privacy_title),
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
                     )

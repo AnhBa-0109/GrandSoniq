@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +28,10 @@ enum class ProfileRecentTab {
     SONGS
 }
 
+enum class ProfileSheet { EDIT, PRIVACY }
+
+enum class ProfilePrivacySection { PLAYLISTS, ARTISTS, SONGS, FOLLOWING }
+
 data class ProfileUiState(
     val isLoading: Boolean = true,
     val user: User? = null,
@@ -38,7 +43,8 @@ data class ProfileUiState(
     val showEditDialog: Boolean = false,
     val showCreatePlaylistDialog: Boolean = false,
     val isSaving: Boolean = false,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val hiddenProfileSections: Set<ProfilePrivacySection> = emptySet()
 )
 
 sealed interface ProfileUiEvent {
@@ -51,11 +57,28 @@ class ProfileViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
     private val playbackController: PlaybackController,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+
+    val profileSheet = savedStateHandle.getStateFlow<ProfileSheet?>("profile_sheet", null)
+
+    fun setProfileSheet(sheet: ProfileSheet?) {
+        savedStateHandle["profile_sheet"] = sheet
+    }
+
+    fun setProfileSectionPublic(section: ProfilePrivacySection, isPublic: Boolean) {
+        // TODO(luồng xử lý): Đọc và ghi quyền riêng tư khi có luồng lưu thật.
+        _uiState.update { state ->
+            state.copy(
+                hiddenProfileSections = if (isPublic) state.hiddenProfileSections - section
+                else state.hiddenProfileSections + section
+            )
+        }
+    }
 
     private val _events = MutableSharedFlow<ProfileUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<ProfileUiEvent> = _events.asSharedFlow()

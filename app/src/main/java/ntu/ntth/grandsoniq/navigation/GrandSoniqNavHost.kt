@@ -50,6 +50,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
@@ -87,9 +88,12 @@ import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileSheetOverlay
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
+import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
@@ -123,6 +127,7 @@ import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 private val AvailableTabs = MainTab.entries.toSet()
+private const val ProfileOriginTab = "profile_origin_tab"
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -279,7 +284,9 @@ internal fun GrandSoniqNavHost(
             }
             else -> null
         }
-        if (targetRoute != null && currentRoute != targetRoute) {
+        if (targetRoute == AppDestination.Profile.route && currentRoute == targetRoute) {
+            navController.clearProfileOrigin()
+        } else if (targetRoute != null && currentRoute != targetRoute) {
             val isMainTabRoute = targetRoute in setOf(
                 AppDestination.Home.route,
                 AppDestination.Discover.route,
@@ -327,10 +334,12 @@ internal fun GrandSoniqNavHost(
                 req.category == PushNotificationCategory.SECURITY -> {
                 val target = if (accountUid != null) AppDestination.Profile.route else AppDestination.Auth.route
                 navController.navigate(target) { launchSingleTop = true }
+                if (target == AppDestination.Profile.route) navController.clearProfileOrigin()
             }
             req.targetRoute.isNotBlank() -> {
                 runCatching {
                     navController.navigate(req.targetRoute) { launchSingleTop = true }
+                    if (req.targetRoute == AppDestination.Profile.route) navController.clearProfileOrigin()
                 }
             }
             else -> {
@@ -427,8 +436,12 @@ internal fun GrandSoniqNavHost(
     var discoverResetTrigger by remember { mutableIntStateOf(0) }
     var libraryResetTrigger by remember { mutableIntStateOf(0) }
     var friendsResetTrigger by remember { mutableIntStateOf(0) }
-    val selectedTab = remember(navBackStackEntry, currentRoute) {
-        resolveSelectedTab(navController, currentRoute)
+    val selectedTab = if (currentRoute == AppDestination.Profile.route) {
+        val origin = navBackStackEntry?.savedStateHandle
+            ?.getStateFlow<String?>(ProfileOriginTab, null)?.collectAsStateWithLifecycle()?.value
+        AvailableTabs.firstOrNull { it.route() == origin }
+    } else {
+        remember(navBackStackEntry, currentRoute) { resolveSelectedTab(navController, currentRoute) }
     }
 
     val openOfflineScreen = {
@@ -450,9 +463,14 @@ internal fun GrandSoniqNavHost(
         }
     }
 
+    val profileEntry = navBackStackEntry?.takeIf { currentRoute == AppDestination.Profile.route }
+    val profileViewModel = profileEntry?.let { hiltViewModel<ProfileViewModel>(it) }
+    val profileSheet = profileViewModel?.profileSheet?.collectAsStateWithLifecycle()?.value
+    val profileHazeState = rememberHazeState()
+
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !isFullScreenPlayerRoute,
+        gesturesEnabled = !isFullScreenPlayerRoute && profileSheet == null,
         scrimColor = Color.Black.copy(alpha = 0.6f),
         modifier = Modifier.fillMaxSize().background(Color(0xFF101311)),
         drawerContent = {
@@ -461,8 +479,13 @@ internal fun GrandSoniqNavHost(
                 onProfileClick = {
                     coroutineScope.launch { drawerState.close() }
                     if (sessionUser != null) {
-                        navController.navigate(AppDestination.Profile.route) {
-                            launchSingleTop = true
+                        val fromRoute = navController.currentDestination?.route
+                        if (fromRoute != AppDestination.Profile.route) {
+                            val origin = mainTabForRoute(fromRoute)
+                                ?: mainTabForRoute(navController.previousBackStackEntry?.destination?.route)
+                            navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                            navController.currentBackStackEntry?.savedStateHandle
+                                ?.set(ProfileOriginTab, origin?.route())
                         }
                     } else {
                         navController.navigate(AppDestination.Auth.route) {
@@ -491,7 +514,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Offline.route
         val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
             currentRoute == AppDestination.ArtistDetail.route
-        val usesOverlayDock = isMainTab || isCatalogDetail
+        val usesOverlayDock = isMainTab || isCatalogDetail || profileEntry != null
         val backdrop = when {
             currentRoute == AppDestination.Home.route -> Modifier.homeBackdrop()
             usesBrowsePalette -> Modifier.browseBackdrop()
@@ -502,6 +525,7 @@ internal fun GrandSoniqNavHost(
         SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (profileSheet != null) Modifier.profileSheetBackdrop(profileHazeState) else Modifier)
                 .then(backdrop)
                 .then(if (isMainTab) Modifier.tabStatusBarBackground() else Modifier)
                 .safeDrawingPadding()
@@ -673,21 +697,6 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
-                        },
-                        onOpenSettings = {
-                            navController.navigate(AppDestination.Settings.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenPersonalData = {
-                            navController.navigate(AppDestination.PersonalData.route) {
-                                launchSingleTop = true
-                            }
                         },
                         onOpenMusicDna = {
                             navController.navigate(AppDestination.MusicDna.route) {
@@ -984,6 +993,9 @@ internal fun GrandSoniqNavHost(
                 }
             })
         }
+        if (profileSheet != null) {
+            ProfileSheetOverlay(profileSheet, profileViewModel, profileHazeState)
+        }
     }
 
     lockedSongNotice?.let { notice ->
@@ -1153,6 +1165,14 @@ private fun hasRouteOnBackStack(navController: NavController, route: String): Bo
         navController.getBackStackEntry(route)
         true
     }.getOrDefault(false)
+
+private fun NavController.clearProfileOrigin() {
+    currentBackStackEntry?.savedStateHandle?.set<String?>(ProfileOriginTab, null)
+}
+
+private fun mainTabForRoute(route: String?): MainTab? =
+    if (route == AppDestination.Offline.route) MainTab.Library
+    else AvailableTabs.firstOrNull { it.route() == route }
 
 private fun resolveSelectedTab(
     navController: NavController,
