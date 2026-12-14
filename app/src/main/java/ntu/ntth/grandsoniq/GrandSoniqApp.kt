@@ -124,6 +124,7 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
                 settingsRepository.updatePlayerPreferences { it.copy(autoplayEnabled = enabled) }
             }
         }
+        playbackController.warmUpConnection()
         appScope.launch(Dispatchers.IO) {
             settingsRepository.initializeLanguage()
             val prefs = runCatching { settingsRepository.observePlayerPreferences().first() }.getOrNull()

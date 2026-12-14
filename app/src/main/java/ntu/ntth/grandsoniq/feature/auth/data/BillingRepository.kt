@@ -125,7 +125,7 @@ class BillingRepository @Inject constructor(
                 return@withLock null
             }
             val snapshot = try {
-                withTimeoutOrNull(15_000L) {
+                withTimeoutOrNull(SERVER_VERIFY_TIMEOUT_MILLIS) {
                     firestore.collection("users").document(uid).get(Source.SERVER).await()
                 }
             } catch (cancelled: CancellationException) {
@@ -183,6 +183,7 @@ class BillingRepository @Inject constructor(
 
     private companion object {
         const val PREMIUM_CACHE_REFRESH_INTERVAL_MILLIS = 60L * 60L * 1000L
+        const val SERVER_VERIFY_TIMEOUT_MILLIS = 5_000L
     }
 }
 

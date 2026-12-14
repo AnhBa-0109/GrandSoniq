@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -15,6 +16,7 @@ import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
@@ -26,6 +28,7 @@ import javax.inject.Inject
 @HiltViewModel
 internal class SearchViewModel @Inject constructor(
     private val repository: SearchRepository,
+    private val catalogHydrator: CatalogHydrator,
     private val localScanner: LocalMusicScanner,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager,
@@ -153,10 +156,16 @@ internal class SearchViewModel @Inject constructor(
             val normalizedQuery = repository.normalizeKeyword(query)
             val snapshots = repository.search(query).await()
 
-            val allSongs = snapshots.getOrNull(0)?.documents
+            val rawSongs = snapshots.getOrNull(0)?.documents
                 ?.mapNotNull { it.toSongSafe() }
                 ?.filter { it.isPubliclyApproved }
                 .orEmpty()
+            val allSongs = runCatching {
+                catalogHydrator.hydrateSongs(rawSongs, includeUnapproved = false)
+            }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                rawSongs
+            }
             val allArtists = snapshots.getOrNull(1)?.documents?.mapNotNull { it.toArtistSafe() }.orEmpty()
             val allAlbums = snapshots.getOrNull(2)?.documents
                 ?.mapNotNull { it.toAlbumSafe() }
@@ -246,6 +255,8 @@ internal class SearchViewModel @Inject constructor(
                 playlists = matchedPlaylists,
                 localSongs = matchedLocalSongs
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             uiState = uiState.copy(
                 isLoading = false,

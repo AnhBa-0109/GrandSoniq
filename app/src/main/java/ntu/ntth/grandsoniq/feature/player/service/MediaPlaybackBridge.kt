@@ -66,7 +66,7 @@ class Media3PlaybackBridge @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var positionPollingJob: Job? = null
-    private var pendingAction: ((MediaController) -> Unit)? = null
+    private val pendingQueue = PendingControllerQueue<MediaController>()
 
     init {
         audioEngineHost.setAutoTransitionListener { songId, posMs, durMs ->
@@ -132,7 +132,7 @@ class Media3PlaybackBridge @Inject constructor(
     }
 
     override fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long, playWhenReady: Boolean) {
-        withController { controller ->
+        dispatchOrQueue(CommandKind.TRACK_LOAD) { controller ->
             audioEngineHost.cancelCrossfade()
             audioEngineHost.onTrackStarted(song)
             val mediaItem = buildMediaItem(
@@ -149,9 +149,9 @@ class Media3PlaybackBridge @Inject constructor(
     }
 
     override fun prepareNext(song: Song, audioUrl: String) {
-        withController { controller ->
+        dispatchOrQueue(CommandKind.PREPARE_NEXT) { controller ->
             val resolvedUri = audioUrl
-            if (resolvedUri.isBlank()) return@withController
+            if (resolvedUri.isBlank()) return@dispatchOrQueue
 
             val cfConfig = audioEngineHost.crossfadeController.config.value
             if (cfConfig.crossfadeSeconds > 0) {
@@ -177,6 +177,7 @@ class Media3PlaybackBridge @Inject constructor(
 
     override fun clearPreparedNext() {
         audioEngineHost.clearPreparedNext()
+        pendingQueue.dropPreparedNext()
         mediaController?.let { controller ->
             mainScope.launch {
                 trimPreparedItemsAfterCurrent(controller)
@@ -191,17 +192,17 @@ class Media3PlaybackBridge @Inject constructor(
     }
 
     override fun play() {
-        withController { it.play() }
+        dispatchOrQueue(CommandKind.CONTROL) { it.play() }
     }
 
     override fun pause() {
         audioEngineHost.cancelCrossfade()
-        withController { it.pause() }
+        dispatchOrQueue(CommandKind.CONTROL) { it.pause() }
     }
 
     override fun seekTo(positionMs: Long) {
         audioEngineHost.cancelCrossfade()
-        withController { controller ->
+        dispatchOrQueue(CommandKind.CONTROL) { controller ->
             controller.seekTo(positionMs.coerceAtLeast(0L))
         }
     }
@@ -210,7 +211,7 @@ class Media3PlaybackBridge @Inject constructor(
         stopPositionPolling()
         audioEngineHost.cancelCrossfade()
         audioEngineHost.clearPreparedNext()
-        pendingAction = null
+        pendingQueue.clear()
         mediaController?.let { controller ->
             mainScope.launch {
                 controller.stop()
@@ -245,14 +246,24 @@ class Media3PlaybackBridge @Inject constructor(
             .build()
     }
 
-    private fun withController(action: (MediaController) -> Unit) {
+    private enum class CommandKind {
+        TRACK_LOAD,
+        PREPARE_NEXT,
+        CONTROL
+    }
+
+    private fun dispatchOrQueue(kind: CommandKind, action: (MediaController) -> Unit) {
         mainScope.launch {
             val active = mediaController
             if (active != null) {
                 action(active)
                 return@launch
             }
-            pendingAction = action
+            when (kind) {
+                CommandKind.TRACK_LOAD -> pendingQueue.enqueueTrackLoad(action)
+                CommandKind.PREPARE_NEXT -> pendingQueue.enqueuePrepareNext(action)
+                CommandKind.CONTROL -> pendingQueue.enqueueControl(action)
+            }
             ensureConnectedInternal()
         }
     }
@@ -268,13 +279,11 @@ class Media3PlaybackBridge @Inject constructor(
                     .onSuccess { controller ->
                         mediaController = controller
                         controller.addListener(playerListener)
-                        val action = pendingAction
-                        pendingAction = null
-                        action?.invoke(controller)
+                        pendingQueue.flushTo(controller)
                     }
                     .onFailure { err ->
                         controllerFuture = null
-                        pendingAction = null
+                        pendingQueue.clear()
                         listener?.onPlaybackError(
                             err.localizedMessage ?: appLocaleManager.getString(R.string.player_err_init_media3)
                         )
@@ -326,4 +335,57 @@ class Media3PlaybackBridge @Inject constructor(
         positionPollingJob?.cancel()
         positionPollingJob = null
     }
+}
+
+/**
+ * Hàng đợi lệnh cho [MediaController] khi đang kết nối bất đồng bộ lúc cold start,
+ * đảm bảo `prepareNext` hoặc `seekTo`/`pause` không ghi đè mất lệnh `loadAndPlay`.
+ */
+internal class PendingControllerQueue<C> {
+    private enum class Kind {
+        TRACK_LOAD,
+        PREPARE_NEXT,
+        CONTROL
+    }
+
+    private data class Entry<C>(
+        val kind: Kind,
+        val action: (C) -> Unit
+    )
+
+    private val entries = mutableListOf<Entry<C>>()
+
+    fun enqueueTrackLoad(action: (C) -> Unit) {
+        entries.clear()
+        entries += Entry(Kind.TRACK_LOAD, action)
+    }
+
+    fun enqueuePrepareNext(action: (C) -> Unit) {
+        entries.removeAll { it.kind == Kind.PREPARE_NEXT }
+        entries += Entry(Kind.PREPARE_NEXT, action)
+    }
+
+    fun enqueueControl(action: (C) -> Unit) {
+        entries += Entry(Kind.CONTROL, action)
+    }
+
+    fun dropPreparedNext() {
+        entries.removeAll { it.kind == Kind.PREPARE_NEXT }
+    }
+
+    fun clear() {
+        entries.clear()
+    }
+
+    fun flushTo(controller: C) {
+        if (entries.isEmpty()) return
+        val snapshot = entries.toList()
+        entries.clear()
+        for (entry in snapshot) {
+            entry.action(controller)
+        }
+    }
+
+    val size: Int
+        get() = entries.size
 }

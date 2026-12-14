@@ -93,8 +93,6 @@ class PlayerRepositoryImpl @Inject constructor(
                 .await()
             val raw = doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
             catalogHydrator.hydrateSongs(listOf(raw), includeUnapproved = true).firstOrNull() ?: raw
-            val song = doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
-            firestore.hydrateSongArtists(listOf(song)).single()
         }
     }
 

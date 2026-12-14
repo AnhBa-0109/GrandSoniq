@@ -14,6 +14,7 @@ import ntu.ntth.grandsoniq.core.database.entity.ListeningEventEntity
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
@@ -99,7 +100,8 @@ class MusicDnaRepository @Inject constructor(
     private val listeningEventDao: ListeningEventDao,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val catalogHydrator: CatalogHydrator
 ) {
 
     private fun activeUserKey(): String = auth.currentUser?.uid ?: GUEST_KEY
@@ -226,20 +228,35 @@ class MusicDnaRepository @Inject constructor(
     }.getOrNull()
 
     private suspend fun fetchSongsByIds(ids: List<String>): Map<String, Song> {
-        if (ids.isEmpty()) return emptyMap()
-        val result = mutableMapOf<String, Song>()
-        ids.chunked(10).forEach { chunk ->
-            runCatching {
-                firestore.collection("songs")
-                    .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toSongSafe() }
-                    .forEach { song -> result[song.id] = song }
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
+        if (cleanIds.isEmpty()) return emptyMap()
+
+        val hydrated = runCatching { catalogHydrator.fetchApprovedSongsByIds(cleanIds) }
+            .getOrDefault(emptyList())
+            .associateBy { it.id }
+            .toMutableMap()
+
+        val missingIds = cleanIds.filter { it !in hydrated }
+        if (missingIds.isNotEmpty()) {
+            val rawMissing = mutableListOf<Song>()
+            missingIds.chunked(10).forEach { chunk ->
+                runCatching {
+                    firestore.collection("songs")
+                        .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toSongSafe() }
+                        .let(rawMissing::addAll)
+                }
+            }
+            if (rawMissing.isNotEmpty()) {
+                runCatching { catalogHydrator.hydrateSongs(rawMissing, includeUnapproved = true) }
+                    .getOrDefault(rawMissing)
+                    .forEach { song -> hydrated[song.id] = song }
             }
         }
-        return result
+        return hydrated
     }
 
     private suspend fun fetchArtistsByIds(ids: List<String>): Map<String, Artist> {

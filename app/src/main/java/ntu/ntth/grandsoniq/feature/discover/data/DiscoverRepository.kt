@@ -62,7 +62,6 @@ internal class DiscoverRepository @Inject constructor(
                 catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
                     .sortedByDescending { it.createdAt }
                     .take(50)
-                    .let { firestore.hydrateSongArtists(it) }
             }
         }
         val albumsDeferred = async {
