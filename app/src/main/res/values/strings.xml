@@ -392,6 +392,10 @@
     <string name="profile_privacy_following">Theo dõi</string>
     <string name="profile_privacy_following_desc">Cho phép người khác xem ai theo dõi bạn và bạn theo dõi ai. Số lượng luôn hiển thị</string>
     <string name="profile_hidden_followers_title">Người theo dõi</string>
+    <string name="profile_following_title">Đang theo dõi</string>
+    <string name="profile_follow_lists_empty">Chưa có tài khoản nào</string>
+    <string name="profile_privacy_offline">Cần kết nối mạng để thay đổi quyền riêng tư.</string>
+    <string name="profile_privacy_save_failed">Không thể lưu. Vui lòng thử lại.</string>
     <string name="profile_hidden_list_title">Danh sách đã được ẩn</string>
     <string name="profile_hidden_list_description">%1$s không chia sẻ danh sách người theo dõi và đang theo dõi.</string>
     <string name="profile_switch_account">Chuyển / Đăng nhập tài khoản khác</string>
@@ -715,7 +719,7 @@
     <string name="friends_profile_title">Hồ sơ bạn bè</string>
     <string name="friends_profile_unavailable">Hồ sơ này hiện không khả dụng.</string>
     <string name="friends_public_playlists">Playlist công khai</string>
-    <string name="friends_no_public_playlists">Chưa có playlist công khai.</string>
+    <string name="friends_no_public_playlists">Chưa có danh sách phát công khai</string>
     <string name="friends_suggestions">Đề xuất bạn bè</string>
     <string name="friends_list_title">Danh sách bạn bè</string>
     <string name="friends_listened_minutes_ago">Nghe %1$d phút trước</string>

@@ -89,6 +89,10 @@ import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileSheetOverlay
+import ntu.ntth.grandsoniq.feature.auth.ui.HiddenListNotice
+import ntu.ntth.grandsoniq.feature.auth.ui.ProfileFollowListSheet
+import ntu.ntth.grandsoniq.feature.auth.ui.followListTitle
+import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
 import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
@@ -466,11 +470,15 @@ internal fun GrandSoniqNavHost(
     val profileEntry = navBackStackEntry?.takeIf { currentRoute == AppDestination.Profile.route }
     val profileViewModel = profileEntry?.let { hiltViewModel<ProfileViewModel>(it) }
     val profileSheet = profileViewModel?.profileSheet?.collectAsStateWithLifecycle()?.value
+    val socialViewModel = navBackStackEntry?.takeIf { currentRoute == AppDestination.Friends.route }
+        ?.let { hiltViewModel<SocialViewModel>(it) }
+    val viewedFollowList = socialViewModel?.viewedFollowList?.collectAsStateWithLifecycle()?.value
+    val showsProfileOverlay = profileSheet != null || viewedFollowList != null
     val profileHazeState = rememberHazeState()
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !isFullScreenPlayerRoute && profileSheet == null,
+        gesturesEnabled = !isFullScreenPlayerRoute && !showsProfileOverlay,
         scrimColor = Color.Black.copy(alpha = 0.6f),
         modifier = Modifier.fillMaxSize().background(Color(0xFF101311)),
         drawerContent = {
@@ -525,7 +533,7 @@ internal fun GrandSoniqNavHost(
         SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (profileSheet != null) Modifier.profileSheetBackdrop(profileHazeState) else Modifier)
+                .then(if (showsProfileOverlay) Modifier.profileSheetBackdrop(profileHazeState) else Modifier)
                 .then(backdrop)
                 .then(if (isMainTab) Modifier.tabStatusBarBackground() else Modifier)
                 .safeDrawingPadding()
@@ -683,7 +691,17 @@ internal fun GrandSoniqNavHost(
                     FriendsScreen(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
-                        resetTrigger = friendsResetTrigger
+                        resetTrigger = friendsResetTrigger,
+                        onArtistClick = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPlayRecentSong = { song, songs ->
+                            playerViewModel.playQueue(
+                                songs = songs.ifEmpty { listOf(song) },
+                                startSong = song,
+                                sourceTitle = resources.getString(R.string.profile_recent_source)
+                            )
+                        }
                     )
                 }
 
@@ -995,6 +1013,29 @@ internal fun GrandSoniqNavHost(
         }
         if (profileSheet != null) {
             ProfileSheetOverlay(profileSheet, profileViewModel, profileHazeState)
+        }
+        if (viewedFollowList != null) {
+            if (viewedFollowList.hidden) {
+                HiddenListNotice(
+                    title = followListTitle(viewedFollowList.followers),
+                    profileName = viewedFollowList.ownerName,
+                    onDismiss = socialViewModel::closeViewedFollowList,
+                    hazeState = profileHazeState
+                )
+            } else {
+                ProfileFollowListSheet(
+                    followers = viewedFollowList.followers,
+                    names = viewedFollowList.names,
+                    failed = viewedFollowList.failed,
+                    onRetry = {
+                        socialViewModel.openViewedFollowList(
+                            viewedFollowList.ownerUid, viewedFollowList.ownerName, viewedFollowList.followers
+                        )
+                    },
+                    onDismiss = socialViewModel::closeViewedFollowList,
+                    hazeState = profileHazeState
+                )
+            }
         }
     }
 

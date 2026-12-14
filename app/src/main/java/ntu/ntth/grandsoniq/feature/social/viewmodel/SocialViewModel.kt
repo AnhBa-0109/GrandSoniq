@@ -3,6 +3,14 @@ package ntu.ntth.grandsoniq.feature.social.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
+import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
+import ntu.ntth.grandsoniq.feature.library.data.ProfileOverviewData
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.LocalizedSocialException
 import kotlinx.coroutines.Job
@@ -23,10 +31,91 @@ import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 
-internal class SocialViewModel : ViewModel() {
+internal data class ViewedFriendProfile(
+    val uid: String,
+    val privacy: ProfilePrivacy? = null,
+    val overview: ProfileOverviewData? = null,
+    val failed: Boolean = false
+)
+
+internal data class ViewedFollowList(
+    val ownerUid: String,
+    val ownerName: String,
+    val followers: Boolean,
+    val hidden: Boolean,
+    val names: List<String>? = null,
+    val failed: Boolean = false
+)
+
+@HiltViewModel
+internal class SocialViewModel @Inject constructor(
+    private val settingsRepository: SettingsRepository,
+    private val libraryRepository: LibraryRepository
+) : ViewModel() {
     private val repository = SocialRepository()
     private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
+
+    private val _viewedProfile = MutableStateFlow<ViewedFriendProfile?>(null)
+    val viewedProfile = _viewedProfile.asStateFlow()
+    private val _viewedFollowList = MutableStateFlow<ViewedFollowList?>(null)
+    val viewedFollowList = _viewedFollowList.asStateFlow()
+    private var profileJob: Job? = null
+    private var followJob: Job? = null
+
+    fun loadViewedProfile(uid: String) {
+        profileJob?.cancel()
+        closeViewedFollowList()
+        _viewedProfile.value = ViewedFriendProfile(uid)
+        profileJob = viewModelScope.launch {
+            try {
+                val privacy = settingsRepository.loadPrivacy(uid)
+                val visibility = ProfileVisibility.from(privacy, isOwner = false)
+                val overview = if (visibility.playlists || visibility.recent) {
+                    libraryRepository.loadProfileOverview(visibility, ownerUid = uid)
+                } else null
+                _viewedProfile.value = ViewedFriendProfile(uid, privacy, overview)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _viewedProfile.value = ViewedFriendProfile(uid, failed = true)
+            }
+        }
+    }
+
+    fun closeViewedProfile() {
+        profileJob?.cancel()
+        _viewedProfile.value = null
+        closeViewedFollowList()
+    }
+
+    fun openViewedFollowList(uid: String, name: String, followers: Boolean) {
+        val privacy = _viewedProfile.value?.takeIf { it.uid == uid }?.privacy ?: return
+        followJob?.cancel()
+        val hidden = !ProfileVisibility.from(privacy, isOwner = false).followLists
+        val request = ViewedFollowList(uid, name, followers, hidden)
+        _viewedFollowList.value = request
+        if (hidden) return
+        followJob = viewModelScope.launch {
+            try {
+                val latest = settingsRepository.loadPrivacy(uid)
+                if (!latest.showFollowLists) {
+                    _viewedFollowList.value = request.copy(hidden = true)
+                    return@launch
+                }
+                _viewedFollowList.value = request.copy(names = libraryRepository.loadProfileFollowNames(uid, followers))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _viewedFollowList.value = request.copy(failed = true)
+            }
+        }
+    }
+
+    fun closeViewedFollowList() {
+        followJob?.cancel()
+        _viewedFollowList.value = null
+    }
 
     private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = ""))
     val weeklyDna: StateFlow<WeeklyMusicDna> = _weeklyDna.asStateFlow()

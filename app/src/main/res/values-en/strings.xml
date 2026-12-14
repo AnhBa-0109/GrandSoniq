@@ -385,6 +385,10 @@
     <string name="profile_privacy_following">Following</string>
     <string name="profile_privacy_following_desc">Let others see who follows you and who you follow. Counts are always visible</string>
     <string name="profile_hidden_followers_title">Followers</string>
+    <string name="profile_following_title">Following</string>
+    <string name="profile_follow_lists_empty">No accounts yet</string>
+    <string name="profile_privacy_offline">You need to be online to change privacy settings.</string>
+    <string name="profile_privacy_save_failed">Couldn\'t save. Please try again.</string>
     <string name="profile_hidden_list_title">This list is hidden</string>
     <string name="profile_hidden_list_description">%1$s doesn\'t share their followers and following lists.</string>
     <string name="profile_switch_account">Switch / Sign in to another account</string>

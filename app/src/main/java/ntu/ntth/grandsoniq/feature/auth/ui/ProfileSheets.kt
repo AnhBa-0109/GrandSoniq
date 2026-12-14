@@ -44,6 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -67,7 +74,7 @@ import coil.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
-import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfilePrivacySection
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileSheet
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -101,11 +108,32 @@ internal fun ProfileSheetOverlay(sheet: ProfileSheet, viewModel: ProfileViewMode
             hazeState = hazeState
         )
         ProfileSheet.PRIVACY -> ProfilePrivacySheet(
-            hiddenSections = state.hiddenProfileSections,
+            privacy = state.privacy ?: ProfilePrivacy(),
+            enabled = state.privacyConfirmed && state.isOnline,
+            isOnline = state.isOnline,
             onToggle = viewModel::setProfileSectionPublic,
             onDismiss = closeSheet,
             hazeState = hazeState
         )
+        ProfileSheet.FOLLOWERS, ProfileSheet.FOLLOWING -> ProfileFollowListSheet(
+            followers = sheet == ProfileSheet.FOLLOWERS,
+            names = state.followNames,
+            failed = state.followListFailed,
+            onRetry = { viewModel.openFollowList(sheet) },
+            onDismiss = closeSheet,
+            hazeState = hazeState
+        )
+    }
+    val host = remember { SnackbarHostState() }
+    val saveFailed = stringResource(R.string.profile_privacy_save_failed)
+    LaunchedEffect(state.privacyFeedback) {
+        if (state.privacyFeedback) {
+            host.showFeedback(saveFailed)
+            viewModel.clearPrivacyFeedback()
+        }
+    }
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        GrandSoniqSnackbarHost(hostState = host, modifier = Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -248,35 +276,49 @@ private val PrivacyItems = listOf(
 
 @Composable
 private fun ProfilePrivacySheet(
-    hiddenSections: Set<ProfilePrivacySection>,
+    privacy: ProfilePrivacy,
+    enabled: Boolean,
+    isOnline: Boolean,
     onToggle: (ProfilePrivacySection, Boolean) -> Unit,
     onDismiss: () -> Unit,
     hazeState: HazeState
 ) {
     GlassBottomSheet(stringResource(R.string.profile_privacy_title), onDismiss, hazeState, bottomPadding = PrivacySheetBottomPadding) {
-        PrivacyFields(hiddenSections, onToggle)
+        PrivacyFields(privacy, enabled, isOnline, onToggle)
     }
 }
 
 @Composable
 private fun PrivacyFields(
-    hiddenSections: Set<ProfilePrivacySection>,
+    privacy: ProfilePrivacy,
+    enabled: Boolean,
+    isOnline: Boolean,
     onToggle: (ProfilePrivacySection, Boolean) -> Unit
 ) {
     Spacer(Modifier.height(8.dp))
     Text(stringResource(R.string.profile_privacy_description), color = SheetMuted, fontSize = 13.sp,
         lineHeight = 19.sp, textAlign = TextAlign.Center)
+    if (!isOnline) {
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.profile_privacy_offline), color = SheetMuted, fontSize = 13.sp,
+            textAlign = TextAlign.Center)
+    }
     Spacer(Modifier.height(16.dp))
     val shape = RoundedCornerShape(24.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(Color.White.copy(alpha = 0.06f))
         .border(1.dp, Color.White.copy(alpha = 0.08f), shape)) {
         ProfilePrivacySection.entries.forEachIndexed { index, section ->
             val item = PrivacyItems[index]
-            val public = section !in hiddenSections
+            val public = when (section) {
+                ProfilePrivacySection.PLAYLISTS -> privacy.showPlaylists
+                ProfilePrivacySection.ARTISTS -> privacy.showRecentArtists
+                ProfilePrivacySection.SONGS -> privacy.showRecentSongs
+                ProfilePrivacySection.FOLLOWING -> privacy.showFollowLists
+            }
             if (index > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .toggleable(value = public, role = Role.Switch, onValueChange = { onToggle(section, it) })
+                    .toggleable(value = public, enabled = enabled, role = Role.Switch, onValueChange = { onToggle(section, it) })
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
             ) {
@@ -287,13 +329,43 @@ private fun PrivacyFields(
                         color = SheetMuted, fontSize = 12.5.sp, lineHeight = 17.sp)
                 }
                 Box(
-                    Modifier.size(width = 52.dp, height = 32.dp)
+                    Modifier.size(width = 52.dp, height = 32.dp).alpha(if (enabled) 1f else 0.45f)
                         .background(if (public) GrandSoniqAccent else Color.White.copy(alpha = 0.20f), CircleShape)
                         .padding(horizontal = 4.dp),
                     contentAlignment = if (public) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Box(Modifier.size(24.dp).background(if (public) GrandSoniqOnAccent else GrandSoniqTextPrimary, CircleShape))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun followListTitle(followers: Boolean) = stringResource(
+    if (followers) R.string.profile_hidden_followers_title else R.string.profile_following_title
+)
+
+@Composable
+internal fun ProfileFollowListSheet(
+    followers: Boolean,
+    names: List<String>?,
+    failed: Boolean,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    hazeState: HazeState
+) {
+    GlassBottomSheet(followListTitle(followers), onDismiss, hazeState) {
+        Spacer(Modifier.height(16.dp))
+        when {
+            failed -> {
+                Text(stringResource(R.string.friends_profile_unavailable), color = SheetMuted)
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
+            }
+            names == null -> androidx.compose.material3.CircularProgressIndicator(color = GrandSoniqAccent)
+            names.isEmpty() -> Text(stringResource(R.string.profile_follow_lists_empty), color = SheetMuted)
+            else -> names.forEach { name ->
+                Text(name, Modifier.fillMaxWidth().padding(vertical = 10.dp), color = GrandSoniqTextPrimary)
             }
         }
     }
@@ -362,7 +434,7 @@ private fun EditProfileSheetPreview() {
 @Composable
 private fun ProfilePrivacySheetPreview() {
     GlassSheetPreview(stringResource(R.string.profile_privacy_title), bottomPadding = PrivacySheetBottomPadding) {
-        PrivacyFields(setOf(ProfilePrivacySection.ARTISTS), { _, _ -> })
+        PrivacyFields(ProfilePrivacy(showRecentArtists = false), true, true, { _, _ -> })
     }
 }
 
