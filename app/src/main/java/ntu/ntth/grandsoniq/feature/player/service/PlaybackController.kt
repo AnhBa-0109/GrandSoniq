@@ -292,6 +292,11 @@ class PlaybackController internal constructor(
         onAutoplayChanged?.invoke(enabled)
     }
 
+    /** Khởi động sớm kết nối tới MediaLibraryService để phát bài đầu tiên nhanh hơn. */
+    fun warmUpConnection() {
+        mediaBridge.ensureConnected()
+    }
+
     fun syncExternalSessionPlayback(
         songs: List<Song>,
         index: Int,

@@ -16,7 +16,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -39,8 +43,10 @@ import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.CrossfadeCurve
 import ntu.ntth.grandsoniq.core.audio.ReplayGainCalculator
+import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.notifications.GrandSoniqNotificationManager
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
@@ -340,12 +346,29 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer =
-        ExoPlayer.Builder(this)
+    private fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(HTTP_CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(HTTP_READ_TIMEOUT_MS)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                MIN_BUFFER_MS,
+                MAX_BUFFER_MS,
+                BUFFER_FOR_PLAYBACK_MS,
+                BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            )
+            .build()
+
+        return ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(handleAudioFocus)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+    }
 
     private fun createForwardingPlayer(targetPlayer: ExoPlayer): ForwardingPlayer =
         object : ForwardingPlayer(targetPlayer) {
@@ -574,7 +597,11 @@ class PlaybackService : MediaLibraryService() {
                     } else {
                         val cached = widgetPlaybackCache.read()
                         if (targetIndex in cached.queue.indices) {
-                            playbackController.playSong(cached.queue[targetIndex], cached.queue)
+                            playCachedSongWithQueue(
+                                song = cached.queue[targetIndex],
+                                queue = cached.queue,
+                                targetIndex = targetIndex
+                            )
                         }
                     }
                 }
@@ -645,31 +672,41 @@ class PlaybackService : MediaLibraryService() {
         val cached = widgetPlaybackCache.read()
         when (kind) {
             QUICK_KIND_FAVORITES -> {
-                val songs = cached.favoriteSongs.ifEmpty {
-                    runCatching { libraryRepository.loadLibraryOverview().favoriteSongs }.getOrDefault(emptyList())
-                }
+                val songs = cached.favoriteSongs.takeIfPlayable()
+                    ?: runCatching { libraryRepository.loadLibraryOverview().favoriteSongs }.getOrDefault(emptyList())
                 if (songs.isNotEmpty()) {
-                    playbackController.playList(songs, sourceTitle = appLocaleManager.getString(R.string.player_service_source_favorites))
+                    mainScope.launch {
+                        playbackController.playList(
+                            songs = songs,
+                            sourceTitle = appLocaleManager.getString(R.string.player_service_source_favorites)
+                        )
+                    }
                 }
             }
             QUICK_KIND_RECENTS -> {
-                val songs = cached.recentSongs.ifEmpty {
-                    runCatching { libraryRepository.loadLibraryOverview().recentSongs }.getOrDefault(emptyList())
-                }
+                val songs = cached.recentSongs.takeIfPlayable()
+                    ?: runCatching { libraryRepository.loadLibraryOverview().recentSongs }.getOrDefault(emptyList())
                 if (songs.isNotEmpty()) {
-                    playbackController.playList(songs, sourceTitle = appLocaleManager.getString(R.string.player_service_source_recent))
+                    mainScope.launch {
+                        playbackController.playList(
+                            songs = songs,
+                            sourceTitle = appLocaleManager.getString(R.string.player_service_source_recent)
+                        )
+                    }
                 }
             }
             QUICK_KIND_PLAYLIST -> {
                 if (playlistId.isBlank()) return
                 val cachedPlaylist = cached.libraryPlaylists.firstOrNull { it.id == playlistId }
-                val songs = cachedPlaylist?.songs?.takeIf { it.isNotEmpty() }
+                val songs = cachedPlaylist?.songs?.takeIfPlayable()
                     ?: runCatching { libraryRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
                 if (songs.isNotEmpty()) {
-                    playbackController.playList(
-                        songs = songs,
-                        sourceTitle = cachedPlaylist?.name ?: "Playlist"
-                    )
+                    mainScope.launch {
+                        playbackController.playList(
+                            songs = songs,
+                            sourceTitle = cachedPlaylist?.name ?: "Playlist"
+                        )
+                    }
                 }
             }
         }
@@ -678,8 +715,32 @@ class PlaybackService : MediaLibraryService() {
     private fun restoreAndPlayCachedSong() {
         val cached = widgetPlaybackCache.read()
         val song = cached.song ?: return
-        playbackController.playSong(song, cached.queue)
+        val idx = cached.queue.indexOfFirst { it.id == song.id }
+        playCachedSongWithQueue(song = song, queue = cached.queue, targetIndex = idx)
     }
+
+    private fun playCachedSongWithQueue(song: Song, queue: List<Song>, targetIndex: Int) {
+        if (song.resolveAudioUrl().isNotBlank()) {
+            playbackController.playSong(song, queue)
+            return
+        }
+        serviceScope.launch {
+            val freshSong = playerRepository.getSongById(song.id).getOrNull()
+                ?.takeIf { it.resolveAudioUrl().isNotBlank() }
+                ?: song
+            val updatedQueue = if (targetIndex in queue.indices) {
+                queue.toMutableList().apply { set(targetIndex, freshSong) }
+            } else {
+                queue.map { if (it.id == freshSong.id) freshSong else it }
+            }
+            mainScope.launch {
+                playbackController.playSong(freshSong, updatedQueue)
+            }
+        }
+    }
+
+    private fun List<Song>.takeIfPlayable(): List<Song>? =
+        takeIf { list -> list.isNotEmpty() && list.any { it.resolveAudioUrl().isNotBlank() } }
 
     private fun ensureForegroundIfIdle() {
         val player = mediaSession?.player
@@ -711,6 +772,12 @@ class PlaybackService : MediaLibraryService() {
         private const val FALLBACK_CHANNEL_ID = "grandsoniq_playback_fallback"
         private const val FALLBACK_NOTIFICATION_ID = 2001
         private const val CROSSFADE_STEP_MS = 50L
+        private const val HTTP_CONNECT_TIMEOUT_MS = 15_000
+        private const val HTTP_READ_TIMEOUT_MS = 20_000
+        private const val MIN_BUFFER_MS = 15_000
+        private const val MAX_BUFFER_MS = 50_000
+        private const val BUFFER_FOR_PLAYBACK_MS = 1_000
+        private const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 2_000
         const val EXTRA_OPEN_PLAYER = "extra_open_player"
         const val EXTRA_WIDGET_DESTINATION = "extra_widget_destination"
         const val EXTRA_WIDGET_NOTICE = "extra_widget_notice"
