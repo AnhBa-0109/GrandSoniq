@@ -38,7 +38,7 @@ enum class ProfileRecentTab {
     SONGS
 }
 
-enum class ProfileSheet { EDIT, PRIVACY, FOLLOWERS, FOLLOWING }
+enum class ProfileSheet { EDIT, PRIVACY }
 
 data class ProfileUiState(
     val isLoading: Boolean = true,
@@ -55,9 +55,7 @@ data class ProfileUiState(
     val privacy: ProfilePrivacy? = null,
     val privacyConfirmed: Boolean = false,
     val isOnline: Boolean = true,
-    val privacyFeedback: Boolean = false,
-    val followNames: List<String>? = null,
-    val followListFailed: Boolean = false
+    val privacyFeedback: Boolean = false
 ) {
     val visibility get() = ProfileVisibility.from(privacy, isOwner = true)
 }
@@ -90,7 +88,6 @@ class ProfileViewModel @Inject constructor(
     private var privacyUid: String? = null
     private var privacyJob: Job? = null
     private var overviewJob: Job? = null
-    private var followListJob: Job? = null
     private var latestPrivacy: ProfilePrivacy? = null
     private var privacyRevision = 0
     private val pending = mutableMapOf<ProfilePrivacySection, Boolean>()
@@ -172,7 +169,6 @@ class ProfileViewModel @Inject constructor(
         if (privacyUid == uid) return
         privacyJob?.cancel()
         overviewJob?.cancel()
-        followListJob?.cancel()
         writes.values.toList().forEach { it.cancel() }
         writes.clear()
         pending.clear()
@@ -181,11 +177,9 @@ class ProfileViewModel @Inject constructor(
         privacyRevision++
         _uiState.update {
             it.copy(privacy = null, privacyConfirmed = false, privacyFeedback = false, myPlaylists = emptyList(),
-                recentArtists = emptyList(), recentSongs = emptyList(), followNames = null)
+                recentArtists = emptyList(), recentSongs = emptyList())
         }
         if (uid == null) return
-        profileSheet.value?.takeIf { it == ProfileSheet.FOLLOWERS || it == ProfileSheet.FOLLOWING }
-            ?.let(::openFollowList)
         privacyJob = viewModelScope.launch {
             try {
                 settingsRepository.observeOwnPrivacy(uid).collect { snapshot ->
@@ -202,23 +196,6 @@ class ProfileViewModel @Inject constructor(
                 throw error
             } catch (_: Exception) {
                 _uiState.update { it.copy(privacyConfirmed = false) }
-            }
-        }
-    }
-
-    fun openFollowList(sheet: ProfileSheet) {
-        val uid = privacyUid ?: return
-        setProfileSheet(sheet)
-        followListJob?.cancel()
-        _uiState.update { it.copy(followNames = null, followListFailed = false) }
-        followListJob = viewModelScope.launch {
-            try {
-                val names = libraryRepository.loadProfileFollowNames(uid, sheet == ProfileSheet.FOLLOWERS)
-                _uiState.update { it.copy(followNames = names) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                _uiState.update { it.copy(followListFailed = true) }
             }
         }
     }

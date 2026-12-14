@@ -115,14 +115,6 @@ internal fun ProfileSheetOverlay(sheet: ProfileSheet, viewModel: ProfileViewMode
             onDismiss = closeSheet,
             hazeState = hazeState
         )
-        ProfileSheet.FOLLOWERS, ProfileSheet.FOLLOWING -> ProfileFollowListSheet(
-            followers = sheet == ProfileSheet.FOLLOWERS,
-            names = state.followNames,
-            failed = state.followListFailed,
-            onRetry = { viewModel.openFollowList(sheet) },
-            onDismiss = closeSheet,
-            hazeState = hazeState
-        )
     }
     val host = remember { SnackbarHostState() }
     val saveFailed = stringResource(R.string.profile_privacy_save_failed)
@@ -346,30 +338,7 @@ internal fun followListTitle(followers: Boolean) = stringResource(
     if (followers) R.string.profile_hidden_followers_title else R.string.profile_following_title
 )
 
-@Composable
-internal fun ProfileFollowListSheet(
-    followers: Boolean,
-    names: List<String>?,
-    failed: Boolean,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit,
-    hazeState: HazeState
-) {
-    GlassBottomSheet(followListTitle(followers), onDismiss, hazeState) {
-        Spacer(Modifier.height(16.dp))
-        when {
-            failed -> {
-                Text(stringResource(R.string.friends_profile_unavailable), color = SheetMuted)
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
-            }
-            names == null -> androidx.compose.material3.CircularProgressIndicator(color = GrandSoniqAccent)
-            names.isEmpty() -> Text(stringResource(R.string.profile_follow_lists_empty), color = SheetMuted)
-            else -> names.forEach { name ->
-                Text(name, Modifier.fillMaxWidth().padding(vertical = 10.dp), color = GrandSoniqTextPrimary)
-            }
-        }
-    }
-}
+
 
 @Composable
 internal fun HiddenListNotice(title: String, profileName: String, onDismiss: () -> Unit, hazeState: HazeState) {

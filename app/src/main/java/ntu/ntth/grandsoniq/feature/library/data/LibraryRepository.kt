@@ -528,19 +528,19 @@ class LibraryRepository @Inject constructor(
             recentArtists = recentArtists
         )
     }
-
-    suspend fun loadProfileFollowNames(uid: String, followers: Boolean): List<String> {
+    suspend fun loadProfileFollowIds(uid: String, followers: Boolean): List<String> {
         val relation = if (followers) "followers" else "following"
-        val members = firestore.collection(COL_USERS).document(uid).collection(relation)
-            .get(Source.SERVER).await().documents
-        return coroutineScope {
-            members.map { member ->
-                async {
-                    firestore.collection(COL_USERS).document(member.id).get().await()
-                        .toUserSafe()?.displayName?.takeIf(String::isNotBlank)
-                }
-            }.mapNotNull { it.await() }.sorted()
-        }
+        return firestore.collection(COL_USERS).document(uid).collection(relation)
+            .get(Source.SERVER).await().documents.map { it.id }
+    }
+
+    suspend fun loadProfileFollowUsers(uid: String, followers: Boolean): List<User> = coroutineScope {
+        loadProfileFollowIds(uid, followers).map { memberUid ->
+            async {
+                firestore.collection(COL_USERS).document(memberUid).get().await()
+                    .toUserSafe()?.copy(uid = memberUid)
+            }
+        }.mapNotNull { it.await() }.sortedBy { it.displayName }
     }
 
     suspend fun loadAlbumDetail(albumId: String): AlbumDetailData = coroutineScope {

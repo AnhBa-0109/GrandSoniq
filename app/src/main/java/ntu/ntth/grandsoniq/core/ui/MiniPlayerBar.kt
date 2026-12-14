@@ -105,6 +105,7 @@ fun MiniPlayerBar(
     onDismiss: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    isDownloadLocked: Boolean = false,
 ) {
     val cover = rememberCoverColor(song, HomeDesign.PlayerDefault)
     val playerColor = remember(cover) {
@@ -397,7 +398,12 @@ fun MiniPlayerBar(
                     }
                 }
                 IconButton(onClick = onTogglePlayPause) {
-                    if (isPlaying) {
+                    if (isDownloadLocked) {
+                        SongPlaybackStatusIcon(
+                            availability = SongPlaybackAvailability.PERMISSION_LOCKED,
+                            tint = Color.White
+                        )
+                    } else if (isPlaying) {
                         Icon(
                             imageVector = GrandSoniqIcons.Pause,
                             contentDescription = stringResource(R.string.common_pause),

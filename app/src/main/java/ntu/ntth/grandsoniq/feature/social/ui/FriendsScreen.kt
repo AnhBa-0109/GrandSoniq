@@ -129,13 +129,16 @@ internal fun FriendsScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onArtistClick: (String) -> Unit = {},
-    onPlayRecentSong: (Song, List<Song>) -> Unit = { _, _ -> }
+    onPlayRecentSong: (Song, List<Song>) -> Unit = { _, _ -> },
+    profileUid: String? = null,
+    onProfileBack: () -> Unit = {},
+    onOpenFollowList: (String, String, Boolean) -> Unit = { _, _, _ -> }
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
     val isPrivateListening by viewModel.isPrivateListening.collectAsStateWithLifecycle()
-    var page by rememberSaveable { mutableStateOf(FriendsPage.Overview) }
-    var friendId by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf(if (profileUid == null) FriendsPage.Overview else FriendsPage.Profile) }
+    var friendId by rememberSaveable { mutableStateOf(profileUid) }
     var listQuery by rememberSaveable { mutableStateOf("") }
     var peopleQuery by rememberSaveable { mutableStateOf("") }
     var showFollowBacks by rememberSaveable { mutableStateOf(false) }
@@ -159,13 +162,14 @@ internal fun FriendsScreen(
     val viewedProfile by viewModel.viewedProfile.collectAsStateWithLifecycle()
     val viewedId = friendId.takeIf { page == FriendsPage.Profile }
     LaunchedEffect(viewedId) {
-        if (viewedId == null) viewModel.closeViewedProfile() else viewModel.loadViewedProfile(viewedId)
+        if (viewedId == null) viewModel.closeViewedProfile()
+        else viewModel.loadViewedProfile(viewedId, resolvePerson = profileUid != null)
     }
     DisposableEffect(viewModel) {
         onDispose { viewModel.closeViewedProfile() }
     }
 
-    val back = { page = FriendsPage.Overview }
+    val back = { if (profileUid == null) page = FriendsPage.Overview else onProfileBack() }
     val navigation = updateTransition(page to friendId.takeIf { page == FriendsPage.Profile }, label = "Friends navigation")
     BackHandler(enabled = page != FriendsPage.Overview, onBack = back)
 
@@ -235,17 +239,24 @@ internal fun FriendsScreen(
                         people = people
                     )
                     FriendsPage.Profile -> {
-                        val selectedPerson = people.firstOrNull { it.id == id }
+                        val details = viewedProfile?.takeIf { it.uid == id }
+                        val selectedPerson = people.firstOrNull { it.id == id } ?: details?.person
                         FriendProfileContent(
                             person = selectedPerson,
                             connections = connections,
                             onBack = onBack,
                             onToggleFollow = { id?.let(viewModel::toggleFollow) },
-                            viewed = viewedProfile?.takeIf { it.uid == id },
+                            viewed = details,
                             isPreview = false,
-                            onRetry = { id?.let(viewModel::loadViewedProfile) },
+                            onRetry = { id?.let { viewModel.loadViewedProfile(it, resolvePerson = profileUid != null) } },
                             onOpenFollowList = { followers ->
-                                selectedPerson?.let { viewModel.openViewedFollowList(it.id, it.name, followers) }
+                                if (selectedPerson != null && details?.privacy != null) {
+                                    if (details.privacy.showFollowLists) {
+                                        onOpenFollowList(selectedPerson.id, selectedPerson.name, followers)
+                                    } else {
+                                        viewModel.showHiddenFollowList(selectedPerson.name, followers)
+                                    }
+                                }
                             },
                             onArtistClick = onArtistClick,
                             onPlayRecentSong = { song ->
@@ -890,7 +901,7 @@ private fun formatCompact(value: Long): String = when {
     value < 1_000_000L -> String.format(Locale.ROOT, "%.1fk", value / 1000.0).replace(".0k", "k")
     else -> String.format(Locale.ROOT, "%.1fM", value / 1_000_000.0).replace(".0M", "M")
 }
-private fun searchKey(value: String): String =
+internal fun searchKey(value: String): String =
     Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
         .replace(Diacritics, "").replace('đ', 'd')
 

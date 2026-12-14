@@ -94,7 +94,6 @@ import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileSheetOverlay
 import ntu.ntth.grandsoniq.feature.auth.ui.HiddenListNotice
-import ntu.ntth.grandsoniq.feature.auth.ui.ProfileFollowListSheet
 import ntu.ntth.grandsoniq.feature.auth.ui.followListTitle
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
@@ -127,6 +126,7 @@ import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
+import ntu.ntth.grandsoniq.feature.social.ui.FollowListsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
@@ -223,7 +223,8 @@ internal fun GrandSoniqNavHost(
     }
 
     val isFullScreenPlayerRoute =
-        currentRoute == AppDestination.Player.route ||
+        currentRoute == AppDestination.FollowLists.route ||
+            currentRoute == AppDestination.Player.route ||
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
@@ -476,11 +477,16 @@ internal fun GrandSoniqNavHost(
     val profileEntry = navBackStackEntry?.takeIf { currentRoute == AppDestination.Profile.route }
     val profileViewModel = profileEntry?.let { hiltViewModel<ProfileViewModel>(it) }
     val profileSheet = profileViewModel?.profileSheet?.collectAsStateWithLifecycle()?.value
-    val socialViewModel = navBackStackEntry?.takeIf { currentRoute == AppDestination.Friends.route }
+    val socialViewModel = navBackStackEntry?.takeIf {
+        currentRoute == AppDestination.Friends.route || currentRoute == AppDestination.UserProfile.route
+    }
         ?.let { hiltViewModel<SocialViewModel>(it) }
     val viewedFollowList = socialViewModel?.viewedFollowList?.collectAsStateWithLifecycle()?.value
     val showsProfileOverlay = profileSheet != null || viewedFollowList != null
     val profileHazeState = rememberHazeState()
+    val openFollowLists: (String, String, Boolean) -> Unit = { uid, name, followers ->
+        navController.navigate(AppDestination.FollowLists.createRoute(uid, name, followers))
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -531,6 +537,7 @@ internal fun GrandSoniqNavHost(
         val usesOverlayDock = isMainTab || isCatalogDetail || profileEntry != null
         val backdrop = when {
             currentRoute == AppDestination.Home.route -> Modifier.homeBackdrop()
+            currentRoute == AppDestination.FollowLists.route -> Modifier.background(HomeDesign.Background)
             usesBrowsePalette -> Modifier.browseBackdrop()
             isCatalogDetail -> Modifier.background(CatalogDetailDesign.Background)
             currentRoute == AppDestination.PremiumManagement.route -> Modifier.premiumManagementBackdrop()
@@ -707,6 +714,7 @@ internal fun GrandSoniqNavHost(
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         resetTrigger = friendsResetTrigger,
+                        onOpenFollowList = openFollowLists,
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
@@ -720,9 +728,57 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
+                composable(
+                    route = AppDestination.UserProfile.route,
+                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
+                ) { entry ->
+                    FriendsScreen(
+                        profileUid = entry.arguments?.getString("uid").orEmpty(),
+                        onProfileBack = { navController.popBackStack() },
+                        onOpenFollowList = openFollowLists,
+                        onArtistClick = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPlayRecentSong = { song, songs ->
+                            playerViewModel.playQueue(
+                                songs = songs.ifEmpty { listOf(song) },
+                                startSong = song,
+                                sourceTitle = resources.getString(R.string.profile_recent_source)
+                            )
+                        }
+                    )
+                }
+
+                composable(
+                    route = AppDestination.FollowLists.route,
+                    arguments = listOf(
+                        navArgument("uid") { type = NavType.StringType },
+                        navArgument("followers") { type = NavType.BoolType },
+                        navArgument("name") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        }
+                    )
+                ) { entry ->
+                    FollowListsRoute(
+                        ownerUid = entry.arguments?.getString("uid").orEmpty(),
+                        ownerName = entry.arguments?.getString("name").orEmpty(),
+                        initialFollowers = entry.arguments?.getBoolean("followers") ?: true,
+                        onBack = { navController.popBackStack() },
+                        onOpenUser = { uid ->
+                            val target = if (uid == accountUid) AppDestination.Profile.route
+                            else AppDestination.UserProfile.createRoute(uid)
+                            navController.navigate(target)
+                        }
+                    )
+                }
+
                 composable(AppDestination.Profile.route) {
                     ProfileRoute(
                         onBack = { navController.popBackStack() },
+                        onOpenFollowList = { user, followers ->
+                            openFollowLists(user.uid, user.displayName, followers)
+                        },
                         onOpenPlaylist = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
                                 launchSingleTop = true
@@ -980,11 +1036,16 @@ internal fun GrandSoniqNavHost(
                 slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 }
         ) {
             lastMiniPlayerSong?.let { activeSong ->
+                val downloadBlock = playbackSnapshot.downloadPlaybackBlock?.takeUnless { playerUiState.isOnline }
                 MiniPlayerBar(
                     song = activeSong,
                     isPlaying = playbackSnapshot.isPlaying,
                     progress = playbackSnapshot.progress,
-                    onTogglePlayPause = playbackController::togglePlayPause,
+                    isDownloadLocked = downloadBlock != null,
+                    onTogglePlayPause = {
+                        if (downloadBlock != null) lockedSongNotice = downloadBlock
+                        else playbackController.togglePlayPause()
+                    },
                     onNext = playbackController::skipNext,
                     onPrevious = playbackController::skipPrevious,
                     onDismiss = playbackController::stopPlayback,
@@ -1035,27 +1096,12 @@ internal fun GrandSoniqNavHost(
             ProfileSheetOverlay(profileSheet, profileViewModel, profileHazeState)
         }
         if (viewedFollowList != null) {
-            if (viewedFollowList.hidden) {
-                HiddenListNotice(
-                    title = followListTitle(viewedFollowList.followers),
-                    profileName = viewedFollowList.ownerName,
-                    onDismiss = socialViewModel::closeViewedFollowList,
-                    hazeState = profileHazeState
-                )
-            } else {
-                ProfileFollowListSheet(
-                    followers = viewedFollowList.followers,
-                    names = viewedFollowList.names,
-                    failed = viewedFollowList.failed,
-                    onRetry = {
-                        socialViewModel.openViewedFollowList(
-                            viewedFollowList.ownerUid, viewedFollowList.ownerName, viewedFollowList.followers
-                        )
-                    },
-                    onDismiss = socialViewModel::closeViewedFollowList,
-                    hazeState = profileHazeState
-                )
-            }
+            HiddenListNotice(
+                title = followListTitle(viewedFollowList.followers),
+                profileName = viewedFollowList.ownerName,
+                onDismiss = socialViewModel::closeViewedFollowList,
+                hazeState = profileHazeState
+            )
         }
     }
 

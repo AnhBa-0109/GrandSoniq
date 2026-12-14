@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -116,6 +117,7 @@ fun ProfileRoute(
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenMusicDna: () -> Unit = {},
+    onOpenFollowList: (User, Boolean) -> Unit = { _, _ -> },
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -164,8 +166,8 @@ fun ProfileRoute(
             onArtistClick = onOpenArtist,
             onPlayRecentSong = viewModel::playRecentSong,
             onOpenMusicDna = onOpenMusicDna,
-            onOpenFollowers = { viewModel.openFollowList(ProfileSheet.FOLLOWERS) },
-            onOpenFollowing = { viewModel.openFollowList(ProfileSheet.FOLLOWING) },
+            onOpenFollowers = { state.user?.let { onOpenFollowList(it, true) } },
+            onOpenFollowing = { state.user?.let { onOpenFollowList(it, false) } },
             modifier = Modifier.homeScrollBlur(blurTop = false),
             contentBottomPadding = HomeDesign.DockContentPadding
         )
@@ -257,12 +259,18 @@ internal fun ProfileScreenContent(
                     )
                 )
             },
-        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = contentBottomPadding)
+        contentPadding = PaddingValues(
+            start = HomeDesign.Gutter,
+            top = HomeDesign.ProfileBackTop,
+            end = HomeDesign.Gutter,
+            bottom = contentBottomPadding
+        )
     ) {
         item {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.padding(start = 0.dp)
+                modifier = Modifier.offset(x = HomeDesign.ProfileBackStart - HomeDesign.Gutter)
+                    .size(HomeDesign.ProfileBackTarget)
             ) {
                 Icon(
                     imageVector = GrandSoniqIcons.Back,
