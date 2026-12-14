@@ -71,6 +71,7 @@ import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
+import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiState
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
@@ -91,12 +92,22 @@ import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 @Composable
 fun KaraokeLyricsRoute(
     viewModel: PlayerViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNavigateArtist: (String) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val shareChooser by rememberUpdatedState(stringResource(R.string.share_song_chooser))
     val snackbarHostState = remember { SnackbarHostState() }
+    var showArtistsSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
+        val activeSong = state.currentSong ?: return@LaunchedEffect
+        val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
+        if (showArtistsSheet && !alreadyLoading) {
+            viewModel.loadArtistsForSong(activeSong)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -127,7 +138,25 @@ fun KaraokeLyricsRoute(
             onSkipPrevious = viewModel::skipPrevious,
             onSkipNext = viewModel::skipNext,
             onShare = { viewModel.shareSong(state.currentSong) },
+            onOpenArtists = { showArtistsSheet = true },
             modifier = Modifier.padding(innerPadding)
+        )
+    }
+
+    val currentSong = state.currentSong
+    if (showArtistsSheet && currentSong != null) {
+        SongArtistsBottomSheet(
+            song = currentSong,
+            artists = state.songArtists,
+            publisher = state.songPublisher ?: currentSong.publisher,
+            isLoading = state.isLoadingSongArtists,
+            followingArtistIds = state.followingArtistIds,
+            onSelectArtist = { artistId ->
+                showArtistsSheet = false
+                onNavigateArtist(artistId)
+            },
+            onToggleFollow = viewModel::toggleFollowArtist,
+            onDismiss = { showArtistsSheet = false }
         )
     }
 }
@@ -142,7 +171,8 @@ fun KaraokeLyricsScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onShare: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenArtists: (() -> Unit)? = null
 ) {
     val song = state.currentSong
     var lyricCardMode by remember { mutableStateOf<LyricCardMode?>(null) }
@@ -212,12 +242,23 @@ fun KaraokeLyricsScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (song != null) {
+                    val artistLabel = song.artistName
+                        .ifBlank { (state.songPublisher ?: song.publisher)?.name.orEmpty() }
+                        .ifBlank { stringResource(R.string.common_artist) }
                     Text(
-                        text = song.artistName,
+                        text = artistLabel,
                         color = GrandSoniqTextMuted,
                         fontSize = 12.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (onOpenArtists != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenArtists)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        } else {
+                            Modifier
+                        }
                     )
                 }
             }

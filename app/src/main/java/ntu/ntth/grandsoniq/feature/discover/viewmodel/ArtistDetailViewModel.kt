@@ -20,6 +20,7 @@ import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.offline.data.BatchDownloadOutcome
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
 import kotlin.math.max
 
@@ -213,4 +214,8 @@ class ArtistDetailViewModel @Inject constructor(
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
     }
+
+    fun enqueueSong(song: Song): QueueAddResult = playbackController.enqueueSong(song)
+
+    fun undoEnqueueSong(songId: String) = playbackController.removeLastFromQueueIfMatches(songId)
 }

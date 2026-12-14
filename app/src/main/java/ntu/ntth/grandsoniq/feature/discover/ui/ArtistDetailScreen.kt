@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
@@ -72,7 +74,9 @@ import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
 import ntu.ntth.grandsoniq.core.ui.SongListItem
+import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.ArtistDetailUiState
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.ArtistDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
@@ -98,6 +102,7 @@ fun ArtistDetailScreen(
     val context = LocalContext.current
     val shareChooser = stringResource(R.string.artist_share_chooser)
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -138,7 +143,15 @@ fun ArtistDetailScreen(
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
             onToggleBio = viewModel::toggleBioExpanded,
             onSongClick = viewModel::playSong,
-            onSongMoreClick = { selectedSongForSheet = it }
+            onSongMoreClick = { selectedSongForSheet = it },
+            onAddSongToQueue = { song ->
+                val result = viewModel.enqueueSong(song)
+                coroutineScope.launch {
+                    showQueueAddedSnackbar(context, snackbarHostState, song, result) {
+                        viewModel.undoEnqueueSong(song.id)
+                    }
+                }
+            }
         )
 
         GrandSoniqSnackbarHost(
@@ -236,7 +249,8 @@ internal fun ArtistDetailContent(
     onToggleBio: () -> Unit,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddSongToQueue: (Song) -> Unit = {}
 ) {
     if (state.isLoading && state.artist.id.isBlank() && state.topSongs.isEmpty()) {
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
@@ -402,22 +416,30 @@ internal fun ArtistDetailContent(
             }
         } else {
             itemsIndexed(state.topSongs, key = { _, song -> song.id }) { index, song ->
-                SongListItem(
+                SongSwipeOptionsRow(
                     song = song,
-                    isPlaying = playbackSnapshot.currentSong?.id == song.id,
-                    isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
-                    isDownloaded = song.id in state.downloadedSongIds,
-                    trackNumber = index + 1,
-                    subtitleOverride = stringResource(
-                        R.string.artist_plays_format,
-                        DateTimeUtils.formatFollowerCount(context, song.playCount)
-                    ),
-                    showArtwork = true,
-                    onClick = { onSongClick(song) },
-                    onMoreClick = { onSongMoreClick(song) },
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    catalogDetailStyle = true
-                )
+                    onPlayClick = { onSongClick(song) },
+                    onAddToQueue = { onAddSongToQueue(song) },
+                    onMoreClick = { onSongMoreClick(song) }
+                ) {
+                    SongListItem(
+                        song = song,
+                        isPlaying = playbackSnapshot.currentSong?.id == song.id,
+                        isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
+                        isDownloaded = song.id in state.downloadedSongIds,
+                        trackNumber = index + 1,
+                        subtitleOverride = stringResource(
+                            R.string.artist_plays_format,
+                            DateTimeUtils.formatFollowerCount(context, song.playCount)
+                        ),
+                        showArtwork = true,
+                        onClick = { onSongClick(song) },
+                        onMoreClick = { onSongMoreClick(song) },
+                        onLongClick = { onAddSongToQueue(song) },
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        catalogDetailStyle = true
+                    )
+                }
             }
         }
     }

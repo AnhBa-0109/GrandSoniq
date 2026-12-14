@@ -64,6 +64,7 @@ fun SongMenuSheet(
     onOpenSleepTimer: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
     onOpenArtistById: ((String) -> Unit)? = null,
+    onOpenCredits: (() -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     onShare: () -> Unit,
     onShowSongInfo: () -> Unit,
@@ -87,6 +88,7 @@ fun SongMenuSheet(
             onOpenSleepTimer = onOpenSleepTimer,
             onOpenArtist = onOpenArtist,
             onOpenArtistById = onOpenArtistById,
+            onOpenCredits = onOpenCredits,
             onOpenAlbum = onOpenAlbum,
             onShare = onShare,
             onShowSongInfo = onShowSongInfo,
@@ -112,6 +114,7 @@ internal fun SongMenuSheetContent(
     onOpenSleepTimer: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
     onOpenArtistById: ((String) -> Unit)? = null,
+    onOpenCredits: (() -> Unit)? = null,
     onOpenAlbum: (() -> Unit)? = null,
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
@@ -131,9 +134,14 @@ internal fun SongMenuSheetContent(
             supportingContent = {
                 Text(
                     text = song.artistName.ifBlank { stringResource(R.string.common_artist) },
-                    color = GrandSoniqTextMuted,
+                    color = if (onOpenCredits != null) GrandSoniqAccent else GrandSoniqTextMuted,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (onOpenCredits != null) {
+                        Modifier.clickable(onClick = onOpenCredits)
+                    } else {
+                        Modifier
+                    }
                 )
             },
             leadingContent = {
@@ -197,7 +205,13 @@ internal fun SongMenuSheetContent(
             )
         }
         val artists = song.resolvedArtists()
-        if (onOpenArtistById != null && artists.isNotEmpty()) {
+        if (onOpenCredits != null) {
+            SongMenuActionItem(
+                icon = GrandSoniqIcons.Group,
+                label = stringResource(R.string.song_credits_open_menu_item),
+                onClick = onOpenCredits
+            )
+        } else if (onOpenArtistById != null && artists.isNotEmpty()) {
             artists.forEach { (artistId, artistName) ->
                 SongMenuActionItem(
                     icon = GrandSoniqIcons.Person,

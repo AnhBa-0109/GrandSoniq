@@ -26,6 +26,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema
@@ -36,14 +37,16 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistMemberFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistSongFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
 import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
-import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
-import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class SongCredits(
+    val artists: List<Artist> = emptyList(),
+    val publisher: Publisher? = null
+)
 
 /**
  * Contract dữ liệu cho Luồng 4 (chi tiết bài hát, yêu thích, lịch sử nghe, thêm vào playlist, Autoplay).
@@ -53,7 +56,8 @@ interface PlayerRepository {
     fun observeFavoriteSongIds(): Flow<Set<String>>
     suspend fun toggleFavoriteSong(songId: String): Result<Boolean>
     fun observeFollowingArtistIds(): Flow<Set<String>>
-    suspend fun getArtistsForSong(song: Song): Result<List<Artist>>
+    suspend fun getCreditsForSong(song: Song): Result<SongCredits>
+    suspend fun getArtistsForSong(song: Song): Result<List<Artist>> = getCreditsForSong(song).map { it.artists }
     suspend fun toggleFollowArtist(artistId: String): Result<Boolean>
     suspend fun incrementPlayCount(songId: String)
     suspend fun recordRecentSong(songId: String)
@@ -79,9 +83,6 @@ class PlayerRepositoryImpl @Inject constructor(
     private val appLocaleManager: AppLocaleManager
 ) : PlayerRepository {
 
-    private val artistCache = ConcurrentHashMap<String, Artist>()
-    private val unresolvedArtistIds = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-
     private val activeUid: String?
         get() = auth.currentUser?.uid
 
@@ -93,8 +94,6 @@ class PlayerRepositoryImpl @Inject constructor(
                 .await()
             val raw = doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
             catalogHydrator.hydrateSongs(listOf(raw), includeUnapproved = true).firstOrNull() ?: raw
-            val song = doc.toSongSafe() ?: error(appLocaleManager.getString(R.string.player_err_song_not_found))
-            firestore.hydrateSongArtists(listOf(song)).single()
         }
     }
 
@@ -162,43 +161,28 @@ class PlayerRepositoryImpl @Inject constructor(
         awaitClose { registration.remove() }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun getArtistsForSong(song: Song): Result<List<Artist>> =
+    override suspend fun getCreditsForSong(song: Song): Result<SongCredits> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val targetIds = song.resolvedArtistIds()
-                val missingIds = targetIds
-                    .filter { it.isNotBlank() && !artistCache.containsKey(it) && it !in unresolvedArtistIds }
-                    .distinct()
-                if (missingIds.isNotEmpty()) {
-                    val fetchedResult = runCatching {
-                        coroutineScope {
-                            missingIds.chunked(FIRESTORE_WHERE_IN_LIMIT).map { chunk ->
-                                async {
-                                    firestore.collection(FirestoreCollections.ARTISTS)
-                                        .whereIn(FieldPath.documentId(), chunk)
-                                        .get()
-                                        .await()
-                                        .documents
-                                        .mapNotNull { it.toArtistSafe() }
-                                }
-                            }.awaitAll().flatten()
-                        }
+                coroutineScope {
+                    val publisherDeferred = async {
+                        song.publisher ?: song.publisherId.trim()
+                            .takeIf { it.isNotBlank() }
+                            ?.let { catalogHydrator.fetchPublisherById(it) }
                     }
-                    fetchedResult.onSuccess { fetched ->
-                        val fetchedIds = HashSet<String>(fetched.size)
-                        fetched.forEach { artist ->
-                            if (artist.id.isNotBlank()) {
-                                artistCache[artist.id] = artist
-                                fetchedIds += artist.id
-                                unresolvedArtistIds.remove(artist.id)
-                            }
-                        }
-                        missingIds.filterNot { it in fetchedIds }.forEach { missingId ->
-                            unresolvedArtistIds += missingId
-                        }
+                    val resolvedArtistIds = song.resolvedArtistIds()
+                        .ifEmpty { catalogHydrator.fetchSongArtistIds(song.id) }
+                    val artistsById = catalogHydrator.fetchArtistsByIds(resolvedArtistIds)
+                    val effectiveSong = if (resolvedArtistIds.isNotEmpty() && song.artistIds.isEmpty()) {
+                        song.copy(artistIds = resolvedArtistIds)
+                    } else {
+                        song
                     }
+                    SongCredits(
+                        artists = mergeResolvedArtists(effectiveSong, artistsById),
+                        publisher = publisherDeferred.await()
+                    )
                 }
-                mergeResolvedArtists(song, artistCache)
             }
         }
 

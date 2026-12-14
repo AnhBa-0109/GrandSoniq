@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
@@ -134,6 +135,7 @@ fun PlayerRoute(
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
     var showArtistsSheet by remember { mutableStateOf(false) }
+    var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
     var lyricCardInitialMode by remember { mutableStateOf<LyricCardMode?>(null) }
 
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
@@ -165,7 +167,13 @@ fun PlayerRoute(
     LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
         val activeSong = state.currentSong ?: return@LaunchedEffect
         val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
-        if (!alreadyLoading && (showArtistsSheet || activeSong.resolvedArtistIds().isNotEmpty())) {
+        if (!alreadyLoading && (
+                showArtistsSheet ||
+                    activeSong.resolvedArtistIds().isNotEmpty() ||
+                    activeSong.publisherId.isNotBlank() ||
+                    activeSong.publisher != null
+                )
+        ) {
             viewModel.loadArtistsForSong(activeSong)
         }
     }
@@ -205,6 +213,7 @@ fun PlayerRoute(
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
+            onPublisherClick = { selectedPublisherForDialog = it },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
             onToggleFollowArtist = viewModel::toggleFollowArtist,
@@ -265,6 +274,10 @@ fun PlayerRoute(
                 }
             } else {
                 null
+            },
+            onOpenCredits = {
+                showMenuSheet = false
+                showArtistsSheet = true
             },
             onOpenAlbum = if (currentSong.albumId.isNotBlank()) {
                 {
@@ -354,6 +367,13 @@ fun PlayerRoute(
         )
     }
 
+    selectedPublisherForDialog?.let { publisher ->
+        PublisherInfoDialog(
+            publisher = publisher,
+            onDismiss = { selectedPublisherForDialog = null }
+        )
+    }
+
     if (showArtistsSheet && currentSong != null) {
         SongArtistsBottomSheet(
             song = currentSong,
@@ -413,6 +433,7 @@ fun PlayerScreen(
     onArtistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenArtists: () -> Unit = {},
+    onPublisherClick: (Publisher) -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
     onShareCard: () -> Unit = {},
     onShareLyricsCard: () -> Unit = {},
@@ -516,6 +537,7 @@ fun PlayerScreen(
             PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
                 .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
         }
+        val songPublisher = state.songPublisher ?: song.publisher
         val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
             .ifEmpty { artists.map { it.name } }.joinToString(", ")
 
@@ -699,13 +721,15 @@ fun PlayerScreen(
             )
         }
 
-        if (artists.isNotEmpty()) {
+        if (artists.isNotEmpty() || songPublisher != null) {
             PlayerCreditsCard(
                 artists = artists,
+                publisher = songPublisher,
                 followingArtistIds = state.followingArtistIds,
                 base = base,
                 onViewAll = onOpenArtists,
                 onArtistClick = onArtistClick,
+                onPublisherClick = onPublisherClick,
                 onToggleFollow = onToggleFollowArtist
             )
         }
@@ -933,10 +957,12 @@ private fun LyricsPreviewCard(
 @Composable
 private fun PlayerCreditsCard(
     artists: List<Artist>,
+    publisher: Publisher?,
     followingArtistIds: Set<String>,
     base: Color,
     onViewAll: () -> Unit,
     onArtistClick: (String) -> Unit,
+    onPublisherClick: (Publisher) -> Unit,
     onToggleFollow: ((Artist) -> Unit)?
 ) {
     Column(
@@ -984,8 +1010,29 @@ private fun PlayerCreditsCard(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
-                        Text(artist.name, color = Color.White, fontSize = 15.sp, lineHeight = 18.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = artist.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (artist.isVerified) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Verified,
+                                    contentDescription = stringResource(R.string.album_verified_artist_desc),
+                                    tint = PlayerDesign.Progress,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                         Text(stringResource(R.string.now_playing_performer), color = PlayerDesign.CreditsMuted,
                             fontSize = 13.sp, lineHeight = 16.sp)
                     }
@@ -999,6 +1046,60 @@ private fun PlayerCreditsCard(
                                     color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                    }
+                }
+            }
+            if (publisher != null && publisher.name.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onPublisherClick(publisher) }
+                        .testTag("player_credit_publisher_${publisher.id}"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GrandSoniqArtwork(
+                        url = publisher.logoUrl,
+                        modifier = Modifier.size(44.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        fallbackIcon = GrandSoniqIcons.Album,
+                        iconSizeFraction = 0.52f
+                    )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = publisher.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (publisher.isVerified) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Verified,
+                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
+                                    tint = PlayerDesign.Progress,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.song_credits_publisher_section),
+                            color = PlayerDesign.CreditsMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp
+                        )
                     }
                 }
             }
@@ -1048,6 +1149,70 @@ private fun EmptyPlayerContent(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
             )
         }
+    }
+}
+
+@Preview(name = "Nhiều nghệ sĩ & Credits", widthDp = 390, heightDp = 1240)
+@Composable
+private fun PlayerScreenMultiArtistCreditsPreview() {
+    val publisher = Publisher(
+        id = "pub_1",
+        name = "M-TP Entertainment",
+        isVerified = true
+    )
+    val artists = listOf(
+        Artist(id = "art_1", name = "Sơn Tùng M-TP", followerCount = 2_400_000L, isVerified = true),
+        Artist(id = "art_2", name = "HIEUTHUHAI", followerCount = 890_000L, isVerified = true)
+    )
+    val sampleSong = Song(
+        id = "s_preview_multi",
+        title = "Sống Cho Hết Đời Thanh Xuân",
+        artistId = "art_1",
+        artistIds = listOf("art_1", "art_2"),
+        artistName = "Sơn Tùng M-TP, HIEUTHUHAI",
+        artistNames = listOf("Sơn Tùng M-TP", "HIEUTHUHAI"),
+        publisherId = "pub_1",
+        publisher = publisher,
+        duration = 245_000L
+    )
+    val state = PlayerUiState(
+        currentSong = sampleSong,
+        queue = listOf(sampleSong),
+        currentIndex = 0,
+        isPlaying = true,
+        isShuffle = true,
+        currentPositionMs = 74_000L,
+        durationMs = 245_000L,
+        progress = 74_000f / 245_000f,
+        songArtists = artists,
+        songPublisher = publisher,
+        songArtistsSongId = sampleSong.id,
+        followingArtistIds = setOf("art_1"),
+        isFavorite = true,
+        lyrics = listOf(
+            LyricLine(0L, "Thanh xuân như cơn mưa rào"),
+            LyricLine(5_000L, "Đi qua chẳng kịp ngoái lại"),
+            LyricLine(10_000L, "Chỉ mong giữ mãi những ngày bình yên")
+        ),
+        hasSyncedLyrics = true,
+        activeLyricIndex = 1
+    )
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        PlayerScreen(
+            state = state,
+            onCollapse = {},
+            onOpenMenu = {},
+            onTogglePlayPause = {},
+            onSeekTo = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onToggleShuffle = {},
+            onToggleFavorite = {},
+            onOpenLyrics = {},
+            onOpenSleepTimer = {},
+            onOpenQueue = {},
+            onArtistClick = {}
+        )
     }
 }
 

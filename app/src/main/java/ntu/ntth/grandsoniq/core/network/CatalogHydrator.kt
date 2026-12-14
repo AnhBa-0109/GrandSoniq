@@ -285,6 +285,12 @@ class CatalogHydrator @Inject constructor(
     suspend fun fetchPublisherById(publisherId: String): Publisher? =
         if (publisherId.isBlank()) null else fetchPublishersByIds(listOf(publisherId))[publisherId.trim()]
 
+    suspend fun fetchSongArtistIds(songId: String): List<String> {
+        val cleanId = songId.trim()
+        if (cleanId.isBlank() || cleanId.startsWith("local_")) return emptyList()
+        return fetchSongArtistRows(listOf(cleanId))[cleanId].orEmpty()
+    }
+
     private suspend fun fetchSongArtistRows(songIds: List<String>): Map<String, List<String>> = coroutineScope {
         if (songIds.isEmpty()) return@coroutineScope emptyMap()
         val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
