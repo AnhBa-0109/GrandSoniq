@@ -100,6 +100,7 @@ fun AmbientRecognitionSheet(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val voiceMicToastMessage = stringResource(R.string.voice_mic_toast)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val speechManager = remember { VoiceSpeechManager(context) }
@@ -121,7 +122,7 @@ fun AmbientRecognitionSheet(
             beginVoiceListening()
         } else {
             coroutineScope.launch {
-                snackbarHostState.showFeedback(context.getString(R.string.voice_mic_toast))
+                snackbarHostState.showFeedback(voiceMicToastMessage)
             }
         }
     }
