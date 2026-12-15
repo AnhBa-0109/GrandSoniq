@@ -43,7 +43,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +74,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
+import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.feature.auth.ui.profileRecentSection
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
+import ntu.ntth.grandsoniq.feature.social.viewmodel.ViewedFriendProfile
 import coil.compose.AsyncImage
 import java.text.Normalizer
 import java.util.Locale
@@ -112,16 +121,21 @@ private enum class RelationshipFilter { Friends, Following, Followers }
 
 @Composable
 internal fun FriendsScreen(
-    viewModel: SocialViewModel = viewModel(),
+    viewModel: SocialViewModel = hiltViewModel(),
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
-    resetTrigger: Int = 0
+    resetTrigger: Int = 0,
+    onArtistClick: (String) -> Unit = {},
+    onPlayRecentSong: (Song, List<Song>) -> Unit = { _, _ -> },
+    profileUid: String? = null,
+    onProfileBack: () -> Unit = {},
+    onOpenFollowList: (String, String, Boolean) -> Unit = { _, _, _ -> }
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
     val isPrivateListening by viewModel.isPrivateListening.collectAsStateWithLifecycle()
-    var page by rememberSaveable { mutableStateOf(FriendsPage.Overview) }
-    var friendId by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf(if (profileUid == null) FriendsPage.Overview else FriendsPage.Profile) }
+    var friendId by rememberSaveable { mutableStateOf(profileUid) }
     var listQuery by rememberSaveable { mutableStateOf("") }
     var peopleQuery by rememberSaveable { mutableStateOf("") }
     var showFollowBacks by rememberSaveable { mutableStateOf(false) }
@@ -149,7 +163,17 @@ internal fun FriendsScreen(
         }
     }
 
-    val back = { page = FriendsPage.Overview }
+    val viewedProfile by viewModel.viewedProfile.collectAsStateWithLifecycle()
+    val viewedId = friendId.takeIf { page == FriendsPage.Profile }
+    LaunchedEffect(viewedId) {
+        if (viewedId == null) viewModel.closeViewedProfile()
+        else viewModel.loadViewedProfile(viewedId, resolvePerson = profileUid != null)
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.closeViewedProfile() }
+    }
+
+    val back = { if (profileUid == null) page = FriendsPage.Overview else onProfileBack() }
     val navigation = updateTransition(page to friendId.takeIf { page == FriendsPage.Profile }, label = "Friends navigation")
     BackHandler(enabled = page != FriendsPage.Overview, onBack = back)
 
@@ -241,12 +265,29 @@ internal fun FriendsScreen(
                         people = people
                     )
                     FriendsPage.Profile -> {
-                        val selectedPerson = people.firstOrNull { it.id == id }
+                        val details = viewedProfile?.takeIf { it.uid == id }
+                        val selectedPerson = people.firstOrNull { it.id == id } ?: details?.person
                         FriendProfileContent(
                             person = selectedPerson,
                             connections = connections,
                             onBack = onBack,
                             onToggleFollow = { id?.let(viewModel::toggleFollow) },
+                            viewed = details,
+                            isPreview = false,
+                            onRetry = { id?.let { viewModel.loadViewedProfile(it, resolvePerson = profileUid != null) } },
+                            onOpenFollowList = { followers ->
+                                if (selectedPerson != null && details?.privacy != null) {
+                                    if (details.privacy.showFollowLists) {
+                                        onOpenFollowList(selectedPerson.id, selectedPerson.name, followers)
+                                    } else {
+                                        viewModel.showHiddenFollowList(selectedPerson.name, followers)
+                                    }
+                                }
+                            },
+                            onArtistClick = onArtistClick,
+                            onPlayRecentSong = { song ->
+                                onPlayRecentSong(song, viewedProfile?.overview?.recentSongs.orEmpty())
+                            },
                             onStartBlend = { selectedPerson?.let { viewModel.openBlendWith(it, context) } },
                             onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) }
                         )
@@ -776,7 +817,13 @@ private fun FriendProfileContent(
     onBack: () -> Unit,
     onToggleFollow: () -> Unit,
     onStartBlend: () -> Unit = {},
-    onStartLiveJam: () -> Unit = {}
+    onStartLiveJam: () -> Unit = {},
+    viewed: ViewedFriendProfile? = null,
+    isPreview: Boolean = true,
+    onRetry: () -> Unit = {},
+    onOpenFollowList: (Boolean) -> Unit = {},
+    onArtistClick: (String) -> Unit = {},
+    onPlayRecentSong: (Song) -> Unit = {}
 ) {
     if (person == null) {
         FriendSubHeader(stringResource(R.string.friends_profile_title), onBack)
@@ -786,6 +833,17 @@ private fun FriendProfileContent(
 
     val isFollowing = person.id in connections.following
     val isFriend = person.id in connections.friends
+    val privacy = if (isPreview) ProfilePrivacy() else viewed?.privacy
+    val visibility = ProfileVisibility.from(privacy, isOwner = false)
+    val playlists = if (isPreview) person.publicPlaylists else viewed?.overview?.myPlaylists.orEmpty()
+        .map { FriendPlaylist(it.name, it.songIds.size, it.coverUrl) }
+    var recentTab by rememberSaveable(person.id) { mutableStateOf(ProfileRecentTab.ARTISTS) }
+    var showAllRecent by rememberSaveable(person.id) { mutableStateOf(false) }
+    val visibleTab = when {
+        !visibility.recentArtists -> ProfileRecentTab.SONGS
+        !visibility.recentSongs -> ProfileRecentTab.ARTISTS
+        else -> recentTab
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().drawBehind {
@@ -828,10 +886,17 @@ private fun FriendProfileContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(formatCompact(followers.toLong()), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.social_followers_dot), color = Muted, fontSize = 13.sp)
+                        Row(Modifier.clickable(enabled = privacy != null) { onOpenFollowList(true) }) {
+                            Text(formatCompact(followers.toLong()), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.social_followers_dot), color = Muted, fontSize = 13.sp)
+                        }
                         Text(formatCompact(person.totalViews), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text(stringResource(R.string.social_plays_label), color = Muted, fontSize = 13.sp)
+                    }
+                    Row(Modifier.clickable(enabled = privacy != null) { onOpenFollowList(false) }) {
+                        Text(formatCompact(person.followingCount.toLong()), color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.profile_following_label), color = Muted, fontSize = 13.sp)
                     }
                 }
             }
@@ -868,38 +933,66 @@ private fun FriendProfileContent(
                 }
             }
         }
-        item {
-            Text(
-                stringResource(R.string.friends_public_playlists),
-                Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
-                color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
-            )
-        }
-        if (person.publicPlaylists.isEmpty()) {
+        if (viewed?.failed == true) {
             item {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 12.dp),
-                    contentAlignment = Alignment.Center
+                FriendsMessage(stringResource(R.string.friends_profile_unavailable))
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
+            }
+        }
+
+        if (visibility.playlists) {
+            item {
+                Text(
+                    stringResource(R.string.friends_public_playlists),
+                    Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+                    color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            if (playlists.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FriendsMessage(stringResource(R.string.friends_no_public_playlists))
+                    }
+                }
+            }
+            items(playlists) { playlist ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    FriendsMessage(stringResource(R.string.friends_no_public_playlists))
+                    AsyncImage(
+                        model = playlist.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FriendName(playlist.title)
+                        FriendsMessage(stringResource(R.string.friends_playlist_song_count, playlist.songCount))
+                    }
                 }
             }
         }
-        items(person.publicPlaylists) { playlist ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AsyncImage(
-                    model = playlist.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    FriendName(playlist.title)
-                    FriendsMessage(stringResource(R.string.friends_playlist_song_count, playlist.songCount))
-                }
-            }
+        if (!isPreview && visibility.recent) {
+            profileRecentSection(
+                ProfileUiState(
+                    isLoading = false,
+                    privacy = privacy,
+                    recentArtists = viewed?.overview?.recentArtists.orEmpty(),
+                    recentSongs = viewed?.overview?.recentSongs.orEmpty(),
+                    selectedRecentTab = visibleTab,
+                    showAllRecent = showAllRecent
+                ),
+                onSelectRecentTab = {
+                    recentTab = it
+                    showAllRecent = false
+                },
+                onToggleShowAllRecent = { showAllRecent = !showAllRecent },
+                onArtistClick = onArtistClick,
+                onPlayRecentSong = onPlayRecentSong
+            )
         }
     }
 }
@@ -1081,7 +1174,7 @@ private fun formatCompact(value: Long): String = when {
     value < 1_000_000L -> String.format(Locale.ROOT, "%.1fk", value / 1000.0).replace(".0k", "k")
     else -> String.format(Locale.ROOT, "%.1fM", value / 1_000_000.0).replace(".0M", "M")
 }
-private fun searchKey(value: String): String =
+internal fun searchKey(value: String): String =
     Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
         .replace(Diacritics, "").replace('đ', 'd')
 

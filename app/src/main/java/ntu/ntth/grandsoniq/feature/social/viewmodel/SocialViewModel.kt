@@ -3,6 +3,20 @@ package ntu.ntth.grandsoniq.feature.social.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
+import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
+import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
+import ntu.ntth.grandsoniq.feature.library.data.ProfileOverviewData
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.LocalizedSocialException
 import kotlinx.coroutines.Job
@@ -23,16 +37,168 @@ import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 
-internal class SocialViewModel : ViewModel() {
+internal data class ViewedFriendProfile(
+    val uid: String,
+    val privacy: ProfilePrivacy? = null,
+    val overview: ProfileOverviewData? = null,
+    val failed: Boolean = false,
+    val person: FriendProfile? = null
+)
+
+internal data class ViewedFollowList(val ownerName: String, val followers: Boolean)
+
+internal data class FollowListsUiState(
+    val ownerUid: String = "",
+    val viewerUid: String = "",
+    val followers: List<User> = emptyList(),
+    val following: List<User> = emptyList(),
+    val viewerFollowing: Set<String> = emptySet(),
+    val pending: Map<String, Boolean> = emptyMap(),
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+    val hidden: Boolean = false
+) {
+    fun isFollowing(uid: String): Boolean = pending[uid] ?: (uid in viewerFollowing)
+
+    val followingCount: Int
+        get() = if (ownerUid != viewerUid) following.size else {
+            viewerFollowing.size + pending.count { (uid, desired) -> desired && uid !in viewerFollowing } -
+                pending.count { (uid, desired) -> !desired && uid in viewerFollowing }
+        }
+}
+
+@HiltViewModel
+internal class SocialViewModel @Inject constructor(
+    private val settingsRepository: SettingsRepository,
+    private val libraryRepository: LibraryRepository
+) : ViewModel() {
     private val repository = SocialRepository()
     private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
 
-    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = ""))
-    val weeklyDna: StateFlow<WeeklyMusicDna> = _weeklyDna.asStateFlow()
+    private val _viewedProfile = MutableStateFlow<ViewedFriendProfile?>(null)
+    val viewedProfile = _viewedProfile.asStateFlow()
+    private val _viewedFollowList = MutableStateFlow<ViewedFollowList?>(null)
+    val viewedFollowList = _viewedFollowList.asStateFlow()
+    private var profileJob: Job? = null
+    private var followJob: Job? = null
 
-    init {
+    fun loadViewedProfile(uid: String, resolvePerson: Boolean = false) {
+        profileJob?.cancel()
+        closeViewedFollowList()
+        _viewedProfile.value = ViewedFriendProfile(uid)
+        profileJob = viewModelScope.launch {
+            val person = if (resolvePerson) {
+                try {
+                    repository.loadPerson(uid)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            _viewedProfile.value = ViewedFriendProfile(uid, person = person)
+            try {
+                val privacy = settingsRepository.loadPrivacy(uid)
+                val visibility = ProfileVisibility.from(privacy, isOwner = false)
+                val overview = if (visibility.playlists || visibility.recent) {
+                    libraryRepository.loadProfileOverview(visibility, ownerUid = uid)
+                } else null
+                currentCoroutineContext().ensureActive()
+                _viewedProfile.value = ViewedFriendProfile(uid, privacy, overview, person = person)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _viewedProfile.value = ViewedFriendProfile(uid, failed = true, person = person)
+            }
+        }
+    }
+
+    fun closeViewedProfile() {
+        profileJob?.cancel()
+        _viewedProfile.value = null
+        closeViewedFollowList()
+    }
+
+    fun showHiddenFollowList(name: String, followers: Boolean) {
+        _viewedFollowList.value = ViewedFollowList(name, followers)
+    }
+
+    fun closeViewedFollowList() {
+        _viewedFollowList.value = null
+    }
+
+    private val _followLists = MutableStateFlow(FollowListsUiState())
+    val followLists = _followLists.asStateFlow()
+    private val _followFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val followFailed = _followFailed.asSharedFlow()
+
+    fun loadFollowLists(ownerUid: String, retry: Boolean = false) {
+        val viewerUid = libraryRepository.currentUid()
+        val current = _followLists.value
+        if (!retry && current.ownerUid == ownerUid && current.viewerUid == viewerUid) return
+        followJob?.cancel()
+        _followLists.value = FollowListsUiState(ownerUid, viewerUid)
+        followJob = viewModelScope.launch {
+            try {
+                check(viewerUid.isNotBlank())
+                if (ownerUid != viewerUid && !settingsRepository.loadPrivacy(ownerUid).showFollowLists) {
+                    _followLists.update { it.copy(loading = false, hidden = true) }
+                    return@launch
+                }
+                coroutineScope {
+                    val followers = async { libraryRepository.loadProfileFollowUsers(ownerUid, followers = true) }
+                    val following = async { libraryRepository.loadProfileFollowUsers(ownerUid, followers = false) }
+                    val viewerFollowing = if (ownerUid != viewerUid) async {
+                        libraryRepository.loadProfileFollowIds(viewerUid, followers = false)
+                    } else null
+                    val peopleFollowing = following.await()
+                    val peopleFollowers = followers.await()
+                    val followedIds = (viewerFollowing?.await() ?: peopleFollowing.map(User::uid)).toSet()
+                    _followLists.update {
+                        it.copy(
+                            followers = peopleFollowers,
+                            following = peopleFollowing,
+                            viewerFollowing = followedIds,
+                            loading = false
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _followLists.update { it.copy(loading = false, failed = true) }
+            }
+        }
+    }
+
+    fun toggleFollowFromList(user: User) {
+        val state = _followLists.value
+        val uid = user.uid
+        if (uid == state.viewerUid || uid in state.pending || state.viewerUid != libraryRepository.currentUid()) return
+        val desired = !state.isFollowing(uid)
+        _followLists.update { it.copy(pending = it.pending + (uid to desired)) }
+        viewModelScope.launch {
+            val result = repository.toggleFollow(uid)
+            currentCoroutineContext().ensureActive()
+            _followLists.update { current ->
+                if (result.isFailure) current.copy(pending = current.pending - uid)
+                else current.copy(
+                    pending = current.pending - uid,
+                    viewerFollowing = if (desired) current.viewerFollowing + uid else current.viewerFollowing - uid,
+                    following = if (desired && current.ownerUid == current.viewerUid && current.following.none { it.uid == uid }) {
+                        current.following + user
+                    } else current.following
+                )
+            }
+            if (result.isFailure) _followFailed.tryEmit(Unit)
+        }
+    }
+
+    private val _weeklyDna = MutableStateFlow(WeeklyMusicDna(weekKey = ""))
+    val weeklyDna: StateFlow<WeeklyMusicDna> by lazy {
         refreshWeeklyDna()
+        _weeklyDna.asStateFlow()
     }
 
     val profileAvatar = repository.profileAvatar
