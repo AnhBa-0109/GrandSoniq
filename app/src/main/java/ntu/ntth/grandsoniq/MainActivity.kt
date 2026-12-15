@@ -2,7 +2,10 @@ package ntu.ntth.grandsoniq
 
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import ntu.ntth.grandsoniq.feature.player.ui.LocalSongSheetHaze
+import ntu.ntth.grandsoniq.feature.player.ui.LocalSongSheetOverlay
+import ntu.ntth.grandsoniq.feature.player.ui.SongSheetOverlay
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -130,36 +133,49 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val songSheetHaze = rememberHazeState()
+            val songSheetOverlay = remember(songSheetHaze) { SongSheetOverlay(songSheetHaze) }
             CompositionLocalProvider(
-                LocalSongSheetHaze provides songSheetHaze,
+                LocalSongSheetOverlay provides songSheetOverlay,
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedContext.resources.configuration,
                 LocalResources provides localizedContext.resources
             ) {
                 GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-                    Box(modifier = Modifier.fillMaxSize().hazeSource(songSheetHaze)) {
-                        AccountGate { uid ->
-                            key(uid) {
-                                GrandSoniqNavHost(
-                                    home = home,
-                                    discover = { discover },
-                                    playbackController = playbackController,
-                                    accountUid = uid,
-                                    openPlayerTrigger = openPlayerTrigger,
-                                    widgetNavigationRequest = widgetNavigationRequest,
-                                    shareDeepLinkRequest = shareDeepLinkRequest,
-                                    pushNavigationRequest = pushNavigationRequest,
-                                    fcmTokenManager = fcmTokenManager,
-                                    notificationManager = notificationManager,
-                                    paymentReturnRequest = paymentReturnRequest,
-                                    restorePendingPayment = restorePendingPayment,
-                                    onPaymentReturnHandled = { request ->
-                                        if (paymentReturnRequest == request) paymentReturnRequest = null
-                                    },
-                                    pendingPaymentOrigin = { payments.pendingOrder(it)?.origin }
-                                )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.fillMaxSize().then(
+                                if (songSheetOverlay.sheets.isNotEmpty()) {
+                                    Modifier.hazeSource(songSheetHaze)
+                                        .clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                        ) {
+                            AccountGate { uid ->
+                                key(uid) {
+                                    GrandSoniqNavHost(
+                                        home = home,
+                                        discover = { discover },
+                                        playbackController = playbackController,
+                                        accountUid = uid,
+                                        openPlayerTrigger = openPlayerTrigger,
+                                        widgetNavigationRequest = widgetNavigationRequest,
+                                        shareDeepLinkRequest = shareDeepLinkRequest,
+                                        pushNavigationRequest = pushNavigationRequest,
+                                        fcmTokenManager = fcmTokenManager,
+                                        notificationManager = notificationManager,
+                                        paymentReturnRequest = paymentReturnRequest,
+                                        restorePendingPayment = restorePendingPayment,
+                                        onPaymentReturnHandled = { request ->
+                                            if (paymentReturnRequest == request) paymentReturnRequest = null
+                                        },
+                                        pendingPaymentOrigin = { payments.pendingOrder(it)?.origin }
+                                    )
+                                }
                             }
                         }
+                        songSheetOverlay.Content()
                         GrandSoniqSplashOverlay(
                             visible = showSplash,
                             onFinished = { showSplash = false }

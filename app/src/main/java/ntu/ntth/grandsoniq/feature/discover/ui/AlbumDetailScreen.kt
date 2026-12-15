@@ -25,9 +25,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +55,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.player.ui.SongMenuRequest
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Album
@@ -84,14 +82,14 @@ import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlbumDetailScreen(
+internal fun AlbumDetailScreen(
+    onOpenSongMenu: (SongMenuRequest) -> Unit,
     playbackSnapshot: PlaybackUiSnapshot,
     onBack: () -> Unit,
     onArtistClick: (String) -> Unit,
@@ -103,7 +101,6 @@ fun AlbumDetailScreen(
     val shareChooser = stringResource(R.string.album_share_chooser)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-    var selectedSongForSheet by remember { mutableStateOf<Song?>(null) }
     var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -147,7 +144,16 @@ fun AlbumDetailScreen(
             onToggleShuffle = viewModel::toggleShuffle,
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
             onSongClick = viewModel::playSong,
-            onSongMoreClick = { selectedSongForSheet = it },
+            onSongMoreClick = { song ->
+                onOpenSongMenu(
+                    SongMenuRequest(
+                        song = song.copy(publisher = song.publisher ?: state.album.publisher),
+                        onPlay = { viewModel.playSong(song) },
+                        onToggleFavorite = { viewModel.toggleFavoriteSong(song) },
+                        onToggleDownload = { viewModel.toggleDownloadSong(song, onPremiumRequired) }
+                    )
+                )
+            },
             onAddSongToQueue = { song ->
                 val result = viewModel.enqueueSong(song)
                 coroutineScope.launch {
@@ -168,87 +174,6 @@ fun AlbumDetailScreen(
                     else HomeDesign.NavHeight + 12.dp
                 )
         )
-    }
-
-    selectedSongForSheet?.let { song ->
-        val isFav = song.id in state.favoriteSongIds
-        val isDown = song.id in state.downloadedSongIds
-        ModalBottomSheet(
-            onDismissRequest = { selectedSongForSheet = null },
-            containerColor = GrandSoniqPanel,
-            contentColor = GrandSoniqTextPrimary
-        ) {
-            Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                ListItem(
-                    headlineContent = { Text(song.title, color = GrandSoniqTextPrimary, fontWeight = FontWeight.SemiBold) },
-                    supportingContent = { Text(song.artistName, color = GrandSoniqTextMuted) },
-                    leadingContent = {
-                        GrandSoniqArtwork(
-                            url = song.coverUrl,
-                            modifier = Modifier.size(48.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                    },
-                    colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
-                )
-                AlbumSheetActionRow(
-                    icon = GrandSoniqIcons.Play,
-                    label = stringResource(R.string.song_action_play),
-                    onClick = {
-                        viewModel.playSong(song)
-                        selectedSongForSheet = null
-                    }
-                )
-                AlbumSheetActionRow(
-                    icon = if (isFav) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
-                    label = if (isFav) {
-                        stringResource(R.string.song_action_unfavorite)
-                    } else {
-                        stringResource(R.string.song_action_favorite)
-                    },
-                    tint = if (isFav) GrandSoniqAccent else GrandSoniqTextPrimary,
-                    onClick = {
-                        viewModel.toggleFavoriteSong(song)
-                        selectedSongForSheet = null
-                    }
-                )
-                AlbumSheetActionRow(
-                    icon = if (isDown) GrandSoniqIcons.ArrowCircleDownFilled else GrandSoniqIcons.DownloadCircleOutline,
-                    label = if (isDown) {
-                        stringResource(R.string.song_action_delete_download)
-                    } else {
-                        stringResource(R.string.song_action_download_offline)
-                    },
-                    tint = if (isDown) GrandSoniqAccent else GrandSoniqTextPrimary,
-                    onClick = {
-                        viewModel.toggleDownloadSong(song, onPremiumRequired)
-                        selectedSongForSheet = null
-                    }
-                )
-                song.resolvedArtists().forEach { (artistId, artistName) ->
-                    AlbumSheetActionRow(
-                        icon = GrandSoniqIcons.Person,
-                        label = stringResource(R.string.album_view_artist_named, artistName),
-                        onClick = {
-                            selectedSongForSheet = null
-                            onArtistClick(artistId)
-                        }
-                    )
-                }
-                val resolvedSongPublisher = (song.publisher ?: state.album.publisher)
-                    ?.takeIf { it.name.isNotBlank() }
-                if (resolvedSongPublisher != null) {
-                    AlbumSheetActionRow(
-                        icon = GrandSoniqIcons.Album,
-                        label = stringResource(R.string.album_released_by, resolvedSongPublisher.name),
-                        onClick = {
-                            selectedSongForSheet = null
-                            selectedPublisherForDialog = resolvedSongPublisher
-                        }
-                    )
-                }
-            }
-        }
     }
 
     selectedPublisherForDialog?.let { publisher ->
@@ -613,26 +538,6 @@ internal fun AlbumDetailContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AlbumSheetActionRow(
-    icon: ImageVector,
-    label: String,
-    tint: Color = GrandSoniqTextPrimary,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(text = label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 

@@ -84,7 +84,7 @@ fun SongArtistsBottomSheet(
     }
     val validPublisher = publisher?.takeIf { it.name.isNotBlank() || it.id.isNotBlank() }
 
-    SongGlassSheet(onDismiss) {
+    SongGlassSheet(song.title, onDismiss) {
         SongArtistsBottomSheetContent(
             song = song,
             artists = artists,

@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -101,8 +102,36 @@ internal fun GlassBottomSheet(
     bottomPadding: Dp = 28.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusRequester = remember { FocusRequester() }
+    InWindowBottomSheet(
+        onDismiss = onDismiss,
+        shape = SheetShape,
+        onShown = { focusRequester.requestFocus() }
+    ) { dismissModifier ->
+        GlassSheetBody(
+            title = title,
+            modifier = Modifier.hazeEffect(hazeState, GlassStyle) {
+                blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                forceInvalidateOnPreDraw = Build.VERSION.SDK_INT == Build.VERSION_CODES.S
+            }.navigationBarsPadding().then(dismissModifier),
+            titleModifier = Modifier.focusRequester(focusRequester).focusable(),
+            bottomPadding = bottomPadding,
+            content = content
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InWindowBottomSheet(
+    onDismiss: () -> Unit,
+    shape: Shape,
+    scrim: Color = Color.Transparent,
+    onShown: () -> Unit = {},
+    content: @Composable (Modifier) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val onSheetShown by rememberUpdatedState(onShown)
     val onDismissRequest by rememberUpdatedState(onDismiss)
     val scope = rememberCoroutineScope()
     val close: () -> Unit = {
@@ -119,22 +148,24 @@ internal fun GlassBottomSheet(
     }
     LaunchedEffect(sheetState) {
         snapshotFlow { sheetState.isVisible }.first { it }
-        focusRequester.requestFocus()
+        onSheetShown()
         snapshotFlow { sheetState.isVisible }.first { !it }
         onDismissRequest()
     }
 
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.matchParentSize().pointerInput(Unit) {
-            detectTapGestures { close() }
-        })
+        val closeSheet by rememberUpdatedState(close)
+        Box(
+            Modifier.matchParentSize().background(scrim)
+                .pointerInput(Unit) { detectTapGestures { closeSheet() } }
+        )
         BottomSheetScaffold(
             modifier = Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .imePadding(),
             scaffoldState = rememberBottomSheetScaffoldState(sheetState),
             sheetPeekHeight = 0.dp,
-            sheetShape = SheetShape,
+            sheetShape = shape,
             sheetContainerColor = Color.Transparent,
             sheetContentColor = GrandSoniqTextPrimary,
             sheetShadowElevation = 0.dp,
@@ -142,21 +173,12 @@ internal fun GlassBottomSheet(
             sheetSwipeEnabled = sheetState.isVisible,
             containerColor = Color.Transparent,
             sheetContent = {
-                GlassSheetBody(
-                    title = title,
-                    modifier = Modifier.hazeEffect(hazeState, GlassStyle) {
-                        blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                        forceInvalidateOnPreDraw = Build.VERSION.SDK_INT == Build.VERSION_CODES.S
-                    }.navigationBarsPadding().semantics {
-                        dismiss {
-                            close()
-                            true
-                        }
-                    },
-                    titleModifier = Modifier.focusRequester(focusRequester).focusable(),
-                    bottomPadding = bottomPadding,
-                    content = content
-                )
+                content(Modifier.semantics {
+                    dismiss {
+                        close()
+                        true
+                    }
+                })
             }
         ) {}
     }

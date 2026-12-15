@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,32 +26,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalResources
@@ -60,13 +57,15 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -79,12 +78,25 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.feature.auth.ui.InWindowBottomSheet
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 
-internal val LocalSongSheetHaze = staticCompositionLocalOf<HazeState?> { null }
+internal val LocalSongSheetOverlay = staticCompositionLocalOf<SongSheetOverlay?> { null }
+
+internal class SongSheetOverlay(val hazeState: HazeState) {
+    val sheets = mutableStateListOf<@Composable () -> Unit>()
+
+    @Composable
+    fun Content() {
+        val sheet = sheets.lastOrNull() ?: return
+        key(sheet) { sheet() }
+    }
+}
+
 internal val SongSheetMuted = Color(0xFFC9C7D3)
 internal val SongSheetDivider = Color.White.copy(alpha = 0.10f)
 private val SheetGlass = Color(0xFF201D2E)
@@ -92,51 +104,73 @@ internal val SongSheetFallback = SheetGlass.copy(alpha = 0.92f)
 private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val SheetBlur = HazeStyle(
     backgroundColor = SheetGlass,
-    tint = HazeTint(Color.Transparent),
+    tint = HazeTint(SheetGlass.copy(alpha = 0.58f)),
     blurRadius = 32.dp,
-    noiseFactor = 0f
+    noiseFactor = 0f,
+    fallbackTint = HazeTint(SongSheetFallback)
 )
 private val SheetSaturation = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.6f) })
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SongGlassSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val source = LocalSongSheetHaze.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color.Transparent,
-        contentColor = Color.White,
-        scrimColor = Color(0xFF08070C).copy(alpha = 0.40f),
-        contentWindowInsets = { WindowInsets(0) },
-        dragHandle = null,
-        shape = RectangleShape,
-        modifier = Modifier.dropShadow(
-            SheetShape,
-            Shadow(radius = 40.dp, color = Color.Black.copy(alpha = 0.35f), offset = DpOffset(0.dp, (-8).dp))
-        )
-    ) {
+internal fun SongGlassSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val overlay = LocalSongSheetOverlay.current
+    if (overlay == null) {
+        SongGlassSheetContent(title, onDismiss, hazeState = null, content = content)
+    } else {
+        val sheetContent by rememberUpdatedState<@Composable () -> Unit> {
+            SongGlassSheetContent(title, onDismiss, overlay.hazeState, content)
+        }
+        DisposableEffect(overlay) {
+            val sheet: @Composable () -> Unit = { sheetContent() }
+            overlay.sheets.add(sheet)
+            onDispose { overlay.sheets.remove(sheet) }
+        }
+    }
+}
+
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+private fun SongGlassSheetContent(
+    title: String,
+    onDismiss: () -> Unit,
+    hazeState: HazeState?,
+    content: @Composable () -> Unit
+) {
+    InWindowBottomSheet(
+        onDismiss = onDismiss,
+        shape = SheetShape,
+        scrim = Color(0xFF08070C).copy(alpha = 0.40f)
+    ) { dismissModifier ->
         Box(
-            Modifier.fillMaxWidth().layout { measurable, constraints ->
-                val child = measurable.measure(constraints.copy(maxHeight = (constraints.maxHeight * 0.8f).toInt()))
-                layout(child.width, child.height) { child.place(0, 0) }
-            }.clip(SheetShape)
+            Modifier.fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val child = measurable.measure(
+                        constraints.copy(maxHeight = (constraints.maxHeight * 0.8f).toInt())
+                    )
+                    layout(child.width, child.height) { child.place(0, 0) }
+                }
+                .semantics { paneTitle = title }
+                .then(dismissModifier)
         ) {
-            if (source != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            if (hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 LocalView.current.isHardwareAccelerated
             ) {
-                Box(Modifier.matchParentSize().graphicsLayer { colorFilter = SheetSaturation }
-                    .hazeEffect(source, SheetBlur) {
-                        blurEnabled = true
-                        forceInvalidateOnPreDraw = Build.VERSION.SDK_INT == Build.VERSION_CODES.S
-                    })
-                Box(Modifier.matchParentSize().background(SheetGlass.copy(alpha = 0.58f)))
+                Box(
+                    Modifier.matchParentSize()
+                        .graphicsLayer { colorFilter = SheetSaturation }
+                        .hazeEffect(hazeState, SheetBlur) {
+                            inputScale = HazeInputScale.Fixed(0.5f)
+                            forceInvalidateOnPreDraw = Build.VERSION.SDK_INT == Build.VERSION_CODES.S
+                        }
+                )
             } else {
                 Box(Modifier.matchParentSize().background(SongSheetFallback))
             }
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 10.dp, bottom = 16.dp)) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
-                    .background(Color.White.copy(alpha = 0.40f), RoundedCornerShape(2.dp)))
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
+                        .background(Color.White.copy(alpha = 0.40f), RoundedCornerShape(2.dp))
+                )
                 content()
             }
             Box(Modifier.matchParentSize().drawBehind {
@@ -183,6 +217,14 @@ internal fun Modifier.songSheetClick(onClick: () -> Unit): Modifier {
         .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
 }
 
+internal data class SongMenuRequest(
+    val song: Song,
+    val onPlay: (() -> Unit)? = null,
+    val onToggleFavorite: (() -> Unit)? = null,
+    val onToggleDownload: (() -> Unit)? = null,
+    val onRemoveFromPlaylist: (() -> Unit)? = null
+)
+
 @Composable
 fun SongMenuSheet(
     song: Song,
@@ -202,9 +244,11 @@ fun SongMenuSheet(
     onShowSongInfo: () -> Unit,
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
-    onDownloadClick: (() -> Unit)? = null
+    onDownloadClick: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
-    SongGlassSheet(onDismiss) {
+    SongGlassSheet(song.title, onDismiss) {
         SongMenuSheetContent(
             song = song,
             isFavorite = isFavorite,
@@ -222,7 +266,9 @@ fun SongMenuSheet(
             onShowSongInfo = onShowSongInfo,
             isDownloaded = isDownloaded,
             isDownloading = isDownloading,
-            onDownloadClick = onDownloadClick
+            onDownloadClick = onDownloadClick,
+            onPlay = onPlay,
+            onRemoveFromPlaylist = onRemoveFromPlaylist
         )
     }
 }
@@ -246,7 +292,9 @@ internal fun SongMenuSheetContent(
     onOpenAlbum: (() -> Unit)? = null,
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
-    onDownloadClick: (() -> Unit)? = null
+    onDownloadClick: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
         SongSheetHeader(song, song.artistName.ifBlank { stringResource(R.string.common_artist) })
@@ -283,6 +331,13 @@ internal fun SongMenuSheetContent(
             modifier = Modifier.padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 4.dp),
             color = SongSheetDivider
         )
+        if (onPlay != null) {
+            SongMenuActionItem(
+                icon = GrandSoniqIcons.Play,
+                label = stringResource(R.string.song_action_play),
+                onClick = onPlay
+            )
+        }
         if (onDownloadClick != null) {
             SongMenuActionItem(
                 icon = if (isDownloaded) GrandSoniqIcons.DownloadDone else GrandSoniqIcons.Download,
@@ -349,6 +404,14 @@ internal fun SongMenuSheetContent(
             label = stringResource(R.string.song_menu_song_info),
             onClick = onShowSongInfo
         )
+        if (onRemoveFromPlaylist != null) {
+            SongMenuActionItem(
+                icon = GrandSoniqIcons.Delete,
+                label = stringResource(R.string.playlist_remove_from_playlist),
+                tint = GrandSoniqError,
+                onClick = onRemoveFromPlaylist
+            )
+        }
     }
 }
 
