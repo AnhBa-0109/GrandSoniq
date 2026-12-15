@@ -116,7 +116,8 @@ internal fun DiscoverScreen(
     onOpenOffline: () -> Unit = {},
     openRecognitionTrigger: Int = 0,
     onOpenPlayer: () -> Unit = {},
-    onAddToQueue: ((Song) -> Unit)? = null
+    onAddToQueue: ((Song) -> Unit)? = null,
+    onToggleFavorite: ((Song) -> Unit)? = null
 ) {
     var showChart by rememberSaveable { mutableStateOf(false) }
     var genreId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -149,6 +150,9 @@ internal fun DiscoverScreen(
     }
     val playbackEnvironment = LocalSongPlaybackEnvironment.current
     val playbackActions = LocalSongPlaybackActions.current
+    val handleToggleFavorite: (Song) -> Unit = { song ->
+        onToggleFavorite?.invoke(song) ?: viewModel.toggleFavorite(song)
+    }
     val handleSongTap: (Song, List<Song>) -> Unit = { song, queue ->
         dispatchSongPlaybackAction(
             resolveSongPlaybackAvailability(
@@ -184,7 +188,7 @@ internal fun DiscoverScreen(
                     viewModel = searchViewModel,
                     onBack = { showSearch = false },
                     onSongClick = { song ->
-                        handleSongTap(song, searchViewModel.uiState.songs)
+                        handleSongTap(song, listOf(song))
                     },
                     onArtistClick = { artist ->
                         onArtistClick(artist.id)
@@ -238,14 +242,16 @@ internal fun DiscoverScreen(
                     ranked = showChart || selectedGenre != null,
                     isOfflineMode = viewModel.isOfflineMode,
                     downloadedSongIds = viewModel.downloadedSongIds,
+                    favoriteSongIds = viewModel.favoriteSongIds,
                     onBack = closeDetail,
                     onRetry = {
                         if (selectedGenre == null) viewModel.loadChart()
                         else viewModel.loadGenre(selectedGenre.id)
                     },
                     onOpenOffline = onOpenOffline,
-                    onSongClick = { song -> handleSongTap(song, sortedItems) },
+                    onSongClick = { song -> handleSongTap(song, listOf(song)) },
                     onAddToQueue = onAddToQueue,
+                    onToggleFavorite = handleToggleFavorite,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -291,10 +297,12 @@ internal fun DiscoverScreen(
                                 ChartPreview(
                                     state = viewModel.chart,
                                     downloadedSongIds = viewModel.downloadedSongIds,
+                                    favoriteSongIds = viewModel.favoriteSongIds,
                                     onSeeMore = { showChart = true },
                                     onRetry = viewModel::loadChart,
-                                    onSongClick = { song -> handleSongTap(song, viewModel.chart.items) },
-                                    onAddToQueue = onAddToQueue
+                                    onSongClick = { song -> handleSongTap(song, listOf(song)) },
+                                    onAddToQueue = onAddToQueue,
+                                    onToggleFavorite = handleToggleFavorite
                                 )
                             }
                             item {
@@ -302,7 +310,7 @@ internal fun DiscoverScreen(
                                     state = viewModel.releases,
                                     downloadedSongIds = viewModel.downloadedSongIds,
                                     onRetry = viewModel::loadReleases,
-                                    onSongClick = { song -> handleSongTap(song, viewModel.releases.items) }
+                                    onSongClick = { song -> handleSongTap(song, listOf(song)) }
                                 )
                             }
                             item {
@@ -481,10 +489,12 @@ private fun GenreShowcaseCard(
 private fun ChartPreview(
     state: DiscoverList<Song>,
     downloadedSongIds: Set<String>,
+    favoriteSongIds: Set<String> = emptySet(),
     onSeeMore: () -> Unit,
     onRetry: () -> Unit,
     onSongClick: (Song) -> Unit,
-    onAddToQueue: ((Song) -> Unit)? = null
+    onAddToQueue: ((Song) -> Unit)? = null,
+    onToggleFavorite: ((Song) -> Unit)? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BrowseSectionHeader(
@@ -508,6 +518,8 @@ private fun ChartPreview(
                             song = song,
                             rank = index + 1,
                             isDownloaded = song.id in downloadedSongIds,
+                            isFavorite = song.id in favoriteSongIds,
+                            onToggleFavorite = onToggleFavorite?.let { favFn -> { favFn(song) } },
                             onClick = { onSongClick(song) },
                             onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } },
                             chartPreview = true
@@ -574,12 +586,14 @@ private fun SongListDetail(
     ranked: Boolean,
     isOfflineMode: Boolean,
     downloadedSongIds: Set<String>,
+    favoriteSongIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onOpenOffline: () -> Unit,
     onSongClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
-    onAddToQueue: ((Song) -> Unit)? = null
+    onAddToQueue: ((Song) -> Unit)? = null,
+    onToggleFavorite: ((Song) -> Unit)? = null
 ) {
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -654,6 +668,8 @@ private fun SongListDetail(
                         song = song,
                         rank = if (ranked) index + 1 else null,
                         isDownloaded = downloaded,
+                        isFavorite = song.id in favoriteSongIds,
+                        onToggleFavorite = onToggleFavorite?.let { favFn -> { favFn(song) } },
                         onClick = { onSongClick(song) },
                         onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                     )
@@ -668,6 +684,8 @@ private fun DiscoverSongRow(
     song: Song,
     rank: Int?,
     isDownloaded: Boolean = false,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     chartPreview: Boolean = false
@@ -711,59 +729,39 @@ private fun DiscoverSongRow(
                 song.title.ifBlank { song.id }, Modifier.weight(1f), color = Foreground,
                 fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            onToggleFavorite?.let { toggle ->
+                DiscoverFavoriteHeartButton(
+                    isFavorite = isFavorite,
+                    onToggle = toggle
+                )
+            }
             Icon(GrandSoniqIcons.ChevronRight, null, tint = Muted, modifier = Modifier.size(22.dp))
-        } else {
-            DiscoverSongText(
-                song = song, modifier = Modifier.weight(1f),
-                emphasized = rank == null || rank == 1, isDownloaded = isDownloaded
-            )
-            SongPlaybackStatusIcon(availability)
         }
     }
 }
 
 @Composable
-private fun DiscoverSongText(
-    song: Song,
-    modifier: Modifier = Modifier,
-    emphasized: Boolean = true,
-    isDownloaded: Boolean = false
+private fun DiscoverFavoriteHeartButton(
+    isFavorite: Boolean,
+    onToggle: () -> Unit
 ) {
-    Column(modifier) {
-        Text(
-            song.title.ifBlank { song.id }, color = Foreground, fontSize = 16.sp, lineHeight = 24.sp,
-            fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+    IconButton(
+        onClick = onToggle,
+        modifier = Modifier.size(36.dp)
+    ) {
+        Icon(
+            imageVector = if (isFavorite) {
+                GrandSoniqIcons.FavoriteFilled
+            } else {
+                GrandSoniqIcons.FavoriteOutline
+            },
+            contentDescription = stringResource(
+                if (isFavorite) R.string.player_action_unfavorite
+                else R.string.player_action_favorite
+            ),
+            tint = if (isFavorite) Accent else Muted,
+            modifier = Modifier.size(20.dp)
         )
-        if (song.artistName.isNotBlank() || isDownloaded) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (isDownloaded) {
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(Accent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.ArrowDownward,
-                            contentDescription = stringResource(R.string.common_downloaded),
-                            tint = Background,
-                            modifier = Modifier.size(10.dp)
-                        )
-                    }
-                }
-                if (song.artistName.isNotBlank()) {
-                    Text(
-                        song.artistName, color = Muted, fontSize = 14.sp, lineHeight = 20.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
     }
 }
 

@@ -125,27 +125,71 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
 
             val dailyMixTile = QuickTileItem(
                 title = context.getString(R.string.widget_quick_daily_mix),
-                subtitle = context.getString(R.string.widget_developing_badge),
-                isReady = false,
-                action = openAppAction(
-                    context = context,
-                    destination = WidgetDeepLinks.DEST_HOME,
-                    noticeMessage = context.getString(R.string.widget_quick_daily_mix_notice),
-                    uriSuffix = "quick_daily_mix"
-                )
+                subtitle = if (state.dailyMixSongs.isNotEmpty()) {
+                    context.getString(R.string.widget_song_count_format, state.dailyMixSongs.size)
+                } else {
+                    context.getString(R.string.widget_quick_empty)
+                },
+                isReady = state.dailyMixSongs.isNotEmpty(),
+                action = if (state.dailyMixSongs.isNotEmpty()) {
+                    playbackServiceAction(
+                        context = context,
+                        action = PlaybackService.ACTION_WIDGET_PLAY_QUICK_COLLECTION,
+                        uriSuffix = "quick_daily_mix"
+                    ) {
+                        putExtra(PlaybackService.EXTRA_QUICK_KIND, PlaybackService.QUICK_KIND_DAILY_MIX)
+                    }
+                } else {
+                    openAppAction(
+                        context = context,
+                        destination = WidgetDeepLinks.DEST_HOME,
+                        uriSuffix = "quick_daily_mix"
+                    )
+                }
             )
 
-            val pinnedPlaylistTile = QuickTileItem(
-                title = context.getString(R.string.widget_quick_pinned_playlist),
-                subtitle = context.getString(R.string.widget_developing_badge),
-                isReady = false,
-                action = openAppAction(
-                    context = context,
-                    destination = WidgetDeepLinks.DEST_LIBRARY,
-                    noticeMessage = context.getString(R.string.widget_quick_pinned_notice),
-                    uriSuffix = "quick_pinned"
+            val resolvedPinnedPlaylist = state.pinnedPlaylist
+                ?: state.libraryPlaylists.firstOrNull { it.songs.isNotEmpty() }
+                ?: state.libraryPlaylists.firstOrNull()
+            val pinnedPlaylistTile = if (resolvedPinnedPlaylist != null) {
+                val hasPinnedSongs = resolvedPinnedPlaylist.songs.isNotEmpty()
+                QuickTileItem(
+                    title = resolvedPinnedPlaylist.name,
+                    subtitle = if (hasPinnedSongs) {
+                        context.getString(R.string.widget_song_count_format, resolvedPinnedPlaylist.songs.size)
+                    } else {
+                        context.getString(R.string.widget_quick_empty)
+                    },
+                    isReady = hasPinnedSongs,
+                    action = if (hasPinnedSongs) {
+                        playbackServiceAction(
+                            context = context,
+                            action = PlaybackService.ACTION_WIDGET_PLAY_QUICK_COLLECTION,
+                            uriSuffix = "quick_pinned_${resolvedPinnedPlaylist.id}"
+                        ) {
+                            putExtra(PlaybackService.EXTRA_QUICK_KIND, PlaybackService.QUICK_KIND_PLAYLIST)
+                            putExtra(PlaybackService.EXTRA_PLAYLIST_ID, resolvedPinnedPlaylist.id)
+                        }
+                    } else {
+                        openAppAction(
+                            context = context,
+                            destination = WidgetDeepLinks.DEST_LIBRARY,
+                            uriSuffix = "quick_pinned_empty"
+                        )
+                    }
                 )
-            )
+            } else {
+                QuickTileItem(
+                    title = context.getString(R.string.widget_quick_pinned_playlist),
+                    subtitle = context.getString(R.string.widget_quick_empty),
+                    isReady = false,
+                    action = openAppAction(
+                        context = context,
+                        destination = WidgetDeepLinks.DEST_LIBRARY,
+                        uriSuffix = "quick_pinned"
+                    )
+                )
+            }
 
             val baseTiles = listOf(favoritesTile, recentsTile, dailyMixTile, pinnedPlaylistTile)
             val extraPlaylistTiles = state.libraryPlaylists.take(4).mapIndexed { index, playlist ->

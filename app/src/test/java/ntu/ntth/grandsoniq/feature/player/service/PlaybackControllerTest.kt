@@ -180,7 +180,7 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `queue mutations insert next append and remove cleanly`() {
+    fun `queue mutations insert next append to user queue before playlist and remove cleanly`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val (controller, _, _) = newController(scope = scope)
         val s1 = song("s1")
@@ -188,16 +188,48 @@ class PlaybackControllerTest {
         val s3 = song("s3")
         val s4 = song("s4")
 
-        controller.playSong(s1, queue = listOf(s1, s2))
+        controller.playSong(s1, queue = listOf(s1, s2), sourceTitle = "Playlist")
         controller.playNextInQueue(s3)
         controller.addToQueue(s4)
 
-        assertEquals(listOf("s1", "s3", "s2", "s4"), controller.snapshot.value.queue.map { it.id })
+        assertEquals(listOf("s1", "s3", "s4", "s2"), controller.snapshot.value.queue.map { it.id })
+        assertEquals(setOf("s3", "s4"), controller.snapshot.value.userQueuedSongIds)
 
         controller.removeFromQueue(1)
-        assertEquals(listOf("s1", "s2", "s4"), controller.snapshot.value.queue.map { it.id })
+        assertEquals(listOf("s1", "s4", "s2"), controller.snapshot.value.queue.map { it.id })
+        assertEquals(setOf("s4"), controller.snapshot.value.userQueuedSongIds)
         assertEquals(0, controller.snapshot.value.currentIndex)
         scope.cancel()
+    }
+
+    @Test
+    fun `user queued songs play in FIFO order ahead of playlist tracks even when shuffle is active`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            val p1 = song("p1")
+            val p2 = song("p2")
+            val p3 = song("p3")
+            val u1 = song("u1")
+            val u2 = song("u2")
+
+            controller.playList(listOf(p1, p2, p3), shuffle = false, sourceTitle = "Chill")
+            controller.toggleShuffle()
+            assertTrue(controller.snapshot.value.isShuffle)
+
+            controller.enqueueSong(u1)
+            controller.enqueueSong(u2)
+
+            assertEquals(listOf("p1", "u1", "u2", "p2", "p3"), controller.snapshot.value.queue.map { it.id })
+            assertEquals(setOf("u1", "u2"), controller.snapshot.value.userQueuedSongIds)
+
+            controller.skipNext()
+            assertEquals("u1", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("u2", controller.snapshot.value.currentSong?.id)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

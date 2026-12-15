@@ -48,7 +48,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
+import ntu.ntth.grandsoniq.feature.discover.data.VoiceSpeechManager
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.RecognitionPhase
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.RecognitionUiEvent
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.RecognitionUiState
@@ -97,13 +100,30 @@ fun AmbientRecognitionSheet(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val voiceMicToastMessage = stringResource(R.string.voice_mic_toast)
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val speechManager = remember { VoiceSpeechManager(context) }
+
+    fun beginVoiceListening() {
+        viewModel.onVoiceListeningStarted()
+        speechManager.startListening(
+            onRmsChanged = viewModel::onVoiceRmsChanged,
+            onPartialResult = viewModel::onVoicePartialResult,
+            onFinalResult = viewModel::onVoiceFinalResult,
+            onError = viewModel::onVoiceError
+        )
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.startMicrophoneRecognition()
+            beginVoiceListening()
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showFeedback(voiceMicToastMessage)
+            }
         }
     }
 
@@ -113,7 +133,7 @@ fun AmbientRecognitionSheet(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            viewModel.startMicrophoneRecognition()
+            beginVoiceListening()
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -139,6 +159,7 @@ fun AmbientRecognitionSheet(
 
     DisposableEffect(Unit) {
         onDispose {
+            speechManager.stopListening()
             viewModel.cancelRecognition()
         }
     }
@@ -152,8 +173,11 @@ fun AmbientRecognitionSheet(
             AmbientRecognitionSheetContent(
                 state = state,
                 onStartListening = startWithPermission,
-                onStopEarly = viewModel::stopListeningEarly,
-                onCancel = viewModel::cancelRecognition,
+                onStopEarly = { speechManager.stopAndFinish() },
+                onCancel = {
+                    speechManager.stopListening()
+                    viewModel.onVoiceCancelled()
+                },
                 onQueryChange = viewModel::updateQueryText,
                 onSubmitQuery = { viewModel.recognizeByQuery() },
                 onPlayRecord = viewModel::playRecord,
@@ -326,7 +350,7 @@ private fun RecognitionCapturePane(
     val isListening = state.phase == RecognitionPhase.LISTENING
     val isMatching = state.phase == RecognitionPhase.MATCHING
     val animatedScale by animateFloatAsState(
-        targetValue = if (isListening) 1f + (state.amplitude * 0.42f) else 1f,
+        targetValue = if (isListening) 1f + (state.amplitude * 0.55f) else 1f,
         animationSpec = tween(durationMillis = 120),
         label = "MicPulseScale"
     )
@@ -374,7 +398,7 @@ private fun RecognitionCapturePane(
                         )
                     } else {
                         Icon(
-                            imageVector = if (isListening) GrandSoniqIcons.Stop else GrandSoniqIcons.Mic,
+                            imageVector = if (isListening) GrandSoniqIcons.Check else GrandSoniqIcons.Mic,
                             contentDescription = if (isListening) {
                                 stringResource(R.string.rec_stop_listening_desc)
                             } else {

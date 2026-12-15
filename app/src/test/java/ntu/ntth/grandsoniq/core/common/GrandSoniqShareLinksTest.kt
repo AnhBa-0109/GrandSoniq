@@ -46,5 +46,17 @@ class GrandSoniqShareLinksTest {
             ParsedShareLink.Song("song_77"),
             GrandSoniqShareLinks.parseDeepLink("grandsoniq://song/song_77")
         )
+        assertEquals(
+            ParsedShareLink.Playlist("pl_123", isCollabInvite = true),
+            GrandSoniqShareLinks.parseDeepLink("https://grandsoniq.web.app/playlist/pl_123?collab=1&lang=en")
+        )
+        assertEquals(
+            ParsedShareLink.Song("song_77"),
+            GrandSoniqShareLinks.parseDeepLink("https://grandsoniq.web.app/song/song_77?lang=en")
+        )
+        assertEquals(
+            "https://grandsoniq.web.app/playlist/pl_123?collab=1&lang=en",
+            GrandSoniqShareLinks.playlistUrl("pl_123", isCollabInvite = true, languageCode = "en")
+        )
     }
 }

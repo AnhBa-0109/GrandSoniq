@@ -5,6 +5,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -37,6 +38,7 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistMemberFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistSongFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
 import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
+import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
@@ -98,36 +100,34 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun observeFavoriteSongIds(): Flow<Set<String>> = callbackFlow {
-        val uid = activeUid
-        if (uid.isNullOrBlank()) {
-            trySend(emptySet())
-            awaitClose { }
-            return@callbackFlow
-        }
-        val registration = firestore.collection(FirestoreCollections.USER_FAVORITE_SONGS)
-            .whereEqualTo(LibraryRelationFields.USER_ID, uid)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) return@addSnapshotListener
-                val favoriteIds = snapshot?.documents
-                    ?.mapNotNull { it.getString(LibraryRelationFields.SONG_ID)?.trim()?.takeIf(String::isNotBlank) }
-                    ?.toSet()
-                    ?: emptySet()
-                trySend(favoriteIds)
-            }
-        awaitClose { registration.remove() }
-    }.flowOn(Dispatchers.IO)
+    override fun observeFavoriteSongIds(): Flow<Set<String>> = observeUserRelationIds(
+        collection = FirestoreCollections.USER_FAVORITE_SONGS,
+        targetField = LibraryRelationFields.SONG_ID
+    )
 
     override suspend fun toggleFavoriteSong(songId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
                 accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
                 val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
-                val docRef = firestore.collection(FirestoreCollections.USER_FAVORITE_SONGS)
-                    .document(FirestoreSchema.compositeId(uid, songId))
-                val exists = docRef.get().await().exists()
-                if (exists) {
-                    docRef.delete().await()
+                val colRef = firestore.collection(FirestoreCollections.USER_FAVORITE_SONGS)
+                val docRef = colRef.document(FirestoreSchema.compositeId(uid, songId))
+                // Truy vấn collection trước để không lỗi PERMISSION_DENIED khi docId chưa tồn tại trên rules cũ.
+                val matchingDocs = runCatching {
+                    colRef.whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                        .whereEqualTo(LibraryRelationFields.SONG_ID, songId)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+                val exists = matchingDocs.any { it.id == docRef.id } || runCatching {
+                    docRef.get().await().exists()
+                }.getOrDefault(false)
+                if (exists || matchingDocs.isNotEmpty()) {
+                    val batch = firestore.batch()
+                    batch.delete(docRef)
+                    matchingDocs.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
                     false
                 } else {
                     docRef.set(
@@ -142,24 +142,50 @@ class PlayerRepositoryImpl @Inject constructor(
             }
         }
 
-    override fun observeFollowingArtistIds(): Flow<Set<String>> = callbackFlow {
-        val uid = activeUid
-        if (uid.isNullOrBlank()) {
-            trySend(emptySet())
-            awaitClose { }
-            return@callbackFlow
-        }
-        val registration = firestore.collection(FirestoreCollections.USER_FOLLOWING_ARTISTS)
-            .whereEqualTo(LibraryRelationFields.USER_ID, uid)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) return@addSnapshotListener
-                val followingIds = snapshot?.documents
-                    ?.mapNotNull { it.getString(LibraryRelationFields.ARTIST_ID)?.trim()?.takeIf(String::isNotBlank) }
-                    ?.toSet()
-                    ?: emptySet()
-                trySend(followingIds)
+    override fun observeFollowingArtistIds(): Flow<Set<String>> = observeUserRelationIds(
+        collection = FirestoreCollections.USER_FOLLOWING_ARTISTS,
+        targetField = LibraryRelationFields.ARTIST_ID
+    )
+
+    private fun observeUserRelationIds(
+        collection: String,
+        targetField: String
+    ): Flow<Set<String>> = callbackFlow {
+        var activeRegistration: ListenerRegistration? = null
+        var currentObservedUid: String? = null
+
+        fun attachFor(uid: String?) {
+            if (uid == currentObservedUid && (uid.isNullOrBlank() || activeRegistration != null)) return
+            activeRegistration?.remove()
+            activeRegistration = null
+            currentObservedUid = uid
+            if (uid.isNullOrBlank()) {
+                trySend(emptySet())
+                return
             }
-        awaitClose { registration.remove() }
+            activeRegistration = firestore.collection(collection)
+                .whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) return@addSnapshotListener
+                    val ids = snapshot?.documents
+                        ?.sortedByDescending { it.get(LibraryRelationFields.CREATED_AT).toEpochMillis() }
+                        ?.mapNotNull { it.getString(targetField)?.trim()?.takeIf(String::isNotBlank) }
+                        ?.toSet()
+                        ?: emptySet()
+                    trySend(ids)
+                }
+        }
+
+        val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            attachFor(firebaseAuth.currentUser?.uid)
+        }
+        attachFor(activeUid)
+        auth.addAuthStateListener(authListener)
+
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            activeRegistration?.remove()
+        }
     }.flowOn(Dispatchers.IO)
 
     override suspend fun getCreditsForSong(song: Song): Result<SongCredits> =
@@ -195,7 +221,9 @@ class PlayerRepositoryImpl @Inject constructor(
                 val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val linkRef = firestore.collection(FirestoreCollections.USER_FOLLOWING_ARTISTS)
                     .document(FirestoreSchema.compositeId(uid, artistId))
-                val currentlyFollowing = linkRef.get().await().exists()
+                val currentlyFollowing = runCatching {
+                    linkRef.get().await().exists()
+                }.getOrDefault(false)
                 if (currentlyFollowing) {
                     linkRef.delete().await()
                 } else {

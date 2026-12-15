@@ -395,13 +395,19 @@ service cloud.firestore {
     }
 
     match /user_favorite_songs/{docId} {
-      allow read: if isSignedIn() && (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
       allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
       allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
     }
 
     match /user_recent_plays/{docId} {
-      allow read: if isSignedIn() && (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
       allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
       allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
     }
@@ -419,13 +425,19 @@ service cloud.firestore {
     }
 
     match /user_saved_albums/{docId} {
-      allow read: if isSignedIn() && (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
       allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
       allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
     }
 
     match /user_saved_playlists/{docId} {
-      allow read: if isSignedIn() && (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
       allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
       allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
     }

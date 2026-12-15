@@ -797,7 +797,8 @@ class PlaybackService : MediaLibraryService() {
             }
             QUICK_KIND_PLAYLIST -> {
                 if (playlistId.isBlank()) return
-                val cachedPlaylist = cached.libraryPlaylists.firstOrNull { it.id == playlistId }
+                val cachedPlaylist = cached.pinnedPlaylist?.takeIf { it.id == playlistId }
+                    ?: cached.libraryPlaylists.firstOrNull { it.id == playlistId }
                 val songs = cachedPlaylist?.songs?.takeIfPlayable()
                     ?: runCatching { libraryRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
                 if (songs.isNotEmpty()) {
@@ -805,6 +806,22 @@ class PlaybackService : MediaLibraryService() {
                         playbackController.playList(
                             songs = songs,
                             sourceTitle = cachedPlaylist?.name ?: "Playlist"
+                        )
+                    }
+                }
+            }
+            QUICK_KIND_DAILY_MIX -> {
+                val songs = cached.dailyMixSongs.takeIfPlayable()
+                    ?: (cached.favoriteSongs + cached.recentSongs).distinctBy { it.id }.takeIfPlayable()
+                    ?: runCatching {
+                        val overview = libraryRepository.loadLibraryOverview()
+                        (overview.favoriteSongs + overview.recentSongs).distinctBy { it.id }
+                    }.getOrDefault(emptyList())
+                if (songs.isNotEmpty()) {
+                    mainScope.launch {
+                        playbackController.playList(
+                            songs = songs,
+                            sourceTitle = appLocaleManager.getString(R.string.widget_quick_daily_mix)
                         )
                     }
                 }
@@ -887,6 +904,7 @@ class PlaybackService : MediaLibraryService() {
         const val QUICK_KIND_FAVORITES = "favorites"
         const val QUICK_KIND_RECENTS = "recents"
         const val QUICK_KIND_PLAYLIST = "playlist"
+        const val QUICK_KIND_DAILY_MIX = "daily_mix"
         const val ACTION_WIDGET_PLAY_PAUSE = "ntu.ntth.grandsoniq.action.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "ntu.ntth.grandsoniq.action.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "ntu.ntth.grandsoniq.action.WIDGET_PREV"

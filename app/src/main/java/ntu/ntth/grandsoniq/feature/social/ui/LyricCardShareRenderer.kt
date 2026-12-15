@@ -191,7 +191,10 @@ internal object LyricCardShareRenderer {
         selectedLyrics: List<String>,
         mode: LyricCardMode
     ): String {
-        val url = GrandSoniqShareLinks.songUrl(songId)
+        val url = GrandSoniqShareLinks.songUrl(
+            songId = songId,
+            languageCode = GrandSoniqShareLinks.resolveLanguageCode(context)
+        )
         val cleanArtist = artistName.ifBlank { context.getString(R.string.common_artist) }
         return if (mode == LyricCardMode.LYRICS && selectedLyrics.isNotEmpty()) {
             context.getString(

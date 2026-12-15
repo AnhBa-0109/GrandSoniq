@@ -20,6 +20,8 @@ data class PlayerUiState(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
     val currentIndex: Int = -1,
+    val userQueuedSongIds: Set<String> = emptySet(),
+    val autoplaySongIds: Set<String> = emptySet(),
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isShuffle: Boolean = false,

@@ -178,11 +178,12 @@ private class MusicGlanceWidget : GlanceAppWidget() {
             }
 
             val upcomingSongs = if (state.currentIndex >= 0 && state.currentIndex + 1 < state.queue.size) {
-                state.queue.subList(state.currentIndex + 1, state.queue.size)
-                    .take(3)
-                    .mapIndexed { offset, upcoming ->
-                        (state.currentIndex + 1 + offset) to upcoming
-                    }
+                val rawUpcoming = ((state.currentIndex + 1) until state.queue.size)
+                    .map { idx -> idx to state.queue[idx] }
+                    .filter { (_, upcoming) -> upcoming.id !in state.autoplaySongIds }
+                val userQueued = rawUpcoming.filter { (_, upcoming) -> upcoming.id in state.userQueuedSongIds }
+                val playlistUpcoming = rawUpcoming.filter { (_, upcoming) -> upcoming.id !in state.userQueuedSongIds }
+                (userQueued + playlistUpcoming).take(3)
             } else {
                 emptyList()
             }
@@ -707,10 +708,21 @@ private fun LargeNowPlayingWidgetContent(
                         modifier = GlanceModifier.defaultWeight()
                     )
                     GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                    val isUserQueued = upcomingSong.id in state.userQueuedSongIds
+                    val subtitleText = if (isUserQueued) {
+                        val userBadge = context.getString(R.string.widget_up_next_user_badge)
+                        if (upcomingSong.artistName.isNotBlank()) {
+                            "$userBadge · ${upcomingSong.artistName}"
+                        } else {
+                            userBadge
+                        }
+                    } else {
+                        upcomingSong.artistName
+                    }
                     GlanceText(
-                        text = upcomingSong.artistName,
+                        text = subtitleText,
                         style = GlanceTextStyle(
-                            color = WidgetColors.textMuted,
+                            color = if (isUserQueued) WidgetColors.accent else WidgetColors.textMuted,
                             fontSize = 11.sp
                         ),
                         maxLines = 1

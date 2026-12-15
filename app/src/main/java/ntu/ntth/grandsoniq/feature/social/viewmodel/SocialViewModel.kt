@@ -67,11 +67,74 @@ internal data class FollowListsUiState(
         }
 }
 
+internal interface SocialPrivacyLookup {
+    suspend fun loadPrivacy(uid: String): ProfilePrivacy
+}
+
+internal interface SocialLibraryLookup {
+    fun currentUid(): String
+    suspend fun loadProfileOverview(visibility: ProfileVisibility, ownerUid: String): ProfileOverviewData
+    suspend fun loadProfileFollowUsers(ownerUid: String, followers: Boolean): List<User>
+    suspend fun loadProfileFollowIds(uid: String, followers: Boolean): List<String>
+}
+
 @HiltViewModel
-internal class SocialViewModel @Inject constructor(
-    private val settingsRepository: SettingsRepository,
-    private val libraryRepository: LibraryRepository
+internal class SocialViewModel private constructor(
+    private val privacyLookup: SocialPrivacyLookup,
+    private val libraryLookup: SocialLibraryLookup
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        settingsRepository: SettingsRepository,
+        libraryRepository: LibraryRepository
+    ) : this(
+        privacyLookup = object : SocialPrivacyLookup {
+            override suspend fun loadPrivacy(uid: String): ProfilePrivacy =
+                settingsRepository.loadPrivacy(uid)
+        },
+        libraryLookup = object : SocialLibraryLookup {
+            override fun currentUid(): String = libraryRepository.currentUid()
+            override suspend fun loadProfileOverview(
+                visibility: ProfileVisibility,
+                ownerUid: String
+            ): ProfileOverviewData = libraryRepository.loadProfileOverview(visibility, ownerUid = ownerUid)
+            override suspend fun loadProfileFollowUsers(
+                ownerUid: String,
+                followers: Boolean
+            ): List<User> = libraryRepository.loadProfileFollowUsers(ownerUid, followers = followers)
+            override suspend fun loadProfileFollowIds(
+                uid: String,
+                followers: Boolean
+            ): List<String> = libraryRepository.loadProfileFollowIds(uid, followers = followers)
+        }
+    )
+
+    internal constructor() : this(
+        privacyLookup = object : SocialPrivacyLookup {
+            override suspend fun loadPrivacy(uid: String): ProfilePrivacy = ProfilePrivacy()
+        },
+        libraryLookup = object : SocialLibraryLookup {
+            override fun currentUid(): String = ""
+            override suspend fun loadProfileOverview(
+                visibility: ProfileVisibility,
+                ownerUid: String
+            ): ProfileOverviewData = ProfileOverviewData(
+                user = User(uid = ownerUid),
+                myPlaylists = emptyList(),
+                recentSongs = emptyList(),
+                recentArtists = emptyList()
+            )
+            override suspend fun loadProfileFollowUsers(
+                ownerUid: String,
+                followers: Boolean
+            ): List<User> = emptyList()
+            override suspend fun loadProfileFollowIds(
+                uid: String,
+                followers: Boolean
+            ): List<String> = emptyList()
+        }
+    )
     private val repository = SocialRepository()
     private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
@@ -99,10 +162,10 @@ internal class SocialViewModel @Inject constructor(
             } else null
             _viewedProfile.value = ViewedFriendProfile(uid, person = person)
             try {
-                val privacy = settingsRepository.loadPrivacy(uid)
+                val privacy = privacyLookup.loadPrivacy(uid)
                 val visibility = ProfileVisibility.from(privacy, isOwner = false)
                 val overview = if (visibility.playlists || visibility.recent) {
-                    libraryRepository.loadProfileOverview(visibility, ownerUid = uid)
+                    libraryLookup.loadProfileOverview(visibility, ownerUid = uid)
                 } else null
                 currentCoroutineContext().ensureActive()
                 _viewedProfile.value = ViewedFriendProfile(uid, privacy, overview, person = person)
@@ -134,7 +197,7 @@ internal class SocialViewModel @Inject constructor(
     val followFailed = _followFailed.asSharedFlow()
 
     fun loadFollowLists(ownerUid: String, retry: Boolean = false) {
-        val viewerUid = libraryRepository.currentUid()
+        val viewerUid = libraryLookup.currentUid()
         val current = _followLists.value
         if (!retry && current.ownerUid == ownerUid && current.viewerUid == viewerUid) return
         followJob?.cancel()
@@ -142,15 +205,15 @@ internal class SocialViewModel @Inject constructor(
         followJob = viewModelScope.launch {
             try {
                 check(viewerUid.isNotBlank())
-                if (ownerUid != viewerUid && !settingsRepository.loadPrivacy(ownerUid).showFollowLists) {
+                if (ownerUid != viewerUid && !privacyLookup.loadPrivacy(ownerUid).showFollowLists) {
                     _followLists.update { it.copy(loading = false, hidden = true) }
                     return@launch
                 }
                 coroutineScope {
-                    val followers = async { libraryRepository.loadProfileFollowUsers(ownerUid, followers = true) }
-                    val following = async { libraryRepository.loadProfileFollowUsers(ownerUid, followers = false) }
+                    val followers = async { libraryLookup.loadProfileFollowUsers(ownerUid, followers = true) }
+                    val following = async { libraryLookup.loadProfileFollowUsers(ownerUid, followers = false) }
                     val viewerFollowing = if (ownerUid != viewerUid) async {
-                        libraryRepository.loadProfileFollowIds(viewerUid, followers = false)
+                        libraryLookup.loadProfileFollowIds(viewerUid, followers = false)
                     } else null
                     val peopleFollowing = following.await()
                     val peopleFollowers = followers.await()
@@ -175,7 +238,7 @@ internal class SocialViewModel @Inject constructor(
     fun toggleFollowFromList(user: User) {
         val state = _followLists.value
         val uid = user.uid
-        if (uid == state.viewerUid || uid in state.pending || state.viewerUid != libraryRepository.currentUid()) return
+        if (uid == state.viewerUid || uid in state.pending || state.viewerUid != libraryLookup.currentUid()) return
         val desired = !state.isFollowing(uid)
         _followLists.update { it.copy(pending = it.pending + (uid to desired)) }
         viewModelScope.launch {

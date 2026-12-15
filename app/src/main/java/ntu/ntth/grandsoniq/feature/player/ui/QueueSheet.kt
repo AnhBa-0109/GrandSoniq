@@ -18,21 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -62,6 +56,7 @@ import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.SavePlaylistFullScreenDialog
 import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -81,6 +76,9 @@ fun QueueSheet(
     onPlayAt: (Int) -> Unit,
     onRemoveAt: (Int) -> Unit,
     onDismiss: () -> Unit,
+    userQueuedSongIds: Set<String> = emptySet(),
+    autoplaySongIds: Set<String> = emptySet(),
+    sourceTitle: String = "",
     autoplayEnabled: Boolean = true,
     onToggleAutoplay: (Boolean) -> Unit = {},
     onMoveAt: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
@@ -94,6 +92,9 @@ fun QueueSheet(
         QueueSheetContent(
             queue = queue,
             currentIndex = currentIndex,
+            userQueuedSongIds = userQueuedSongIds,
+            autoplaySongIds = autoplaySongIds,
+            sourceTitle = sourceTitle,
             isPlaying = isPlaying,
             autoplayEnabled = autoplayEnabled,
             onPlayAt = onPlayAt,
@@ -116,23 +117,46 @@ internal fun QueueSheetContent(
     onMoveAt: (Int, Int) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onSaveQueueAsPlaylist: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    userQueuedSongIds: Set<String> = emptySet(),
+    autoplaySongIds: Set<String> = emptySet(),
+    sourceTitle: String = ""
 ) {
-    val latestQueue by rememberUpdatedState(queue)
+    val startUpcomingIndex = (currentIndex + 1).coerceAtLeast(0)
+    val upcomingEntries = remember(queue, currentIndex, autoplaySongIds) {
+        if (startUpcomingIndex > queue.lastIndex) emptyList()
+        else (startUpcomingIndex until queue.size)
+            .map { idx -> IndexedValue(idx, queue[idx]) }
+            .filter { entry -> entry.value.id !in autoplaySongIds }
+    }
+    val upcomingUserEntries = remember(upcomingEntries, userQueuedSongIds) {
+        upcomingEntries.filter { it.value.id in userQueuedSongIds }
+    }
+    val upcomingContextEntries = remember(upcomingEntries, userQueuedSongIds) {
+        upcomingEntries.filter { it.value.id !in userQueuedSongIds }
+    }
+    val minUpcomingIdx = upcomingEntries.firstOrNull()?.index ?: 0
+    val maxUpcomingIdx = upcomingEntries.lastOrNull()?.index ?: 0
+
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var rowHeightPx by remember { mutableFloatStateOf(168f) }
 
     val handleDragDelta: (Float) -> Unit = { deltaY ->
-        val step = stepVerticalDragSwap(
-            currentIndex = draggedIndex,
-            itemCount = latestQueue.size,
-            dragOffsetY = dragOffsetY + deltaY,
-            rowHeightPx = rowHeightPx,
-            onSwap = onMoveAt
-        )
-        draggedIndex = step.nextIndex
-        dragOffsetY = step.remainingOffsetY
+        if (draggedIndex in minUpcomingIdx..maxUpcomingIdx && maxUpcomingIdx > minUpcomingIdx) {
+            val localOffset = draggedIndex - minUpcomingIdx
+            val step = stepVerticalDragSwap(
+                currentIndex = localOffset,
+                itemCount = (maxUpcomingIdx - minUpcomingIdx + 1),
+                dragOffsetY = dragOffsetY + deltaY,
+                rowHeightPx = rowHeightPx,
+                onSwap = { fromLocal, toLocal ->
+                    onMoveAt(minUpcomingIdx + fromLocal, minUpcomingIdx + toLocal)
+                }
+            )
+            draggedIndex = minUpcomingIdx + step.nextIndex
+            dragOffsetY = step.remainingOffsetY
+        }
     }
 
     val resetDrag: () -> Unit = {
@@ -160,7 +184,7 @@ internal fun QueueSheetContent(
                 )
                 Text(
                     text = if (queue.isEmpty()) stringResource(R.string.queue_empty_short)
-                    else stringResource(R.string.queue_drag_hint, queue.size),
+                    else stringResource(R.string.queue_drag_hint, upcomingEntries.size + if (queue.getOrNull(currentIndex) != null) 1 else 0),
                     color = GrandSoniqTextMuted,
                     fontSize = 12.sp
                 )
@@ -306,14 +330,6 @@ internal fun QueueSheetContent(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            Text(
-                text = stringResource(R.string.queue_heading_count, queue.size),
-                color = GrandSoniqTextMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
             val occurrenceCounts = remember(queue) {
                 val seen = HashMap<String, Int>()
                 queue.map { song ->
@@ -323,122 +339,92 @@ internal fun QueueSheetContent(
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp),
-                contentPadding = PaddingValues(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                itemsIndexed(
-                    items = queue,
-                    key = { index, _ -> occurrenceCounts.getOrElse(index) { index.toString() } }
-                ) { index, song ->
-                    val isDragging = index == draggedIndex
-                    val availability = songPlaybackAvailability(song)
-                    val playClick = songPlaybackAvailabilityClick(song) { onPlayAt(index) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .zIndex(if (isDragging) 1f else 0f)
-                            .graphicsLayer {
-                                if (isDragging) {
-                                    translationY = dragOffsetY
-                                    scaleX = 1.02f
-                                    scaleY = 1.02f
-                                }
-                            }
-                            .onSizeChanged { size ->
-                                if (size.height > 0) rowHeightPx = size.height.toFloat()
-                            }
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isDragging) GrandSoniqElevated else GrandSoniqPanel)
-                            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
-                            .pointerInput(index, queue.size) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggedIndex = index
-                                        dragOffsetY = 0f
-                                    },
-                                    onDragEnd = { resetDrag() },
-                                    onDragCancel = { resetDrag() },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        handleDragDelta(dragAmount.y)
-                                    }
-                                )
-                            }
-                            .clickable(onClick = playClick)
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.DragHandle,
-                            contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
-                            tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(24.dp)
-                                .pointerInput(index, queue.size) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            draggedIndex = index
-                                            dragOffsetY = 0f
-                                        },
-                                        onDragEnd = { resetDrag() },
-                                        onDragCancel = { resetDrag() },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            handleDragDelta(dragAmount.y)
-                                        }
-                                    )
-                                }
-                        )
-                        GrandSoniqArtwork(
-                            url = song.coverUrl,
-                            modifier = Modifier
-                                .padding(end = 10.dp)
-                                .size(44.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            fallbackIcon = GrandSoniqIcons.MusicNote
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 4.dp)
-                        ) {
+            if (upcomingEntries.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.queue_upcoming_empty),
+                    color = GrandSoniqTextMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (upcomingUserEntries.isNotEmpty()) {
+                        item(key = "header_user_queue") {
                             Text(
-                                text = song.title,
-                                color = if (index == currentIndex) GrandSoniqAccent else GrandSoniqTextPrimary,
-                                fontSize = 14.sp,
+                                text = stringResource(R.string.queue_section_user_added, upcomingUserEntries.size),
+                                color = GrandSoniqAccent,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
                             )
+                        }
+                        itemsIndexed(
+                            items = upcomingUserEntries,
+                            key = { _, entry -> "user_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}" }
+                        ) { _, entry ->
+                            QueueUpcomingRow(
+                                index = entry.index,
+                                song = entry.value,
+                                queueSize = queue.size,
+                                isCurrent = entry.index == currentIndex,
+                                isDragging = entry.index == draggedIndex,
+                                dragOffsetY = dragOffsetY,
+                                onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },
+                                onStartDrag = { idx ->
+                                    draggedIndex = idx
+                                    dragOffsetY = 0f
+                                },
+                                onResetDrag = resetDrag,
+                                onDragDelta = handleDragDelta,
+                                onPlayAt = onPlayAt,
+                                onRemoveAt = onRemoveAt
+                            )
+                        }
+                    }
+
+                    if (upcomingContextEntries.isNotEmpty()) {
+                        item(key = "header_context_queue") {
                             Text(
-                                text = song.artistName,
+                                text = if (sourceTitle.isNotBlank()) {
+                                    stringResource(R.string.queue_section_from_source, sourceTitle)
+                                } else {
+                                    stringResource(R.string.queue_section_playlist_default)
+                                },
                                 color = GrandSoniqTextMuted,
                                 fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(
+                                    top = if (upcomingUserEntries.isNotEmpty()) 8.dp else 2.dp,
+                                    bottom = 2.dp
+                                )
                             )
                         }
-                        SongPlaybackStatusIcon(availability)
-                        if (index != currentIndex) {
-                            IconButton(onClick = { onPlayAt(index) }) {
-                                Text(
-                                    text = stringResource(R.string.common_play),
-                                    color = GrandSoniqAccent,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        IconButton(onClick = { onRemoveAt(index) }) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.Close,
-                                contentDescription = stringResource(R.string.queue_remove_item_desc),
-                                tint = GrandSoniqTextMuted
+                        itemsIndexed(
+                            items = upcomingContextEntries,
+                            key = { _, entry -> "ctx_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}" }
+                        ) { _, entry ->
+                            QueueUpcomingRow(
+                                index = entry.index,
+                                song = entry.value,
+                                queueSize = queue.size,
+                                isCurrent = entry.index == currentIndex,
+                                isDragging = entry.index == draggedIndex,
+                                dragOffsetY = dragOffsetY,
+                                onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },
+                                onStartDrag = { idx ->
+                                    draggedIndex = idx
+                                    dragOffsetY = 0f
+                                },
+                                onResetDrag = resetDrag,
+                                onDragDelta = handleDragDelta,
+                                onPlayAt = onPlayAt,
+                                onRemoveAt = onRemoveAt
                             )
                         }
                     }
@@ -449,96 +435,145 @@ internal fun QueueSheetContent(
 }
 
 @Composable
+private fun QueueUpcomingRow(
+    index: Int,
+    song: Song,
+    queueSize: Int,
+    isCurrent: Boolean,
+    isDragging: Boolean,
+    dragOffsetY: Float,
+    onRowMeasured: (Int) -> Unit,
+    onStartDrag: (Int) -> Unit,
+    onResetDrag: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onPlayAt: (Int) -> Unit,
+    onRemoveAt: (Int) -> Unit
+) {
+    val availability = songPlaybackAvailability(song)
+    val playClick = songPlaybackAvailabilityClick(song) { onPlayAt(index) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (isDragging) 1f else 0f)
+            .graphicsLayer {
+                if (isDragging) {
+                    translationY = dragOffsetY
+                    scaleX = 1.02f
+                    scaleY = 1.02f
+                }
+            }
+            .onSizeChanged { size -> onRowMeasured(size.height) }
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isDragging) GrandSoniqElevated else GrandSoniqPanel)
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
+            .pointerInput(index, queueSize) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { onStartDrag(index) },
+                    onDragEnd = onResetDrag,
+                    onDragCancel = onResetDrag,
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDragDelta(dragAmount.y)
+                    }
+                )
+            }
+            .clickable(onClick = playClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = GrandSoniqIcons.DragHandle,
+            contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
+            tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
+            modifier = Modifier
+                .padding(end = 6.dp)
+                .size(24.dp)
+                .pointerInput(index, queueSize) {
+                    detectDragGestures(
+                        onDragStart = { onStartDrag(index) },
+                        onDragEnd = onResetDrag,
+                        onDragCancel = onResetDrag,
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            onDragDelta(dragAmount.y)
+                        }
+                    )
+                }
+        )
+        GrandSoniqArtwork(
+            url = song.coverUrl,
+            modifier = Modifier
+                .padding(end = 10.dp)
+                .size(44.dp),
+            shape = RoundedCornerShape(8.dp),
+            fallbackIcon = GrandSoniqIcons.MusicNote
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 4.dp)
+        ) {
+            Text(
+                text = song.title,
+                color = if (isCurrent) GrandSoniqAccent else GrandSoniqTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = song.artistName,
+                color = GrandSoniqTextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        SongPlaybackStatusIcon(availability)
+        if (!isCurrent) {
+            IconButton(onClick = { onPlayAt(index) }) {
+                Text(
+                    text = stringResource(R.string.common_play),
+                    color = GrandSoniqAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        IconButton(onClick = { onRemoveAt(index) }) {
+            Icon(
+                imageVector = GrandSoniqIcons.Close,
+                contentDescription = stringResource(R.string.queue_remove_item_desc),
+                tint = GrandSoniqTextMuted
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SaveQueueAsPlaylistDialog(
     songCount: Int,
     defaultName: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit
+    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit,
+    coverUrl: String = ""
 ) {
-    var name by remember(defaultName) { mutableStateOf(defaultName) }
-    var description by remember { mutableStateOf("") }
-    var isPublic by remember { mutableStateOf(true) }
     var localSubmitted by remember(defaultName) { mutableStateOf(false) }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = GrandSoniqAccent,
-        unfocusedBorderColor = GrandSoniqDivider,
-        focusedTextColor = GrandSoniqTextPrimary,
-        unfocusedTextColor = GrandSoniqTextPrimary,
-        cursorColor = GrandSoniqAccent,
-        focusedLabelColor = GrandSoniqAccent,
-        unfocusedLabelColor = GrandSoniqTextMuted
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = GrandSoniqPanel,
-        titleContentColor = GrandSoniqTextPrimary,
-        title = {
-            Text(
-                text = stringResource(R.string.queue_save_title, songCount),
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.queue_playlist_name_label)) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text(stringResource(R.string.queue_playlist_desc_label)) },
-                    maxLines = 2,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                HorizontalDivider(color = GrandSoniqDivider)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.queue_public_switch), color = GrandSoniqTextPrimary, fontSize = 14.sp)
-                    Switch(
-                        checked = isPublic,
-                        onCheckedChange = { isPublic = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = GrandSoniqOnAccent,
-                            checkedTrackColor = GrandSoniqAccent,
-                            uncheckedTrackColor = GrandSoniqElevated
-                        )
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (!localSubmitted && name.isNotBlank()) {
-                        localSubmitted = true
-                        onConfirm(name, description, isPublic)
-                    }
-                },
-                enabled = name.isNotBlank() && !localSubmitted,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GrandSoniqAccent,
-                    contentColor = GrandSoniqOnAccent
-                )
-            ) {
-                Text(stringResource(R.string.queue_save_playlist_btn), fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
+    SavePlaylistFullScreenDialog(
+        title = stringResource(R.string.queue_save_title, songCount),
+        defaultName = defaultName,
+        defaultDescription = "",
+        defaultPublic = true,
+        coverUrl = coverUrl,
+        songCount = songCount,
+        confirmLabel = stringResource(R.string.queue_save_playlist_btn),
+        isSaving = localSubmitted,
+        onDismiss = onDismiss,
+        onConfirm = { name, description, isPublic ->
+            if (!localSubmitted && name.isNotBlank()) {
+                localSubmitted = true
+                onConfirm(name, description, isPublic)
             }
         }
     )

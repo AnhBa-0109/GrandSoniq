@@ -68,6 +68,8 @@ class RecognitionViewModel @Inject constructor(
 
     private data class RecognitionSessionState(
         val phase: RecognitionPhase = RecognitionPhase.IDLE,
+        val voiceAmplitude: Float = 0f,
+        val hasVoiceTranscript: Boolean = false,
         val statusHint: String = "",
         val matchedRecord: RecognitionRecord? = null,
         val matchedSong: Song? = null,
@@ -91,7 +93,7 @@ class RecognitionViewModel @Inject constructor(
     ) { session, amplitude, history ->
         RecognitionUiState(
             phase = session.phase,
-            amplitude = amplitude,
+            amplitude = maxOf(session.voiceAmplitude, amplitude),
             statusHint = session.statusHint,
             matchedRecord = session.matchedRecord,
             matchedSong = session.matchedSong,
@@ -110,6 +112,95 @@ class RecognitionViewModel @Inject constructor(
 
     fun updateQueryText(text: String) {
         sessionState.update { it.copy(queryText = text) }
+    }
+
+    fun onVoiceListeningStarted() {
+        recognizeJob?.cancel()
+        recognitionRepository.cancelCapture()
+        sessionState.update {
+            it.copy(
+                phase = RecognitionPhase.LISTENING,
+                voiceAmplitude = 0f,
+                hasVoiceTranscript = false,
+                queryText = "",
+                statusHint = appLocaleManager.getString(R.string.voice_prompt),
+                matchedRecord = null,
+                matchedSong = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onVoiceRmsChanged(normalizedRms: Float) {
+        val scaled = (normalizedRms / 10f).coerceIn(0f, 1f)
+        sessionState.update { current ->
+            if (current.phase == RecognitionPhase.LISTENING) {
+                current.copy(voiceAmplitude = scaled)
+            } else {
+                current
+            }
+        }
+    }
+
+    fun onVoicePartialResult(partialText: String) {
+        val clean = partialText.trim()
+        if (clean.isEmpty()) return
+        sessionState.update { current ->
+            current.copy(
+                hasVoiceTranscript = true,
+                statusHint = clean,
+                queryText = clean
+            )
+        }
+    }
+
+    fun onVoiceFinalResult(recognizedText: String) {
+        val clean = recognizedText.trim()
+        sessionState.update {
+            it.copy(
+                voiceAmplitude = 0f,
+                hasVoiceTranscript = false,
+                queryText = clean
+            )
+        }
+        recognizeByQuery(clean)
+    }
+
+    fun onVoiceError(message: String) {
+        val current = sessionState.value
+        val fallbackTranscript = current.queryText.trim()
+        if (current.hasVoiceTranscript && fallbackTranscript.length >= 2) {
+            sessionState.update {
+                it.copy(
+                    voiceAmplitude = 0f,
+                    hasVoiceTranscript = false
+                )
+            }
+            recognizeByQuery(fallbackTranscript)
+            return
+        }
+        sessionState.update {
+            it.copy(
+                phase = RecognitionPhase.ERROR,
+                voiceAmplitude = 0f,
+                hasVoiceTranscript = false,
+                statusHint = message,
+                errorMessage = message
+            )
+        }
+    }
+
+    fun onVoiceCancelled() {
+        recognizeJob?.cancel()
+        recognitionRepository.cancelCapture()
+        sessionState.update {
+            it.copy(
+                phase = RecognitionPhase.IDLE,
+                voiceAmplitude = 0f,
+                statusHint = appLocaleManager.getString(R.string.rec_hint_idle),
+                errorMessage = null
+            )
+        }
     }
 
     fun startMicrophoneRecognition() {
@@ -148,6 +239,7 @@ class RecognitionViewModel @Inject constructor(
         sessionState.update {
             it.copy(
                 phase = RecognitionPhase.IDLE,
+                voiceAmplitude = 0f,
                 statusHint = appLocaleManager.getString(R.string.rec_hint_idle),
                 errorMessage = null
             )
@@ -167,6 +259,7 @@ class RecognitionViewModel @Inject constructor(
             sessionState.update {
                 it.copy(
                     phase = RecognitionPhase.MATCHING,
+                    voiceAmplitude = 0f,
                     statusHint = appLocaleManager.getString(R.string.rec_hint_matching),
                     errorMessage = null
                 )

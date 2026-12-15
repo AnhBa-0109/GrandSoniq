@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
+import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
+import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
@@ -36,7 +39,8 @@ class WidgetSyncManager @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val authRepository: AuthRepository,
     private val settingsRepository: SettingsRepository,
-    private val musicDnaRepository: MusicDnaRepository
+    private val musicDnaRepository: MusicDnaRepository,
+    private val catalogCacheStore: CatalogCacheStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
@@ -59,6 +63,9 @@ class WidgetSyncManager @Inject constructor(
         val isPlaying: Boolean,
         val currentIndex: Int,
         val queueSize: Int,
+        val upcomingQueueKey: String,
+        val userQueuedKey: String,
+        val sourceTitle: String,
         val isFavorite: Boolean,
         val currentLyric: String,
         val nextLyric: String
@@ -130,12 +137,20 @@ class WidgetSyncManager @Inject constructor(
                     val isFav = song != null && song.id in favoriteIds
                     val (curLyric, nextLyric) = resolveLyricPair(song, snap.currentPositionMs)
                     val progressBucket = (snap.currentPositionMs / 3_000L).toInt()
+                    val upcomingKey = snap.queue.drop((snap.currentIndex + 1).coerceAtLeast(0))
+                        .filter { it.id !in snap.autoplaySongIds }
+                        .take(5)
+                        .joinToString(",") { it.id }
+                    val userQueuedKey = snap.userQueuedSongIds.sorted().joinToString(",")
                     Triple(
                         RenderKey(
                             songId = song?.id,
                             isPlaying = snap.isPlaying,
                             currentIndex = snap.currentIndex,
                             queueSize = snap.queue.size,
+                            upcomingQueueKey = upcomingKey,
+                            userQueuedKey = userQueuedKey,
+                            sourceTitle = snap.sourceTitle,
                             isFavorite = isFav,
                             currentLyric = curLyric,
                             nextLyric = nextLyric
@@ -161,7 +176,10 @@ class WidgetSyncManager @Inject constructor(
                             durationMs = durationMs,
                             progress = snap.progress,
                             currentLyricLine = curLyric,
-                            nextLyricLine = nextLyric
+                            nextLyricLine = nextLyric,
+                            userQueuedSongIds = snap.userQueuedSongIds,
+                            autoplaySongIds = snap.autoplaySongIds,
+                            sourceTitle = snap.sourceTitle
                         )
                     } else {
                         widgetPlaybackCache.save(
@@ -174,15 +192,26 @@ class WidgetSyncManager @Inject constructor(
                             durationMs = 0L,
                             progress = 0f,
                             currentLyricLine = "",
-                            nextLyricLine = ""
+                            nextLyricLine = "",
+                            userQueuedSongIds = emptySet(),
+                            autoplaySongIds = emptySet(),
+                            sourceTitle = ""
                         )
                     }
 
+                    val upcomingKey = snap.queue.drop((snap.currentIndex + 1).coerceAtLeast(0))
+                        .filter { it.id !in snap.autoplaySongIds }
+                        .take(5)
+                        .joinToString(",") { it.id }
+                    val userQueuedKey = snap.userQueuedSongIds.sorted().joinToString(",")
                     val currentKey = RenderKey(
                         songId = song?.id,
                         isPlaying = snap.isPlaying,
                         currentIndex = snap.currentIndex,
                         queueSize = snap.queue.size,
+                        upcomingQueueKey = upcomingKey,
+                        userQueuedKey = userQueuedKey,
+                        sourceTitle = snap.sourceTitle,
                         isFavorite = isFav,
                         currentLyric = curLyric,
                         nextLyric = nextLyric
@@ -289,10 +318,66 @@ class WidgetSyncManager @Inject constructor(
                     )
                 }
             }
+
+            val pinnedCandidate = overview.playlists.firstOrNull { it.id in overview.pinnedPlaylistIds }
+            val pinnedPlaylist = when {
+                pinnedCandidate != null -> {
+                    topPlaylists.firstOrNull { it.id == pinnedCandidate.id } ?: run {
+                        val songs = runCatching {
+                            libraryRepository.loadPlaylistDetail(pinnedCandidate.id).songs
+                        }.getOrDefault(emptyList())
+                        if (pinnedCandidate.id.isNotBlank() && pinnedCandidate.name.isNotBlank()) {
+                            WidgetQuickPlaylist(
+                                id = pinnedCandidate.id,
+                                name = pinnedCandidate.name,
+                                songs = songs
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                }
+                else -> topPlaylists.firstOrNull { it.songs.isNotEmpty() } ?: topPlaylists.firstOrNull()
+            }
+
+            val cachedHome = runCatching {
+                catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS)
+            }.getOrDefault(emptyList())
+            val cachedChart = runCatching {
+                catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART)
+            }.getOrDefault(emptyList())
+            val songPool = (cachedHome + cachedChart + overview.favoriteSongs + overview.recentSongs + topPlaylists.flatMap { it.songs })
+                .filter { it.id.isNotBlank() && it.isPubliclyApproved }
+                .distinctBy { it.id }
+            val dna = runCatching { musicDnaRepository.loadWeeklyMusicDna() }.getOrNull()
+            val signals = HomePersonalizationSignals(
+                preferredArtistIds = (overview.followingArtists.map { it.id } + overview.user.preferredArtistIds).toSet(),
+                favoriteSongIds = overview.favoriteSongs.map { it.id }.toSet(),
+                recentSongIds = overview.recentSongs.map { it.id },
+                savedAlbumIds = overview.savedAlbums.map { it.id }.toSet(),
+                weeklyArtistPlayCounts = dna?.topArtists.orEmpty()
+                    .filter { it.artistId.isNotBlank() && it.playCount > 0 }
+                    .associate { it.artistId to it.playCount },
+                weeklyGenrePlayCounts = dna?.topGenres.orEmpty()
+                    .filter { it.genre.isNotBlank() && it.playCount > 0 }
+                    .associate { it.genre to it.playCount },
+                weeklySongPlayCounts = dna?.topSongs.orEmpty()
+                    .filter { it.song.id.isNotBlank() && it.playCount > 0 }
+                    .associate { it.song.id to it.playCount },
+                signalReferenceSongs = (overview.recentSongs + overview.favoriteSongs).distinctBy { it.id }
+            )
+            val dailyMixSongs = HomePersonalization.selectPersonalizedSongs(
+                songs = songPool,
+                signals = signals,
+                limit = 15
+            )
+
             widgetPlaybackCache.saveQuickAccess(
                 favoriteSongs = overview.favoriteSongs,
                 recentSongs = overview.recentSongs,
-                playlists = topPlaylists
+                playlists = topPlaylists,
+                dailyMixSongs = dailyMixSongs,
+                pinnedPlaylist = pinnedPlaylist
             )
             QuickAccessAppWidget.updateAllWidgets(context)
         }

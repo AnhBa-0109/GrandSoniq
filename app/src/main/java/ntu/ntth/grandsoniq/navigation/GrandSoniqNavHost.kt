@@ -111,6 +111,7 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
 import ntu.ntth.grandsoniq.feature.library.ui.PlaylistDetailScreen
+import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
 import ntu.ntth.grandsoniq.feature.media.ui.KaraokeLyricsRoute
 import ntu.ntth.grandsoniq.feature.notifications.ui.NotificationsRoute
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
@@ -598,11 +599,7 @@ internal fun GrandSoniqNavHost(
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
                         onPlaySong = { song ->
-                            playerViewModel.playQueue(
-                                songs = home.state.songs,
-                                startSong = song,
-                                sourceTitle = resources.getString(R.string.nav_home)
-                            )
+                            playerViewModel.playSong(song = song)
                         },
                         onMoreClick = { song ->
                             songMenuRequest = SongMenuRequest(song)
@@ -636,8 +633,19 @@ internal fun GrandSoniqNavHost(
                 }
 
                 composable(AppDestination.Discover.route) {
+                    val discoverVm = discover()
+                    LaunchedEffect(
+                        playerUiState.favoriteSongIds,
+                        playbackSnapshot.currentSong,
+                        playbackSnapshot.queue
+                    ) {
+                        discoverVm.syncFromPlayer(
+                            playerFavoriteIds = playerUiState.favoriteSongIds,
+                            knownSongs = listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue
+                        )
+                    }
                     DiscoverScreen(
-                        viewModel = discover(),
+                        viewModel = discoverVm,
                         onPlaySong = { song, queue ->
                             playbackController.playSong(song, queue)
                         },
@@ -669,12 +677,27 @@ internal fun GrandSoniqNavHost(
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
+                        },
+                        onToggleFavorite = { song ->
+                            playerViewModel.toggleFavorite(song)
                         }
                     )
                 }
 
                 composable(AppDestination.Library.route) {
+                    val libraryViewModel: LibraryViewModel = hiltViewModel()
+                    LaunchedEffect(
+                        playerUiState.favoriteSongIds,
+                        playbackSnapshot.currentSong,
+                        playbackSnapshot.queue
+                    ) {
+                        libraryViewModel.syncFromPlayer(
+                            playerFavoriteIds = playerUiState.favoriteSongIds,
+                            knownSongs = listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue
+                        )
+                    }
                     LibraryScreen(
+                        viewModel = libraryViewModel,
                         playbackSnapshot = playbackSnapshot,
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
@@ -705,6 +728,9 @@ internal fun GrandSoniqNavHost(
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
+                        },
+                        onSongMoreClick = { song ->
+                            selectedHomeSongForSheet = song
                         },
                         resetTrigger = libraryResetTrigger
                     )
@@ -810,7 +836,18 @@ internal fun GrandSoniqNavHost(
                         onOpenSongMenu = { songMenuRequest = it },
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onArtistClick = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onAlbumClick = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onOpenPlaylist = { newPlaylistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(newPlaylistId)) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -937,10 +974,9 @@ internal fun GrandSoniqNavHost(
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
-                        onPlaySong = { song, queue ->
-                            playerViewModel.playQueue(
-                                songs = queue,
-                                startSong = song,
+                        onPlaySong = { song, _ ->
+                            playerViewModel.playSong(
+                                song = song,
                                 sourceTitle = resources.getString(R.string.nav_source_music_dna)
                             )
                         },
@@ -1036,6 +1072,8 @@ internal fun GrandSoniqNavHost(
                     song = activeSong,
                     isPlaying = playbackSnapshot.isPlaying,
                     progress = playbackSnapshot.progress,
+                    isFavorite = activeSong.id in playerUiState.favoriteSongIds,
+                    onToggleFavorite = { playerViewModel.toggleFavorite(activeSong) },
                     isDownloadLocked = downloadBlock != null,
                     onTogglePlayPause = {
                         if (downloadBlock != null) lockedSongNotice = downloadBlock

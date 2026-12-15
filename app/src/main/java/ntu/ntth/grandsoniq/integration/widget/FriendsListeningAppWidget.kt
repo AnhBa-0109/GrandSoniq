@@ -31,9 +31,11 @@ import androidx.glance.text.TextStyle as GlanceTextStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 
 class FriendsListeningAppWidget : GlanceAppWidgetReceiver() {
@@ -58,12 +60,34 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WidgetPlaybackCache(context).read()
-        val friends = SocialRepository().people.firstOrNull()?.take(3).orEmpty()
+        val socialRepo = SocialRepository()
+        val connections = withTimeoutOrNull(3_000L) {
+            runCatching { socialRepo.connections.firstOrNull() }.getOrNull()
+        }
+        val people = withTimeoutOrNull(3_000L) {
+            runCatching { socialRepo.people.firstOrNull() }.getOrNull()
+        }.orEmpty()
+        val followingIds = connections?.following.orEmpty()
+        val mutualIds = connections?.friends.orEmpty()
+        val friends = people
+            .let { list ->
+                if (followingIds.isEmpty()) list
+                else {
+                    val followed = list.filter { it.id in followingIds }
+                    if (followed.isNotEmpty()) followed else list
+                }
+            }
+            .sortedWith(
+                compareByDescending<FriendProfile> { it.isNowPlaying }
+                    .thenByDescending { it.id in mutualIds }
+                    .thenByDescending { it.id in followingIds }
+                    .thenByDescending { it.trendingScore }
+            )
+            .take(3)
         val openAuth = openAuthAction(context, uriSuffix = "friends_auth")
-        val openFriendsWithNotice = openAppAction(
+        val openFriends = openAppAction(
             context = context,
             destination = WidgetDeepLinks.DEST_FRIENDS,
-            noticeMessage = context.getString(R.string.widget_friends_jam_developing_notice),
             uriSuffix = "friends_listening"
         )
         val openFriendsPlain = openAppAction(
@@ -136,7 +160,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                             .glanceBackground(ImageProvider(R.drawable.widget_bg))
                             .cornerRadius(18.dp)
                             .glancePadding(12.dp)
-                            .clickable(openFriendsWithNotice),
+                            .clickable(openFriends),
                         verticalAlignment = GlanceAlignment.Vertical.CenterVertically
                     ) {
                         GlanceText(
@@ -171,13 +195,19 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                 }
 
                 else -> {
+                    val nowPlayingCount = friends.count { it.isNowPlaying }
+                    val badgeText = if (nowPlayingCount > 0) {
+                        context.getString(R.string.widget_friends_active_count, nowPlayingCount)
+                    } else {
+                        context.getString(R.string.widget_friends_live_jam_ready)
+                    }
                     GlanceColumn(
                         modifier = GlanceModifier
                             .glanceFillMaxSize()
                             .glanceBackground(ImageProvider(R.drawable.widget_bg))
                             .cornerRadius(18.dp)
                             .glancePadding(12.dp)
-                            .clickable(openFriendsWithNotice)
+                            .clickable(openFriends)
                     ) {
                         GlanceRow(
                             modifier = GlanceModifier.glanceFillMaxWidth(),
@@ -194,9 +224,9 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             GlanceText(
-                                text = context.getString(R.string.widget_friends_listen_together_badge),
+                                text = badgeText,
                                 style = GlanceTextStyle(
-                                    color = WidgetColors.textMuted,
+                                    color = if (nowPlayingCount > 0) WidgetColors.accent else WidgetColors.textMuted,
                                     fontSize = 10.sp
                                 ),
                                 maxLines = 1
@@ -205,25 +235,16 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
                         GlanceSpacer(modifier = GlanceModifier.glanceHeight(6.dp))
 
-                        friends.forEachIndexed { index, friend ->
-                            if (index > 0) {
-                                GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
-                            }
-                            val activityText = when (val minutes = friend.lastListenedMinutesAgo) {
-                                null -> context.getString(R.string.widget_friends_song_developing)
-                                in 0 until 60 -> "${context.getString(R.string.friends_listened_minutes_ago, minutes)} · ${context.getString(R.string.widget_developing_badge)}"
-                                else -> "${context.getString(R.string.friends_listened_hours_ago, minutes / 60)} · ${context.getString(R.string.widget_developing_badge)}"
-                            }
-                            GlanceRow(
+                        if (friends.isEmpty()) {
+                            GlanceColumn(
                                 modifier = GlanceModifier
                                     .glanceFillMaxWidth()
                                     .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
                                     .cornerRadius(10.dp)
-                                    .glancePadding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+                                    .glancePadding(horizontal = 10.dp, vertical = 10.dp)
                             ) {
                                 GlanceText(
-                                    text = friend.name,
+                                    text = context.getString(R.string.widget_friends_empty_title),
                                     style = GlanceTextStyle(
                                         color = WidgetColors.textPrimary,
                                         fontSize = 12.sp,
@@ -231,16 +252,66 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                                     ),
                                     maxLines = 1
                                 )
-                                GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+                                GlanceSpacer(modifier = GlanceModifier.glanceHeight(2.dp))
                                 GlanceText(
-                                    text = activityText,
+                                    text = context.getString(R.string.widget_friends_empty_subtitle),
                                     style = GlanceTextStyle(
                                         color = WidgetColors.textMuted,
                                         fontSize = 10.sp
                                     ),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight()
+                                    maxLines = 1
                                 )
+                            }
+                        } else {
+                            friends.forEachIndexed { index, friend ->
+                                if (index > 0) {
+                                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+                                }
+                                val activityText = when {
+                                    friend.isNowPlaying -> {
+                                        val songTitle = friend.currentSongTitle.orEmpty().trim()
+                                        val songArtist = friend.currentSongArtist.orEmpty().trim()
+                                        if (songArtist.isNotBlank()) "$songTitle · $songArtist" else songTitle
+                                    }
+                                    friend.isPrivateListening -> context.getString(R.string.widget_friends_private_mode)
+                                    friend.lastListenedMinutesAgo != null -> {
+                                        val minutes = friend.lastListenedMinutesAgo
+                                        if (minutes in 0 until 60) {
+                                            context.getString(R.string.friends_listened_minutes_ago, minutes)
+                                        } else {
+                                            context.getString(R.string.friends_listened_hours_ago, minutes / 60)
+                                        }
+                                    }
+                                    else -> context.getString(R.string.widget_friends_idle_status)
+                                }
+                                GlanceRow(
+                                    modifier = GlanceModifier
+                                        .glanceFillMaxWidth()
+                                        .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+                                        .cornerRadius(10.dp)
+                                        .glancePadding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+                                ) {
+                                    GlanceText(
+                                        text = friend.name,
+                                        style = GlanceTextStyle(
+                                            color = WidgetColors.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = GlanceFontWeight.Bold
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+                                    GlanceText(
+                                        text = activityText,
+                                        style = GlanceTextStyle(
+                                            color = if (friend.isNowPlaying) WidgetColors.accent else WidgetColors.textMuted,
+                                            fontSize = 10.sp
+                                        ),
+                                        maxLines = 1,
+                                        modifier = GlanceModifier.defaultWeight()
+                                    )
+                                }
                             }
                         }
                     }

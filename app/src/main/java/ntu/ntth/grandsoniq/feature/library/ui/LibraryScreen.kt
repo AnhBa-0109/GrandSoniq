@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +121,7 @@ fun LibraryScreen(
     onOpenAuth: () -> Unit = {},
     onAvatarClick: (() -> Unit)? = null,
     onAddToQueue: ((Song) -> Unit)? = null,
+    onSongMoreClick: ((Song) -> Unit)? = null,
     resetTrigger: Int = 0,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
@@ -201,6 +203,7 @@ fun LibraryScreen(
             onArtistClick = onArtistClick,
             onOpenOffline = onOpenOffline,
             onAddToQueue = onAddToQueue,
+            onSongMoreClick = onSongMoreClick,
             listState = listState,
             onAvatarClick = {
                 if (onAvatarClick != null) {
@@ -319,6 +322,7 @@ internal fun LibraryContent(
     onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
+    onSongMoreClick: ((Song) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -363,6 +367,39 @@ internal fun LibraryContent(
         else state.localDeviceSongs.filter {
             it.title.removeAccents().contains(query) ||
                 it.artistName.removeAccents().contains(query)
+        }
+    }
+    val filteredDownloaded = remember(state.downloadedSongs, query) {
+        if (query.isEmpty()) state.downloadedSongs
+        else state.downloadedSongs.filter {
+            it.title.removeAccents().contains(query) ||
+                it.artistName.removeAccents().contains(query)
+        }
+    }
+
+    val filterRowState = rememberLazyListState()
+    var showAllRecent by rememberSaveable { mutableStateOf(false) }
+    var showAllArtists by rememberSaveable { mutableStateOf(false) }
+    val libraryPreviewLimit = 10
+    LaunchedEffect(state.selectedFilter) {
+        val index = LibraryFilter.entries.indexOf(state.selectedFilter)
+        if (index < 0) return@LaunchedEffect
+        val layoutInfo = filterRowState.layoutInfo
+        if (layoutInfo.visibleItemsInfo.isEmpty() && index == 0) return@LaunchedEffect
+        val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        val viewportStart = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
+        val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+        val isClippedOrHidden = visibleItem == null ||
+            visibleItem.offset < viewportStart ||
+            (visibleItem.offset + visibleItem.size) > viewportEnd
+        if (isClippedOrHidden) {
+            val viewportSpan = (viewportEnd - viewportStart).coerceAtLeast(0)
+            val centerOffset = if (visibleItem != null && viewportSpan > visibleItem.size) {
+                -((viewportSpan - visibleItem.size) / 2)
+            } else {
+                -(viewportSpan / 3)
+            }
+            filterRowState.animateScrollToItem(index = index, scrollOffset = centerOffset)
         }
     }
 
@@ -416,6 +453,7 @@ internal fun LibraryContent(
 
             item {
                 LazyRow(
+                    state = filterRowState,
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -428,7 +466,10 @@ internal fun LibraryContent(
                 }
             }
 
-            if (state.isLoading && !state.hasAnyContent && state.selectedFilter != LibraryFilter.LOCAL) {
+            if (state.isLoading && !state.hasAnyContent &&
+                state.selectedFilter != LibraryFilter.LOCAL &&
+                state.selectedFilter != LibraryFilter.DOWNLOADS
+            ) {
                 item {
                     LibraryLoadingSkeleton(
                         showRoundItems = state.selectedFilter == LibraryFilter.ALL ||
@@ -443,7 +484,10 @@ internal fun LibraryContent(
 
             val showAll = state.selectedFilter == LibraryFilter.ALL
 
-            if (state.errorMessage != null && state.selectedFilter != LibraryFilter.LOCAL) {
+            if (state.errorMessage != null &&
+                state.selectedFilter != LibraryFilter.LOCAL &&
+                state.selectedFilter != LibraryFilter.DOWNLOADS
+            ) {
                 if (showAll) {
                     item {
                         DownloadsSummaryCard(
@@ -473,26 +517,70 @@ internal fun LibraryContent(
                 return@LazyColumn
             }
 
-            if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
+            if (showAll && filteredRecent.isNotEmpty()) {
+                val displayedRecent = if (showAllRecent) filteredRecent else filteredRecent.take(libraryPreviewLimit)
                 item {
-                    LikedSongsCard(
-                        count = state.favoriteSongs.size,
-                        onClick = {
-                            if (showAll) onFilterSelect(LibraryFilter.FAVORITES) else onPlayFavorites()
-                        },
-                        onPlay = onPlayFavorites
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.History,
+                                contentDescription = null,
+                                tint = GrandSoniqAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.library_recent_title),
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (filteredRecent.size > libraryPreviewLimit) {
+                            Text(
+                                text = stringResource(
+                                    if (showAllRecent) R.string.common_collapse else R.string.common_see_more
+                                ),
+                                color = GrandSoniqAccent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { showAllRecent = !showAllRecent }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
-            }
-
-            if (showAll) {
-                item {
-                    DownloadsSummaryCard(
-                        downloadedCount = state.downloadedCount,
-                        downloadingCount = state.downloadingCount,
-                        downloadedBytes = state.downloadedBytes,
-                        onClick = onOpenOffline
-                    )
+                items(displayedRecent, key = { "rec_${it.id}" }) { song ->
+                    val downloaded = song.id in state.downloadedSongIds
+                    val handleMore: () -> Unit = {
+                        onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                    }
+                    SongSwipeOptionsRow(
+                        song = song,
+                        onPlayClick = { onPlaySong(song, listOf(song)) },
+                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
+                        onMoreClick = handleMore
+                    ) {
+                        SongListItem(
+                            song = song,
+                            isPlaying = song.id == currentPlayingSongId,
+                            isDownloaded = downloaded,
+                            onClick = { onPlaySong(song, listOf(song)) },
+                            onMoreClick = handleMore,
+                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                        )
+                    }
                 }
             }
 
@@ -535,8 +623,27 @@ internal fun LibraryContent(
             }
 
             if ((showAll || state.selectedFilter == LibraryFilter.ARTISTS) && filteredArtists.isNotEmpty()) {
-                item { LibrarySectionHeader(title = stringResource(R.string.library_section_following_artists)) }
-                items(filteredArtists, key = { "art_${it.id}" }) { artist ->
+                val displayedArtists = if (showAllArtists) {
+                    filteredArtists
+                } else {
+                    filteredArtists.take(libraryPreviewLimit)
+                }
+                item {
+                    LibrarySectionHeader(
+                        title = stringResource(R.string.library_section_following_artists),
+                        trailingAction = if (filteredArtists.size > libraryPreviewLimit) {
+                            stringResource(if (showAllArtists) R.string.common_collapse else R.string.common_see_more)
+                        } else {
+                            null
+                        },
+                        onTrailingClick = if (filteredArtists.size > libraryPreviewLimit) {
+                            { showAllArtists = !showAllArtists }
+                        } else {
+                            null
+                        }
+                    )
+                }
+                items(displayedArtists, key = { "art_${it.id}" }) { artist ->
                     ArtistRowItem(
                         artist = artist,
                         onClick = { onArtistClick(artist.id) }
@@ -544,7 +651,31 @@ internal fun LibraryContent(
                 }
             }
 
-            if (state.selectedFilter == LibraryFilter.FAVORITES) {
+                if (showAll || state.selectedFilter == LibraryFilter.FAVORITES) {
+                    item {
+                        LikedSongsCard(
+                            count = state.favoriteSongs.size,
+                            onClick = {
+                                if (showAll) onFilterSelect(LibraryFilter.FAVORITES) else onPlayFavorites()
+                            },
+                            onPlay = onPlayFavorites
+                        )
+                    }
+                }
+
+                if (showAll) {
+                    item {
+                        DownloadsSummaryCard(
+                            downloadedCount = state.downloadedCount,
+                            downloadingCount = state.downloadingCount,
+                            downloadedBytes = state.downloadedBytes,
+                            onClick = onOpenOffline
+                        )
+                    }
+                }
+
+
+                if (state.selectedFilter == LibraryFilter.FAVORITES) {
                 if (filteredFavorites.isEmpty()) {
                     item {
                         EmptyFilterMessage(stringResource(R.string.library_empty_favorites))
@@ -552,18 +683,21 @@ internal fun LibraryContent(
                 } else {
                     items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
                         val downloaded = song.id in state.downloadedSongIds
+                        val handleMore: () -> Unit = {
+                            onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                        }
                         SongSwipeOptionsRow(
                             song = song,
                             onPlayClick = { onPlaySong(song, filteredFavorites) },
                             onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                            onMoreClick = { onToggleFavoriteSong(song) }
+                            onMoreClick = handleMore
                         ) {
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
                                 isDownloaded = downloaded,
                                 onClick = { onPlaySong(song, filteredFavorites) },
-                                onMoreClick = { onToggleFavoriteSong(song) },
+                                onMoreClick = handleMore,
                                 onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                             )
                         }
@@ -571,45 +705,46 @@ internal fun LibraryContent(
                 }
             }
 
-            if (showAll && filteredRecent.isNotEmpty()) {
+            if (state.selectedFilter == LibraryFilter.DOWNLOADS) {
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.History,
-                            contentDescription = null,
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.library_recent_title),
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    DownloadsSummaryCard(
+                        downloadedCount = state.downloadedCount,
+                        downloadingCount = state.downloadingCount,
+                        downloadedBytes = state.downloadedBytes,
+                        onClick = onOpenOffline
+                    )
                 }
-                items(filteredRecent.take(8), key = { "rec_${it.id}" }) { song ->
-                    val downloaded = song.id in state.downloadedSongIds
-                    SongSwipeOptionsRow(
-                        song = song,
-                        onPlayClick = { onPlaySong(song, filteredRecent) },
-                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                        onMoreClick = { onToggleFavoriteSong(song) }
-                    ) {
-                        SongListItem(
+                item {
+                    LibrarySectionHeader(
+                        title = stringResource(R.string.offline_source_title),
+                        trailingAction = stringResource(R.string.library_manage_downloads_action),
+                        onTrailingClick = onOpenOffline
+                    )
+                }
+                if (filteredDownloaded.isEmpty()) {
+                    item {
+                        EmptyFilterMessage(stringResource(R.string.offline_empty_downloads_title))
+                    }
+                } else {
+                    items(filteredDownloaded, key = { "dl_${it.id}" }) { song ->
+                        val handleMore: () -> Unit = {
+                            onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                        }
+                        SongSwipeOptionsRow(
                             song = song,
-                            isPlaying = song.id == currentPlayingSongId,
-                            isDownloaded = downloaded,
-                            onClick = { onPlaySong(song, filteredRecent) },
-                            onMoreClick = { onToggleFavoriteSong(song) },
-                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
-                        )
+                            onPlayClick = { onPlaySong(song, filteredDownloaded) },
+                            onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
+                            onMoreClick = handleMore
+                        ) {
+                            SongListItem(
+                                song = song,
+                                isPlaying = song.id == currentPlayingSongId,
+                                isDownloaded = true,
+                                onClick = { onPlaySong(song, filteredDownloaded) },
+                                onMoreClick = handleMore,
+                                onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                            )
+                        }
                     }
                 }
             }

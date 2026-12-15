@@ -606,6 +606,27 @@ internal class DiscoverRepository @Inject constructor(
         if (cached.isNotEmpty()) cached else throw err
     }
 
+    suspend fun resolveSongsByIds(songIds: List<String>): List<Song> {
+        val cleanIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return emptyList()
+        val cachedSongs = runCatching {
+            (cacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS) +
+                cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART) +
+                cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES))
+                .associateBy { it.id }
+        }.getOrDefault(emptyMap())
+        val missingIds = cleanIds.filterNot { it in cachedSongs || it.startsWith("local_") }
+        val remoteSongs = if (missingIds.isNotEmpty()) {
+            runCatching { catalogHydrator.fetchApprovedSongsByIds(missingIds) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+        val combined = cachedSongs + remoteSongs
+        return cleanIds.mapNotNull { combined[it] }
+    }
+
     private fun List<Song>.filterPlayableOrEmpty(): List<Song> = filter {
         it.audioUrl.isNotBlank() ||
             it.audioUrls.normal.isNotBlank() ||
