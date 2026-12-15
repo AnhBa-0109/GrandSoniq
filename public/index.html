@@ -3,54 +3,253 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Mở trong GrandSoniq</title>
+  <title>GrandSoniq — Mở liên kết hoặc tải file APK</title>
   <style>
+    :root {
+      --bg: #0e1110;
+      --surface: #171c19;
+      --surface-2: #1f2622;
+      --border: #2c3530;
+      --text: #f5f7f6;
+      --muted: #aab4ae;
+      --accent: #1ed760;
+      --accent-dark: #06140b;
+    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #101311;
-      color: #ffffff;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #17281e 0%, var(--bg) 62%);
+      color: var(--text);
       display: grid;
       place-items: center;
       min-height: 100vh;
-      padding: 24px;
-      text-align: center;
+      padding: 20px;
     }
     .card {
-      max-width: 380px;
-      background: #181d1a;
-      border: 1px solid #2b322e;
-      border-radius: 16px;
-      padding: 24px;
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 26px 22px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
     }
-    h2 { margin: 0 0 8px; }
-    p { color: #b3b9b5; font-size: 14px; line-height: 1.5; margin: 0; }
-    a.btn {
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: var(--accent-dark);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 18px;
+    }
+    .brand-name {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+    .badge {
       display: inline-block;
-      margin-top: 18px;
-      padding: 12px 24px;
-      border-radius: 999px;
-      background: #1ed760;
-      color: #08120c;
+      font-size: 12px;
       font-weight: 700;
+      color: var(--accent);
+      background: rgba(30, 215, 96, 0.14);
+      border: 1px solid rgba(30, 215, 96, 0.35);
+      border-radius: 999px;
+      padding: 4px 12px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      line-height: 1.3;
+    }
+    p {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+      margin: 0;
+    }
+    .notice {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(30, 215, 96, 0.08);
+      border: 1px solid rgba(30, 215, 96, 0.24);
+      color: #d9f8e4;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    a.btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      padding: 13px 18px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 14px;
       text-decoration: none;
+      transition: opacity 0.15s ease;
+    }
+    a.btn:active { opacity: 0.85; }
+    a.btn-primary {
+      background: var(--accent);
+      color: var(--accent-dark);
+    }
+    a.btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .hidden { display: none !important; }
+    .guide {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .guide h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .guide ul, .guide ol {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .guide li + li { margin-top: 4px; }
+    .foot {
+      margin-top: 16px;
+      font-size: 12px;
+      color: #7c8780;
+      text-align: center;
     }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h2>GrandSoniq</h2>
-    <p>Nhấn nút bên dưới để mở nội dung trực tiếp trong ứng dụng GrandSoniq trên điện thoại.</p>
-    <a id="open-app" class="btn" href="#">Mở trong ứng dụng</a>
-  </div>
+  <main class="card">
+    <div class="brand">
+      <div class="logo">G</div>
+      <div class="brand-name">GrandSoniq</div>
+    </div>
+
+    <h1 id="page-title">Nghe nhạc cùng GrandSoniq</h1>
+    <p id="page-desc">
+      Ứng dụng nghe nhạc trực tuyến và cộng tác playlist trên Android. Hiện ứng dụng chưa phát hành trên CH Play — bạn có thể tải trực tiếp file APK cài đặt bên dưới.
+    </p>
+
+    <div id="fallback-notice" class="notice hidden">
+      Không phát hiện ứng dụng GrandSoniq trên thiết bị này. Hãy tải và cài đặt file APK bên dưới, sau đó mở lại liên kết để phát nhạc ngay.
+    </div>
+
+    <div class="actions">
+      <a id="download-apk" class="btn btn-primary" href="https://github.com/hgun-nugye/GrandSoniq/releases/latest" target="_blank" rel="noopener noreferrer">
+        Tải file APK GrandSoniq
+      </a>
+      <a id="open-app" class="btn btn-secondary hidden" href="#">
+        Mở trong ứng dụng GrandSoniq
+      </a>
+    </div>
+
+    <section class="guide">
+      <h2>Hướng dẫn cài đặt nhanh (Android APK)</h2>
+      <ol>
+        <li>Nhấn <strong>Tải file APK GrandSoniq</strong> để tải bản cài đặt mới nhất.</li>
+        <li>Mở tệp <code>.apk</code> vừa tải và cấp quyền <strong>Cài đặt ứng dụng không rõ nguồn gốc</strong> nếu Android yêu cầu.</li>
+        <li>Cài đặt hoàn tất, nhấn lại liên kết chia sẻ hoặc nút <strong>Mở trong ứng dụng</strong>.</li>
+      </ol>
+    </section>
+  </main>
+
   <script>
-    const pathAndQuery = (location.pathname + location.search).replace(/^\/+/, "");
-    const intentUrl = "intent://" + pathAndQuery +
-      "#Intent;scheme=grandsoniq;package=ntu.ntth.grandsoniq;end";
-    const btn = document.getElementById("open-app");
-    btn.href = intentUrl;
-    if (pathAndQuery) {
-      location.replace(intentUrl);
+    // Cập nhật đường dẫn này nếu bạn lưu file APK trực tiếp tại public/downloads/GrandSoniq.apk hoặc link Drive/Release cụ thể.
+    const APK_DOWNLOAD_URL = "https://github.com/hgun-nugye/GrandSoniq/releases/latest";
+
+    const currentUrl = new URL(window.location.href);
+    const params = currentUrl.searchParams;
+    const isFallback = params.get("fallback") === "1";
+
+    const cleanParams = new URLSearchParams(params.toString());
+    cleanParams.delete("fallback");
+    const customApkParam = cleanParams.get("apk");
+    cleanParams.delete("apk");
+
+    const cleanSearch = cleanParams.toString();
+    const cleanPath = currentUrl.pathname.replace(/^\/+/, "");
+    const cleanPathAndQuery = cleanPath + (cleanSearch ? "?" + cleanSearch : "");
+    const firstSegment = cleanPath.split("/").filter(Boolean)[0] || "";
+
+    const badgeEl = document.getElementById("context-badge");
+    const titleEl = document.getElementById("page-title");
+    const descEl = document.getElementById("page-desc");
+    const noticeEl = document.getElementById("fallback-notice");
+    const openBtn = document.getElementById("open-app");
+    const downloadBtn = document.getElementById("download-apk");
+
+    downloadBtn.href = customApkParam || APK_DOWNLOAD_URL;
+
+    if (firstSegment === "song") {
+      badgeEl.textContent = "Bài hát được chia sẻ";
+      titleEl.textContent = "Nghe bài hát trên GrandSoniq";
+    } else if (firstSegment === "playlist") {
+      const isCollab = cleanParams.get("collab") === "1";
+      badgeEl.textContent = isCollab ? "Lời mời cộng tác playlist" : "Playlist được chia sẻ";
+      titleEl.textContent = isCollab
+        ? "Tham gia cộng tác playlist trên GrandSoniq"
+        : "Nghe playlist trên GrandSoniq";
+    } else if (firstSegment === "album") {
+      badgeEl.textContent = "Album được chia sẻ";
+      titleEl.textContent = "Khám phá album trên GrandSoniq";
+    } else if (firstSegment === "artist") {
+      badgeEl.textContent = "Nghệ sĩ trên GrandSoniq";
+      titleEl.textContent = "Xem hồ sơ nghệ sĩ trên GrandSoniq";
+    }
+
+    if (cleanPath) {
+
+      const fallbackTarget = new URL(currentUrl.origin + currentUrl.pathname);
+      if (cleanSearch) {
+        fallbackTarget.search = cleanSearch;
+      }
+      fallbackTarget.searchParams.set("fallback", "1");
+
+      // S.browser_fallback_url trỏ ngược lại chính trang APK tĩnh này thay vì mở Google Play Store.
+      const intentUrl =
+        "intent://" +
+        cleanPathAndQuery +
+        "#Intent;scheme=grandsoniq;package=ntu.ntth.grandsoniq;S.browser_fallback_url=" +
+        encodeURIComponent(fallbackTarget.toString()) +
+        ";end";
+
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      openBtn.href = isAndroid ? intentUrl : ("grandsoniq://" + cleanPathAndQuery);
+
+      if (isFallback) {
+        noticeEl.classList.remove("hidden");
+      } else if (isAndroid) {
+        window.location.replace(intentUrl);
+        setTimeout(() => {
+          noticeEl.classList.remove("hidden");
+        }, 1600);
+      }
     }
   </script>
 </body>

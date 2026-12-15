@@ -869,6 +869,8 @@
     <string name="share_collab_playlist_invite">Tham gia cộng tác playlist \"%1$s\" cùng mình trên GrandSoniq:\n%2$s</string>
     <string name="share_playlist_by_owner">Nghe playlist \"%1$s\" của %2$s trên GrandSoniq:\n%3$s</string>
     <string name="share_playlist_simple">Nghe playlist \"%1$s\" trên GrandSoniq:\n%2$s</string>
+    <string name="share_playlist_members_line">Thành viên (%1$d): %2$s</string>
+    <string name="share_playlist_members_more">%1$s +%2$d khác</string>
     <string name="share_album_fallback">Album GrandSoniq</string>
     <string name="share_album_by_artist">Nghe album \"%1$s\" của %2$s trên GrandSoniq:\n%3$s</string>
     <string name="share_album_simple">Nghe album \"%1$s\" trên GrandSoniq:\n%2$s</string>
@@ -1441,6 +1443,9 @@
     <string name="playlist_your_role">Vai trò của bạn: %1$s</string>
     <string name="playlist_drag_reorder_desc">Kéo để đổi thứ tự</string>
     <string name="playlist_collab_members_title">Thành viên cộng tác (%1$d)</string>
+    <string name="playlist_share_members_title">Thành viên hiện tại (%1$d)</string>
+    <string name="playlist_share_members_show_all">Xem tất cả</string>
+    <string name="playlist_share_members_collapse">Thu gọn</string>
     <string name="playlist_invite_short">Mời</string>
     <string name="playlist_member_self_suffix"> (Bạn)</string>
     <string name="playlist_remove_member_desc">Xóa thành viên</string>

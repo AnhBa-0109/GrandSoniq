@@ -869,6 +869,8 @@
     <string name="share_collab_playlist_invite">Join my collaborative playlist \"%1$s\" on GrandSoniq:\n%2$s</string>
     <string name="share_playlist_by_owner">Listen to \"%1$s\" by %2$s on GrandSoniq:\n%3$s</string>
     <string name="share_playlist_simple">Listen to \"%1$s\" on GrandSoniq:\n%2$s</string>
+    <string name="share_playlist_members_line">Members (%1$d): %2$s</string>
+    <string name="share_playlist_members_more">%1$s +%2$d more</string>
     <string name="share_album_fallback">GrandSoniq Album</string>
     <string name="share_album_by_artist">Listen to album \"%1$s\" by %2$s on GrandSoniq:\n%3$s</string>
     <string name="share_album_simple">Listen to album \"%1$s\" on GrandSoniq:\n%2$s</string>
@@ -1441,6 +1443,9 @@
     <string name="playlist_your_role">Your role: %1$s</string>
     <string name="playlist_drag_reorder_desc">Drag to reorder</string>
     <string name="playlist_collab_members_title">Collaborators (%1$d)</string>
+    <string name="playlist_share_members_title">Current members (%1$d)</string>
+    <string name="playlist_share_members_show_all">Show all</string>
+    <string name="playlist_share_members_collapse">Collapse</string>
     <string name="playlist_invite_short">Invite</string>
     <string name="playlist_member_self_suffix"> (You)</string>
     <string name="playlist_remove_member_desc">Remove member</string>

@@ -45,14 +45,32 @@ object GrandSoniqShareLinks {
         playlistName: String,
         playlistId: String,
         ownerName: String = "",
-        isCollabInvite: Boolean = false
+        isCollabInvite: Boolean = false,
+        memberNames: List<String> = emptyList()
     ): String {
         val url = playlistUrl(playlistId, isCollabInvite)
         val cleanName = playlistName.ifBlank { context.getString(R.string.share_playlist_fallback) }
+        val cleanMembers = memberNames.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val urlBlock = if (cleanMembers.isNotEmpty()) {
+            val preview = cleanMembers.take(4).joinToString(", ")
+            val formattedNames = if (cleanMembers.size > 4) {
+                context.getString(R.string.share_playlist_members_more, preview, cleanMembers.size - 4)
+            } else {
+                preview
+            }
+            val membersLine = context.getString(
+                R.string.share_playlist_members_line,
+                cleanMembers.size,
+                formattedNames
+            )
+            "$membersLine\n$url"
+        } else {
+            url
+        }
         return when {
-            isCollabInvite -> context.getString(R.string.share_collab_playlist_invite, cleanName, url)
-            ownerName.isNotBlank() -> context.getString(R.string.share_playlist_by_owner, cleanName, ownerName, url)
-            else -> context.getString(R.string.share_playlist_simple, cleanName, url)
+            isCollabInvite -> context.getString(R.string.share_collab_playlist_invite, cleanName, urlBlock)
+            ownerName.isNotBlank() -> context.getString(R.string.share_playlist_by_owner, cleanName, ownerName, urlBlock)
+            else -> context.getString(R.string.share_playlist_simple, cleanName, urlBlock)
         }
     }
 

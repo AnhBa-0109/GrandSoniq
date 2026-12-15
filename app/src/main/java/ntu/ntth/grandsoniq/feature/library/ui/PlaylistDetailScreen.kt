@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -2289,13 +2290,40 @@ private fun PlaylistShareBottomSheet(
         )
     }
     val context = LocalContext.current
-    val shareText = remember(playlist.id, playlist.name, playlist.ownerName, playlist.isCollaborative, context) {
+    val displayMembers = remember(state.members, playlist.ownerId, playlist.ownerName, state.ownerAvatarUrl) {
+        if (state.members.isNotEmpty()) {
+            state.members
+        } else if (playlist.ownerId.isNotBlank()) {
+            listOf(
+                PlaylistMember(
+                    uid = playlist.ownerId,
+                    displayName = playlist.ownerName.ifBlank { "GrandSoniq" },
+                    avatarUrl = state.ownerAvatarUrl,
+                    role = PlaylistRole.OWNER
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+    var expandMembers by remember { mutableStateOf(false) }
+    val previewMemberLimit = 4
+    val visibleMembers = if (expandMembers) displayMembers else displayMembers.take(previewMemberLimit)
+    val shareText = remember(
+        playlist.id,
+        playlist.name,
+        playlist.ownerName,
+        playlist.isCollaborative,
+        displayMembers,
+        context
+    ) {
         GrandSoniqShareLinks.playlistShareText(
             context = context,
             playlistName = playlist.name,
             playlistId = playlist.id,
             ownerName = playlist.ownerName,
-            isCollabInvite = playlist.isCollaborative
+            isCollabInvite = playlist.isCollaborative,
+            memberNames = displayMembers.map { it.displayName }
         )
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2309,6 +2337,7 @@ private fun PlaylistShareBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -2384,6 +2413,110 @@ private fun PlaylistShareBottomSheet(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            if (displayMembers.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GrandSoniqElevated.copy(alpha = 0.72f))
+                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Group,
+                                contentDescription = null,
+                                tint = GrandSoniqAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.playlist_share_members_title,
+                                    displayMembers.size
+                                ),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (displayMembers.size > previewMemberLimit) {
+                            Text(
+                                text = stringResource(
+                                    if (expandMembers) R.string.playlist_share_members_collapse
+                                    else R.string.playlist_share_members_show_all
+                                ),
+                                color = GrandSoniqAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { expandMembers = !expandMembers }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    visibleMembers.forEach { member ->
+                        val isSelf = member.uid == state.currentUserUid
+                        val roleColor = when (member.role) {
+                            PlaylistRole.OWNER -> GrandSoniqAccent
+                            PlaylistRole.EDITOR -> Color(0xFF81D4FA)
+                            PlaylistRole.NONE -> GrandSoniqTextMuted
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = member.avatarUrl,
+                                modifier = Modifier.size(32.dp),
+                                shape = CircleShape,
+                                fallbackIcon = GrandSoniqIcons.Person,
+                                iconSizeFraction = 0.56f
+                            )
+                            Text(
+                                text = member.displayName + if (isSelf) {
+                                    stringResource(R.string.playlist_member_self_suffix)
+                                } else {
+                                    ""
+                                },
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (member.role != PlaylistRole.NONE) {
+                                Surface(
+                                    color = roleColor.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, roleColor.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = stringResource(member.role.displayNameRes),
+                                        color = roleColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
