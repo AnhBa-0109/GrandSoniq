@@ -97,6 +97,13 @@
         a.btn:active { opacity: .8; }
         .btn-primary { background: var(--accent); color: var(--on-accent); }
         .btn-secondary { border: 1px solid var(--line); color: var(--text); }
+        .alt-link {
+          display: inline-block;
+          margin-top: 14px;
+          font-size: 13px;
+          color: var(--muted);
+          text-decoration: underline;
+        }
         .hidden { display: none !important; }
         details { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 14px; }
         summary { cursor: pointer; font-size: 13px; color: var(--muted); list-style: none; }
@@ -131,11 +138,15 @@
     <h1 id="page-title"></h1>
     <p id="page-desc"></p>
     <p id="fallback-notice" class="notice hidden"></p>
+    <p id="browser-notice" class="notice hidden"></p>
 
     <div class="actions">
-        <a id="download-apk" class="btn btn-primary" href="https://github.com/hgun-nugye/GrandSoniq/releases/latest" target="_blank" rel="noopener noreferrer"></a>
+        <a id="open-chrome" class="btn btn-primary hidden" href="#"></a>
+        <a id="download-apk" class="btn btn-primary" href="https://github.com/hgun-nugye/GrandSoniq/releases/download/v1.0.0/app-debug.apk"></a>
         <a id="open-app" class="btn btn-secondary hidden" href="#"></a>
     </div>
+
+    <a id="release-page-link" class="alt-link" href="https://github.com/hgun-nugye/GrandSoniq/releases/latest" target="_blank" rel="noopener noreferrer"></a>
 
     <details>
         <summary id="guide-title"></summary>
@@ -158,10 +169,15 @@
         defaultDesc: "Ứng dụng nghe nhạc trực tuyến và cộng tác playlist trên Android. Hiện ứng dụng chưa phát hành trên CH Play — bạn có thể tải trực tiếp file APK cài đặt bên dưới.",
         sharedDesc: "Nếu máy đã cài GrandSoniq, nhấn \"Mở trong ứng dụng GrandSoniq\". Nếu chưa cài, hãy tải file APK bên dưới (app hiện chưa đăng lên CH Play).",
         fallbackNotice: "Không phát hiện ứng dụng GrandSoniq trên thiết bị này. Hãy tải và cài đặt file APK bên dưới, sau đó mở lại liên kết để phát nhạc ngay.",
+        inAppNotice: "Bạn đang mở link bên trong ứng dụng (Zalo, Messenger, Facebook...). Trình duyệt này thường chặn tải file .apk và báo \"Tệp tin không hỗ trợ\" — hãy nhấn \"Mở bằng Chrome\" bên dưới để tải.",
+        iosNotice: "Tệp cài đặt .apk chỉ hỗ trợ thiết bị Android (chưa có bản iOS).",
+        openChrome: "Mở bằng Chrome để tải APK",
         downloadApk: "Tải file APK GrandSoniq",
+        releasePage: "Hoặc mở trang phát hành trên GitHub Releases",
         openApp: "Mở trong ứng dụng GrandSoniq",
         guideTitle: "Hướng dẫn cài đặt nhanh",
         guideSteps: [
+          "Nếu đang mở từ Zalo/Messenger bị báo tệp không hỗ trợ, chọn <strong>Mở bằng Chrome</strong> (hoặc dấu ⋮ → Mở bằng trình duyệt).",
           "Nhấn <strong>Tải file APK GrandSoniq</strong> để tải bản cài đặt mới nhất.",
           "Mở tệp <code>.apk</code> vừa tải và cho phép <strong>Cài đặt ứng dụng không rõ nguồn gốc</strong> khi Android hỏi.",
           "Cài đặt hoàn tất, nhấn lại liên kết chia sẻ hoặc nút <strong>Mở trong ứng dụng GrandSoniq</strong>."
@@ -182,10 +198,15 @@
         defaultDesc: "Music streaming and collaborative playlists on Android. GrandSoniq is not on Google Play yet — you can download the official APK directly below.",
         sharedDesc: "If GrandSoniq is installed, tap \"Open in GrandSoniq app\". If not installed yet, download the APK below (not available on Google Play).",
         fallbackNotice: "GrandSoniq was not detected on this device. Download and install the APK below, then reopen this link to start listening.",
+        inAppNotice: "You opened this link inside an in-app browser (Zalo, Messenger, Facebook...). These browsers often block .apk downloads as \"Unsupported file\" — tap \"Open in Chrome\" below first.",
+        iosNotice: "The .apk installer only works on Android devices (iOS is not supported yet).",
+        openChrome: "Open in Chrome to download APK",
         downloadApk: "Download GrandSoniq APK",
+        releasePage: "Or open GitHub Releases page",
         openApp: "Open in GrandSoniq app",
         guideTitle: "Quick install guide",
         guideSteps: [
+          "If opened inside Zalo/Messenger and download says unsupported file, tap <strong>Open in Chrome</strong> (or menu → Open in browser).",
           "Tap <strong>Download GrandSoniq APK</strong> to get the latest installer.",
           "Open the downloaded <code>.apk</code> file and allow <strong>Install unknown apps</strong> if prompted by Android.",
           "Once installed, reopen the shared link or tap <strong>Open in GrandSoniq app</strong>."
@@ -233,13 +254,21 @@
     const titleEl = document.getElementById("page-title");
     const descEl = document.getElementById("page-desc");
     const noticeEl = document.getElementById("fallback-notice");
+    const browserNoticeEl = document.getElementById("browser-notice");
+    const openChromeBtn = document.getElementById("open-chrome");
     const openBtn = document.getElementById("open-app");
     const downloadBtn = document.getElementById("download-apk");
+    const releasePageEl = document.getElementById("release-page-link");
     const guideTitleEl = document.getElementById("guide-title");
     const guideStepsEl = document.getElementById("guide-steps");
     const footerEl = document.getElementById("footer-text");
     const btnVi = document.getElementById("lang-vi");
     const btnEn = document.getElementById("lang-en");
+
+    const ua = navigator.userAgent || "";
+    const isAndroid = /Android/i.test(ua);
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isInAppBrowser = /FBAN|FBAV|FB_IAB|Messenger|Zalo|Instagram|Line\/|TikTok|BytedanceWebview|; wv\)/i.test(ua);
 
     const safeApkUrl = (() => {
       if (!customApkParam) return APK_DOWNLOAD_URL;
@@ -253,8 +282,23 @@
     })();
 
     downloadBtn.href = safeApkUrl;
-    if (safeApkUrl.toLowerCase().endsWith(".apk")) {
-      downloadBtn.setAttribute("download", "GrandSoniq.apk");
+
+    if (isAndroid && isInAppBrowser) {
+      const targetForChrome = new URL(window.location.href);
+      targetForChrome.searchParams.set("lang", activeLang);
+      const hostAndPath = targetForChrome.toString().replace(/^https?:\/\//i, "");
+      openChromeBtn.href =
+        "intent://" +
+        hostAndPath +
+        "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
+        encodeURIComponent(safeApkUrl) +
+        ";end";
+      openChromeBtn.classList.remove("hidden");
+      downloadBtn.classList.remove("btn-primary");
+      downloadBtn.classList.add("btn-secondary");
+      browserNoticeEl.classList.remove("hidden");
+    } else if (isIOS) {
+      browserNoticeEl.classList.remove("hidden");
     }
 
     function renderLanguage(lang) {
@@ -275,7 +319,10 @@
       titleEl.textContent = typeCopy ? typeCopy.title : copy.defaultTitle;
       descEl.textContent = cleanPath ? copy.sharedDesc : copy.defaultDesc;
       noticeEl.textContent = copy.fallbackNotice;
+      browserNoticeEl.textContent = isIOS ? copy.iosNotice : copy.inAppNotice;
+      openChromeBtn.textContent = copy.openChrome;
       downloadBtn.textContent = copy.downloadApk;
+      releasePageEl.textContent = copy.releasePage;
       openBtn.textContent = copy.openApp;
       guideTitleEl.textContent = copy.guideTitle;
       guideStepsEl.innerHTML = copy.guideSteps.map((s) => `<li>${s}</li>`).join("");
@@ -313,12 +360,11 @@
         encodeURIComponent(fallbackTarget.toString()) +
         ";end";
 
-      const isAndroid = /Android/i.test(navigator.userAgent);
       openBtn.href = isAndroid ? intentUrl : ("grandsoniq://" + cleanPathAndQuery);
 
       if (isFallback) {
         noticeEl.classList.remove("hidden");
-      } else if (isAndroid) {
+      } else if (isAndroid && !isInAppBrowser) {
         window.location.replace(intentUrl);
         setTimeout(() => {
           noticeEl.classList.remove("hidden");
