@@ -1022,6 +1022,9 @@
     <string name="album_unsave">Bỏ lưu album</string>
     <string name="album_save_to_library">Lưu vào thư viện</string>
     <string name="album_save_desc">Lưu album</string>
+    <string name="album_add_to_playlist">Lưu vào danh sách phát</string>
+    <string name="album_playlist_songs_added">Đã thêm %1$d bài hát vào %2$s</string>
+    <string name="album_playlist_already_added">%1$s đã có tất cả bài hát trong album này</string>
     <string name="album_download_desc">Tải album</string>
     <string name="album_verified_artist_desc">Nghệ sĩ xác minh</string>
     <string name="album_released_by">Phát hành: %1$s</string>

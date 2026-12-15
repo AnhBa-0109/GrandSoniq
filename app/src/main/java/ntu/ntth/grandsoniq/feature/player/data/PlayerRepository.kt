@@ -63,6 +63,7 @@ interface PlayerRepository {
     suspend fun recordRecentSong(songId: String)
     suspend fun loadEditablePlaylists(): Result<List<Playlist>>
     suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Boolean>
+    suspend fun addSongsToPlaylist(playlistId: String, songIds: List<String>): Result<Int>
     suspend fun createPlaylistFromQueue(
         name: String,
         description: String,
@@ -303,6 +304,9 @@ class PlayerRepositoryImpl @Inject constructor(
         }
 
     override suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Boolean> =
+        addSongsToPlaylist(playlistId, listOf(songId)).map { it > 0 }
+
+    override suspend fun addSongsToPlaylist(playlistId: String, songIds: List<String>): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
@@ -327,41 +331,47 @@ class PlayerRepositoryImpl @Inject constructor(
                     PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.EDIT_SONGS)
                 }
 
-                val entryId = FirestoreSchema.compositeId(playlistId, songId)
-                val entryRef = firestore.collection(FirestoreCollections.PLAYLIST_SONGS).document(entryId)
-                if (entryRef.get().await().exists() || songId in playlist.songIds) {
-                    return@runCatching false
-                }
-
-                val existingPositions = firestore.collection(FirestoreCollections.PLAYLIST_SONGS)
+                val entries = firestore.collection(FirestoreCollections.PLAYLIST_SONGS)
+                val existingEntries = entries
                     .whereEqualTo(PlaylistSongFields.PLAYLIST_ID, playlistId)
                     .get()
                     .await()
                     .documents
-                    .mapNotNull { (it.data?.get(PlaylistSongFields.POSITION) as? Number)?.toInt() }
-                val nextPosition = (existingPositions.maxOrNull() ?: playlist.songIds.size) + 1
-                val now = Timestamp.now()
+                val existingSongIds = existingEntries.mapNotNull {
+                    it.getString(PlaylistSongFields.SONG_ID)
+                }.toSet() + playlist.songIds
+                val missingSongIds = songIds.distinct().filterNot { it in existingSongIds }
+                var nextPosition = (existingEntries.mapNotNull {
+                    (it.get(PlaylistSongFields.POSITION) as? Number)?.toInt()
+                }.maxOrNull() ?: playlist.songIds.size) + 1
 
-                val batch = firestore.batch()
-                batch.set(
-                    entryRef,
-                    mapOf(
-                        PlaylistSongFields.PLAYLIST_ID to playlistId,
-                        PlaylistSongFields.SONG_ID to songId,
-                        PlaylistSongFields.POSITION to nextPosition,
-                        PlaylistSongFields.ADDED_BY to uid,
-                        PlaylistSongFields.ADDED_AT to now
+                // Leave one write in each batch for the playlist metadata update.
+                for (ids in missingSongIds.chunked(499)) {
+                    val now = Timestamp.now()
+                    val batch = firestore.batch()
+                    for (songId in ids) {
+                        val entryRef = entries.document(FirestoreSchema.compositeId(playlistId, songId))
+                        batch.set(
+                            entryRef,
+                            mapOf(
+                                PlaylistSongFields.PLAYLIST_ID to playlistId,
+                                PlaylistSongFields.SONG_ID to songId,
+                                PlaylistSongFields.POSITION to nextPosition++,
+                                PlaylistSongFields.ADDED_BY to uid,
+                                PlaylistSongFields.ADDED_AT to now
+                            )
+                        )
+                    }
+                    batch.update(
+                        playlistRef,
+                        mapOf(
+                            PlaylistFields.LAST_EDITED_BY to uid,
+                            PlaylistFields.UPDATED_AT to now
+                        )
                     )
-                )
-                batch.update(
-                    playlistRef,
-                    mapOf(
-                        PlaylistFields.LAST_EDITED_BY to uid,
-                        PlaylistFields.UPDATED_AT to now
-                    )
-                )
-                batch.commit().await()
-                true
+                    batch.commit().await()
+                }
+                missingSongIds.size
             }
         }
 
