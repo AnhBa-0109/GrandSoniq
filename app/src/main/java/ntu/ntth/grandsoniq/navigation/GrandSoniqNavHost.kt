@@ -120,6 +120,7 @@ import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
 import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
+import ntu.ntth.grandsoniq.feature.player.ui.SongMenuRequest
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
@@ -185,7 +186,7 @@ internal fun GrandSoniqNavHost(
         coroutineScope.launch { drawerState.open() }
     }
 
-    var selectedHomeSongForSheet by remember { mutableStateOf<Song?>(null) }
+    var songMenuRequest by remember { mutableStateOf<SongMenuRequest?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var songForShareSheet by remember { mutableStateOf<Song?>(null) }
@@ -604,7 +605,7 @@ internal fun GrandSoniqNavHost(
                             )
                         },
                         onMoreClick = { song ->
-                            selectedHomeSongForSheet = song
+                            songMenuRequest = SongMenuRequest(song)
                         },
                         onAlbumClick = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
@@ -806,15 +807,10 @@ internal fun GrandSoniqNavHost(
                     )
                 ) {
                     PlaylistDetailScreen(
+                        onOpenSongMenu = { songMenuRequest = it },
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() },
-                        onArtistClick = { artistId ->
-                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
-                        },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        }
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -823,6 +819,7 @@ internal fun GrandSoniqNavHost(
                     arguments = listOf(navArgument("albumId") { type = NavType.StringType })
                 ) {
                     AlbumDetailScreen(
+                        onOpenSongMenu = { songMenuRequest = it },
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
@@ -837,12 +834,10 @@ internal fun GrandSoniqNavHost(
                     arguments = listOf(navArgument("artistId") { type = NavType.StringType })
                 ) {
                     ArtistDetailScreen(
+                        onOpenSongMenu = { songMenuRequest = it },
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        }
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -1134,7 +1129,8 @@ internal fun GrandSoniqNavHost(
         )
     }
 
-    selectedHomeSongForSheet?.let { sheetSong ->
+    songMenuRequest?.let { request ->
+        val sheetSong = request.song
         val isSheetSongDownloaded = sheetSong.id in playerUiState.downloadedSongIds
         val isSheetSongDownloading = sheetSong.id in playerUiState.downloadingSongIds
         SongMenuSheet(
@@ -1142,27 +1138,30 @@ internal fun GrandSoniqNavHost(
             isFavorite = sheetSong.id in playerUiState.favoriteSongIds,
             isDownloaded = isSheetSongDownloaded,
             isDownloading = isSheetSongDownloading,
-            onDismiss = { selectedHomeSongForSheet = null },
+            onDismiss = { songMenuRequest = null },
             onToggleFavorite = {
-                playerViewModel.toggleFavorite(sheetSong)
-                selectedHomeSongForSheet = null
+                request.onToggleFavorite?.invoke() ?: playerViewModel.toggleFavorite(sheetSong)
+                songMenuRequest = null
             },
             onAddToPlaylist = {
-                selectedHomeSongForSheet = null
+                songMenuRequest = null
                 playerViewModel.loadUserPlaylists()
                 songForPlaylistDialog = sheetSong
             },
             onPlayNext = {
                 playerViewModel.playNextInQueue(sheetSong)
-                selectedHomeSongForSheet = null
+                songMenuRequest = null
             },
             onAddToQueue = {
                 playerViewModel.addToQueue(sheetSong)
-                selectedHomeSongForSheet = null
+                songMenuRequest = null
             },
             onDownloadClick = {
-                selectedHomeSongForSheet = null
-                if (isSheetSongDownloaded) {
+                songMenuRequest = null
+                val toggleDownload = request.onToggleDownload
+                if (toggleDownload != null) {
+                    toggleDownload()
+                } else if (isSheetSongDownloaded) {
                     playerViewModel.deleteDownloadedSong(sheetSong)
                 } else {
                     playerViewModel.downloadSong(sheetSong)
@@ -1170,31 +1169,43 @@ internal fun GrandSoniqNavHost(
             },
             onOpenArtistById = if (sheetSong.resolvedArtistIds().isNotEmpty()) {
                 { artistId ->
-                    selectedHomeSongForSheet = null
+                    songMenuRequest = null
                     navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                 }
             } else {
                 null
             },
             onOpenCredits = {
-                selectedHomeSongForSheet = null
+                songMenuRequest = null
                 playerViewModel.openCreditsSheetForSong(sheetSong)
             },
             onOpenAlbum = if (sheetSong.albumId.isNotBlank()) {
                 {
-                    selectedHomeSongForSheet = null
+                    songMenuRequest = null
                     navController.navigate(AppDestination.AlbumDetail.createRoute(sheetSong.albumId))
                 }
             } else {
                 null
             },
             onShare = {
-                selectedHomeSongForSheet = null
+                songMenuRequest = null
                 songForShareSheet = sheetSong
             },
             onShowSongInfo = {
-                selectedHomeSongForSheet = null
+                songMenuRequest = null
                 songForInfoDialog = sheetSong
+            },
+            onPlay = request.onPlay?.let { play ->
+                {
+                    songMenuRequest = null
+                    play()
+                }
+            },
+            onRemoveFromPlaylist = request.onRemoveFromPlaylist?.let { remove ->
+                {
+                    songMenuRequest = null
+                    remove()
+                }
             }
         )
     }

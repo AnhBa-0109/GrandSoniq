@@ -1015,6 +1015,9 @@
     <string name="album_unsave">Bỏ lưu album</string>
     <string name="album_save_to_library">Lưu vào thư viện</string>
     <string name="album_save_desc">Lưu album</string>
+    <string name="album_add_to_playlist">Lưu vào danh sách phát</string>
+    <string name="album_playlist_songs_added">Đã thêm %1$d bài hát vào %2$s</string>
+    <string name="album_playlist_already_added">%1$s đã có tất cả bài hát trong album này</string>
     <string name="album_download_desc">Tải album</string>
     <string name="album_verified_artist_desc">Nghệ sĩ xác minh</string>
     <string name="album_released_by">Phát hành: %1$s</string>
@@ -1521,6 +1524,9 @@
     <string name="song_credits_publisher_verified_no">Chưa xác minh</string>
     <string name="song_credits_publisher_created_label">Ngày tham gia</string>
     <string name="song_credits_open_menu_item">Nghệ sĩ &amp; Đơn vị phát hành</string>
+    <string name="song_quick_next">Phát tiếp</string>
+    <string name="song_quick_queue">Hàng chờ</string>
+    <string name="song_menu_offline_label">Tải xuống để nghe ngoại tuyến</string>
     <string name="song_menu_add_to_playlist">Thêm vào playlist</string>
     <string name="song_menu_play_next">Phát tiếp theo</string>
     <string name="song_menu_add_to_queue">Thêm vào danh sách chờ</string>

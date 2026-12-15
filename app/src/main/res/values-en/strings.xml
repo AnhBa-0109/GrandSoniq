@@ -1015,6 +1015,9 @@
     <string name="album_unsave">Remove saved album</string>
     <string name="album_save_to_library">Save to library</string>
     <string name="album_save_desc">Save album</string>
+    <string name="album_add_to_playlist">Save to playlist</string>
+    <string name="album_playlist_songs_added">Added %1$d tracks to %2$s</string>
+    <string name="album_playlist_already_added">%1$s already contains every track from this album</string>
     <string name="album_download_desc">Download album</string>
     <string name="album_verified_artist_desc">Verified artist</string>
     <string name="album_released_by">Released by: %1$s</string>
@@ -1521,6 +1524,9 @@
     <string name="song_credits_publisher_verified_no">Unverified</string>
     <string name="song_credits_publisher_created_label">Joined</string>
     <string name="song_credits_open_menu_item">Artists &amp; Publisher</string>
+    <string name="song_quick_next">Play next</string>
+    <string name="song_quick_queue">Queue</string>
+    <string name="song_menu_offline_label">Download for offline playback</string>
     <string name="song_menu_add_to_playlist">Add to playlist</string>
     <string name="song_menu_play_next">Play next</string>
     <string name="song_menu_add_to_queue">Add to queue</string>
