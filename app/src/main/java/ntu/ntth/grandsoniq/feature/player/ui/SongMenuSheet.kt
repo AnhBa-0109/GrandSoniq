@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -188,18 +189,33 @@ private fun SongGlassSheetContent(
 
 @Composable
 internal fun SongSheetHeader(song: Song, subtitle: String) {
+    SongSheetHeader(
+        coverUrl = song.coverUrl,
+        title = song.title.ifBlank { stringResource(R.string.song_artists_fallback_title) },
+        subtitle = subtitle,
+        fallbackIcon = GrandSoniqIcons.MusicNote
+    )
+}
+
+@Composable
+internal fun SongSheetHeader(
+    coverUrl: String,
+    title: String,
+    subtitle: String,
+    fallbackIcon: ImageVector
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         GrandSoniqArtwork(
-            url = song.coverUrl, modifier = Modifier.size(56.dp),
-            shape = RoundedCornerShape(12.dp), fallbackIcon = GrandSoniqIcons.MusicNote
+            url = coverUrl, modifier = Modifier.size(56.dp),
+            shape = RoundedCornerShape(12.dp), fallbackIcon = fallbackIcon
         )
         Column(Modifier.weight(1f)) {
             Text(
-                song.title.ifBlank { stringResource(R.string.song_artists_fallback_title) },
+                title,
                 color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
@@ -453,16 +469,21 @@ private fun RowScope.SongQuickAction(
 }
 
 @Composable
-private fun SongMenuActionItem(
+internal fun SongMenuActionItem(
     icon: ImageVector,
     label: String,
     tint: Color = Color.White,
     chevron: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            .songSheetClick(onClick).padding(horizontal = 24.dp),
+            .then(
+                if (enabled) Modifier.songSheetClick(onClick)
+                else Modifier.alpha(0.38f).clickable(enabled = false, onClick = onClick)
+            )
+            .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, Modifier.size(24.dp), tint = tint)

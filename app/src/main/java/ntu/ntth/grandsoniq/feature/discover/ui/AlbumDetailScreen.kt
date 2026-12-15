@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -84,13 +84,14 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.AlbumDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.feature.player.ui.PublisherInfoDialog
 import ntu.ntth.grandsoniq.feature.player.ui.SongGlassSheet
+import ntu.ntth.grandsoniq.feature.player.ui.SongMenuActionItem
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuRequest
+import ntu.ntth.grandsoniq.feature.player.ui.SongSheetHeader
 import ntu.ntth.grandsoniq.feature.player.ui.SongSheetDivider
 import ntu.ntth.grandsoniq.feature.player.ui.SongSheetMuted
 import ntu.ntth.grandsoniq.feature.player.ui.songSheetClick
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
@@ -336,6 +337,62 @@ internal fun AlbumDetailContent(
     val allDownloaded = state.songs.isNotEmpty() &&
         state.songs.all { it.id in state.downloadedSongIds }
 
+    if (showMenu) {
+        fun select(action: () -> Unit) {
+            showMenu = false
+            action()
+        }
+
+        SongGlassSheet(
+            title = stringResource(R.string.album_menu_desc),
+            onDismiss = { showMenu = false }
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SongSheetHeader(
+                    coverUrl = album.coverUrl,
+                    title = album.title,
+                    subtitle = album.artistName.ifBlank { artist?.name ?: stringResource(R.string.common_artist) },
+                    fallbackIcon = GrandSoniqIcons.Album
+                )
+                if (album.artistId.isNotBlank()) {
+                    SongMenuActionItem(
+                        icon = GrandSoniqIcons.Person,
+                        label = stringResource(R.string.album_view_artist),
+                        tint = GrandSoniqAccent,
+                        chevron = true,
+                        onClick = { select { onArtistClick(album.artistId) } }
+                    )
+                }
+                SongMenuActionItem(
+                    icon = if (state.isSaved) GrandSoniqIcons.BookmarkAdded else GrandSoniqIcons.BookmarkAdd,
+                    label = stringResource(if (state.isSaved) R.string.album_unsave else R.string.album_save_to_library),
+                    onClick = { select(onToggleSave) }
+                )
+                SongMenuActionItem(
+                    icon = GrandSoniqIcons.PlaylistAdd,
+                    label = stringResource(R.string.album_add_to_playlist),
+                    chevron = true,
+                    enabled = state.songs.isNotEmpty() && !state.isAddingAlbumToPlaylist,
+                    onClick = { select(onAddAlbumToPlaylist) }
+                )
+                SongMenuActionItem(
+                    icon = GrandSoniqIcons.Share,
+                    label = stringResource(R.string.common_share),
+                    onClick = { select(onShare) }
+                )
+                SongMenuActionItem(
+                    icon = if (allDownloaded) GrandSoniqIcons.ArrowCircleDownFilled else GrandSoniqIcons.DownloadCircleOutline,
+                    label = stringResource(
+                        if (allDownloaded) R.string.song_action_delete_download else R.string.album_download_desc
+                    ),
+                    tint = if (allDownloaded) GrandSoniqAccent else Color.White,
+                    enabled = state.songs.isNotEmpty(),
+                    onClick = { select(onToggleDownload) }
+                )
+            }
+        }
+    }
+
     CatalogDetailList(modifier) {
         item {
             Box(
@@ -361,101 +418,12 @@ internal fun AlbumDetailContent(
                                 tint = Color.White
                             )
                         }
-                        Box {
-                            IconButton(onClick = { showMenu = true }) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.MoreVert,
-                                    contentDescription = stringResource(R.string.album_menu_desc),
-                                    tint = Color.White
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false },
-                                containerColor = GrandSoniqPanel
-                            ) {
-                                if (album.artistId.isNotBlank()) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(R.string.album_view_artist),
-                                                color = Color.White
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(GrandSoniqIcons.Person, null, tint = GrandSoniqAccent)
-                                        },
-                                        onClick = {
-                                            showMenu = false
-                                            onArtistClick(album.artistId)
-                                        }
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (state.isSaved) {
-                                                stringResource(R.string.album_unsave)
-                                            } else {
-                                                stringResource(R.string.album_save_to_library)
-                                            },
-                                            color = Color.White
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (state.isSaved) GrandSoniqIcons.BookmarkAdded else GrandSoniqIcons.BookmarkAdd,
-                                            null,
-                                            tint = Color.White
-                                        )
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        onToggleSave()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.album_add_to_playlist), color = Color.White) },
-                                    leadingIcon = { Icon(GrandSoniqIcons.PlaylistAdd, null, tint = Color.White) },
-                                    enabled = state.songs.isNotEmpty() && !state.isAddingAlbumToPlaylist,
-                                    onClick = {
-                                        showMenu = false
-                                        onAddAlbumToPlaylist()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.common_share), color = Color.White) },
-                                    leadingIcon = { Icon(GrandSoniqIcons.Share, null, tint = Color.White) },
-                                    onClick = {
-                                        showMenu = false
-                                        onShare()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (allDownloaded) R.string.song_action_delete_download
-                                                else R.string.album_download_desc
-                                            ),
-                                            color = Color.White
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (allDownloaded) GrandSoniqIcons.ArrowCircleDownFilled
-                                            else GrandSoniqIcons.DownloadCircleOutline,
-                                            null,
-                                            tint = if (allDownloaded) GrandSoniqAccent else Color.White
-                                        )
-                                    },
-                                    enabled = state.songs.isNotEmpty(),
-                                    onClick = {
-                                        showMenu = false
-                                        onToggleDownload()
-                                    }
-                                )
-                            }
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.MoreVert,
+                                contentDescription = stringResource(R.string.album_menu_desc),
+                                tint = Color.White
+                            )
                         }
                     }
 
