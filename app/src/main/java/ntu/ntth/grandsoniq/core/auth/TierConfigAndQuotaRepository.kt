@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
@@ -270,15 +271,33 @@ class TierConfigAndQuotaRepository @Inject constructor(
             )
         } catch (err: Exception) {
             val msg = err.localizedMessage.orEmpty()
-            if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
+            if (msg.contains("PERMISSION_DENIED", ignoreCase = true) || quotaType == QuotaType.AI_PLAYLIST) {
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
-                    message = "Máy chủ từ chối thao tác do vượt hạn mức ngày hoặc tài khoản không đủ quyền.",
+                    message = "Máy chủ từ chối thao tác do vượt hạn mức ngày hoặc chưa xác thực được với máy chủ.",
                     messageRes = R.string.denial_msg_quota_server_rejected
                 )
             } else {
                 PermissionCheckResult.Allowed
             }
+        }
+    }
+
+    /**
+     * Đồng bộ số lượt AI Playlist đã dùng trong ngày sau khi backend Vercel xác thực & ghi Firestore.
+     */
+    fun syncAiPlaylistUsageFromServer(uid: String, dateKey: String, usedToday: Int) {
+        if (uid.isBlank() || dateKey.isBlank()) return
+        val cleanUsed = usedToday.coerceAtLeast(0)
+        val updated = _dailyUsage.updateAndGet { cur ->
+            val base = if (cur.dateKey == dateKey) cur else DailyQuotaUsage(dateKey = dateKey)
+            base.copy(
+                aiPlaylistsUsed = maxOf(base.aiPlaylistsUsed, cleanUsed),
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        if (auth.currentUser?.uid == uid) {
+            cacheUsageLocally(uid, updated)
         }
     }
 

@@ -119,6 +119,7 @@ fun LibraryScreen(
     onArtistClick: (String) -> Unit,
     onOpenOffline: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
+    onOpenAiPlaylist: () -> Unit = {},
     onAvatarClick: (() -> Unit)? = null,
     onAddToQueue: ((Song) -> Unit)? = null,
     onSongMoreClick: ((Song) -> Unit)? = null,
@@ -202,6 +203,7 @@ fun LibraryScreen(
             onAlbumClick = onAlbumClick,
             onArtistClick = onArtistClick,
             onOpenOffline = onOpenOffline,
+            onOpenAiPlaylist = onOpenAiPlaylist,
             onAddToQueue = onAddToQueue,
             onSongMoreClick = onSongMoreClick,
             listState = listState,
@@ -320,6 +322,7 @@ internal fun LibraryContent(
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onOpenOffline: () -> Unit = {},
+    onOpenAiPlaylist: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
     onSongMoreClick: ((Song) -> Unit)? = null,
@@ -418,6 +421,13 @@ internal fun LibraryContent(
                                     if (state.isSearchActive) GrandSoniqIcons.Close else GrandSoniqIcons.Search,
                                     stringResource(R.string.library_search_desc),
                                     tint = HomeDesign.Text
+                                )
+                            }
+                            GrandSoniqHeaderAction(onOpenAiPlaylist, browseStyle = true) {
+                                Icon(
+                                    GrandSoniqIcons.Sparkle,
+                                    stringResource(R.string.ai_playlist_entry_title),
+                                    tint = HomeDesign.Lime
                                 )
                             }
                             GrandSoniqHeaderAction(onOpenCreatePlaylist, browseStyle = true) {
@@ -585,6 +595,9 @@ internal fun LibraryContent(
             }
 
             if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
+                item {
+                    AiPlaylistEntryCard(onClick = onOpenAiPlaylist)
+                }
                 item {
                     LibrarySectionHeader(
                         title = stringResource(R.string.library_filter_playlists),
@@ -1362,6 +1375,58 @@ private fun ArtistRowItem(
                 ),
                 color = BrowseDesign.Muted,
                 fontSize = 12.sp
+            )
+        }
+        Icon(
+            imageVector = GrandSoniqIcons.ChevronRight,
+            contentDescription = null,
+            tint = GrandSoniqTextMuted
+        )
+    }
+}
+
+@Composable
+private fun AiPlaylistEntryCard(
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .browseSurface(RoundedCornerShape(14.dp), BrowseDesign.Surface2)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .browseSurface(RoundedCornerShape(10.dp), HomeDesign.Lime.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = GrandSoniqIcons.Sparkle,
+                contentDescription = null,
+                tint = HomeDesign.Lime,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.ai_playlist_entry_title),
+                color = GrandSoniqTextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.ai_playlist_entry_subtitle),
+                color = BrowseDesign.Muted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Icon(

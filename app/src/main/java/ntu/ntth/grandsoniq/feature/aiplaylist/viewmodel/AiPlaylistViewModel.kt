@@ -1,0 +1,246 @@
+package ntu.ntth.grandsoniq.feature.aiplaylist.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.ListeningTier
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.auth.QuotaType
+import ntu.ntth.grandsoniq.core.auth.TierConfigAndQuotaRepository
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.feature.aiplaylist.data.AiPlaylistRepository
+import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiPlaylistFilterSpec
+import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiPlaylistOutcome
+import javax.inject.Inject
+
+@HiltViewModel
+class AiPlaylistViewModel @Inject constructor(
+    private val aiPlaylistRepository: AiPlaylistRepository,
+    private val accessControlManager: AccessControlManager,
+    private val tierConfigAndQuotaRepository: TierConfigAndQuotaRepository,
+    private val appLocaleManager: AppLocaleManager
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AiPlaylistUiState())
+    val uiState: StateFlow<AiPlaylistUiState> = _uiState.asStateFlow()
+
+    private val _events = Channel<AiPlaylistUiEvent>(Channel.BUFFERED)
+    val events = _events.receiveAsFlow()
+
+    init {
+        viewModelScope.launch {
+            runCatching { aiPlaylistRepository.warmUpCatalogCache() }
+        }
+        viewModelScope.launch {
+            combine(
+                accessControlManager.currentUser,
+                tierConfigAndQuotaRepository.config,
+                tierConfigAndQuotaRepository.dailyUsage
+            ) { user, config, usage ->
+                Triple(user, config, usage)
+            }.collect { (user, config, usage) ->
+                val tier = PermissionChecker.resolveEffectiveTier(user)
+                val locked = user != null && PermissionChecker.isLocked(user)
+                val status = PermissionChecker.quotaStatus(user, QuotaType.AI_PLAYLIST, config, usage)
+                _uiState.update { state ->
+                    state.copy(
+                        effectiveTier = tier,
+                        isSignedIn = user != null,
+                        isAccountLocked = locked,
+                        quotaStatus = status,
+                        denialState = if (user == null || !status.isExhausted) null else state.denialState
+                    )
+                }
+            }
+        }
+    }
+
+    fun onPromptChanged(value: String) {
+        val trimmed = if (value.length <= MAX_PROMPT_CHARS) value else value.take(MAX_PROMPT_CHARS)
+        _uiState.update { it.copy(promptInput = trimmed, errorMessage = null) }
+    }
+
+    fun onQuickPromptSelected(prompt: String) {
+        _uiState.update { it.copy(promptInput = prompt.take(MAX_PROMPT_CHARS), errorMessage = null) }
+        generate()
+    }
+
+    fun onPlaylistTitleChanged(title: String) {
+        _uiState.update { it.copy(playlistTitleInput = title.take(MAX_TITLE_CHARS)) }
+    }
+
+    fun onTogglePublicPlaylist(isPublic: Boolean) {
+        _uiState.update { it.copy(isPublicPlaylist = isPublic) }
+    }
+
+    fun onTogglePlayableOnly(enabled: Boolean) {
+        _uiState.update { it.copy(playableOnlyForFreeTier = enabled) }
+        if (_uiState.value.activeFilter != null) {
+            refilterCurrentResult()
+        }
+    }
+
+    fun generate() {
+        val current = _uiState.value
+        if (current.isGenerating) return
+        val prompt = current.promptInput.trim()
+        if (prompt.length < MIN_PROMPT_CHARS) {
+            _uiState.update {
+                it.copy(errorMessage = appLocaleManager.getString(R.string.ai_playlist_err_prompt_short))
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isGenerating = true,
+                    errorMessage = null,
+                    denialState = null
+                )
+            }
+            when (val outcome = aiPlaylistRepository.generatePlaylist(prompt, current.playableOnlyForFreeTier)) {
+                is AiPlaylistOutcome.Success -> {
+                    val res = outcome.result
+                    _uiState.update { state ->
+                        state.copy(
+                            isGenerating = false,
+                            lastGeneratedPrompt = res.prompt,
+                            activeFilter = res.filter,
+                            matchedSongs = res.matches,
+                            removedSongIds = emptySet(),
+                            playlistTitleInput = res.filter.suggestedTitle.ifBlank {
+                                appLocaleManager.getString(R.string.ai_playlist_default_name)
+                            },
+                            effectiveTier = res.effectiveTier,
+                            quotaStatus = res.quotaStatus ?: state.quotaStatus,
+                            hasSearched = true,
+                            emptyCatalogMatch = res.emptyCatalogMatch,
+                            errorMessage = null,
+                            denialState = null
+                        )
+                    }
+                }
+
+                is AiPlaylistOutcome.Denied -> {
+                    _uiState.update { state ->
+                        state.copy(
+                            isGenerating = false,
+                            denialState = outcome.check,
+                            quotaStatus = outcome.check.quotaStatus ?: state.quotaStatus,
+                            errorMessage = outcome.check.message
+                        )
+                    }
+                }
+
+                is AiPlaylistOutcome.Error -> {
+                    _uiState.update { state ->
+                        state.copy(
+                            isGenerating = false,
+                            errorMessage = outcome.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeIncludeGenre(genre: String) {
+        updateFilterAndRefilter { it.copy(includeGenres = it.includeGenres.filterNot { g -> g.equals(genre, true) }) }
+    }
+
+    fun removeIncludeMood(mood: String) {
+        updateFilterAndRefilter { it.copy(includeMoods = it.includeMoods.filterNot { m -> m.equals(mood, true) }) }
+    }
+
+    fun removeExcludeGenre(genre: String) {
+        updateFilterAndRefilter { it.copy(excludeGenres = it.excludeGenres.filterNot { g -> g.equals(genre, true) }) }
+    }
+
+    fun removeExcludeKeyword(keyword: String) {
+        updateFilterAndRefilter {
+            it.copy(excludeKeywords = it.excludeKeywords.filterNot { k -> k.equals(keyword, true) })
+        }
+    }
+
+    fun clearBpmRange() {
+        updateFilterAndRefilter { it.copy(bpmMin = null, bpmMax = null) }
+    }
+
+    fun removeSongFromPreview(songId: String) {
+        _uiState.update { it.copy(removedSongIds = it.removedSongIds + songId) }
+    }
+
+    fun restoreRemovedSongs() {
+        _uiState.update { it.copy(removedSongIds = emptySet()) }
+    }
+
+    fun savePlaylist() {
+        val current = _uiState.value
+        val songs = current.visibleSongs.map { it.song }
+        if (current.isSaving || songs.isEmpty()) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSaving = true) }
+            val result = aiPlaylistRepository.savePlaylist(
+                name = current.playlistTitleInput,
+                prompt = current.lastGeneratedPrompt.ifBlank { current.promptInput },
+                songs = songs,
+                isPublic = current.isPublicPlaylist
+            )
+            _uiState.update { it.copy(isSaving = false) }
+            result.onSuccess { playlist ->
+                _events.send(AiPlaylistUiEvent.PlaylistSaved(playlist.id, playlist.name))
+            }.onFailure { err ->
+                _events.send(
+                    AiPlaylistUiEvent.ShowFeedback(
+                        err.localizedMessage ?: appLocaleManager.getString(R.string.ai_playlist_err_save)
+                    )
+                )
+            }
+        }
+    }
+
+    private inline fun updateFilterAndRefilter(transform: (AiPlaylistFilterSpec) -> AiPlaylistFilterSpec) {
+        val currentFilter = _uiState.value.activeFilter ?: return
+        val updated = transform(currentFilter)
+        _uiState.update { it.copy(activeFilter = updated) }
+        refilterCurrentResult()
+    }
+
+    private fun refilterCurrentResult() {
+        val state = _uiState.value
+        val filter = state.activeFilter ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefiltering = true) }
+            val matches = aiPlaylistRepository.refilterCachedCatalog(
+                filter = filter,
+                playableOnlyForFreeTier = state.playableOnlyForFreeTier
+            )
+            _uiState.update {
+                it.copy(
+                    isRefiltering = false,
+                    matchedSongs = matches,
+                    removedSongIds = emptySet(),
+                    emptyCatalogMatch = matches.isEmpty()
+                )
+            }
+        }
+    }
+
+    private companion object {
+        const val MIN_PROMPT_CHARS = 3
+        const val MAX_PROMPT_CHARS = 220
+        const val MAX_TITLE_CHARS = 60
+    }
+}

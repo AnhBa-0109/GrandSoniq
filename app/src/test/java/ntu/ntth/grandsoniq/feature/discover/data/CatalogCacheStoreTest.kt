@@ -64,6 +64,9 @@ class CatalogCacheStoreTest {
             publisherId = "pub_sony",
             playlistIds = listOf("pl_1"),
             genre = "Pop\nV-Pop",
+            mood = "Energetic",
+            bpm = 118,
+            vibeTags = listOf("upbeat", "folklore"),
             audioUrl = "https://cdn.example/s1.mp3",
             audioUrls = AudioUrls(
                 normal = "https://cdn.example/s1-n.mp3",
