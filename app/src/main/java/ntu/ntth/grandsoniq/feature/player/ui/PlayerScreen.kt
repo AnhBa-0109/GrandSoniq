@@ -354,8 +354,9 @@ fun PlayerRoute(
     }
 
     if (showAddToPlaylistDialog && currentSong != null) {
-        AddToPlaylistDialog(
-            song = currentSong,
+        PlaylistPickerSheet(
+            title = stringResource(R.string.song_menu_add_to_playlist),
+            songId = currentSong.id,
             playlists = state.userPlaylists,
             isLoading = state.isLoadingPlaylists,
             onSelectPlaylist = { playlist ->

@@ -117,7 +117,7 @@ import ntu.ntth.grandsoniq.feature.notifications.ui.NotificationsRoute
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
 import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
-import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
+import ntu.ntth.grandsoniq.feature.player.ui.PlaylistPickerSheet
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
 import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
@@ -730,7 +730,7 @@ internal fun GrandSoniqNavHost(
                             }
                         },
                         onSongMoreClick = { song ->
-                            selectedHomeSongForSheet = song
+                            songMenuRequest = SongMenuRequest(song)
                         },
                         resetTrigger = libraryResetTrigger
                     )
@@ -837,12 +837,6 @@ internal fun GrandSoniqNavHost(
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
-                        onArtistClick = { artistId ->
-                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
-                        },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
                         onOpenPlaylist = { newPlaylistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(newPlaylistId)) {
                                 launchSingleTop = true
@@ -1249,8 +1243,9 @@ internal fun GrandSoniqNavHost(
     }
 
     songForPlaylistDialog?.let { dialogSong ->
-        AddToPlaylistDialog(
-            song = dialogSong,
+        PlaylistPickerSheet(
+            title = stringResource(R.string.song_menu_add_to_playlist),
+            songId = dialogSong.id,
             playlists = playerUiState.userPlaylists,
             isLoading = playerUiState.isLoadingPlaylists,
             onSelectPlaylist = { playlist ->
