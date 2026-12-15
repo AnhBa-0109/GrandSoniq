@@ -1,56 +1,246 @@
 package ntu.ntth.grandsoniq.feature.player.ui
 
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Playlist
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.stringResource
-import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.feature.auth.ui.InWindowBottomSheet
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
-import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal val LocalSongSheetOverlay = staticCompositionLocalOf<SongSheetOverlay?> { null }
+
+internal class SongSheetOverlay(val hazeState: HazeState) {
+    val sheets = mutableStateListOf<@Composable () -> Unit>()
+
+    @Composable
+    fun Content() {
+        val sheet = sheets.lastOrNull() ?: return
+        key(sheet) { sheet() }
+    }
+}
+
+internal val SongSheetMuted = Color(0xFFC9C7D3)
+internal val SongSheetDivider = Color.White.copy(alpha = 0.10f)
+private val SheetGlass = Color(0xFF201D2E)
+internal val SongSheetFallback = SheetGlass.copy(alpha = 0.92f)
+private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val SheetBlur = HazeStyle(
+    backgroundColor = SheetGlass,
+    tint = HazeTint(SheetGlass.copy(alpha = 0.58f)),
+    blurRadius = 32.dp,
+    noiseFactor = 0f,
+    fallbackTint = HazeTint(SongSheetFallback)
+)
+private val SheetSaturation = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.6f) })
+
+@Composable
+internal fun SongGlassSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val overlay = LocalSongSheetOverlay.current
+    if (overlay == null) {
+        SongGlassSheetContent(title, onDismiss, hazeState = null, content = content)
+    } else {
+        val sheetContent by rememberUpdatedState<@Composable () -> Unit> {
+            SongGlassSheetContent(title, onDismiss, overlay.hazeState, content)
+        }
+        DisposableEffect(overlay) {
+            val sheet: @Composable () -> Unit = { sheetContent() }
+            overlay.sheets.add(sheet)
+            onDispose { overlay.sheets.remove(sheet) }
+        }
+    }
+}
+
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+private fun SongGlassSheetContent(
+    title: String,
+    onDismiss: () -> Unit,
+    hazeState: HazeState?,
+    content: @Composable () -> Unit
+) {
+    InWindowBottomSheet(
+        onDismiss = onDismiss,
+        shape = SheetShape,
+        scrim = Color(0xFF08070C).copy(alpha = 0.40f)
+    ) { dismissModifier ->
+        Box(
+            Modifier.fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val child = measurable.measure(
+                        constraints.copy(maxHeight = (constraints.maxHeight * 0.8f).toInt())
+                    )
+                    layout(child.width, child.height) { child.place(0, 0) }
+                }
+                .semantics { paneTitle = title }
+                .then(dismissModifier)
+        ) {
+            if (hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                LocalView.current.isHardwareAccelerated
+            ) {
+                Box(
+                    Modifier.matchParentSize()
+                        .graphicsLayer { colorFilter = SheetSaturation }
+                        .hazeEffect(hazeState, SheetBlur) {
+                            inputScale = HazeInputScale.Fixed(0.5f)
+                            forceInvalidateOnPreDraw = Build.VERSION.SDK_INT == Build.VERSION_CODES.S
+                        }
+                )
+            } else {
+                Box(Modifier.matchParentSize().background(SongSheetFallback))
+            }
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 10.dp, bottom = 16.dp)) {
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp)
+                        .background(Color.White.copy(alpha = 0.40f), RoundedCornerShape(2.dp))
+                )
+                content()
+            }
+            Box(Modifier.matchParentSize().drawBehind {
+                clipRect(bottom = 28.dp.toPx()) {
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.16f),
+                        cornerRadius = CornerRadius(28.dp.toPx()),
+                        style = Stroke(2.dp.toPx())
+                    )
+                }
+            })
+        }
+    }
+}
+
+@Composable
+internal fun SongSheetHeader(song: Song, subtitle: String) {
+    SongSheetHeader(
+        coverUrl = song.coverUrl,
+        title = song.title.ifBlank { stringResource(R.string.song_artists_fallback_title) },
+        subtitle = subtitle,
+        fallbackIcon = GrandSoniqIcons.MusicNote
+    )
+}
+
+@Composable
+internal fun SongSheetHeader(
+    coverUrl: String,
+    title: String,
+    subtitle: String,
+    fallbackIcon: ImageVector
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        GrandSoniqArtwork(
+            url = coverUrl, modifier = Modifier.size(56.dp),
+            shape = RoundedCornerShape(12.dp), fallbackIcon = fallbackIcon
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(subtitle, color = SongSheetMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    HorizontalDivider(color = SongSheetDivider)
+}
+
+@Composable
+internal fun Modifier.songSheetClick(onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    return background(if (pressed) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+        .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
+}
+
+internal data class SongMenuRequest(
+    val song: Song,
+    val onPlay: (() -> Unit)? = null,
+    val onToggleFavorite: (() -> Unit)? = null,
+    val onToggleDownload: (() -> Unit)? = null,
+    val onRemoveFromPlaylist: (() -> Unit)? = null
+)
+
 @Composable
 fun SongMenuSheet(
     song: Song,
@@ -70,13 +260,11 @@ fun SongMenuSheet(
     onShowSongInfo: () -> Unit,
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
-    onDownloadClick: (() -> Unit)? = null
+    onDownloadClick: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = GrandSoniqPanel,
-        contentColor = GrandSoniqTextPrimary
-    ) {
+    SongGlassSheet(song.title, onDismiss) {
         SongMenuSheetContent(
             song = song,
             isFavorite = isFavorite,
@@ -94,7 +282,9 @@ fun SongMenuSheet(
             onShowSongInfo = onShowSongInfo,
             isDownloaded = isDownloaded,
             isDownloading = isDownloading,
-            onDownloadClick = onDownloadClick
+            onDownloadClick = onDownloadClick,
+            onPlay = onPlay,
+            onRemoveFromPlaylist = onRemoveFromPlaylist
         )
     }
 }
@@ -118,75 +308,61 @@ internal fun SongMenuSheetContent(
     onOpenAlbum: (() -> Unit)? = null,
     isDownloaded: Boolean = false,
     isDownloading: Boolean = false,
-    onDownloadClick: (() -> Unit)? = null
+    onDownloadClick: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
-    Column(modifier = modifier.padding(bottom = 24.dp)) {
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = song.title,
-                    color = GrandSoniqTextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            supportingContent = {
-                Text(
-                    text = song.artistName.ifBlank { stringResource(R.string.common_artist) },
-                    color = if (onOpenCredits != null) GrandSoniqAccent else GrandSoniqTextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (onOpenCredits != null) {
-                        Modifier.clickable(onClick = onOpenCredits)
-                    } else {
-                        Modifier
-                    }
-                )
-            },
-            leadingContent = {
-                GrandSoniqArtwork(
-                    url = song.coverUrl,
-                    modifier = Modifier.size(50.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    fallbackIcon = GrandSoniqIcons.MusicNote
-                )
-            },
-            colors = ListItemDefaults.colors(containerColor = GrandSoniqPanel)
+    Column(modifier = modifier.verticalScroll(rememberScrollState())) {
+        SongSheetHeader(song, song.artistName.ifBlank { stringResource(R.string.common_artist) })
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SongQuickAction(
+                icon = if (isFavorite) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
+                shortLabel = stringResource(R.string.player_action_favorite),
+                label = stringResource(if (isFavorite) R.string.song_action_unfavorite else R.string.song_action_favorite),
+                onClick = onToggleFavorite
+            )
+            SongQuickAction(
+                icon = GrandSoniqIcons.PlaylistAdd,
+                shortLabel = stringResource(R.string.profile_playlists_title),
+                label = stringResource(R.string.song_menu_add_to_playlist),
+                onClick = onAddToPlaylist
+            )
+            SongQuickAction(
+                icon = GrandSoniqIcons.PlaylistPlay,
+                shortLabel = stringResource(R.string.song_quick_next),
+                label = stringResource(R.string.song_menu_play_next),
+                onClick = onPlayNext
+            )
+            SongQuickAction(
+                icon = GrandSoniqIcons.QueueMusic,
+                shortLabel = stringResource(R.string.song_quick_queue),
+                label = stringResource(R.string.song_menu_add_to_queue),
+                onClick = onAddToQueue
+            )
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 4.dp),
+            color = SongSheetDivider
         )
-
-        HorizontalDivider(color = GrandSoniqDivider, modifier = Modifier.padding(vertical = 4.dp))
-
-        SongMenuActionItem(
-            icon = if (isFavorite) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
-            label = stringResource(if (isFavorite) R.string.song_action_unfavorite else R.string.song_action_favorite),
-            tint = if (isFavorite) GrandSoniqAccent else GrandSoniqTextPrimary,
-            onClick = onToggleFavorite
-        )
-        SongMenuActionItem(
-            icon = GrandSoniqIcons.PlaylistAdd,
-            label = stringResource(R.string.song_menu_add_to_playlist),
-            onClick = onAddToPlaylist
-        )
-        SongMenuActionItem(
-            icon = GrandSoniqIcons.PlaylistPlay,
-            label = stringResource(R.string.song_menu_play_next),
-            onClick = onPlayNext
-        )
-        SongMenuActionItem(
-            icon = GrandSoniqIcons.QueueMusic,
-            label = stringResource(R.string.song_menu_add_to_queue),
-            onClick = onAddToQueue
-        )
+        if (onPlay != null) {
+            SongMenuActionItem(
+                icon = GrandSoniqIcons.Play,
+                label = stringResource(R.string.song_action_play),
+                onClick = onPlay
+            )
+        }
         if (onDownloadClick != null) {
             SongMenuActionItem(
                 icon = if (isDownloaded) GrandSoniqIcons.DownloadDone else GrandSoniqIcons.Download,
                 label = when {
                     isDownloading -> stringResource(R.string.song_menu_downloading)
                     isDownloaded -> stringResource(R.string.song_menu_downloaded_remove)
-                    else -> stringResource(R.string.song_action_download_offline)
+                    else -> stringResource(R.string.song_menu_offline_label)
                 },
-                tint = if (isDownloaded || isDownloading) GrandSoniqAccent else GrandSoniqTextPrimary,
+                tint = if (isDownloaded || isDownloading) GrandSoniqAccent else Color.White,
                 onClick = onDownloadClick
             )
         }
@@ -209,6 +385,7 @@ internal fun SongMenuSheetContent(
             SongMenuActionItem(
                 icon = GrandSoniqIcons.Group,
                 label = stringResource(R.string.song_credits_open_menu_item),
+                chevron = true,
                 onClick = onOpenCredits
             )
         } else if (onOpenArtistById != null && artists.isNotEmpty()) {
@@ -243,36 +420,78 @@ internal fun SongMenuSheetContent(
             label = stringResource(R.string.song_menu_song_info),
             onClick = onShowSongInfo
         )
+        if (onRemoveFromPlaylist != null) {
+            SongMenuActionItem(
+                icon = GrandSoniqIcons.Delete,
+                label = stringResource(R.string.playlist_remove_from_playlist),
+                tint = GrandSoniqError,
+                onClick = onRemoveFromPlaylist
+            )
+        }
     }
 }
 
 @Composable
-private fun SongMenuActionItem(
+private fun RowScope.SongQuickAction(
+    icon: ImageVector,
+    shortLabel: String,
+    label: String,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.weight(1f).height(84.dp).clip(shape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, SongSheetDivider, shape)
+            .songSheetClick(onClick)
+            .semantics { contentDescription = label },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint = GrandSoniqAccent)
+        Box(
+            modifier = Modifier.heightIn(min = 30.dp).padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = shortLabel,
+                modifier = Modifier.clearAndSetSemantics {},
+                color = Color.White,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SongMenuActionItem(
     icon: ImageVector,
     label: String,
-    tint: Color = GrandSoniqTextPrimary,
+    tint: Color = Color.White,
+    chevron: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .then(
+                if (enabled) Modifier.songSheetClick(onClick)
+                else Modifier.alpha(0.38f).clickable(enabled = false, onClick = onClick)
+            )
+            .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = label,
-            color = GrandSoniqTextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
-        )
+        Icon(icon, null, Modifier.size(24.dp), tint = tint)
+        Spacer(Modifier.width(18.dp))
+        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (chevron) {
+            Icon(GrandSoniqIcons.ChevronRight, null, Modifier.size(20.dp), tint = SongSheetMuted)
+        }
     }
 }
 

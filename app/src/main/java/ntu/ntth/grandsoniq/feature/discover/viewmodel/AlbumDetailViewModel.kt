@@ -13,12 +13,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
 import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.offline.data.BatchDownloadOutcome
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import javax.inject.Inject
@@ -27,6 +29,7 @@ import javax.inject.Inject
 class AlbumDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: LibraryRepository,
+    private val playerRepository: PlayerRepository,
     private val catalogHydrator: CatalogHydrator,
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
@@ -210,6 +213,66 @@ class AlbumDetailViewModel @Inject constructor(
                             } else {
                                 appLocaleManager.getString(R.string.song_favorite_removed)
                             }
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openPlaylistPicker() {
+        if (_uiState.value.songs.isEmpty() || _uiState.value.isAddingAlbumToPlaylist) return
+        _uiState.update { it.copy(showPlaylistPicker = true) }
+        loadEditablePlaylists()
+    }
+
+    fun closePlaylistPicker() {
+        _uiState.update { it.copy(showPlaylistPicker = false) }
+    }
+
+    fun loadEditablePlaylists() {
+        if (_uiState.value.isLoadingEditablePlaylists) return
+        _uiState.update { it.copy(isLoadingEditablePlaylists = true, playlistPickerError = null) }
+        viewModelScope.launch {
+            val result = playerRepository.loadEditablePlaylists()
+            _uiState.update {
+                it.copy(
+                    editablePlaylists = result.getOrDefault(emptyList()),
+                    isLoadingEditablePlaylists = false,
+                    playlistPickerError = if (result.isFailure) {
+                        appLocaleManager.getString(R.string.player_err_load_playlists)
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
+
+    fun addAlbumToPlaylist(playlist: Playlist) {
+        val current = _uiState.value
+        if (current.isAddingAlbumToPlaylist || current.isLoadingEditablePlaylists) return
+        val songIds = current.songs.map { it.id }.filter { it.isNotBlank() && !it.startsWith("local_") }
+        if (songIds.isEmpty()) return
+        _uiState.update { it.copy(isAddingAlbumToPlaylist = true, playlistPickerError = null) }
+        viewModelScope.launch {
+            playerRepository.addSongsToPlaylist(playlist.id, songIds)
+                .onSuccess { added ->
+                    val message = if (added > 0) {
+                        appLocaleManager.getString(R.string.album_playlist_songs_added, added, playlist.name)
+                    } else {
+                        appLocaleManager.getString(R.string.album_playlist_already_added, playlist.name)
+                    }
+                    _uiState.update {
+                        it.copy(showPlaylistPicker = false, isAddingAlbumToPlaylist = false, feedbackMessage = message)
+                    }
+                }
+                .onFailure {
+                    val message = appLocaleManager.getString(R.string.player_err_add_to_playlist)
+                    _uiState.update {
+                        it.copy(
+                            isAddingAlbumToPlaylist = false,
+                            playlistPickerError = if (it.showPlaylistPicker) message else null,
+                            feedbackMessage = if (it.showPlaylistPicker) it.feedbackMessage else message
                         )
                     }
                 }

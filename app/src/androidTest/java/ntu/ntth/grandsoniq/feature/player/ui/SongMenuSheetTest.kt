@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.player.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,9 +60,9 @@ class SongMenuSheetTest {
         }
 
         composeRule.onNodeWithText("Giấc Mơ Trưa").assertIsDisplayed()
-        composeRule.onNodeWithText("Thêm vào playlist").performClick()
-        composeRule.onNodeWithText("Phát tiếp theo").performClick()
-        composeRule.onNodeWithText("Thêm vào danh sách chờ").performClick()
+        composeRule.onNodeWithContentDescription("Thêm vào playlist").performClick()
+        composeRule.onNodeWithContentDescription("Phát tiếp theo").performClick()
+        composeRule.onNodeWithContentDescription("Thêm vào danh sách chờ").performClick()
         composeRule.onNodeWithText("Chia sẻ bài hát").performClick()
         composeRule.onNodeWithText("Thông tin bài hát").performClick()
 
