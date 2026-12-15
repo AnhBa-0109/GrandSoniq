@@ -730,7 +730,7 @@ internal fun GrandSoniqNavHost(
                             }
                         },
                         onSongMoreClick = { song ->
-                            selectedHomeSongForSheet = song
+                            songMenuRequest = SongMenuRequest(song)
                         },
                         resetTrigger = libraryResetTrigger
                     )
@@ -837,12 +837,6 @@ internal fun GrandSoniqNavHost(
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
                         onBack = { navController.popBackStack() },
-                        onArtistClick = { artistId ->
-                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
-                        },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
                         onOpenPlaylist = { newPlaylistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(newPlaylistId)) {
                                 launchSingleTop = true
