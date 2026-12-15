@@ -72,11 +72,18 @@ class LibraryViewModel @Inject constructor(
 
     private fun observeFavoriteSongs() {
         viewModelScope.launch {
+            var lastEmittedFavIds: Set<String>? = null
             playerRepository.observeFavoriteSongIds()
                 .catch { emit(emptySet()) }
                 .collect { favIds ->
                     val effectiveIds = syncedPlayerFavoriteIds ?: favIds
-                    resolveFavoriteSongs(effectiveIds)
+                    val shouldPreserveOverview = effectiveIds.isEmpty() &&
+                        lastEmittedFavIds.isNullOrEmpty() &&
+                        _uiState.value.favoriteSongs.isNotEmpty()
+                    lastEmittedFavIds = effectiveIds
+                    if (!shouldPreserveOverview) {
+                        resolveFavoriteSongs(effectiveIds)
+                    }
                 }
         }
     }
@@ -89,6 +96,9 @@ class LibraryViewModel @Inject constructor(
             if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
         }
         val prev = syncedPlayerFavoriteIds
+        if (playerFavoriteIds.isEmpty() && prev.isNullOrEmpty() && _uiState.value.favoriteSongs.isNotEmpty()) {
+            return
+        }
         syncedPlayerFavoriteIds = playerFavoriteIds
         if (prev != playerFavoriteIds || _uiState.value.favoriteSongs.size != playerFavoriteIds.size) {
             resolveFavoriteSongs(playerFavoriteIds)
@@ -282,7 +292,7 @@ class LibraryViewModel @Inject constructor(
                         } else {
                             data.user.avatarUrl
                         }
-                        val mergedFavorites = syncedPlayerFavoriteIds?.let { ids ->
+                        val mergedFavorites = syncedPlayerFavoriteIds?.takeIf { it.isNotEmpty() }?.let { ids ->
                             ids.mapNotNull { knownFavoriteSongCache[it] }
                         } ?: data.favoriteSongs
                         state.copy(

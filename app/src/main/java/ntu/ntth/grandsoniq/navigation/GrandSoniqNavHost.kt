@@ -728,6 +728,9 @@ internal fun GrandSoniqNavHost(
                                 }
                             }
                         },
+                        onSongMoreClick = { song ->
+                            selectedHomeSongForSheet = song
+                        },
                         resetTrigger = libraryResetTrigger
                     )
                 }

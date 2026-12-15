@@ -121,6 +121,7 @@ fun LibraryScreen(
     onOpenAuth: () -> Unit = {},
     onAvatarClick: (() -> Unit)? = null,
     onAddToQueue: ((Song) -> Unit)? = null,
+    onSongMoreClick: ((Song) -> Unit)? = null,
     resetTrigger: Int = 0,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
@@ -202,6 +203,7 @@ fun LibraryScreen(
             onArtistClick = onArtistClick,
             onOpenOffline = onOpenOffline,
             onAddToQueue = onAddToQueue,
+            onSongMoreClick = onSongMoreClick,
             listState = listState,
             onAvatarClick = {
                 if (onAvatarClick != null) {
@@ -320,6 +322,7 @@ internal fun LibraryContent(
     onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
+    onSongMoreClick: ((Song) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -560,18 +563,21 @@ internal fun LibraryContent(
                 }
                 items(displayedRecent, key = { "rec_${it.id}" }) { song ->
                     val downloaded = song.id in state.downloadedSongIds
+                    val handleMore: () -> Unit = {
+                        onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                    }
                     SongSwipeOptionsRow(
                         song = song,
                         onPlayClick = { onPlaySong(song, listOf(song)) },
                         onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                        onMoreClick = { onToggleFavoriteSong(song) }
+                        onMoreClick = handleMore
                     ) {
                         SongListItem(
                             song = song,
                             isPlaying = song.id == currentPlayingSongId,
                             isDownloaded = downloaded,
                             onClick = { onPlaySong(song, listOf(song)) },
-                            onMoreClick = { onToggleFavoriteSong(song) },
+                            onMoreClick = handleMore,
                             onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                         )
                     }
@@ -677,18 +683,21 @@ internal fun LibraryContent(
                 } else {
                     items(filteredFavorites, key = { "fav_${it.id}" }) { song ->
                         val downloaded = song.id in state.downloadedSongIds
+                        val handleMore: () -> Unit = {
+                            onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                        }
                         SongSwipeOptionsRow(
                             song = song,
                             onPlayClick = { onPlaySong(song, filteredFavorites) },
                             onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                            onMoreClick = { onToggleFavoriteSong(song) }
+                            onMoreClick = handleMore
                         ) {
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
                                 isDownloaded = downloaded,
                                 onClick = { onPlaySong(song, filteredFavorites) },
-                                onMoreClick = { onToggleFavoriteSong(song) },
+                                onMoreClick = handleMore,
                                 onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                             )
                         }
@@ -718,18 +727,21 @@ internal fun LibraryContent(
                     }
                 } else {
                     items(filteredDownloaded, key = { "dl_${it.id}" }) { song ->
+                        val handleMore: () -> Unit = {
+                            onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                        }
                         SongSwipeOptionsRow(
                             song = song,
                             onPlayClick = { onPlaySong(song, filteredDownloaded) },
                             onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                            onMoreClick = { onToggleFavoriteSong(song) }
+                            onMoreClick = handleMore
                         ) {
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
                                 isDownloaded = true,
                                 onClick = { onPlaySong(song, filteredDownloaded) },
-                                onMoreClick = { onToggleFavoriteSong(song) },
+                                onMoreClick = handleMore,
                                 onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
                             )
                         }
