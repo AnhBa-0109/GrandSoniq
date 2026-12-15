@@ -2283,13 +2283,14 @@ private fun PlaylistShareBottomSheet(
     val coverUrl = playlist.coverUrl.ifBlank {
         state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
     }
-    val shareUrl = remember(playlist.id, playlist.isCollaborative) {
+    val context = LocalContext.current
+    val shareUrl = remember(playlist.id, playlist.isCollaborative, context) {
         GrandSoniqShareLinks.playlistUrl(
             playlistId = playlist.id,
-            isCollabInvite = playlist.isCollaborative
+            isCollabInvite = playlist.isCollaborative,
+            languageCode = GrandSoniqShareLinks.resolveLanguageCode(context)
         )
     }
-    val context = LocalContext.current
     val displayMembers = remember(state.members, playlist.ownerId, playlist.ownerName, state.ownerAvatarUrl) {
         if (state.members.isNotEmpty()) {
             state.members

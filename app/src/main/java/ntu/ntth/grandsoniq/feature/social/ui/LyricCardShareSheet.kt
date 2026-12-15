@@ -596,7 +596,10 @@ internal fun LyricCardShareSheet(
                     containerBrush = Brush.linearGradient(listOf(SheetElevatedDark, SheetElevatedDark)),
                     enabled = !isProcessingAction,
                     onClick = {
-                        val url = GrandSoniqShareLinks.songUrl(songId)
+                        val url = GrandSoniqShareLinks.songUrl(
+                            songId = songId,
+                            languageCode = GrandSoniqShareLinks.resolveLanguageCode(context)
+                        )
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("GrandSoniq Song Link", url))
                         Toast.makeText(

@@ -6,6 +6,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 sealed interface ParsedShareLink {
     data class Playlist(val playlistId: String, val isCollabInvite: Boolean = false) : ParsedShareLink
@@ -25,20 +26,51 @@ object GrandSoniqShareLinks {
     const val CUSTOM_SCHEME = "grandsoniq"
     private val SUPPORTED_HOSTS = setOf("grandsoniq.web.app", "grandsoniq.firebaseapp.com", "grandsoniq.app")
 
-    fun playlistUrl(playlistId: String, isCollabInvite: Boolean = false): String {
+    fun resolveLanguageCode(context: Context? = null): String {
+        val raw = context?.resources?.configuration?.locales?.let { locales ->
+            if (!locales.isEmpty) locales[0]?.language else null
+        } ?: Locale.getDefault().language
+        return if (raw.equals("en", ignoreCase = true)) "en" else "vi"
+    }
+
+    private fun normalizeOptionalLang(languageCode: String?): String? =
+        when (languageCode?.trim()?.lowercase()) {
+            "en" -> "en"
+            "vi" -> "vi"
+            else -> null
+        }
+
+    fun playlistUrl(
+        playlistId: String,
+        isCollabInvite: Boolean = false,
+        languageCode: String? = null
+    ): String {
         val encoded = encode(playlistId.ifBlank { "unknown" })
-        val suffix = if (isCollabInvite) "?collab=1" else ""
+        val params = buildList {
+            if (isCollabInvite) add("collab=1")
+            normalizeOptionalLang(languageCode)?.let { add("lang=$it") }
+        }
+        val suffix = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
         return "$BASE_HTTPS_URL/playlist/$encoded$suffix"
     }
 
-    fun albumUrl(albumId: String): String =
-        "$BASE_HTTPS_URL/album/${encode(albumId.ifBlank { "unknown" })}"
+    fun albumUrl(albumId: String, languageCode: String? = null): String {
+        val lang = normalizeOptionalLang(languageCode)
+        val suffix = if (lang != null) "?lang=$lang" else ""
+        return "$BASE_HTTPS_URL/album/${encode(albumId.ifBlank { "unknown" })}$suffix"
+    }
 
-    fun artistUrl(artistId: String): String =
-        "$BASE_HTTPS_URL/artist/${encode(artistId.ifBlank { "unknown" })}"
+    fun artistUrl(artistId: String, languageCode: String? = null): String {
+        val lang = normalizeOptionalLang(languageCode)
+        val suffix = if (lang != null) "?lang=$lang" else ""
+        return "$BASE_HTTPS_URL/artist/${encode(artistId.ifBlank { "unknown" })}$suffix"
+    }
 
-    fun songUrl(songId: String): String =
-        "$BASE_HTTPS_URL/song/${encode(songId.ifBlank { "unknown" })}"
+    fun songUrl(songId: String, languageCode: String? = null): String {
+        val lang = normalizeOptionalLang(languageCode)
+        val suffix = if (lang != null) "?lang=$lang" else ""
+        return "$BASE_HTTPS_URL/song/${encode(songId.ifBlank { "unknown" })}$suffix"
+    }
 
     fun playlistShareText(
         context: Context,
@@ -48,7 +80,7 @@ object GrandSoniqShareLinks {
         isCollabInvite: Boolean = false,
         memberNames: List<String> = emptyList()
     ): String {
-        val url = playlistUrl(playlistId, isCollabInvite)
+        val url = playlistUrl(playlistId, isCollabInvite, resolveLanguageCode(context))
         val cleanName = playlistName.ifBlank { context.getString(R.string.share_playlist_fallback) }
         val cleanMembers = memberNames.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         val urlBlock = if (cleanMembers.isNotEmpty()) {
@@ -75,7 +107,7 @@ object GrandSoniqShareLinks {
     }
 
     fun albumShareText(context: Context, title: String, artistName: String, albumId: String): String {
-        val url = albumUrl(albumId)
+        val url = albumUrl(albumId, resolveLanguageCode(context))
         val cleanTitle = title.ifBlank { context.getString(R.string.share_album_fallback) }
         return if (artistName.isNotBlank()) {
             context.getString(R.string.share_album_by_artist, cleanTitle, artistName, url)
@@ -85,13 +117,13 @@ object GrandSoniqShareLinks {
     }
 
     fun artistShareText(context: Context, artistName: String, artistId: String): String {
-        val url = artistUrl(artistId)
+        val url = artistUrl(artistId, resolveLanguageCode(context))
         val cleanArtist = artistName.ifBlank { context.getString(R.string.share_artist_fallback) }
         return context.getString(R.string.share_artist_text, cleanArtist, url)
     }
 
     fun songShareText(context: Context, title: String, artistName: String, songId: String): String {
-        val url = songUrl(songId)
+        val url = songUrl(songId, resolveLanguageCode(context))
         val cleanTitle = title.ifBlank { context.getString(R.string.share_song_fallback) }
         return if (artistName.isNotBlank()) {
             context.getString(R.string.share_song_with_artist, cleanTitle, artistName, url)
