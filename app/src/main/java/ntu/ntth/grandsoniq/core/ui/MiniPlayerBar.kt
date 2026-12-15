@@ -101,8 +101,6 @@ fun MiniPlayerBar(
     onNext: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    isFavorite: Boolean = false,
-    onToggleFavorite: () -> Unit = {},
     onPrevious: () -> Unit = {},
     onDismiss: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -398,59 +396,30 @@ fun MiniPlayerBar(
                         }
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.size(38.dp)
-                    ) {
+                IconButton(onClick = onTogglePlayPause) {
+                    if (isPlaying) {
                         Icon(
-                            imageVector = if (isFavorite) {
-                                GrandSoniqIcons.FavoriteFilled
-                            } else {
-                                GrandSoniqIcons.FavoriteOutline
-                            },
-                            contentDescription = stringResource(
-                                if (isFavorite) R.string.player_action_unfavorite
-                                else R.string.player_action_favorite
-                            ),
-                            tint = if (isFavorite) controls else HomeDesign.Text.copy(alpha = 0.85f),
-                            modifier = Modifier.size(21.dp)
+                            imageVector = GrandSoniqIcons.Pause,
+                            contentDescription = stringResource(R.string.common_pause),
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
                         )
-                    }
-                    IconButton(
-                        onClick = onTogglePlayPause,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        if (isPlaying) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.Pause,
-                                contentDescription = stringResource(R.string.common_pause),
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_play),
-                                contentDescription = stringResource(R.string.common_play),
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onNext,
-                        modifier = Modifier.size(40.dp)
-                    ) {
+                    } else {
                         Icon(
-                            imageVector = GrandSoniqIcons.SkipNext,
-                            contentDescription = stringResource(R.string.common_next_track),
-                            tint = HomeDesign.Text,
+                            painter = painterResource(R.drawable.ic_play),
+                            contentDescription = stringResource(R.string.common_play),
+                            tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
                     }
+                }
+                IconButton(onClick = onNext) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.SkipNext,
+                        contentDescription = stringResource(R.string.common_next_track),
+                        tint = HomeDesign.Text,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
             Box(
@@ -495,12 +464,7 @@ private fun miniPlayerAccent(background: Color): Color {
 @Composable
 private fun MiniPlayerBarPreview() {
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(
-            modifier = Modifier
-                .background(GrandSoniqBackground)
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Box(modifier = Modifier.background(GrandSoniqBackground)) {
             MiniPlayerBar(
                 song = Song(
                     id = "song_01",
@@ -508,21 +472,7 @@ private fun MiniPlayerBarPreview() {
                     artistName = "An Nhiên"
                 ),
                 isPlaying = true,
-                isFavorite = false,
                 progress = 0.35f,
-                onTogglePlayPause = {},
-                onNext = {},
-                onClick = {}
-            )
-            MiniPlayerBar(
-                song = Song(
-                    id = "song_02",
-                    title = "Đèn phố đêm",
-                    artistName = "Hải Nam"
-                ),
-                isPlaying = false,
-                isFavorite = true,
-                progress = 0.62f,
                 onTogglePlayPause = {},
                 onNext = {},
                 onClick = {}
