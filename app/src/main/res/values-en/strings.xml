@@ -1521,6 +1521,9 @@
     <string name="song_credits_publisher_verified_no">Unverified</string>
     <string name="song_credits_publisher_created_label">Joined</string>
     <string name="song_credits_open_menu_item">Artists &amp; Publisher</string>
+    <string name="song_quick_next">Play next</string>
+    <string name="song_quick_queue">Queue</string>
+    <string name="song_menu_offline_label">Download for offline playback</string>
     <string name="song_menu_add_to_playlist">Add to playlist</string>
     <string name="song_menu_play_next">Play next</string>
     <string name="song_menu_add_to_queue">Add to queue</string>

@@ -1521,6 +1521,9 @@
     <string name="song_credits_publisher_verified_no">Chưa xác minh</string>
     <string name="song_credits_publisher_created_label">Ngày tham gia</string>
     <string name="song_credits_open_menu_item">Nghệ sĩ &amp; Đơn vị phát hành</string>
+    <string name="song_quick_next">Phát tiếp</string>
+    <string name="song_quick_queue">Hàng chờ</string>
+    <string name="song_menu_offline_label">Tải xuống để nghe ngoại tuyến</string>
     <string name="song_menu_add_to_playlist">Thêm vào playlist</string>
     <string name="song_menu_play_next">Phát tiếp theo</string>
     <string name="song_menu_add_to_queue">Thêm vào danh sách chờ</string>

@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq
 
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import ntu.ntth.grandsoniq.feature.player.ui.LocalSongSheetHaze
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -126,13 +129,15 @@ class MainActivity : ComponentActivity() {
                         pushNavigationRequest == null
                 )
             }
+            val songSheetHaze = rememberHazeState()
             CompositionLocalProvider(
+                LocalSongSheetHaze provides songSheetHaze,
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedContext.resources.configuration,
                 LocalResources provides localizedContext.resources
             ) {
                 GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().hazeSource(songSheetHaze)) {
                         AccountGate { uid ->
                             key(uid) {
                                 GrandSoniqNavHost(
