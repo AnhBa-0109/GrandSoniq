@@ -183,16 +183,22 @@ class CatalogHydrator @Inject constructor(
 
         val playlistIds = parsed.map { it.id }.distinct()
         val songIdsByPlaylist = playlistIds.chunked(WHERE_IN_LIMIT).map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(Collections.PLAYLIST_SONGS)
-                        .whereIn(PlaylistSongFields.PLAYLIST_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten()
+            async { runCatching { fetchPlaylistSongIds(chunk) }.getOrDefault(emptyMap()) }
+        }.awaitAll().fold(emptyMap<String, List<String>>()) { merged, chunk -> merged + chunk }
+
+        parsed.map { playlist ->
+            val linkIds = songIdsByPlaylist[playlist.id].orEmpty()
+            if (linkIds.isNotEmpty()) playlist.copy(songIds = linkIds) else playlist
+        }
+    }
+
+    internal suspend fun fetchPlaylistSongIds(playlistIds: List<String>): Map<String, List<String>> {
+        if (playlistIds.isEmpty()) return emptyMap()
+        return firestore.collection(Collections.PLAYLIST_SONGS)
+            .whereIn(PlaylistSongFields.PLAYLIST_ID, playlistIds)
+            .get()
+            .await()
+            .documents
             .groupBy { it.getString(PlaylistSongFields.PLAYLIST_ID).orEmpty() }
             .mapValues { (_, docs) ->
                 docs.sortedWith(
@@ -200,11 +206,6 @@ class CatalogHydrator @Inject constructor(
                         .thenBy { it.get(PlaylistSongFields.ADDED_AT).toEpochMillis() }
                 ).mapNotNull { it.getString(PlaylistSongFields.SONG_ID)?.takeIf(String::isNotBlank) }.distinct()
             }
-
-        parsed.map { playlist ->
-            val linkIds = songIdsByPlaylist[playlist.id].orEmpty()
-            if (linkIds.isNotEmpty()) playlist.copy(songIds = linkIds) else playlist
-        }
     }
 
     suspend fun fetchArtistsByIds(ids: List<String>): Map<String, Artist> = coroutineScope {

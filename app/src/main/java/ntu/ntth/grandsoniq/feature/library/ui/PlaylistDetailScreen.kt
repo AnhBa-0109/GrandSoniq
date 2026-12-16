@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +94,13 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.discover.ui.catalogHeroGradient
+import ntu.ntth.grandsoniq.feature.discover.ui.rememberCatalogAccent
+import ntu.ntth.grandsoniq.feature.player.ui.SongGlassSheet
+import ntu.ntth.grandsoniq.feature.player.ui.SongMenuActionItem
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuRequest
+import ntu.ntth.grandsoniq.feature.player.ui.SongSheetHeader
+import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -121,7 +128,6 @@ import ntu.ntth.grandsoniq.feature.library.viewmodel.PlaylistDetailViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackgroundGlow
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
@@ -168,7 +174,7 @@ internal fun PlaylistDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(GrandSoniqBackground)
+            .background(CatalogDetailDesign.Background)
     ) {
         PlaylistDetailContent(
             state = state,
@@ -454,6 +460,7 @@ internal fun PlaylistDetailContent(
     val coverUrl = playlist.coverUrl.ifBlank {
         state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
     }
+    val accent = rememberCatalogAccent(coverUrl, fallback = CatalogDetailDesign.PlaylistFallback)
     val totalMinutes = DateTimeUtils.formatTotalMinutes(state.songs.sumOf { it.duration })
     val allDownloaded = state.songs.isNotEmpty() &&
         state.songs.all { it.id in state.downloadedSongIds }
@@ -493,11 +500,7 @@ internal fun PlaylistDetailContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(GrandSoniqBackgroundGlow, GrandSoniqBackground)
-                            )
-                        )
+                        .catalogHeroGradient(accent, artist = false)
                 ) {
                     PlaylistTopBar(
                         onBack = onBack,
@@ -724,11 +727,7 @@ internal fun PlaylistDetailContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(GrandSoniqBackgroundGlow, GrandSoniqBackground)
-                        )
-                    )
+                    .catalogHeroGradient(accent, artist = false)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -2015,7 +2014,6 @@ private fun PlaylistEditDetailsSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaylistMenuBottomSheet(
     state: PlaylistDetailUiState,
@@ -2035,61 +2033,25 @@ private fun PlaylistMenuBottomSheet(
     val coverUrl = playlist.coverUrl.ifBlank {
         state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val ownerLabel = stringResource(
+        R.string.playlist_by_owner,
+        playlist.ownerName.ifBlank { "GrandSoniq" }
+    )
+    val visibilityLabel = stringResource(
+        if (playlist.isPublic) R.string.playlist_type_public else R.string.playlist_type_private
+    )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = GrandSoniqPanel,
-        contentColor = GrandSoniqTextPrimary
-    ) {
-        Column(modifier = Modifier.padding(bottom = 24.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                GrandSoniqArtwork(
-                    url = coverUrl,
-                    modifier = Modifier.size(48.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    fallbackIcon = GrandSoniqIcons.QueueMusic
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = playlist.name,
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val ownerLabel = stringResource(
-                        R.string.playlist_by_owner,
-                        playlist.ownerName.ifBlank { "GrandSoniq" }
-                    )
-                    val visTypeLabel = stringResource(
-                        if (playlist.isPublic) R.string.playlist_type_public else R.string.playlist_type_private
-                    )
-                    Text(
-                        text = "$ownerLabel · $visTypeLabel",
-                        color = GrandSoniqTextMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                color = GrandSoniqDivider,
-                modifier = Modifier.padding(vertical = 4.dp)
+    SongGlassSheet(title = playlist.name, onDismiss = onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SongSheetHeader(
+                coverUrl = coverUrl,
+                title = playlist.name,
+                subtitle = "$ownerLabel · $visibilityLabel",
+                fallbackIcon = GrandSoniqIcons.QueueMusic
             )
 
             if (state.canShare || state.canEditMetadata) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = GrandSoniqIcons.Share,
                     label = stringResource(
                         if (state.canShare) R.string.common_share else R.string.playlist_share_needs_public
@@ -2098,41 +2060,41 @@ private fun PlaylistMenuBottomSheet(
                 )
             }
             if (state.canEditMetadata) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = GrandSoniqIcons.Edit,
                     label = stringResource(R.string.playlist_edit_details_title),
                     onClick = onEditDetails
                 )
             }
             if (state.canDelete) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = GrandSoniqIcons.Delete,
                     label = stringResource(R.string.playlist_delete_option),
                     onClick = onDelete
                 )
             }
             if (state.canManageMembers) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = GrandSoniqIcons.PersonAdd,
                     label = stringResource(R.string.playlist_invite_collaborators),
                     onClick = onInvite
                 )
             }
             if (state.members.isNotEmpty()) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = GrandSoniqIcons.Group,
                     label = stringResource(R.string.playlist_members_and_roles, state.members.size),
                     onClick = onOpenMembers
                 )
             }
             if (state.canEdit) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = GrandSoniqIcons.Add,
                     label = stringResource(R.string.playlist_add_songs_cta),
                     onClick = onAddSongs
                 )
                 if (state.songs.size > 1) {
-                    SheetActionRow(
+                    SongMenuActionItem(
                         icon = if (state.isReorderingSongs) GrandSoniqIcons.Check else GrandSoniqIcons.SwapVert,
                         label = stringResource(
                             if (state.isReorderingSongs) R.string.playlist_reorder_done_option
@@ -2151,7 +2113,7 @@ private fun PlaylistMenuBottomSheet(
                 )
             }
             if (!state.isOwner) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = if (state.isSaved) GrandSoniqIcons.BookmarkAdded else GrandSoniqIcons.BookmarkAdd,
                     label = stringResource(
                         if (state.isSaved) R.string.playlist_remove_from_library
@@ -2161,7 +2123,7 @@ private fun PlaylistMenuBottomSheet(
                 )
             }
             if (state.canEditMetadata) {
-                SheetActionRow(
+                SongMenuActionItem(
                     icon = if (playlist.isPublic) GrandSoniqIcons.Lock else GrandSoniqIcons.Public,
                     label = stringResource(
                         if (playlist.isPublic) R.string.playlist_set_private else R.string.playlist_set_public
@@ -2844,7 +2806,7 @@ private fun PlaylistDetailScreenPreview() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(GrandSoniqBackground)
+                .background(CatalogDetailDesign.Background)
         ) {
             PlaylistDetailContent(
                 state = state,
