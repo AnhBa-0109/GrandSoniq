@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
@@ -22,9 +24,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.core.audio.AudioOutputDeviceInfo
@@ -78,9 +77,25 @@ class PlayerViewModel @Inject constructor(
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
-    private val musicDnaRepository = MusicDnaRepository()
+    private val musicDnaRepository by lazy { MusicDnaRepository() }
     private var lastRecordedPlayKey: String? = null
+    private var hasPublishedPlayingPresence = false
     val offlinePlaybackAccess = billingRepository.offlinePlaybackAccess
+
+    internal data class ListeningPresenceKey(
+        val uid: String,
+        val songId: String?,
+        val songTitle: String?,
+        val artistName: String?,
+        val isPrivate: Boolean
+    )
+
+    private data class ValidPlayMilestone(
+        val playKey: String,
+        val song: Song,
+        val positionMs: Long,
+        val isPrivate: Boolean
+    )
 
     private data class AudioDspUiBundle(
         val eqState: EqualizerState = EqualizerState(),
@@ -333,48 +348,88 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
         }
-        // 3. Đồng bộ trạng thái "Đang nghe" lên Tab Bạn bè & tính lượt nghe hợp lệ (>= 30s) cho Music DNA
+        // 3. Đồng bộ trạng thái "Đang nghe" lên Tab Bạn bè (chỉ ghi khi đổi bài / play-pause / private, không ghi theo tick 350ms)
+        @OptIn(FlowPreview::class)
         viewModelScope.launch {
-            playbackController.snapshot.collect { snap ->
-                val song = snap.currentSong
-                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@collect
-                val isPrivate = runCatching {
-                    settingsRepository.privateListeningEnabled.first()
-                }.getOrDefault(false)
-
-                // Cập nhật trạng thái đang nghe hiển thị trên Card Bạn bè
-                val statusUpdates = if (song != null && snap.isPlaying && !isPrivate) {
-                    mapOf(
-                        "isPrivateListening" to false,
-                        "currentSongId" to song.id,
-                        "currentSongTitle" to song.title,
-                        "currentSongArtist" to song.artistName.ifBlank { appLocaleManager.getString(R.string.common_artist) }
-                    )
+            val uidFlow = accessControlManager.currentUser.map { it?.uid }.distinctUntilChanged()
+            val privateFlow = settingsRepository.privateListeningEnabled.distinctUntilChanged()
+            combine(playbackController.snapshot, privateFlow, uidFlow) { snap, isPrivate, uid ->
+                if (uid.isNullOrBlank()) {
+                    null
                 } else {
-                    mapOf(
-                        "isPrivateListening" to isPrivate,
-                        "currentSongId" to null,
-                        "currentSongTitle" to null,
-                        "currentSongArtist" to null
-                    )
-                }
-                FirebaseFirestore.getInstance().collection("users").document(uid)
-                    .set(statusUpdates, SetOptions.merge())
-
-                // Ghi nhận Music DNA khi nghe thực tế >= 30 giây (mỗi lượt nghe ghi 1 lần)
-                val playKey = "${song?.id}_${snap.currentIndex}"
-                if (song != null && snap.isPlaying && !isPrivate &&
-                    snap.currentPositionMs >= 30_000L && lastRecordedPlayKey != playKey
-                ) {
-                    lastRecordedPlayKey = playKey
-                    musicDnaRepository.recordValidPlayIfEligible(
-                        songId = song.id,
-                        artistName = song.artistName.ifBlank { appLocaleManager.getString(R.string.common_artist) },
-                        genre = "V-Pop",
-                        actualPlayedMs = snap.currentPositionMs
-                    )
+                    val song = snap.currentSong
+                    if (song != null && snap.isPlaying && !isPrivate) {
+                        ListeningPresenceKey(
+                            uid = uid,
+                            songId = song.id,
+                            songTitle = song.title,
+                            artistName = song.artistName.ifBlank { appLocaleManager.getString(R.string.common_artist) },
+                            isPrivate = false
+                        )
+                    } else {
+                        ListeningPresenceKey(
+                            uid = uid,
+                            songId = null,
+                            songTitle = null,
+                            artistName = null,
+                            isPrivate = isPrivate
+                        )
+                    }
                 }
             }
+                .distinctUntilChanged()
+                .debounce(400L)
+                .filterNotNull()
+                .collect { presence ->
+                    // Tránh ghi bản ghi rỗng thừa mỗi lần vừa mở app nếu chưa hề phát bài nào trong phiên.
+                    if (presence.songId == null && !hasPublishedPlayingPresence) {
+                        return@collect
+                    }
+                    hasPublishedPlayingPresence = presence.songId != null
+                    playerRepository.syncListeningPresence(
+                        isPrivateListening = presence.isPrivate,
+                        songId = presence.songId,
+                        songTitle = presence.songTitle,
+                        artistName = presence.artistName
+                    )
+                }
+        }
+
+        // 4. Ghi nhận Music DNA khi nghe thực tế >= 30 giây (mỗi lượt nghe ghi 1 lần, tái sử dụng cờ isPrivate)
+        viewModelScope.launch {
+            val privateFlow = settingsRepository.privateListeningEnabled.distinctUntilChanged()
+            combine(playbackController.snapshot, privateFlow) { snap, isPrivate ->
+                val song = snap.currentSong
+                val playKey = if (song != null) "${song.id}_${snap.currentIndex}" else null
+                if (song != null &&
+                    playKey != null &&
+                    snap.isPlaying &&
+                    !isPrivate &&
+                    snap.currentPositionMs >= 30_000L
+                ) {
+                    ValidPlayMilestone(
+                        playKey = playKey,
+                        song = song,
+                        positionMs = snap.currentPositionMs,
+                        isPrivate = false
+                    )
+                } else {
+                    null
+                }
+            }
+                .filterNotNull()
+                .distinctUntilChangedBy { it.playKey }
+                .collect { milestone ->
+                    if (lastRecordedPlayKey == milestone.playKey) return@collect
+                    lastRecordedPlayKey = milestone.playKey
+                    musicDnaRepository.recordValidPlayIfEligible(
+                        songId = milestone.song.id,
+                        artistName = milestone.song.artistName.ifBlank { appLocaleManager.getString(R.string.common_artist) },
+                        genre = milestone.song.genre.ifBlank { "V-Pop" },
+                        actualPlayedMs = milestone.positionMs,
+                        knownPrivateListening = milestone.isPrivate
+                    )
+                }
         }
     }
 

@@ -25,18 +25,23 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -76,6 +81,7 @@ class AuthRepositoryImpl @Inject constructor(
 ) : AuthRepository {
 
     private val repairingUids = ConcurrentHashMap.newKeySet<String>()
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private data class FacebookProfileInfo(
         val fbUserId: String = "",
@@ -84,14 +90,23 @@ class AuthRepositoryImpl @Inject constructor(
         val avatarUrl: String = ""
     )
 
+    private val sharedCurrentUserFlow: Flow<User?> = buildCurrentUserFlow()
+        .distinctUntilChanged()
+        .shareIn(
+            scope = repoScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1
+        )
+
     override val currentUserUid: String?
         get() = auth.currentUser?.uid
 
-    override fun observeCurrentUser(): Flow<User?> = callbackFlow {
+    override fun observeCurrentUser(): Flow<User?> = sharedCurrentUserFlow
+
+    private fun buildCurrentUserFlow(): Flow<User?> = callbackFlow {
         ensureFacebookSdkInitialized()
         var userDocListener: ListenerRegistration? = null
-        var rolesListener: ListenerRegistration? = null
-        var publishersListener: ListenerRegistration? = null
+        var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
         var latestPublishers: List<Publisher> = emptyList()
@@ -100,10 +115,8 @@ class AuthRepositoryImpl @Inject constructor(
         fun detachFirestoreListeners() {
             userDocListener?.remove()
             userDocListener = null
-            rolesListener?.remove()
-            rolesListener = null
-            publishersListener?.remove()
-            publishersListener = null
+            metadataLoadJob?.cancel()
+            metadataLoadJob = null
         }
 
         fun emitMergedUser(firebaseUser: FirebaseUser, fallbackUser: User) {
@@ -190,24 +203,37 @@ class AuthRepositoryImpl @Inject constructor(
                         }
                     }
 
-                rolesListener = firestore.collection(COLLECTION_USER_ROLES)
-                    .whereEqualTo("user_id", uid)
-                    .addSnapshotListener { snapshot, _ ->
-                        if (snapshot == null) return@addSnapshotListener
-                        latestRoles = snapshot.documents
-                            .mapNotNull { it.toUserRoleSafe()?.roleCode }
-                            .distinct()
+                // Tải một lần theo phiên đăng nhập thay vì mở thêm 2 snapshot listener thường trực cho mọi màn hình.
+                metadataLoadJob = launch {
+                    val rolesDeferred = async {
+                        runCatching {
+                            firestore.collection(COLLECTION_USER_ROLES)
+                                .whereEqualTo("user_id", uid)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toUserRoleSafe()?.roleCode }
+                                .distinct()
+                        }.getOrDefault(emptyList())
+                    }
+                    val publishersDeferred = async {
+                        runCatching {
+                            firestore.collection(COLLECTION_PUBLISHERS)
+                                .whereEqualTo("representative_uid", uid)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toPublisherSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val fetchedRoles = rolesDeferred.await()
+                    val fetchedPubs = publishersDeferred.await()
+                    if (currentUid == uid && (fetchedRoles != latestRoles || fetchedPubs != latestPublishers)) {
+                        latestRoles = fetchedRoles
+                        latestPublishers = fetchedPubs
                         emitMergedUser(firebaseUser, initialUser)
                     }
-
-                publishersListener = firestore.collection(COLLECTION_PUBLISHERS)
-                    .whereEqualTo("representative_uid", uid)
-                    .addSnapshotListener { snapshot, _ ->
-                        if (snapshot == null) return@addSnapshotListener
-                        latestPublishers = snapshot.documents
-                            .mapNotNull { it.toPublisherSafe() }
-                        emitMergedUser(firebaseUser, initialUser)
-                    }
+                }
             }
         }
         auth.addAuthStateListener(authListener)

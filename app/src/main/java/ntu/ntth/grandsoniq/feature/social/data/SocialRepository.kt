@@ -125,7 +125,7 @@ internal class SocialRepository(
         auth.addAuthStateListener(authListener)
 
         val listener = db.collection("users")
-            .limit(100)
+            .limit(50)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) return@addSnapshotListener
                 latestDocs = snapshot?.documents.orEmpty()
@@ -140,6 +140,66 @@ internal class SocialRepository(
 
     suspend fun loadPerson(uid: String): FriendProfile? =
         db.collection("users").document(uid).get().await().takeIf { it.exists() }?.let(::mapPerson)
+
+    /**
+     * Đọc một lần (không mở snapshot listener) phục vụ Widget Bạn bè, giới hạn tối đa `maxPeople` tài khoản.
+     */
+    suspend fun fetchWidgetFriendsSnapshot(maxPeople: Long = 30L): List<FriendProfile> {
+        val myUid = auth.currentUser?.uid ?: return emptyList()
+        val myEmail = auth.currentUser?.email
+        val followingSnap = runCatching {
+            db.collection("users").document(myUid).collection("following")
+                .limit(50)
+                .get()
+                .await()
+        }.getOrNull()
+        val followingIds = followingSnap?.documents?.map { it.id }?.toSet().orEmpty()
+        val followerSnap = runCatching {
+            db.collection("users").document(myUid).collection("followers")
+                .limit(50)
+                .get()
+                .await()
+        }.getOrNull()
+        val followerIds = followerSnap?.documents?.map { it.id }?.toSet().orEmpty()
+        val mutualIds = followingIds.intersect(followerIds)
+
+        val peopleDocs = if (followingIds.isNotEmpty()) {
+            followingIds.take(30).chunked(10).flatMap { chunk ->
+                runCatching {
+                    db.collection("users")
+                        .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                        .get()
+                        .await()
+                        .documents
+                }.getOrDefault(emptyList())
+            }
+        } else {
+            runCatching {
+                db.collection("users")
+                    .limit(maxPeople)
+                    .get()
+                    .await()
+                    .documents
+            }.getOrDefault(emptyList())
+        }
+
+        return peopleDocs
+            .filter { doc ->
+                val docUid = doc.getString("uid") ?: doc.id
+                val docEmail = doc.getString("email")
+                val isMeById = doc.id == myUid || docUid == myUid
+                val isMeByEmail = !myEmail.isNullOrBlank() && docEmail.equals(myEmail, ignoreCase = true)
+                !isMeById && !isMeByEmail
+            }
+            .mapNotNull(::mapPerson)
+            .sortedWith(
+                compareByDescending<FriendProfile> { it.isNowPlaying }
+                    .thenByDescending { it.id in mutualIds }
+                    .thenByDescending { it.id in followingIds }
+                    .thenByDescending { it.trendingScore }
+            )
+            .take(3)
+    }
 
     private fun mapPerson(doc: DocumentSnapshot): FriendProfile? {
         val name = listOf("display_name", "name", "displayName", "username")

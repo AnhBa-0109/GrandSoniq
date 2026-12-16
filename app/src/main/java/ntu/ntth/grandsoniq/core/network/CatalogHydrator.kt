@@ -46,12 +46,14 @@ class CatalogHydrator @Inject constructor(
     private val artistCache = ConcurrentHashMap<String, Artist>()
     private val genreNameCache = ConcurrentHashMap<String, String>()
     private val publisherCache = ConcurrentHashMap<String, Publisher>()
+    private val hydratedSongCache = ConcurrentHashMap<String, Song>()
     private val metadataCacheUpdatedMs = AtomicLong(0L)
 
     suspend fun hydrateSongs(
         rawSongs: List<Song>,
         includeUnapproved: Boolean = false
     ): List<Song> = coroutineScope {
+        expireStaleCachesIfNeeded()
         val visible = rawSongs
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
@@ -101,29 +103,44 @@ class CatalogHydrator @Inject constructor(
             genresById = genresById,
             publishersById = publishersById,
             fallbackArtistLabel = fallbackArtistLabel
-        )
+        ).also { hydrated ->
+            hydrated.forEach { song ->
+                if (song.id.isNotBlank() && !song.id.startsWith("local_") && song.isPubliclyApproved) {
+                    hydratedSongCache[song.id] = song
+                }
+            }
+        }
     }
 
     suspend fun fetchApprovedSongsByIds(ids: List<String>): List<Song> = coroutineScope {
+        expireStaleCachesIfNeeded()
         val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
         if (cleanIds.isEmpty()) return@coroutineScope emptyList()
 
-        val rawById = cleanIds.chunked(WHERE_IN_LIMIT).map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(Collections.SONGS)
-                        .whereIn(FieldPath.documentId(), chunk)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten().associateBy { it.id }
+        val cachedById = cleanIds.mapNotNull { id -> hydratedSongCache[id]?.let { id to it } }.toMap()
+        val missingIds = cleanIds.filterNot { it in cachedById }
+        val fetchedById = if (missingIds.isNotEmpty()) {
+            val rawById = missingIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(Collections.SONGS)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toSongSafe() }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().associateBy { it.id }
 
-        val orderedRaw = cleanIds.mapNotNull { rawById[it] }
-        val hydratedById = hydrateSongs(orderedRaw, includeUnapproved = false).associateBy { it.id }
-        cleanIds.mapNotNull { hydratedById[it] }
+            val orderedRaw = missingIds.mapNotNull { rawById[it] }
+            hydrateSongs(orderedRaw, includeUnapproved = false).associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+
+        val combined = cachedById + fetchedById
+        cleanIds.mapNotNull { combined[it] }
     }
 
     suspend fun hydrateAlbums(
@@ -358,6 +375,7 @@ class CatalogHydrator @Inject constructor(
                 artistCache.clear()
                 genreNameCache.clear()
                 publisherCache.clear()
+                hydratedSongCache.clear()
             }
         }
     }

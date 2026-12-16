@@ -33,14 +33,15 @@ internal class MusicDnaRepository(
         songId: String,
         artistName: String,
         genre: String,
-        actualPlayedMs: Long
+        actualPlayedMs: Long,
+        knownPrivateListening: Boolean? = null
     ): Result<Boolean> = runCatching {
         val myUid = currentUid ?: return@runCatching false
         if (actualPlayedMs < 30_000L) return@runCatching false
 
         val userRef = db.collection("users").document(myUid)
-        val userSnap = userRef.get().await()
-        if (userSnap.getBoolean("isPrivateListening") == true) {
+        val isPrivate = knownPrivateListening ?: (userRef.get().await().getBoolean("isPrivateListening") == true)
+        if (isPrivate) {
             return@runCatching false
         }
 

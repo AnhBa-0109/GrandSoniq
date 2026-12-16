@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -69,9 +68,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.mutableIntStateOf
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
@@ -127,7 +123,7 @@ fun ProfileRoute(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refresh()
+                viewModel.refreshIfStale()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -216,34 +212,8 @@ internal fun ProfileScreenContent(
     val user = state.user
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
         ?: stringResource(R.string.settings_account_fallback)
-    var followerCount by remember { mutableIntStateOf(0) }
-    var followingUserCount by remember { mutableIntStateOf(user?.followingUserIds?.size ?: 0) }
-    val targetUid = if (LocalInspectionMode.current) null else {
-        user?.uid?.takeIf { it.isNotBlank() } ?: FirebaseAuth.getInstance().currentUser?.uid
-    }
-    DisposableEffect(targetUid) {
-        if (targetUid.isNullOrBlank()) {
-            onDispose {}
-        } else {
-            val db = FirebaseFirestore.getInstance()
-            val userDocRef = db.collection("users").document(targetUid)
-
-            val followersReg = userDocRef.collection("followers")
-                .addSnapshotListener { snap, _ ->
-                    if (snap != null) followerCount = snap.size()
-                }
-
-            val followingReg = userDocRef.collection("following")
-                .addSnapshotListener { snap, _ ->
-                    if (snap != null) followingUserCount = snap.size()
-                }
-
-            onDispose {
-                followersReg.remove()
-                followingReg.remove()
-            }
-        }
-    }
+    val followerCount = state.followerCount
+    val followingUserCount = state.followingUserCount.takeIf { it > 0 } ?: (user?.followingUserIds?.size ?: 0)
     val totalFollowingCount = (user?.followingArtistIds?.size ?: 0) + followingUserCount
 
 

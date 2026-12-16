@@ -47,6 +47,11 @@ class AccessControlManager @Inject constructor(
     private val _currentUser = MutableStateFlow<User?>(null)
     val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
 
+    @Volatile
+    private var lastSyncedAtMs: Long = 0L
+    @Volatile
+    private var lastSyncedUid: String? = null
+
     val tierConfig: StateFlow<TierQuotaConfig> = tierConfigAndQuotaRepository.config
     val dailyUsage: StateFlow<DailyQuotaUsage> = tierConfigAndQuotaRepository.dailyUsage
 
@@ -68,6 +73,8 @@ class AccessControlManager @Inject constructor(
         scope.launch {
             authRepository.observeCurrentUser().collect { synced ->
                 _currentUser.value = synced
+                lastSyncedUid = synced?.uid
+                lastSyncedAtMs = if (synced != null) System.currentTimeMillis() else 0L
             }
         }
     }
@@ -211,7 +218,8 @@ class AccessControlManager @Inject constructor(
         targetPublisherId: String? = null,
         emitDenialEvent: Boolean = true
     ): User? {
-        val freshUser = fetchFreshUser()
+        val includeAdminMetadata = permission !in NON_ADMIN_PERMISSIONS
+        val freshUser = fetchFreshUser(includeAdminMetadata = includeAdminMetadata)
         when (val check = localizeResult(
             PermissionChecker.check(
                 user = freshUser,
@@ -231,34 +239,87 @@ class AccessControlManager @Inject constructor(
         }
     }
 
-    suspend fun fetchFreshUser(): User? = coroutineScope {
+    /**
+     * Ưu tiên dùng state [User] đã được listener phiên đồng bộ trong vòng [maxStaleMs] cho thao tác thường ngày
+     * (thả tim, theo dõi, quản lý playlist cá nhân), chỉ gọi Firestore khi thiếu phiên hoặc đã quá hạn.
+     */
+    suspend fun requireSessionFresh(
+        permission: AppPermission,
+        targetPublisherId: String? = null,
+        emitDenialEvent: Boolean = true,
+        maxStaleMs: Long = SESSION_FRESH_TTL_MS
+    ): User? {
+        val authUid = auth.currentUser?.uid
+        val cachedUser = _currentUser.value
+        val now = System.currentTimeMillis()
+        val hasFreshSession = authUid != null &&
+            cachedUser != null &&
+            cachedUser.uid == authUid &&
+            lastSyncedUid == authUid &&
+            (now - lastSyncedAtMs) <= maxStaleMs
+        val resolvedUser = if (hasFreshSession) {
+            cachedUser
+        } else {
+            fetchFreshUser(includeAdminMetadata = permission !in NON_ADMIN_PERMISSIONS)
+        }
+        when (val check = localizeResult(
+            PermissionChecker.check(
+                user = resolvedUser,
+                permission = permission,
+                targetPublisherId = targetPublisherId,
+                config = currentTierConfig(),
+                usage = currentDailyUsage(now),
+                nowMs = now
+            )
+        )) {
+            PermissionCheckResult.Allowed -> return resolvedUser
+            is PermissionCheckResult.Denied -> {
+                if (emitDenialEvent) {
+                    _denialEvents.tryEmit(check)
+                }
+                throw PermissionDeniedException(check)
+            }
+        }
+    }
+
+    suspend fun fetchFreshUser(includeAdminMetadata: Boolean = true): User? = coroutineScope {
         val uid = auth.currentUser?.uid ?: run {
             _currentUser.value = null
+            lastSyncedUid = null
+            lastSyncedAtMs = 0L
             return@coroutineScope null
         }
         val userDeferred = async {
             runCatching { firestore.collection("users").document(uid).get().await() }.getOrNull()
         }
-        val rolesDeferred = async {
-            runCatching {
-                firestore.collection("user_roles")
-                    .whereEqualTo("user_id", uid)
-                    .get()
-                    .await()
-            }.getOrNull()
+        val rolesDeferred = if (includeAdminMetadata) {
+            async {
+                runCatching {
+                    firestore.collection("user_roles")
+                        .whereEqualTo("user_id", uid)
+                        .get()
+                        .await()
+                }.getOrNull()
+            }
+        } else {
+            null
         }
-        val publishersDeferred = async {
-            runCatching {
-                firestore.collection("publishers")
-                    .whereEqualTo("representative_uid", uid)
-                    .get()
-                    .await()
-            }.getOrNull()
+        val publishersDeferred = if (includeAdminMetadata) {
+            async {
+                runCatching {
+                    firestore.collection("publishers")
+                        .whereEqualTo("representative_uid", uid)
+                        .get()
+                        .await()
+                }.getOrNull()
+            }
+        } else {
+            null
         }
 
         val baseUser = userDeferred.await()?.toUserSafe() ?: _currentUser.value ?: return@coroutineScope null
-        val rolesSnap = rolesDeferred.await()
-        val pubsSnap = publishersDeferred.await()
+        val rolesSnap = rolesDeferred?.await()
+        val pubsSnap = publishersDeferred?.await()
 
         val resolvedRoles = if (rolesSnap != null) {
             rolesSnap.documents.mapNotNull { it.toUserRoleSafe()?.roleCode }.distinct()
@@ -276,7 +337,37 @@ class AccessControlManager @Inject constructor(
             representedPublishers = resolvedPublishers
         )
         _currentUser.value = hydrated
+        lastSyncedUid = uid
+        lastSyncedAtMs = System.currentTimeMillis()
         hydrated
+    }
+
+    private companion object {
+        const val SESSION_FRESH_TTL_MS = 60_000L
+        val NON_ADMIN_PERMISSIONS = setOf(
+            AppPermission.BROWSE_CATALOG,
+            AppPermission.STREAM_PREVIEW_30S,
+            AppPermission.STREAM_FULL_TRACK,
+            AppPermission.STREAM_STANDARD,
+            AppPermission.PLAY_PREMIUM_SONGS,
+            AppPermission.STREAM_HIGH_QUALITY,
+            AppPermission.STREAM_LOSSLESS,
+            AppPermission.SKIP_SONG,
+            AppPermission.UNLIMITED_SKIPS,
+            AppPermission.DOWNLOAD_OFFLINE,
+            AppPermission.AD_FREE,
+            AppPermission.MANAGE_PERSONAL_LIBRARY,
+            AppPermission.IMPORT_PLAYLIST,
+            AppPermission.SOCIAL_INTERACT,
+            AppPermission.USE_BLEND,
+            AppPermission.JOIN_LIVE_JAM,
+            AppPermission.CREATE_LIVE_JAM,
+            AppPermission.GENERATE_AI_PLAYLIST,
+            AppPermission.USE_MUSIC_DNA,
+            AppPermission.MULTI_DEVICE_SYNC,
+            AppPermission.SUBMIT_FEEDBACK_REPORT,
+            AppPermission.EXPORT_PERSONAL_DATA
+        )
     }
 
     suspend fun attemptSelfPrivilegeEscalationTest(): Result<String> {

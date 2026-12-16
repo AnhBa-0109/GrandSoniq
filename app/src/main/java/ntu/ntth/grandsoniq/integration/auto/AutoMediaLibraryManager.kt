@@ -494,12 +494,14 @@ class AutoMediaLibraryManager @Inject constructor(
 
     private suspend fun loadFavoriteSongs(): List<Song> {
         val cached = widgetPlaybackCache.read().favoriteSongs
+        if (cached.isNotEmpty()) return cached
         val remote = runCatching { libraryRepository.loadLibraryOverview().favoriteSongs }.getOrDefault(emptyList())
         return (remote + cached).distinctBy { it.id }
     }
 
     private suspend fun loadRecentSongs(): List<Song> {
         val cached = widgetPlaybackCache.read().recentSongs
+        if (cached.isNotEmpty()) return cached
         val remote = runCatching { libraryRepository.loadLibraryOverview().recentSongs }.getOrDefault(emptyList())
         return (remote + cached).distinctBy { it.id }
     }
@@ -510,7 +512,9 @@ class AutoMediaLibraryManager @Inject constructor(
 
     private suspend fun loadPlaylistSongs(playlistId: String): List<Song> {
         val cachedPlaylist = widgetPlaybackCache.read().libraryPlaylists.firstOrNull { it.id == playlistId }
-        val remoteSongs = runCatching { libraryRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
+        val remoteSongs = runCatching {
+            libraryRepository.loadPlaylistDetail(playlistId, includeAvailableSongs = false).songs
+        }.getOrDefault(emptyList())
         return (remoteSongs + cachedPlaylist?.songs.orEmpty()).distinctBy { it.id }
     }
 
@@ -533,14 +537,26 @@ class AutoMediaLibraryManager @Inject constructor(
         val chart = runCatching { catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART) }.getOrDefault(emptyList())
         val releases = runCatching { catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES) }.getOrDefault(emptyList())
         val cached = widgetPlaybackCache.read()
-        val onlineSongs = if (networkMonitor.currentStatus().isOnline) {
+        val cachedPool = (offline + cached.favoriteSongs + cached.recentSongs + home + chart + releases)
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.id }
+        val isHomeFresh = runCatching {
+            catalogCacheStore.isFresh(CatalogCacheStore.KEY_HOME_SONGS, AUTO_POOL_TTL_MS)
+        }.getOrDefault(false)
+        val onlineSongs = if (home.size >= 15 && isHomeFresh) {
+            emptyList()
+        } else if (networkMonitor.currentStatus().isOnline) {
             fetchOnlineHydratedSongs(limit = 80)
         } else {
             emptyList()
         }
-        return (offline + cached.favoriteSongs + cached.recentSongs + onlineSongs + home + chart + releases)
+        return (onlineSongs + cachedPool)
             .filter { it.id.isNotBlank() && it.title.isNotBlank() }
             .distinctBy { it.id }
+    }
+
+    private companion object {
+        const val AUTO_POOL_TTL_MS = 30L * 60_000L
     }
 
     private suspend fun fetchOnlineHydratedSongs(limit: Long): List<Song> =

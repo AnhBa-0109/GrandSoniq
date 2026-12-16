@@ -106,7 +106,7 @@ class AiPlaylistRepositoryImpl @Inject constructor(
             )
         }
 
-        val freshUser = accessControlManager.fetchFreshUser()
+        val freshUser = accessControlManager.fetchFreshUser(includeAdminMetadata = false)
         val config = tierConfigAndQuotaRepository.currentConfig()
         val usage = tierConfigAndQuotaRepository.currentUsage()
         val preCheck = PermissionChecker.check(
@@ -414,16 +414,17 @@ class AiPlaylistRepositoryImpl @Inject constructor(
             return memoryCatalogSongs
         }
 
-        val cachedAiWithTs = runCatching {
-            catalogCacheStore.readSongsWithTimestamp(CatalogCacheStore.KEY_AI_CATALOG_SONGS)
-        }.getOrNull()
-        if (cachedAiWithTs != null && now - cachedAiWithTs.second < CATALOG_CACHE_TTL_MS) {
-            val playable = cachedAiWithTs.first.filterPlayableApproved()
-            if (playable.isNotEmpty()) {
-                memoryCatalogSongs = playable
-                memoryCatalogLoadedAtMs = cachedAiWithTs.second
-                return playable
-            }
+        val cachedPlayable = runCatching {
+            catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_AI_CATALOG_SONGS, CATALOG_CACHE_TTL_MS)
+                ?: catalogCacheStore.readSongsIfFresh(
+                    CatalogCacheStore.KEY_APPROVED_CATALOG_SONGS,
+                    CATALOG_CACHE_TTL_MS
+                )
+        }.getOrNull()?.filterPlayableApproved().orEmpty()
+        if (cachedPlayable.isNotEmpty()) {
+            memoryCatalogSongs = cachedPlayable
+            memoryCatalogLoadedAtMs = now
+            return cachedPlayable
         }
 
         val remoteSongs = runCatching {
@@ -447,7 +448,8 @@ class AiPlaylistRepositoryImpl @Inject constructor(
 
         // Dự phòng đọc cache cục bộ Room khi Firestore mất mạng hoặc chạm hạn mức đọc ngày
         val fallbackPool = buildList {
-            cachedAiWithTs?.first?.let { addAll(it) }
+            runCatching { addAll(catalogCacheStore.readSongs(CatalogCacheStore.KEY_AI_CATALOG_SONGS)) }
+            runCatching { addAll(catalogCacheStore.readSongs(CatalogCacheStore.KEY_APPROVED_CATALOG_SONGS)) }
             runCatching { addAll(catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS)) }
             runCatching { addAll(catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART)) }
             runCatching { addAll(catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES)) }

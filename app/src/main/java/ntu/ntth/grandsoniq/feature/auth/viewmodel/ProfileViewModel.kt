@@ -55,7 +55,9 @@ data class ProfileUiState(
     val privacy: ProfilePrivacy? = null,
     val privacyConfirmed: Boolean = false,
     val isOnline: Boolean = true,
-    val privacyFeedback: Boolean = false
+    val privacyFeedback: Boolean = false,
+    val followerCount: Int = 0,
+    val followingUserCount: Int = 0
 ) {
     val visibility get() = ProfileVisibility.from(privacy, isOwner = true)
 }
@@ -88,6 +90,8 @@ class ProfileViewModel @Inject constructor(
     private var privacyUid: String? = null
     private var privacyJob: Job? = null
     private var overviewJob: Job? = null
+    private var lastOverviewLoadedMs: Long = 0L
+    private var lastOverviewUid: String? = null
     private var latestPrivacy: ProfilePrivacy? = null
     private var privacyRevision = 0
     private val pending = mutableMapOf<ProfilePrivacySection, Boolean>()
@@ -229,16 +233,31 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun refreshIfStale() {
+        val uid = privacyUid ?: return
+        val now = System.currentTimeMillis()
+        if (lastOverviewUid == uid &&
+            lastOverviewLoadedMs > 0L &&
+            (now - lastOverviewLoadedMs) < OVERVIEW_REFRESH_TTL_MS &&
+            !_uiState.value.isLoading
+        ) {
+            return
+        }
+        refresh()
+    }
+
     fun refresh() {
         val uid = privacyUid ?: return
         val visibility = _uiState.value.visibility
         overviewJob?.cancel()
         overviewJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = !_uiState.value.user?.uid.equals(uid)) }
             runCatching { libraryRepository.loadProfileOverview(visibility) }
                 .onSuccess { data ->
                     if (privacyUid != uid || data.user.uid != uid) return@launch
                     currentCoroutineContext().ensureActive()
+                    lastOverviewUid = uid
+                    lastOverviewLoadedMs = System.currentTimeMillis()
                     _uiState.update { state ->
                         val resolvedTab = when {
                             !visibility.recentArtists && visibility.recentSongs -> ProfileRecentTab.SONGS
@@ -257,7 +276,9 @@ class ProfileViewModel @Inject constructor(
                             myPlaylists = data.myPlaylists.distinctBy { it.id },
                             recentSongs = data.recentSongs,
                             recentArtists = data.recentArtists,
-                            selectedRecentTab = resolvedTab
+                            selectedRecentTab = resolvedTab,
+                            followerCount = data.followerCount,
+                            followingUserCount = data.followingUserCount
                         )
                     }
                 }
@@ -283,7 +304,6 @@ class ProfileViewModel @Inject constructor(
             queue,
             sourceTitle = appLocaleManager.getString(R.string.profile_recent_source)
         )
-        viewModelScope.launch { libraryRepository.recordSongPlayed(song.id) }
     }
 
     fun setEditDialogVisible(visible: Boolean) {
@@ -361,5 +381,9 @@ class ProfileViewModel @Inject constructor(
 
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
+    }
+
+    private companion object {
+        const val OVERVIEW_REFRESH_TTL_MS = 60_000L
     }
 }
