@@ -259,7 +259,7 @@ class PlayerRepositoryImpl @Inject constructor(
                         mapOf(
                             LibraryRelationFields.USER_ID to uid,
                             LibraryRelationFields.ARTIST_ID to artistId,
-                            LibraryRelationFields.CREATED_AT to Timestamp.now()
+                            LibraryRelationFields.CREATED_AT to FieldValue.serverTimestamp()
                         )
                     ).await()
                 }

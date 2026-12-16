@@ -4,7 +4,19 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.AggregateSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections.USER_FOLLOWING_USERS
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.CREATED_AT
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.FOLLOWER_UID
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.TARGET_UID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +70,9 @@ internal class SocialRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
     private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
+    private val followerCounts = ConcurrentHashMap<String, Pair<Long, Int>>()
+    private val followRevision = MutableStateFlow(0L)
+
     val profileAvatar = DEFAULT_MEMBER_AVATAR_URI
     private val currentUid: String? get() = auth.currentUser?.uid
 
@@ -79,15 +94,15 @@ internal class SocialRepository(
                 return@AuthStateListener
             }
 
-            followingReg = db.collection("users").document(uid).collection("following")
+            followingReg = db.collection(USER_FOLLOWING_USERS).whereEqualTo(FOLLOWER_UID, uid)
                 .addSnapshotListener { snapshot, _ ->
-                    followingSet = snapshot?.documents?.map { it.id }?.toSet().orEmpty()
+                    followingSet = snapshot?.documents?.mapNotNull { it.getString(TARGET_UID) }?.toSet().orEmpty()
                     trySend(FriendConnections(following = followingSet, followers = followerSet))
                 }
 
-            followersReg = db.collection("users").document(uid).collection("followers")
+            followersReg = db.collection(USER_FOLLOWING_USERS).whereEqualTo(TARGET_UID, uid)
                 .addSnapshotListener { snapshot, _ ->
-                    followerSet = snapshot?.documents?.map { it.id }?.toSet().orEmpty()
+                    followerSet = snapshot?.documents?.mapNotNull { it.getString(FOLLOWER_UID) }?.toSet().orEmpty()
                     trySend(FriendConnections(following = followingSet, followers = followerSet))
                 }
         }
@@ -100,7 +115,7 @@ internal class SocialRepository(
         }
     }
 
-    val people: Flow<List<FriendProfile>> = callbackFlow {
+    private val rawPeople: Flow<List<FriendProfile>> = callbackFlow {
         var latestDocs: List<com.google.firebase.firestore.DocumentSnapshot> = emptyList()
 
         fun emitFiltered() {
@@ -138,8 +153,55 @@ internal class SocialRepository(
         }
     }
 
+    val people: Flow<List<FriendProfile>> = rawPeople.combine(followRevision) { profiles, _ ->
+        withFollowerCounts(profiles).sortedByDescending { it.trendingScore }
+    }
+
+    private suspend fun withFollowerCounts(profiles: List<FriendProfile>): List<FriendProfile> = coroutineScope {
+        val now = android.os.SystemClock.elapsedRealtime()
+        profiles.chunked(5).flatMap { chunk ->
+            chunk.map { profile ->
+                async {
+                    val cached = followerCounts[profile.id]
+                    val count = if (cached != null && now - cached.first < 120_000L) {
+                        cached.second
+                    } else {
+                        try {
+                            countUserRelations(TARGET_UID, profile.id).also {
+                                followerCounts[profile.id] = now to it
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            cached?.second ?: 0
+                        }
+                    }
+                    profile.copy(followerCount = count)
+                }
+            }.awaitAll()
+        }
+    }
+
     suspend fun loadPerson(uid: String): FriendProfile? =
         db.collection("users").document(uid).get().await().takeIf { it.exists() }?.let(::mapPerson)
+            ?.let { person ->
+                coroutineScope {
+                    val incoming = async { countUserRelations(TARGET_UID, uid) }
+                    val outgoing = async { countUserRelations(FOLLOWER_UID, uid) }
+                    val artistFollows = async {
+                        db.collection("user_following_artists").whereEqualTo("user_id", uid)
+                            .count().get(AggregateSource.SERVER).await().count.toInt()
+                    }
+                    person.copy(
+                        followerCount = incoming.await(),
+                        followingCount = outgoing.await() + artistFollows.await()
+                    )
+                }
+            }
+
+    private suspend fun countUserRelations(field: String, uid: String): Int =
+        db.collection(USER_FOLLOWING_USERS).whereEqualTo(field, uid)
+            .count().get(AggregateSource.SERVER).await().count.toInt()
 
     /**
      * Đọc một lần (không mở snapshot listener) phục vụ Widget Bạn bè, giới hạn tối đa `maxPeople` tài khoản.
@@ -147,20 +209,12 @@ internal class SocialRepository(
     suspend fun fetchWidgetFriendsSnapshot(maxPeople: Long = 30L): List<FriendProfile> {
         val myUid = auth.currentUser?.uid ?: return emptyList()
         val myEmail = auth.currentUser?.email
-        val followingSnap = runCatching {
-            db.collection("users").document(myUid).collection("following")
-                .limit(50)
-                .get()
-                .await()
-        }.getOrNull()
-        val followingIds = followingSnap?.documents?.map { it.id }?.toSet().orEmpty()
-        val followerSnap = runCatching {
-            db.collection("users").document(myUid).collection("followers")
-                .limit(50)
-                .get()
-                .await()
-        }.getOrNull()
-        val followerIds = followerSnap?.documents?.map { it.id }?.toSet().orEmpty()
+        val followingIds = db.collection(USER_FOLLOWING_USERS)
+            .whereEqualTo(FOLLOWER_UID, myUid).limit(50).get().await()
+            .documents.mapNotNull { it.getString(TARGET_UID) }.toSet()
+        val followerIds = db.collection(USER_FOLLOWING_USERS)
+            .whereEqualTo(TARGET_UID, myUid).limit(50).get().await()
+            .documents.mapNotNull { it.getString(FOLLOWER_UID) }.toSet()
         val mutualIds = followingIds.intersect(followerIds)
 
         val peopleDocs = if (followingIds.isNotEmpty()) {
@@ -183,7 +237,7 @@ internal class SocialRepository(
             }.getOrDefault(emptyList())
         }
 
-        return peopleDocs
+        return withFollowerCounts(peopleDocs
             .filter { doc ->
                 val docUid = doc.getString("uid") ?: doc.id
                 val docEmail = doc.getString("email")
@@ -191,7 +245,7 @@ internal class SocialRepository(
                 val isMeByEmail = !myEmail.isNullOrBlank() && docEmail.equals(myEmail, ignoreCase = true)
                 !isMeById && !isMeByEmail
             }
-            .mapNotNull(::mapPerson)
+            .mapNotNull(::mapPerson))
             .sortedWith(
                 compareByDescending<FriendProfile> { it.isNowPlaying }
                     .thenByDescending { it.id in mutualIds }
@@ -226,8 +280,6 @@ internal class SocialRepository(
             name = name,
             avatarUrl = resolvedAvatar,
             username = doc.getString("username") ?: doc.id,
-            followerCount = (doc.getLong("followerCount") ?: 0L).toInt(),
-            followingCount = (doc.getLong("followingCount") ?: 0L).toInt(),
             totalViews = doc.getLong("totalViews") ?: 0L,
             isPrivateListening = doc.getBoolean("isPrivateListening") ?: false,
             currentSongId = doc.getString("currentSongId"),
@@ -239,47 +291,27 @@ internal class SocialRepository(
         )
     }
 
-    suspend fun toggleFollow(targetUid: String): Result<Unit> = runCatching {
-        val myUid = currentUid ?: return@runCatching
-        if (targetUid == myUid) return@runCatching
-
-        val myFollowingRef = db.collection("users").document(myUid).collection("following").document(targetUid)
-        val targetFollowerRef = db.collection("users").document(targetUid).collection("followers").document(myUid)
-        val myUserRef = db.collection("users").document(myUid)
-        val targetUserRef = db.collection("users").document(targetUid)
-
-        val alreadyFollowing = myFollowingRef.get().await().exists()
-
-        db.runBatch { batch ->
-            if (alreadyFollowing) {
-                batch.delete(myFollowingRef)
-                batch.delete(targetFollowerRef)
-                batch.set(
-                    myUserRef,
-                    mapOf("followingCount" to FieldValue.increment(-1)),
-                    SetOptions.merge()
+    suspend fun setFollowing(targetUid: String, following: Boolean): Result<Unit> = runCatching {
+        val myUid = checkNotNull(currentUid)
+        require(targetUid.isNotBlank() && myUid != targetUid && '~' !in myUid && '~' !in targetUid)
+        val relation = db.collection(USER_FOLLOWING_USERS).document("$myUid~$targetUid")
+        db.runTransaction { transaction ->
+            val exists = transaction.get(relation).exists()
+            if (following && !exists) {
+                transaction.set(
+                    relation,
+                    mapOf(
+                        FOLLOWER_UID to myUid,
+                        TARGET_UID to targetUid,
+                        CREATED_AT to FieldValue.serverTimestamp()
+                    )
                 )
-                batch.set(
-                    targetUserRef,
-                    mapOf("followerCount" to FieldValue.increment(-1)),
-                    SetOptions.merge()
-                )
-            } else {
-                val now = mapOf("createdAt" to FieldValue.serverTimestamp())
-                batch.set(myFollowingRef, now)
-                batch.set(targetFollowerRef, now)
-                batch.set(
-                    myUserRef,
-                    mapOf("followingCount" to FieldValue.increment(1)),
-                    SetOptions.merge()
-                )
-                batch.set(
-                    targetUserRef,
-                    mapOf("followerCount" to FieldValue.increment(1)),
-                    SetOptions.merge()
-                )
+            } else if (!following && exists) {
+                transaction.delete(relation)
             }
         }.await()
+        followerCounts.remove(targetUid)
+        followRevision.update { it + 1 }
     }
 
     suspend fun sendOneTapReaction(targetUid: String, emoji: String): Result<Unit> = runCatching {

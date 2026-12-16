@@ -1,5 +1,5 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const crypto = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
@@ -16,6 +16,27 @@ initializeApp();
 
 const db = getFirestore();
 const auth = getAuth();
+
+async function deleteFollowRelations(collection, field, id) {
+  const query = db.collection(collection).where(field, "==", id).select().limit(400);
+  while (true) {
+    const page = await query.get();
+    if (page.empty) return;
+    const batch = db.batch();
+    page.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+    if (page.size < 400) return;
+  }
+}
+
+exports.cleanupDeletedArtistFollows = onDocumentDeleted(
+  { document: "artists/{artistId}", retry: true },
+  async (event) => {
+    const { artistId } = event.params;
+    if ((await db.collection("artists").doc(artistId).get()).exists) return;
+    await deleteFollowRelations("user_following_artists", "artist_id", artistId);
+  }
+);
 
 const VALID_TIERS = new Set(["free", "premium"]);
 const VALID_ROLES = new Set(["publisher", "editor", "admin"]);
@@ -806,6 +827,12 @@ function serializeFirestoreValue(val) {
   return val;
 }
 
+async function fetchFollowedDocs(relationCollection, ownerField, uid, idField, targetCollection) {
+  const snapshot = await db.collection(relationCollection)
+    .where(ownerField, "==", uid).select(idField).get();
+  return fetchDocsByIds(targetCollection, snapshot.docs.map((doc) => doc.get(idField)));
+}
+
 async function fetchDocsByIds(collectionName, ids) {
   const cleanIds = [...new Set((ids || []).filter((id) => typeof id === "string" && id.trim().length > 0))];
   if (cleanIds.length === 0) return [];
@@ -855,8 +882,8 @@ exports.exportPersonalData = onCall(async (request) => {
     fetchDocsByIds("songs", userData.favoriteSongIds),
     fetchDocsByIds("songs", userData.recentSongIds),
     fetchDocsByIds("albums", userData.savedAlbumIds),
-    fetchDocsByIds("artists", userData.followingArtistIds),
-    fetchDocsByIds("users", userData.followingUserIds),
+    fetchFollowedDocs("user_following_artists", "user_id", uid, "artist_id", "artists"),
+    fetchFollowedDocs("user_following_users", "follower_uid", uid, "target_uid", "users"),
     db.collection("subscriptions").where("userId", "==", uid).get()
   ]);
 
@@ -1138,6 +1165,12 @@ exports.requestAccountDeletion = onCall(async (request) => {
   if (userSnap.exists) {
     await userRef.delete();
   }
+
+  await Promise.all([
+    deleteFollowRelations("user_following_users", "follower_uid", uid),
+    deleteFollowRelations("user_following_users", "target_uid", uid),
+    deleteFollowRelations("user_following_artists", "user_id", uid)
+  ]);
 
   // 3. Xóa tệp thuộc người dùng trong Firebase Storage
   let storageFilesDeleted = 0;

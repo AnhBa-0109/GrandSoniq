@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.feature.social.viewmodel.FollowListsUiState
 import org.junit.Assert.assertEquals
@@ -30,6 +31,25 @@ class FollowListsTest {
         val rolledBack = pending.copy(pending = emptyMap())
         assertEquals(1, rolledBack.followingCount)
         assertTrue(rolledBack.isFollowing(followed.uid))
+    }
+
+    @Test
+    fun followingCountIncludesArtistsWithoutTreatingThemAsUsers() {
+        val followed = User(uid = "same-id")
+        val artist = Artist(id = "same-id", name = "Đặng Minh Ánh")
+        val state = FollowListsUiState(
+            ownerUid = "me",
+            viewerUid = "me",
+            following = listOf(followed),
+            viewerFollowing = setOf(followed.uid),
+            followingArtists = listOf(artist)
+        )
+        assertEquals(2, state.followingCount)
+        assertEquals(2, state.copy(viewerUid = "guest", viewerFollowing = emptySet()).followingCount)
+        val pending = state.copy(pending = mapOf(followed.uid to false))
+        assertEquals(1, pending.followingCount)
+        assertEquals(listOf(artist), pending.followingArtists)
+        assertTrue(searchKey(artist.name).contains(searchKey("dang minh")))
     }
 
     @Test
