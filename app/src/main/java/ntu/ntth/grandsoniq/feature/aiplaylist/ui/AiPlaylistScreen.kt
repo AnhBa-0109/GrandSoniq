@@ -44,13 +44,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -97,14 +98,14 @@ fun AiPlaylistRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is AiPlaylistUiEvent.PlaylistSaved -> {
                     snackbarHostState.showFeedback(
-                        context.getString(R.string.ai_playlist_saved_toast, event.playlistName)
+                        resources.getString(R.string.ai_playlist_saved_toast, event.playlistName)
                     )
                     onOpenPlaylistDetail(event.playlistId)
                 }
@@ -138,7 +139,7 @@ fun AiPlaylistRoute(
                 if (songs.isNotEmpty()) {
                     onPlaySongs(
                         songs,
-                        state.playlistTitleInput.ifBlank { context.getString(R.string.ai_playlist_title) }
+                        state.playlistTitleInput.ifBlank { resources.getString(R.string.ai_playlist_title) }
                     )
                 }
             },
