@@ -904,30 +904,49 @@ object PermissionChecker {
         usage: DailyQuotaUsage,
         nowMs: Long
     ): PermissionCheckResult {
+        val permissionForQuota = if (quotaType == QuotaType.AI_PLAYLIST) {
+            AppPermission.GENERATE_AI_PLAYLIST
+        } else {
+            AppPermission.SKIP_SONG
+        }
+        val requiresPremiumForFeature =
+            quotaType == QuotaType.AI_PLAYLIST && config.freeDailyAiPlaylistLimit <= 0
+
         if (user == null) {
             return PermissionCheckResult.Denied(
                 reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
-                message = if (quotaType == QuotaType.AI_PLAYLIST) {
-                    "Tài khoản Guest không thể tạo AI Playlist. Vui lòng đăng nhập."
-                } else {
-                    "Guest đang dùng chế độ nghe thử ${config.guestPreviewSeconds} giây. Đăng nhập để nghe và chuyển bài đầy đủ."
+                message = when {
+                    requiresPremiumForFeature ->
+                        "Tài khoản Guest không thể ${permissionForQuota.title.lowercase()}. Vui lòng đăng nhập và dùng gói Premium."
+                    quotaType == QuotaType.AI_PLAYLIST ->
+                        "Tài khoản Guest không thể tạo AI Playlist. Vui lòng đăng nhập."
+                    else ->
+                        "Guest đang dùng chế độ nghe thử ${config.guestPreviewSeconds} giây. Đăng nhập để nghe và chuyển bài đầy đủ."
                 },
                 quotaStatus = quotaStatus(null, quotaType, config, usage, nowMs),
-                messageRes = if (quotaType == QuotaType.AI_PLAYLIST) {
-                    R.string.denial_msg_quota_guest_ai
-                } else {
-                    R.string.denial_msg_quota_guest_skip
+                messageRes = when {
+                    requiresPremiumForFeature -> R.string.denial_msg_premium_guest
+                    quotaType == QuotaType.AI_PLAYLIST -> R.string.denial_msg_quota_guest_ai
+                    else -> R.string.denial_msg_quota_guest_skip
                 },
-                messageArgs = if (quotaType == QuotaType.AI_PLAYLIST) {
-                    emptyList()
-                } else {
-                    listOf(config.guestPreviewSeconds)
+                messageArgs = when {
+                    requiresPremiumForFeature -> listOf(StringResArg(permissionForQuota.titleRes, lowercase = true))
+                    quotaType == QuotaType.AI_PLAYLIST -> emptyList()
+                    else -> listOf(config.guestPreviewSeconds)
                 }
             )
         }
         val status = quotaStatus(user, quotaType, config, usage, nowMs)
         if (status.isExhausted) {
             val limit = status.dailyLimit ?: 0
+            if (limit <= 0 && summary.effectiveTier != ListeningTier.PREMIUM) {
+                val premiumResult = checkPremiumTierPermission(user, summary, permissionForQuota)
+                return if (premiumResult is PermissionCheckResult.Denied) {
+                    premiumResult.copy(quotaStatus = status)
+                } else {
+                    premiumResult
+                }
+            }
             val hint = when {
                 summary.isPremiumExpired -> "Gói Premium đã hết hạn nên hạn mức tạm chuyển về Free ($limit lượt/ngày). Gia hạn Premium để mở giới hạn."
                 summary.effectiveTier == ListeningTier.FREE -> "Gói Free đã dùng hết $limit/$limit lượt ${quotaType.displayName.lowercase()} hôm nay. Nâng cấp Premium để có hạn mức cao hơn."

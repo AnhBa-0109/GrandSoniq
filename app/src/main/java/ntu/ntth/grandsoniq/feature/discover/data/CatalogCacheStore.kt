@@ -126,6 +126,7 @@ class CatalogCacheStore @Inject constructor(
         now: Long = System.currentTimeMillis()
     ): List<Song>? {
         val (songs, updatedAt) = readSongsWithTimestamp(sectionKey) ?: return null
+        if (updatedAt <= 0L) return null
         return if ((now - updatedAt) <= maxAgeMs) songs else null
     }
 
@@ -203,6 +204,7 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_SEARCH_ARTISTS = "search_catalog_artists"
         const val KEY_SEARCH_ALBUMS = "search_catalog_albums"
         const val KEY_SEARCH_PLAYLISTS = "search_catalog_playlists"
+        const val KEY_AI_CATALOG_SONGS = "ai_catalog_songs"
 
         fun genreSongsKey(genreId: String): String = "discover_genre_${genreId.trim()}"
     }

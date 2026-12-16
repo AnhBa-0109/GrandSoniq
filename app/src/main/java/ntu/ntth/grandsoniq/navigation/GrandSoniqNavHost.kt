@@ -88,6 +88,7 @@ import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.ui.showQueueAddedSnackbar
 import ntu.ntth.grandsoniq.core.ui.tabStatusBarBackground
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
+import ntu.ntth.grandsoniq.feature.aiplaylist.ui.AiPlaylistRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
@@ -117,7 +118,7 @@ import ntu.ntth.grandsoniq.feature.notifications.ui.NotificationsRoute
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
 import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
-import ntu.ntth.grandsoniq.feature.player.ui.AddToPlaylistDialog
+import ntu.ntth.grandsoniq.feature.player.ui.PlaylistPickerSheet
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
 import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
 import ntu.ntth.grandsoniq.feature.player.ui.SongInfoDialog
@@ -233,6 +234,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||
+            currentRoute == AppDestination.AiPlaylist.route ||
             currentRoute == AppDestination.Notifications.route
 
     LaunchedEffect(pendingAuthMessage) {
@@ -462,6 +464,13 @@ internal fun GrandSoniqNavHost(
             launchSingleTop = true
         }
     }
+    val openAiPlaylistScreen = {
+        if (authViewModel.canOpenAiPlaylist()) {
+            navController.navigate(AppDestination.AiPlaylist.route) {
+                launchSingleTop = true
+            }
+        }
+    }
      LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
         val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
         if (!isFullScreenPlayerRoute) {
@@ -533,7 +542,8 @@ internal fun GrandSoniqNavHost(
     ) {
         val isMainTab = AvailableTabs.any { it.route() == currentRoute }
         val usesBrowsePalette = (isMainTab && currentRoute != AppDestination.Home.route) ||
-            currentRoute == AppDestination.Offline.route
+            currentRoute == AppDestination.Offline.route ||
+            currentRoute == AppDestination.AiPlaylist.route
         val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
             currentRoute == AppDestination.ArtistDetail.route
         val usesOverlayDock = isMainTab || isCatalogDetail || profileEntry != null
@@ -664,6 +674,7 @@ internal fun GrandSoniqNavHost(
                         onNotificationsClick = openNotificationsScreen,
                         resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
+                        onOpenAiPlaylist = openAiPlaylistScreen,
                         openRecognitionTrigger = discoverRecognitionTrigger,
                         onOpenPlayer = {
                             navController.navigate(AppDestination.Player.route) {
@@ -980,6 +991,45 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
+                composable(AppDestination.AiPlaylist.route) {
+                    AiPlaylistRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenPlaylistDetail = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenPremium = openPremium,
+                        onPlaySongs = { songs, sourceTitle ->
+                            songs.firstOrNull()?.let { firstSong ->
+                                playerViewModel.playQueue(
+                                    songs = songs,
+                                    startSong = firstSong,
+                                    sourceTitle = sourceTitle
+                                )
+                                navController.navigate(AppDestination.Player.route) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onPlaySingleSong = { song, queue ->
+                            playerViewModel.playQueue(
+                                songs = queue,
+                                startSong = song,
+                                sourceTitle = resources.getString(R.string.ai_playlist_title)
+                            )
+                            navController.navigate(AppDestination.Player.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
                 composable(AppDestination.Notifications.route) {
                     NotificationsRoute(
                         onBack = { navController.popBackStack() },
@@ -1243,8 +1293,9 @@ internal fun GrandSoniqNavHost(
     }
 
     songForPlaylistDialog?.let { dialogSong ->
-        AddToPlaylistDialog(
-            song = dialogSong,
+        PlaylistPickerSheet(
+            title = stringResource(R.string.song_menu_add_to_playlist),
+            songId = dialogSong.id,
             playlists = playerUiState.userPlaylists,
             isLoading = playerUiState.isLoadingPlaylists,
             onSelectPlaylist = { playlist ->

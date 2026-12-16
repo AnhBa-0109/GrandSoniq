@@ -129,7 +129,9 @@ fun PermissionDeniedDialog(
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
-                denial.quotaStatus?.let { quota ->
+                denial.quotaStatus
+                    ?.takeIf { denial.reason == PermissionDenialReason.DAILY_QUOTA_EXCEEDED }
+                    ?.let { quota ->
                     val limitText = quota.dailyLimit?.toString() ?: stringResource(R.string.permission_quota_unlimited)
                     Box(
                         modifier = Modifier

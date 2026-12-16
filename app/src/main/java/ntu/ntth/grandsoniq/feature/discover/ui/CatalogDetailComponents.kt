@@ -57,9 +57,12 @@ import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 @Composable
-internal fun rememberCatalogAccent(artworkUrl: String): Color {
+internal fun rememberCatalogAccent(
+    artworkUrl: String,
+    fallback: Color = CatalogDetailDesign.Fallback
+): Color {
     val extracted = key(artworkUrl) {
-        rememberCoverColor(artworkUrl, CatalogDetailDesign.Fallback)
+        rememberCoverColor(artworkUrl, fallback)
     }
     val contrastAdjusted = remember(extracted) {
         var color = extracted

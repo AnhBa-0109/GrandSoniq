@@ -126,6 +126,60 @@ class AccessControlTest {
     }
 
     @Test
+    fun `ai playlist requires premium upgrade when free daily limit is zero`() {
+        val defaultConfig = TierQuotaConfig()
+        assertEquals(0, defaultConfig.freeDailyAiPlaylistLimit)
+
+        val guestDenied = PermissionChecker.check(
+            user = null,
+            permission = AppPermission.GENERATE_AI_PLAYLIST,
+            config = defaultConfig,
+            nowMs = nowMs
+        ) as PermissionCheckResult.Denied
+        assertEquals(PermissionDenialReason.UNAUTHENTICATED_GUEST, guestDenied.reason)
+        assertEquals(ntu.ntth.grandsoniq.R.string.denial_msg_premium_guest, guestDenied.messageRes)
+
+        val freeUser = User(uid = "u_free_only", listeningTier = "free")
+        val freeDenied = PermissionChecker.check(
+            user = freeUser,
+            permission = AppPermission.GENERATE_AI_PLAYLIST,
+            config = defaultConfig,
+            nowMs = nowMs
+        ) as PermissionCheckResult.Denied
+        assertEquals(PermissionDenialReason.PREMIUM_REQUIRED, freeDenied.reason)
+        assertEquals(0, freeDenied.quotaStatus?.dailyLimit)
+
+        val expiredPremium = User(
+            uid = "u_expired_ai",
+            listeningTier = "premium",
+            isPremium = true,
+            premiumUntil = nowMs - 1_000L
+        )
+        val expiredDenied = PermissionChecker.check(
+            user = expiredPremium,
+            permission = AppPermission.GENERATE_AI_PLAYLIST,
+            config = defaultConfig,
+            nowMs = nowMs
+        ) as PermissionCheckResult.Denied
+        assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, expiredDenied.reason)
+
+        val activePremium = User(
+            uid = "u_prem_ai",
+            listeningTier = "premium",
+            isPremium = true,
+            premiumUntil = nowMs + 86_400_000L
+        )
+        assertTrue(
+            PermissionChecker.check(
+                user = activePremium,
+                permission = AppPermission.GENERATE_AI_PLAYLIST,
+                config = defaultConfig,
+                nowMs = nowMs
+            ).isAllowed
+        )
+    }
+
+    @Test
     fun `active publisher with premium unlocks premium playback and publisher catalog rights only for own active publisher`() {
         val pubRep = User(
             uid = "u_pub_01",

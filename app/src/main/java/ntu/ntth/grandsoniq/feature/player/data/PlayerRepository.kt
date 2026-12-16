@@ -390,7 +390,15 @@ class PlayerRepositoryImpl @Inject constructor(
                         }
                     }
                 }
-                merged.values.sortedBy { it.name.lowercase() }
+                val songIdsByPlaylist = coroutineScope {
+                    merged.keys.chunked(FIRESTORE_WHERE_IN_LIMIT).map { chunk ->
+                        async { catalogHydrator.fetchPlaylistSongIds(chunk) }
+                    }.awaitAll().fold(emptyMap<String, List<String>>()) { ids, chunk -> ids + chunk }
+                }
+                merged.values.map { playlist ->
+                    val linkedSongIds = songIdsByPlaylist[playlist.id]
+                    if (linkedSongIds.isNullOrEmpty()) playlist else playlist.copy(songIds = linkedSongIds)
+                }.sortedBy { it.name.lowercase() }
             }
         }
 

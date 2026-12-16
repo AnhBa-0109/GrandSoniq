@@ -496,6 +496,100 @@ internal fun SongMenuActionItem(
 }
 
 @Composable
+internal fun PlaylistPickerSheet(
+    title: String,
+    playlists: List<Playlist>,
+    isLoading: Boolean,
+    onSelectPlaylist: (Playlist) -> Unit,
+    onDismiss: () -> Unit,
+    songId: String? = null,
+    error: String? = null,
+    onRetry: (() -> Unit)? = null
+) {
+    SongGlassSheet(title, onDismiss) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+        )
+        HorizontalDivider(color = SongSheetDivider)
+        when {
+            isLoading -> {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = GrandSoniqAccent)
+                }
+            }
+            else -> {
+                LazyColumn {
+                    if (error != null) {
+                        item {
+                            Text(error, color = SongSheetMuted, modifier = Modifier.padding(20.dp))
+                            if (playlists.isEmpty() && onRetry != null) {
+                                TextButton(onClick = onRetry, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                    Text(stringResource(R.string.common_retry))
+                                }
+                            }
+                        }
+                    }
+                    if (playlists.isEmpty() && error == null) {
+                        item {
+                            Text(
+                                stringResource(R.string.song_menu_no_editable_playlists),
+                                color = SongSheetMuted,
+                                modifier = Modifier.padding(20.dp)
+                            )
+                        }
+                    }
+                    items(playlists, key = { it.id }) { playlist ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                                .songSheetClick { onSelectPlaylist(playlist) }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = playlist.coverUrl,
+                                modifier = Modifier.size(44.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                fallbackIcon = GrandSoniqIcons.QueueMusic
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = playlist.name,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.home_album_tracks_count, playlist.songIds.size),
+                                    color = SongSheetMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (songId != null && songId in playlist.songIds) {
+                                Text(
+                                    text = stringResource(R.string.song_menu_already_in_playlist),
+                                    color = GrandSoniqAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AddToPlaylistDialog(
     song: Song,
     playlists: List<Playlist>,
