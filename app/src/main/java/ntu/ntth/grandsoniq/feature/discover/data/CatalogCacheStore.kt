@@ -56,6 +56,12 @@ class CatalogCacheStore @Inject constructor(
         readList(sectionKey, CatalogCacheCodec::decodeSongs)
     }
 
+    suspend fun readSongsWithTimestamp(sectionKey: String): Pair<List<Song>, Long>? = withContext(Dispatchers.IO) {
+        val entity = cachedFeedDao.getByKey(sectionKey) ?: return@withContext null
+        val songs = runCatching { CatalogCacheCodec.decodeSongs(entity.payloadJson) }.getOrDefault(emptyList())
+        if (songs.isEmpty()) null else songs to entity.updatedAt
+    }
+
     suspend fun saveSongs(
         sectionKey: String,
         songs: List<Song>,
@@ -122,6 +128,7 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_DISCOVER_RELEASES = "discover_releases"
         const val KEY_DISCOVER_GENRES = "discover_genres"
         const val KEY_DISCOVER_GENRES_SHOWCASE = "discover_genres_showcase"
+        const val KEY_AI_CATALOG_SONGS = "ai_catalog_songs"
 
         fun genreSongsKey(genreId: String): String = "discover_genre_${genreId.trim()}"
     }

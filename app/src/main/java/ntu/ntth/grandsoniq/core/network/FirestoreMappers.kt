@@ -231,6 +231,11 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
         genre = data.str("genre"),
         genreID = data.str("genre_id").ifBlank { data.str("genreId") }.ifBlank { data.str("genreID") },
         mood = data.str("mood"),
+        bpm = (data.schemaValue("bpm", "tempo_bpm") as? Number)?.toInt()?.takeIf { it in 40..220 },
+        vibeTags = data.schemaStrList("vibe_tags", "vibeTags")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .distinct(),
         audioUrl = data.schemaStr("audio_url", "audioUrl"),
         audioUrls = AudioUrls(
             normal = rawUrls.str("normal"),

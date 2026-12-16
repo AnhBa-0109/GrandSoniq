@@ -25,6 +25,7 @@ import ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage
 import ntu.ntth.grandsoniq.core.auth.DemoRoleAccount
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -378,6 +379,17 @@ class AuthViewModel @Inject constructor(
 
     suspend fun tryConsumeAiPlaylistTest(): PermissionCheckResult =
         accessControlManager.tryConsumeAiPlaylist(emitDenialEvent = false)
+
+    fun canOpenAiPlaylist(): Boolean {
+        val result = accessControlManager.check(AppPermission.GENERATE_AI_PLAYLIST, emitDenialEvent = false)
+        if (result is PermissionCheckResult.Denied &&
+            result.reason != PermissionDenialReason.DAILY_QUOTA_EXCEEDED
+        ) {
+            accessControlManager.reportDenial(result)
+            return false
+        }
+        return true
+    }
 
     fun checkPermissionTest(permission: AppPermission): PermissionCheckResult =
         accessControlManager.check(permission, emitDenialEvent = false)

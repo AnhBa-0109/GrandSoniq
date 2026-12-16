@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.AiPlaylistDiscoverHeroBanner
 import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
 import ntu.ntth.grandsoniq.core.ui.BrowseSectionHeader
 import ntu.ntth.grandsoniq.core.ui.DiscoverGenresSkeleton
@@ -114,6 +115,7 @@ internal fun DiscoverScreen(
     onNotificationsClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
+    onOpenAiPlaylist: () -> Unit = {},
     openRecognitionTrigger: Int = 0,
     onOpenPlayer: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
@@ -282,6 +284,10 @@ internal fun DiscoverScreen(
                                 showRecognitionSheet = true
                             }
                         ) }
+                        item {
+                            Spacer(Modifier.height(12.dp))
+                            AiPlaylistDiscoverHeroBanner(onClick = onOpenAiPlaylist)
+                        }
                         if (viewModel.isOfflineOverviewEmpty) {
                             item {
                                 OfflineEmptyState(

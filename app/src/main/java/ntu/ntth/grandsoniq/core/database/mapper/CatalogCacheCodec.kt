@@ -107,6 +107,8 @@ internal object CatalogCacheCodec {
         "genre" to genre,
         "genreId" to genreID,
         "mood" to mood,
+        "bpm" to bpm,
+        "vibeTags" to vibeTags,
         "audioUrl" to audioUrl,
         "audioUrls" to mapOf(
             "normal" to audioUrls.normal,

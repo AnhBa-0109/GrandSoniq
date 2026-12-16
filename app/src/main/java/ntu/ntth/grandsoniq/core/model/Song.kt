@@ -21,6 +21,8 @@ data class Song(
     val genre: String = "",
     val genreID: String = "",
     val mood: String = "",
+    val bpm: Int? = null,
+    val vibeTags: List<String> = emptyList(),
     val audioUrl: String = "",
     val audioUrls: AudioUrls = AudioUrls(),
     val coverUrl: String = "",

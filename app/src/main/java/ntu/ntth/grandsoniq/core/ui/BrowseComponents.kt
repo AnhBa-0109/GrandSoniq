@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 internal fun Modifier.browseBackdrop(): Modifier = drawWithCache {
@@ -202,5 +203,150 @@ internal fun BrowseEmptyState(
             Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         }
         Text(message, color = BrowseDesign.Muted, fontSize = 14.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+internal fun BrowsePremiumBadge(
+    modifier: Modifier = Modifier,
+    containerColor: Color = BrowseDesign.Lime.copy(alpha = 0.16f),
+    contentColor: Color = BrowseDesign.Lime,
+    borderColor: Color = BrowseDesign.Lime.copy(alpha = 0.4f)
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(containerColor)
+            .then(
+                if (borderColor.alpha > 0f) {
+                    Modifier.border(1.dp, borderColor, RoundedCornerShape(50))
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = GrandSoniqIcons.Premium,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(11.dp)
+        )
+        Text(
+            text = stringResource(R.string.ai_playlist_premium_badge),
+            color = contentColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+internal fun AiPlaylistDiscoverHeroBanner(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = HomeDesign.DnaHeight)
+            .clip(HomeDesign.DnaShape)
+            .drawWithCache {
+                val gradient = Brush.linearGradient(
+                    colors = listOf(HomeDesign.Lime, HomeDesign.DnaMint),
+                    end = Offset(size.width, size.height * 1.4f)
+                )
+                val bar = 8.dp.toPx()
+                val gap = 5.dp.toPx()
+                val heights = floatArrayOf(20f, 36f, 54f, 68f, 51f, 33f, 19f)
+                onDrawBehind {
+                    drawRect(gradient)
+                    val left = size.width - 30.dp.toPx() - (bar + gap) * heights.size
+                    heights.forEachIndexed { index, height ->
+                        val pixels = height.dp.toPx()
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.5f),
+                            topLeft = Offset(left + index * (bar + gap), (size.height - pixels) / 2f),
+                            size = Size(bar, pixels),
+                            cornerRadius = CornerRadius(bar / 2f)
+                        )
+                    }
+                }
+            }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .background(HomeDesign.OnLime, HomeDesign.IconTileShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = GrandSoniqIcons.Sparkle,
+                contentDescription = null,
+                tint = HomeDesign.Lime,
+                modifier = Modifier.size(30.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.ai_playlist_eyebrow),
+                    color = HomeDesign.DnaMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.6.sp,
+                    maxLines = 1
+                )
+                BrowsePremiumBadge(
+                    containerColor = HomeDesign.OnLime,
+                    contentColor = HomeDesign.Lime,
+                    borderColor = Color.Transparent
+                )
+            }
+            Text(
+                text = stringResource(R.string.ai_playlist_entry_title),
+                color = HomeDesign.OnLime,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.ai_playlist_entry_subtitle),
+                color = HomeDesign.DnaMuted,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .background(HomeDesign.OnLime, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = GrandSoniqIcons.ChevronRight,
+                contentDescription = null,
+                tint = HomeDesign.Lime
+            )
+        }
     }
 }

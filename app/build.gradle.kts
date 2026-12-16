@@ -45,8 +45,12 @@ android {
             ?: System.getenv("CLOUDINARY_UPLOAD_PRESET")
             ?: firebaseEnvProps.getProperty("CLOUDINARY_UPLOAD_PRESET")
             ?: "grandsoniq_unsigned").trim().replace("\"", "")
+        val aiPlaylistBaseUrl = (localProps.getProperty("aiPlaylist.baseUrl")
+            ?: System.getenv("AI_PLAYLIST_BASE_URL")
+            ?: "https://grandsoniq-ai-backend.vercel.app").trim().replace("\"", "").trimEnd('/')
         buildConfigField("String", "CLOUDINARY_CLOUD_NAME", "\"$cloudinaryCloudName\"")
         buildConfigField("String", "CLOUDINARY_UPLOAD_PRESET", "\"$cloudinaryUploadPreset\"")
+        buildConfigField("String", "AI_PLAYLIST_BASE_URL", "\"$aiPlaylistBaseUrl\"")
     }
 
     androidResources {
