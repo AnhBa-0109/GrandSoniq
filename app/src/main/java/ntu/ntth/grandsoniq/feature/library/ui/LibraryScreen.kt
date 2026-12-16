@@ -190,7 +190,7 @@ fun LibraryScreen(
             onSearchQueryChange = viewModel::onSearchQueryChange,
             onFilterSelect = viewModel::selectFilter,
             onOpenCreatePlaylist = { viewModel.setCreatePlaylistDialogVisible(true) },
-            onRetry = viewModel::refresh,
+            onRetry = { viewModel.refresh(forceRefresh = true) },
             onPlayFavorites = viewModel::playFavorites,
             onPlaySong = viewModel::playSong,
             onPlayLocalSong = { song -> viewModel.playLocalSong(song) },

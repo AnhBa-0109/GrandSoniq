@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
@@ -52,7 +53,7 @@ internal class HomeViewModel @Inject constructor(
         observePersonalization()
         observeNetworkChanges()
         observeDeletedPlaylists()
-        reload()
+        reload(forceRefresh = false)
     }
 
     private fun observeDeletedPlaylists() {
@@ -69,8 +70,12 @@ internal class HomeViewModel @Inject constructor(
     private fun observePersonalization() {
         viewModelScope.launch {
             combine(
-                authRepository.observeCurrentUser().catch { emit(null) },
-                musicDnaRepository.observeWeeklyMusicDna().catch { emit(musicDnaRepository.loadWeeklyMusicDna()) }
+                authRepository.observeCurrentUser()
+                    .catch { emit(null) }
+                    .distinctUntilChangedBy { user -> user.toPersonalizationKey() },
+                musicDnaRepository.observeWeeklyMusicDna()
+                    .catch { emit(musicDnaRepository.loadWeeklyMusicDna()) }
+                    .distinctUntilChanged()
             ) { user, dna -> user to dna }
                 .mapLatest { (user, dna) ->
                     val uid = user?.uid.orEmpty()
@@ -144,7 +149,7 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 
-    fun reload(silent: Boolean = false) {
+    fun reload(silent: Boolean = false, forceRefresh: Boolean = state.errorMessage != null) {
         if (!silent && displayedRecommendedIds.isNotEmpty()) {
             previousRecommendedIds = displayedRecommendedIds
             lastDiscoveryFetchKey = ""
@@ -194,7 +199,7 @@ internal class HomeViewModel @Inject constructor(
                 return@launch
             }
 
-            repository.refreshHome()
+            repository.refreshHome(forceRefresh = forceRefresh)
                 .onSuccess { fresh ->
                     state = state.copy(
                         isLoading = false,
@@ -262,3 +267,20 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 }
+
+internal data class PersonalizationUserKey(
+    val uid: String = "",
+    val preferredArtistIds: List<String> = emptyList(),
+    val favoriteSongIds: List<String> = emptyList(),
+    val recentSongIds: List<String> = emptyList(),
+    val savedAlbumIds: List<String> = emptyList()
+)
+
+internal fun ntu.ntth.grandsoniq.core.model.User?.toPersonalizationKey(): PersonalizationUserKey =
+    PersonalizationUserKey(
+        uid = this?.uid.orEmpty(),
+        preferredArtistIds = this?.preferredArtistIds.orEmpty(),
+        favoriteSongIds = this?.favoriteSongIds.orEmpty(),
+        recentSongIds = this?.recentSongIds.orEmpty(),
+        savedAlbumIds = this?.savedAlbumIds.orEmpty()
+    )

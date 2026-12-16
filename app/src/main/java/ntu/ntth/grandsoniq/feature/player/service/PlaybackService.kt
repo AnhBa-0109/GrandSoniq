@@ -800,7 +800,9 @@ class PlaybackService : MediaLibraryService() {
                 val cachedPlaylist = cached.pinnedPlaylist?.takeIf { it.id == playlistId }
                     ?: cached.libraryPlaylists.firstOrNull { it.id == playlistId }
                 val songs = cachedPlaylist?.songs?.takeIfPlayable()
-                    ?: runCatching { libraryRepository.loadPlaylistDetail(playlistId).songs }.getOrDefault(emptyList())
+                    ?: runCatching {
+                        libraryRepository.loadPlaylistDetail(playlistId, includeAvailableSongs = false).songs
+                    }.getOrDefault(emptyList())
                 if (songs.isNotEmpty()) {
                     mainScope.launch {
                         playbackController.playList(

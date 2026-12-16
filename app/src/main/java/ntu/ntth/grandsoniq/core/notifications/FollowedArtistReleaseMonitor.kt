@@ -4,18 +4,18 @@ import android.content.Context
 import androidx.core.content.edit
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -79,48 +79,57 @@ class FollowedArtistReleaseMonitor @Inject constructor(
                     if (!session.enabled || session.uid.isBlank() || session.artistIds.isEmpty()) {
                         return@collectLatest
                     }
-                    observeReleases(session)
+                    checkReleasesIfNeeded(session)
                 }
         }
     }
 
-    private suspend fun observeReleases(session: MonitorSession) {
-        callbackFlow {
-            val songListener = firestore.collection(COLLECTION_SONGS)
-                .orderBy(FIELD_SONG_CREATED_AT, Query.Direction.DESCENDING)
-                .limit(SONGS_QUERY_LIMIT)
-                .addSnapshotListener { snapshot, _ ->
-                    if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
-                    val candidates = snapshot.documents.mapNotNull(::toSongCandidate)
-                    trySend(
-                        BatchUpdate(
-                            baselineKey = songBaselineKey(session.uid),
-                            seenKey = songSeenKey(session.uid),
-                            candidates = candidates
-                        )
-                    )
-                }
+    private suspend fun checkReleasesIfNeeded(session: MonitorSession) {
+        val now = System.currentTimeMillis()
+        val lastCheckedAt = prefs.getLong(lastCheckKey(session.uid), 0L)
+        if (lastCheckedAt > 0L && (now - lastCheckedAt) < RELEASE_CHECK_COOLDOWN_MS) {
+            return
+        }
+        prefs.edit { putLong(lastCheckKey(session.uid), now) }
 
-            val albumListener: ListenerRegistration = firestore.collection(COLLECTION_ALBUMS)
-                .orderBy(FIELD_ALBUM_RELEASE_DATE, Query.Direction.DESCENDING)
-                .limit(ALBUMS_QUERY_LIMIT)
-                .addSnapshotListener { snapshot, _ ->
-                    if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
-                    val candidates = snapshot.documents.mapNotNull(::toAlbumCandidate)
-                    trySend(
-                        BatchUpdate(
-                            baselineKey = albumBaselineKey(session.uid),
-                            seenKey = albumSeenKey(session.uid),
-                            candidates = candidates
-                        )
-                    )
-                }
-
-            awaitClose {
-                songListener.remove()
-                albumListener.remove()
+        val batches = coroutineScope {
+            val songsDeferred = async {
+                runCatching {
+                    firestore.collection(COLLECTION_SONGS)
+                        .orderBy(FIELD_SONG_CREATED_AT, Query.Direction.DESCENDING)
+                        .limit(SONGS_QUERY_LIMIT)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull(::toSongCandidate)
+                }.getOrDefault(emptyList())
             }
-        }.collect { batch ->
+            val albumsDeferred = async {
+                runCatching {
+                    firestore.collection(COLLECTION_ALBUMS)
+                        .orderBy(FIELD_ALBUM_RELEASE_DATE, Query.Direction.DESCENDING)
+                        .limit(ALBUMS_QUERY_LIMIT)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull(::toAlbumCandidate)
+                }.getOrDefault(emptyList())
+            }
+            listOf(
+                BatchUpdate(
+                    baselineKey = songBaselineKey(session.uid),
+                    seenKey = songSeenKey(session.uid),
+                    candidates = songsDeferred.await()
+                ),
+                BatchUpdate(
+                    baselineKey = albumBaselineKey(session.uid),
+                    seenKey = albumSeenKey(session.uid),
+                    candidates = albumsDeferred.await()
+                )
+            )
+        }
+
+        batches.forEach { batch ->
             val toNotify = evaluateNewReleases(
                 baselineKey = batch.baselineKey,
                 seenKey = batch.seenKey,
@@ -258,6 +267,7 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         )
     }
 
+    private fun lastCheckKey(uid: String) = "last_release_check_ms_$uid"
     private fun songBaselineKey(uid: String) = "baseline_songs_ms_$uid"
     private fun albumBaselineKey(uid: String) = "baseline_albums_ms_$uid"
     private fun songSeenKey(uid: String) = "seen_songs_$uid"
@@ -271,6 +281,7 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         const val FIELD_ALBUM_RELEASE_DATE = "releaseDate"
         const val SONGS_QUERY_LIMIT = 25L
         const val ALBUMS_QUERY_LIMIT = 15L
+        const val RELEASE_CHECK_COOLDOWN_MS = 30L * 60_000L
         const val MAX_SEEN_IDS = 150
         const val MAX_CATCHUP_NOTIFICATIONS = 3
     }

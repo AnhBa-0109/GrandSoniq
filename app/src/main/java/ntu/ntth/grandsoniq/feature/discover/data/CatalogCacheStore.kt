@@ -22,6 +22,16 @@ internal data class HomeCatalogSnapshot(
         get() = songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()
 }
 
+internal data class SearchCatalogSnapshot(
+    val songs: List<Song> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val playlists: List<Playlist> = emptyList()
+) {
+    val isEmpty: Boolean
+        get() = songs.isEmpty() && artists.isEmpty() && albums.isEmpty() && playlists.isEmpty()
+}
+
 /**
  * Kho lưu cache cục bộ (Room `cached_feed`) cho dữ liệu Trang chủ và Khám phá.
  * Giúp ứng dụng hiển thị nội dung gần nhất thay vì màn hình trống khi mở app lúc mất mạng.
@@ -30,6 +40,20 @@ internal data class HomeCatalogSnapshot(
 class CatalogCacheStore @Inject constructor(
     private val cachedFeedDao: CachedFeedDao
 ) {
+    suspend fun readTimestamp(sectionKey: String): Long? = withContext(Dispatchers.IO) {
+        cachedFeedDao.getByKey(sectionKey)?.updatedAt
+    }
+
+    suspend fun isFresh(
+        sectionKey: String,
+        maxAgeMs: Long,
+        now: Long = System.currentTimeMillis()
+    ): Boolean = withContext(Dispatchers.IO) {
+        val updatedAt = cachedFeedDao.getByKey(sectionKey)?.updatedAt ?: return@withContext false
+        if (updatedAt <= 0L) return@withContext false
+        (now - updatedAt) <= maxAgeMs
+    }
+
     internal suspend fun readHomeSnapshot(): HomeCatalogSnapshot? = withContext(Dispatchers.IO) {
         val songs = readSongs(KEY_HOME_SONGS)
         val albums = readList(KEY_HOME_ALBUMS, CatalogCacheCodec::decodeAlbums)
@@ -44,16 +68,65 @@ class CatalogCacheStore @Inject constructor(
         snapshot.takeUnless { it.isEmpty }
     }
 
-    internal suspend fun saveHomeSnapshot(snapshot: HomeCatalogSnapshot) = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
+    internal suspend fun saveHomeSnapshot(
+        snapshot: HomeCatalogSnapshot,
+        now: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
         saveSongs(KEY_HOME_SONGS, snapshot.songs, now)
         upsertPayload(KEY_HOME_ALBUMS, CatalogCacheCodec.encodeAlbums(snapshot.albums), now)
         upsertPayload(KEY_HOME_ARTISTS, CatalogCacheCodec.encodeArtists(snapshot.artists), now)
         upsertPayload(KEY_HOME_PLAYLISTS, CatalogCacheCodec.encodePlaylists(snapshot.playlists), now)
     }
 
+    internal suspend fun readHomeSnapshotIfFresh(
+        maxAgeMs: Long,
+        now: Long = System.currentTimeMillis()
+    ): HomeCatalogSnapshot? {
+        if (!isFresh(KEY_HOME_SONGS, maxAgeMs, now)) return null
+        return readHomeSnapshot()
+    }
+
+    internal suspend fun readSearchSnapshotIfFresh(
+        maxAgeMs: Long,
+        now: Long = System.currentTimeMillis()
+    ): SearchCatalogSnapshot? = withContext(Dispatchers.IO) {
+        if (!isFresh(KEY_SEARCH_SONGS, maxAgeMs, now)) return@withContext null
+        val snapshot = SearchCatalogSnapshot(
+            songs = readSongs(KEY_SEARCH_SONGS),
+            artists = readList(KEY_SEARCH_ARTISTS, CatalogCacheCodec::decodeArtists),
+            albums = readList(KEY_SEARCH_ALBUMS, CatalogCacheCodec::decodeAlbums),
+            playlists = readList(KEY_SEARCH_PLAYLISTS, CatalogCacheCodec::decodePlaylists)
+        )
+        snapshot.takeUnless { it.isEmpty }
+    }
+
+    internal suspend fun saveSearchSnapshot(
+        snapshot: SearchCatalogSnapshot,
+        now: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        saveSongs(KEY_SEARCH_SONGS, snapshot.songs, now)
+        upsertPayload(KEY_SEARCH_ARTISTS, CatalogCacheCodec.encodeArtists(snapshot.artists), now)
+        upsertPayload(KEY_SEARCH_ALBUMS, CatalogCacheCodec.encodeAlbums(snapshot.albums), now)
+        upsertPayload(KEY_SEARCH_PLAYLISTS, CatalogCacheCodec.encodePlaylists(snapshot.playlists), now)
+    }
+
     suspend fun readSongs(sectionKey: String): List<Song> = withContext(Dispatchers.IO) {
         readList(sectionKey, CatalogCacheCodec::decodeSongs)
+    }
+
+    suspend fun readSongsWithTimestamp(sectionKey: String): Pair<List<Song>, Long>? = withContext(Dispatchers.IO) {
+        val entity = cachedFeedDao.getByKey(sectionKey) ?: return@withContext null
+        val songs = runCatching { CatalogCacheCodec.decodeSongs(entity.payloadJson) }.getOrDefault(emptyList())
+        if (songs.isEmpty()) null else songs to entity.updatedAt
+    }
+
+    suspend fun readSongsIfFresh(
+        sectionKey: String,
+        maxAgeMs: Long,
+        now: Long = System.currentTimeMillis()
+    ): List<Song>? {
+        val (songs, updatedAt) = readSongsWithTimestamp(sectionKey) ?: return null
+        return if ((now - updatedAt) <= maxAgeMs) songs else null
     }
 
     suspend fun saveSongs(
@@ -89,10 +162,13 @@ class CatalogCacheStore @Inject constructor(
     suspend fun removePlaylistFromCache(playlistId: String) = withContext(Dispatchers.IO) {
         val cleanId = playlistId.trim()
         if (cleanId.isBlank()) return@withContext
-        val existing = readList(KEY_HOME_PLAYLISTS, CatalogCacheCodec::decodePlaylists)
-        if (existing.none { it.id == cleanId }) return@withContext
-        val filtered = existing.filterNot { it.id == cleanId }
-        upsertPayload(KEY_HOME_PLAYLISTS, CatalogCacheCodec.encodePlaylists(filtered), System.currentTimeMillis())
+        listOf(KEY_HOME_PLAYLISTS, KEY_SEARCH_PLAYLISTS).forEach { key ->
+            val existing = readList(key, CatalogCacheCodec::decodePlaylists)
+            if (existing.any { it.id == cleanId }) {
+                val filtered = existing.filterNot { it.id == cleanId }
+                upsertPayload(key, CatalogCacheCodec.encodePlaylists(filtered), System.currentTimeMillis())
+            }
+        }
     }
 
     private suspend fun <T> readList(
@@ -122,6 +198,11 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_DISCOVER_RELEASES = "discover_releases"
         const val KEY_DISCOVER_GENRES = "discover_genres"
         const val KEY_DISCOVER_GENRES_SHOWCASE = "discover_genres_showcase"
+        const val KEY_APPROVED_CATALOG_SONGS = "approved_catalog_songs"
+        const val KEY_SEARCH_SONGS = "search_catalog_songs"
+        const val KEY_SEARCH_ARTISTS = "search_catalog_artists"
+        const val KEY_SEARCH_ALBUMS = "search_catalog_albums"
+        const val KEY_SEARCH_PLAYLISTS = "search_catalog_playlists"
 
         fun genreSongsKey(genreId: String): String = "discover_genre_${genreId.trim()}"
     }

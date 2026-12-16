@@ -48,13 +48,12 @@ class TierConfigAndQuotaRepository @Inject constructor(
     private val _dailyUsage = MutableStateFlow(DailyQuotaUsage())
     val dailyUsage: StateFlow<DailyQuotaUsage> = _dailyUsage.asStateFlow()
 
-    private var policiesListener: ListenerRegistration? = null
     private var usageListener: ListenerRegistration? = null
     private var observedUid: String? = null
     private var observedDateKey: String? = null
 
     init {
-        startConfigListener()
+        refreshPoliciesIfStale()
         auth.addAuthStateListener { firebaseAuth ->
             val uid = firebaseAuth.currentUser?.uid
             val todayKey = DailyQuotaUsage.currentUtcDateKey()
@@ -282,23 +281,29 @@ class TierConfigAndQuotaRepository @Inject constructor(
         }
     }
 
-    private fun startConfigListener() {
-        policiesListener?.remove()
-        policiesListener = firestore.collection(COLLECTION_TIER_POLICIES)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || snapshot.isEmpty) return@addSnapshotListener
-                val freePolicy = snapshot.documents
-                    .firstOrNull { it.id == "free" || it.getString("tier_code") == "free" }
-                    ?.data
-                    .orEmpty()
-                val premiumPolicy = snapshot.documents
-                    .firstOrNull { it.id == "premium" || it.getString("tier_code") == "premium" }
-                    ?.data
-                    .orEmpty()
-                val parsed = parseTierPolicies(freePolicy, premiumPolicy, isFromServer = true)
-                _config.value = parsed
-                cacheConfigLocally(parsed)
-            }
+    private fun refreshPoliciesIfStale(force: Boolean = false) {
+        val lastFetchedAt = prefs.getLong(KEY_CONFIG_FETCHED_AT, 0L)
+        val hasCached = prefs.contains(KEY_CACHED_CONFIG)
+        if (!force && hasCached && (System.currentTimeMillis() - lastFetchedAt) <= TIER_POLICY_TTL_MS) {
+            return
+        }
+        scope.launch {
+            val snapshot = runCatching {
+                firestore.collection(COLLECTION_TIER_POLICIES).get().await()
+            }.getOrNull() ?: return@launch
+            if (snapshot.isEmpty) return@launch
+            val freePolicy = snapshot.documents
+                .firstOrNull { it.id == "free" || it.getString("tier_code") == "free" }
+                ?.data
+                .orEmpty()
+            val premiumPolicy = snapshot.documents
+                .firstOrNull { it.id == "premium" || it.getString("tier_code") == "premium" }
+                ?.data
+                .orEmpty()
+            val parsed = parseTierPolicies(freePolicy, premiumPolicy, isFromServer = true)
+            _config.value = parsed
+            cacheConfigLocally(parsed)
+        }
     }
 
     private fun attachUsageListener(uid: String?, dateKey: String) {
@@ -412,7 +417,10 @@ class TierConfigAndQuotaRepository @Inject constructor(
             put("premiumCanMultiDeviceSync", config.premiumCanMultiDeviceSync)
             put("version", config.version)
         }
-        prefs.edit { putString(KEY_CACHED_CONFIG, obj.toString()) }
+        prefs.edit {
+            putString(KEY_CACHED_CONFIG, obj.toString())
+            putLong(KEY_CONFIG_FETCHED_AT, System.currentTimeMillis())
+        }
     }
 
     private fun loadCachedConfig(): TierQuotaConfig {
@@ -492,6 +500,8 @@ class TierConfigAndQuotaRepository @Inject constructor(
     companion object {
         private const val PREFS_NAME = "grandsoniq_tier_quota_v2"
         private const val KEY_CACHED_CONFIG = "tier_policies_json"
+        private const val KEY_CONFIG_FETCHED_AT = "tier_policies_fetched_at_ms"
+        private const val TIER_POLICY_TTL_MS = 6L * 60L * 60L * 1000L
         private const val COLLECTION_TIER_POLICIES = "tier_policies"
         private const val COLLECTION_USER_DAILY_USAGE = "user_daily_usage"
 

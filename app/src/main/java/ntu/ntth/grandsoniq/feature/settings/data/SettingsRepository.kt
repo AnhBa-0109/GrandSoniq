@@ -179,8 +179,7 @@ class SettingsRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             val docRef = firestore.collection(Collections.USER_SETTINGS).document(cleanUid)
             cloudSyncMutex.withLock {
-                val snapshot = runCatching { docRef.get(Source.SERVER).await() }.getOrNull()
-                    ?: runCatching { docRef.get(Source.DEFAULT).await() }.getOrNull()
+                val snapshot = runCatching { docRef.get(Source.DEFAULT).await() }.getOrNull()
                 val remoteCode = snapshot?.getString(UserSettingsFields.LANGUAGE_CODE)
                     ?: snapshot?.getString("languageCode")
                 val remoteLanguage = AppLanguage.fromCodeOrNull(remoteCode)

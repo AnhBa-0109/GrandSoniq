@@ -15,8 +15,10 @@ import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class FakeCachedFeedDao : CachedFeedDao {
@@ -153,5 +155,40 @@ class CatalogCacheStoreTest {
 
         val restored = store.readHomeSnapshot()
         assertEquals(listOf(p1), restored?.playlists)
+    }
+
+    @Test
+    fun `ttl helpers return cached snapshots before maxAgeMs and null after expiration`() = runBlocking {
+        val dao = FakeCachedFeedDao()
+        val store = CatalogCacheStore(dao)
+        val savedAt = 1_700_000_000_000L
+        val ttl = 15L * 60_000L
+
+        val song = Song(
+            id = "s_ttl",
+            title = "Sóng Gió",
+            artistName = "Jack",
+            artistNames = listOf("Jack"),
+            playCount = 100L
+        )
+        store.saveHomeSnapshot(HomeCatalogSnapshot(songs = listOf(song)), now = savedAt)
+        store.saveSearchSnapshot(SearchCatalogSnapshot(songs = listOf(song)), now = savedAt)
+        store.saveSongs(CatalogCacheStore.KEY_DISCOVER_CHART, listOf(song), updatedAt = savedAt)
+
+        val withinTtl = savedAt + 14L * 60_000L
+        val expiredAt = savedAt + ttl + 1L
+
+        assertTrue(store.isFresh(CatalogCacheStore.KEY_HOME_SONGS, ttl, now = withinTtl))
+        assertFalse(store.isFresh(CatalogCacheStore.KEY_HOME_SONGS, ttl, now = expiredAt))
+        assertFalse(store.isFresh("non_existent_key", ttl, now = withinTtl))
+
+        assertNotNull(store.readHomeSnapshotIfFresh(ttl, now = withinTtl))
+        assertNull(store.readHomeSnapshotIfFresh(ttl, now = expiredAt))
+
+        assertNotNull(store.readSearchSnapshotIfFresh(ttl, now = withinTtl))
+        assertNull(store.readSearchSnapshotIfFresh(ttl, now = expiredAt))
+
+        assertEquals(listOf(song), store.readSongsIfFresh(CatalogCacheStore.KEY_DISCOVER_CHART, ttl, now = withinTtl))
+        assertNull(store.readSongsIfFresh(CatalogCacheStore.KEY_DISCOVER_CHART, ttl, now = expiredAt))
     }
 }

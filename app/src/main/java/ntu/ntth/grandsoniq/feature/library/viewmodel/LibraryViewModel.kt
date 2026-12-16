@@ -214,7 +214,7 @@ class LibraryViewModel @Inject constructor(
                 .collect { online ->
                     _uiState.update { it.copy(isOfflineMode = !online) }
                     if (wasOffline && online && _uiState.value.errorMessage != null) {
-                        refresh()
+                        refresh(forceRefresh = true)
                     }
                     wasOffline = !online
                 }
@@ -264,7 +264,7 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun refresh() {
+    fun refresh(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { current ->
                 current.copy(
@@ -272,7 +272,7 @@ class LibraryViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
-            runCatching { repository.loadLibraryOverview() }
+            runCatching { repository.loadLibraryOverview(forceRefresh = forceRefresh) }
                 .onSuccess { data ->
                     _uiState.update { state ->
                         (data.favoriteSongs + data.recentSongs).forEach { song ->
@@ -472,7 +472,6 @@ class LibraryViewModel @Inject constructor(
 
     fun playSong(song: Song, queue: List<Song>) {
         playbackController.playSong(song, queue, sourceTitle = appLocaleManager.getString(R.string.library_source_title))
-        viewModelScope.launch { repository.recordSongPlayed(song.id) }
     }
 
     fun playFavorites() {
@@ -483,7 +482,6 @@ class LibraryViewModel @Inject constructor(
                 shuffle = false,
                 sourceTitle = appLocaleManager.getString(R.string.library_liked_songs_title)
             )
-            viewModelScope.launch { repository.recordSongPlayed(favs.first().id) }
         }
     }
 

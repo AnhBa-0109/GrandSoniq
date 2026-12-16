@@ -1,0 +1,130 @@
+package ntu.ntth.grandsoniq.feature.discover.viewmodel
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.model.UserSettings
+import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.core.network.NetworkStatus
+import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
+import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
+import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
+import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
+import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Before
+import org.junit.Test
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelQuotaTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `toPersonalizationKey ignores profile presence and cosmetic user changes`() {
+        val base = User(
+            uid = "u_1",
+            displayName = "Giang",
+            avatarUrl = "https://img/a.png",
+            isPremium = false,
+            favoriteSongIds = listOf("s_1"),
+            favoriteArtistIds = listOf("art_1"),
+            followingArtistIds = listOf("art_2"),
+            recentSongIds = listOf("s_2"),
+            savedAlbumIds = listOf("alb_1"),
+            settings = UserSettings(dataSaver = false)
+        )
+        val presenceOrUiUpdated = base.copy(
+            displayName = "Giang Updated",
+            avatarUrl = "https://img/b.png",
+            isPremium = true,
+            settings = UserSettings(dataSaver = true, audioQuality = "lossless")
+        )
+
+        assertNotEquals(base, presenceOrUiUpdated)
+        assertEquals(base.toPersonalizationKey(), presenceOrUiUpdated.toPersonalizationKey())
+
+        val favoriteChanged = base.copy(favoriteSongIds = listOf("s_1", "s_3"))
+        assertNotEquals(base.toPersonalizationKey(), favoriteChanged.toPersonalizationKey())
+    }
+
+    @Test
+    fun `HomeViewModel does not re-query personalization signals when non-signal User fields change`() = runTest(testDispatcher) {
+        val repository = mock(DiscoverRepository::class.java)
+        val networkMonitor = mock(NetworkMonitor::class.java)
+        val offlineRepository = mock(OfflineRepository::class.java)
+        val authRepository = mock(AuthRepository::class.java)
+        val musicDnaRepository = mock(MusicDnaRepository::class.java)
+        val appLocaleManager = mock(AppLocaleManager::class.java)
+
+        val initialUser = User(
+            uid = "u_1",
+            displayName = "Giang",
+            favoriteSongIds = listOf("s_1"),
+            settings = UserSettings(dataSaver = false)
+        )
+        val userFlow = MutableStateFlow<User?>(initialUser)
+
+        `when`(repository.loadCachedHome()).thenReturn(null)
+        `when`(repository.loadUserPersonalizationSignals("u_1")).thenReturn(UserPersonalizationSnapshot())
+        `when`(networkMonitor.currentStatus()).thenReturn(NetworkStatus(isOnline = false, isWifi = false))
+        `when`(networkMonitor.status).thenReturn(MutableStateFlow(NetworkStatus(isOnline = false, isWifi = false)))
+        `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
+        `when`(authRepository.observeCurrentUser()).thenReturn(userFlow)
+        `when`(musicDnaRepository.observeWeeklyMusicDna(anyLong())).thenReturn(flowOf(WeeklyMusicDna()))
+        `when`(appLocaleManager.getString(anyInt())).thenReturn("Offline")
+
+        HomeViewModel(
+            repository = repository,
+            networkMonitor = networkMonitor,
+            offlineRepository = offlineRepository,
+            authRepository = authRepository,
+            musicDnaRepository = musicDnaRepository,
+            playlistSyncCoordinator = PlaylistSyncCoordinator(),
+            appLocaleManager = appLocaleManager
+        )
+        advanceUntilIdle()
+
+        // Emit repeated User updates that only change settings / displayName / tier.
+        userFlow.value = initialUser.copy(settings = UserSettings(dataSaver = true))
+        advanceUntilIdle()
+        userFlow.value = initialUser.copy(displayName = "Other Name", isPremium = true)
+        advanceUntilIdle()
+
+        verify(repository, times(1)).loadUserPersonalizationSignals("u_1")
+
+        // Emitting a genuine taste change (new favoriteSongIds) triggers one fresh signal reload.
+        userFlow.value = initialUser.copy(favoriteSongIds = listOf("s_1", "s_2"))
+        advanceUntilIdle()
+
+        verify(repository, times(2)).loadUserPersonalizationSignals("u_1")
+    }
+}

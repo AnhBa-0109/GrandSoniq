@@ -51,8 +51,8 @@ class WidgetSyncManager @Inject constructor(
 
     private var lastPlaybackWidgetRefreshMs: Long = 0L
     private var lastRenderedKey: RenderKey? = null
-    private var lastQuickAccessSongId: String? = null
-    private var lastQuickAccessFavCount: Int = -1
+    private var lastQuickAccessFavIds: Set<String>? = null
+    private var lastQuickAccessRefreshMs: Long = 0L
     private var lastLoggedInState: Boolean? = null
     private var activeListeningSongId: String? = null
     private var activeListeningSessionId: Long = -1L
@@ -118,7 +118,12 @@ class WidgetSyncManager @Inject constructor(
 
                     val authChanged = lastLoggedInState != accountPrivacy.isLoggedIn
                     lastLoggedInState = accountPrivacy.isLoggedIn
-                    if (accountPrivacy.isLoggedIn && authChanged) {
+                    val now = System.currentTimeMillis()
+                    if (accountPrivacy.isLoggedIn &&
+                        authChanged &&
+                        (lastQuickAccessRefreshMs == 0L || now - lastQuickAccessRefreshMs >= QUICK_ACCESS_REFRESH_TTL_MS)
+                    ) {
+                        lastQuickAccessRefreshMs = now
                         refreshQuickAccessCollections()
                     }
                     updateAllWidgets()
@@ -259,11 +264,17 @@ class WidgetSyncManager @Inject constructor(
                         LyricsAppWidget.updateAllWidgets(context)
                     }
 
-                    if ((song?.id != lastQuickAccessSongId || favoriteIds.size != lastQuickAccessFavCount) &&
-                        widgetPlaybackCache.read().isLoggedIn
-                    ) {
-                        lastQuickAccessSongId = song?.id
-                        lastQuickAccessFavCount = favoriteIds.size
+                    val favBaselineInitialized = lastQuickAccessFavIds != null
+                    val favoritesChanged = lastQuickAccessFavIds != favoriteIds
+                    val canRefreshByFav = favBaselineInitialized &&
+                        favoritesChanged &&
+                        (now - lastQuickAccessRefreshMs >= QUICK_ACCESS_FAV_COOLDOWN_MS)
+                    if (!favBaselineInitialized) {
+                        lastQuickAccessFavIds = favoriteIds
+                    }
+                    if (canRefreshByFav && widgetPlaybackCache.read().isLoggedIn) {
+                        lastQuickAccessFavIds = favoriteIds
+                        lastQuickAccessRefreshMs = now
                         refreshQuickAccessCollections()
                     }
                 }
@@ -306,7 +317,7 @@ class WidgetSyncManager @Inject constructor(
             val overview = libraryRepository.loadLibraryOverview()
             val topPlaylists = overview.playlists.take(4).mapNotNull { playlist ->
                 val songs = runCatching {
-                    libraryRepository.loadPlaylistDetail(playlist.id).songs
+                    libraryRepository.loadPlaylistDetail(playlist.id, includeAvailableSongs = false).songs
                 }.getOrDefault(emptyList())
                 if (playlist.id.isBlank() || playlist.name.isBlank()) {
                     null
@@ -324,7 +335,7 @@ class WidgetSyncManager @Inject constructor(
                 pinnedCandidate != null -> {
                     topPlaylists.firstOrNull { it.id == pinnedCandidate.id } ?: run {
                         val songs = runCatching {
-                            libraryRepository.loadPlaylistDetail(pinnedCandidate.id).songs
+                            libraryRepository.loadPlaylistDetail(pinnedCandidate.id, includeAvailableSongs = false).songs
                         }.getOrDefault(emptyList())
                         if (pinnedCandidate.id.isNotBlank() && pinnedCandidate.name.isNotBlank()) {
                             WidgetQuickPlaylist(
@@ -409,5 +420,7 @@ class WidgetSyncManager @Inject constructor(
 
     companion object {
         private const val PROGRESS_REFRESH_INTERVAL_MS = 3_000L
+        private const val QUICK_ACCESS_REFRESH_TTL_MS = 5L * 60_000L
+        private const val QUICK_ACCESS_FAV_COOLDOWN_MS = 30_000L
     }
 }

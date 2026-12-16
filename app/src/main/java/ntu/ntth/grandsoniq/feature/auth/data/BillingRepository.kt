@@ -4,7 +4,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +54,8 @@ class BillingRepository @Inject constructor(
 
     @Volatile
     private var cachedOfflinePlayback: PremiumCache? = null
+    @Volatile
+    private var lastServerVerifiedMs: Long = 0L
     private var observedUid: String? = null
     private var registration: ListenerRegistration? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -79,23 +80,28 @@ class BillingRepository @Inject constructor(
                 registration?.remove()
                 observedUid = uid
                 cachedOfflinePlayback = null
+                lastServerVerifiedMs = 0L
                 _premiumAccount.value = null
                 _accessSummary.value = PermissionChecker.summarize(null)
                 registration = uid?.let {
                     firestore.collection("users").document(it)
-                        .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                        .addSnapshotListener { snapshot, error ->
                             if (uid != auth.currentUser?.uid) return@addSnapshotListener
                             if (error != null) {
                                 _premiumAccount.value = null
                                 _accessSummary.value = PermissionChecker.summarize(null)
                             } else if (snapshot != null && !snapshot.metadata.hasPendingWrites()) {
                                 val summary = updatePremiumAccount(uid, snapshot)
+                                val snapshotNow = System.currentTimeMillis()
+                                if (!snapshot.metadata.isFromCache) {
+                                    lastServerVerifiedMs = snapshotNow
+                                }
                                 scope.launch {
                                     if (uid == auth.currentUser?.uid) {
                                         premiumCache.saveVerifiedSnapshot(
                                             uid = uid,
                                             premiumUntil = summary.offlinePremiumUntil(),
-                                            now = System.currentTimeMillis(),
+                                            now = snapshotNow,
                                             isFromCache = snapshot.metadata.isFromCache,
                                             hasPendingWrites = snapshot.metadata.hasPendingWrites()
                                         )
@@ -122,13 +128,17 @@ class BillingRepository @Inject constructor(
     }
 
     internal suspend fun refreshPremiumFlag(uid: String): Boolean {
-        return refreshPremiumStatus(uid) == true
+        return refreshPremiumStatus(uid, force = true) == true
     }
 
-    internal suspend fun refreshPremiumStatus(uid: String): Boolean? {
+    internal suspend fun refreshPremiumStatus(uid: String, force: Boolean = false): Boolean? {
         return refreshMutex.withLock {
             if (uid != auth.currentUser?.uid || !networkMonitor.currentStatus().isOnline) {
                 return@withLock null
+            }
+            val now = System.currentTimeMillis()
+            if (!force && shouldSkipServerVerify(cachedOfflinePlayback?.uid, uid, lastServerVerifiedMs, now)) {
+                return@withLock isPremium
             }
             val snapshot = try {
                 withTimeoutOrNull(SERVER_VERIFY_TIMEOUT_MILLIS) {
@@ -144,11 +154,12 @@ class BillingRepository @Inject constructor(
             ) return@withLock null
 
             val summary = updatePremiumAccount(uid, snapshot)
+            lastServerVerifiedMs = System.currentTimeMillis()
             try {
                 premiumCache.saveVerifiedSnapshot(
                     uid = uid,
                     premiumUntil = summary.offlinePremiumUntil(),
-                    now = System.currentTimeMillis(),
+                    now = lastServerVerifiedMs,
                     isFromCache = snapshot.metadata.isFromCache,
                     hasPendingWrites = snapshot.metadata.hasPendingWrites()
                 )
@@ -164,7 +175,9 @@ class BillingRepository @Inject constructor(
     suspend fun refreshOfflinePlaybackAccess(now: Long = System.currentTimeMillis()): OfflinePlaybackAccess {
         val uid = auth.currentUser?.uid
         val online = networkMonitor.currentStatus().isOnline
-        val serverVerified = uid != null && online && refreshPremiumStatus(uid) != null
+        val serverResult = if (uid != null && online) refreshPremiumStatus(uid) else null
+        val serverVerified = uid != null && online &&
+            (serverResult != null || (lastServerVerifiedMs > 0L && (now - lastServerVerifiedMs) < SERVER_VERIFY_MIN_INTERVAL_MILLIS))
         val cache = uid?.let { currentUid ->
             runCatching { premiumCache.updateLastSeenTime(currentUid, now) ?: premiumCache.read(currentUid) }
                 .getOrNull() ?: runCatching { premiumCache.read(currentUid) }.getOrNull()
@@ -198,9 +211,20 @@ class BillingRepository @Inject constructor(
         return summary
     }
 
-    private companion object {
+    internal companion object {
         const val PREMIUM_CACHE_REFRESH_INTERVAL_MILLIS = 60L * 60L * 1000L
+        const val SERVER_VERIFY_MIN_INTERVAL_MILLIS = 10L * 60L * 1000L
         const val SERVER_VERIFY_TIMEOUT_MILLIS = 5_000L
+
+        internal fun shouldSkipServerVerify(
+            cachedUid: String?,
+            uid: String,
+            lastVerifiedAtMs: Long,
+            nowMs: Long,
+            minIntervalMs: Long = SERVER_VERIFY_MIN_INTERVAL_MILLIS
+        ): Boolean = cachedUid == uid &&
+            lastVerifiedAtMs > 0L &&
+            (nowMs - lastVerifiedAtMs) < minIntervalMs
     }
 }
 

@@ -199,7 +199,16 @@ class RecognitionRepository @Inject constructor(
             catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES)
         }.getOrDefault(emptyList())
 
-        val remoteSongs = if (networkMonitor.currentStatus().isOnline) {
+        val localPool = (homeSongs + chartSongs + releaseSongs)
+            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy { it.id }
+        val isHomeFresh = runCatching {
+            catalogCacheStore.isFresh(CatalogCacheStore.KEY_HOME_SONGS, RECOGNITION_POOL_TTL_MS)
+        }.getOrDefault(false)
+
+        val remoteSongs = if (localPool.size >= 15 && isHomeFresh) {
+            emptyList()
+        } else if (networkMonitor.currentStatus().isOnline) {
             runCatching {
                 val raw = firestore.collection(Collections.SONGS)
                     .limit(150)
@@ -213,9 +222,13 @@ class RecognitionRepository @Inject constructor(
             emptyList()
         }
 
-        (remoteSongs + homeSongs + chartSongs + releaseSongs)
+        (remoteSongs + localPool)
             .filter { it.id.isNotBlank() && it.title.isNotBlank() }
             .distinctBy { it.id }
+    }
+
+    private companion object {
+        const val RECOGNITION_POOL_TTL_MS = 30L * 60_000L
     }
 
     private fun buildFallbackPlayableSong(record: RecognitionRecord): Song? {

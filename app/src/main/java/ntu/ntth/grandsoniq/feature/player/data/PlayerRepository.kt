@@ -7,14 +7,19 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.R
@@ -37,7 +42,6 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistMemberFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistSongFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
-import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
@@ -63,6 +67,12 @@ interface PlayerRepository {
     suspend fun toggleFollowArtist(artistId: String): Result<Boolean>
     suspend fun incrementPlayCount(songId: String)
     suspend fun recordRecentSong(songId: String)
+    suspend fun syncListeningPresence(
+        isPrivateListening: Boolean,
+        songId: String?,
+        songTitle: String?,
+        artistName: String?
+    ) {}
     suspend fun loadEditablePlaylists(): Result<List<Playlist>>
     suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Boolean>
     suspend fun addSongsToPlaylist(playlistId: String, songIds: List<String>): Result<Int>
@@ -86,6 +96,30 @@ class PlayerRepositoryImpl @Inject constructor(
     private val appLocaleManager: AppLocaleManager
 ) : PlayerRepository {
 
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val sharedFavoriteSongIdsFlow: Flow<Set<String>> = observeUserRelationIds(
+        collection = FirestoreCollections.USER_FAVORITE_SONGS,
+        targetField = LibraryRelationFields.SONG_ID
+    )
+        .distinctUntilChanged()
+        .shareIn(
+            scope = repoScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1
+        )
+
+    private val sharedFollowingArtistIdsFlow: Flow<Set<String>> = observeUserRelationIds(
+        collection = FirestoreCollections.USER_FOLLOWING_ARTISTS,
+        targetField = LibraryRelationFields.ARTIST_ID
+    )
+        .distinctUntilChanged()
+        .shareIn(
+            scope = repoScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1
+        )
+
     private val activeUid: String?
         get() = auth.currentUser?.uid
 
@@ -100,15 +134,12 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun observeFavoriteSongIds(): Flow<Set<String>> = observeUserRelationIds(
-        collection = FirestoreCollections.USER_FAVORITE_SONGS,
-        targetField = LibraryRelationFields.SONG_ID
-    )
+    override fun observeFavoriteSongIds(): Flow<Set<String>> = sharedFavoriteSongIdsFlow
 
     override suspend fun toggleFavoriteSong(songId: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+                accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
                 val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val colRef = firestore.collection(FirestoreCollections.USER_FAVORITE_SONGS)
                 val docRef = colRef.document(FirestoreSchema.compositeId(uid, songId))
@@ -142,10 +173,7 @@ class PlayerRepositoryImpl @Inject constructor(
             }
         }
 
-    override fun observeFollowingArtistIds(): Flow<Set<String>> = observeUserRelationIds(
-        collection = FirestoreCollections.USER_FOLLOWING_ARTISTS,
-        targetField = LibraryRelationFields.ARTIST_ID
-    )
+    override fun observeFollowingArtistIds(): Flow<Set<String>> = sharedFollowingArtistIdsFlow
 
     private fun observeUserRelationIds(
         collection: String,
@@ -217,7 +245,7 @@ class PlayerRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 require(artistId.isNotBlank()) { appLocaleManager.getString(R.string.player_err_artist_missing) }
-                accessControlManager.requireFresh(AppPermission.SOCIAL_INTERACT)
+                accessControlManager.requireSessionFresh(AppPermission.SOCIAL_INTERACT)
                 val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val linkRef = firestore.collection(FirestoreCollections.USER_FOLLOWING_ARTISTS)
                     .document(FirestoreSchema.compositeId(uid, artistId))
@@ -269,6 +297,41 @@ class PlayerRepositoryImpl @Inject constructor(
                     ),
                     SetOptions.merge()
                 ).await()
+            }
+        }
+    }
+
+    override suspend fun syncListeningPresence(
+        isPrivateListening: Boolean,
+        songId: String?,
+        songTitle: String?,
+        artistName: String?
+    ) {
+        val uid = activeUid ?: return
+        withContext(Dispatchers.IO) {
+            val resolvedArtist = artistName?.trim().orEmpty().ifBlank {
+                appLocaleManager.getString(R.string.common_artist)
+            }
+            val statusUpdates = if (!songId.isNullOrBlank() && !isPrivateListening) {
+                mapOf(
+                    "isPrivateListening" to false,
+                    "currentSongId" to songId,
+                    "currentSongTitle" to songTitle.orEmpty(),
+                    "currentSongArtist" to resolvedArtist
+                )
+            } else {
+                mapOf(
+                    "isPrivateListening" to isPrivateListening,
+                    "currentSongId" to null,
+                    "currentSongTitle" to null,
+                    "currentSongArtist" to null
+                )
+            }
+            runCatching {
+                firestore.collection(FirestoreCollections.USERS)
+                    .document(uid)
+                    .set(statusUpdates, SetOptions.merge())
+                    .await()
             }
         }
     }
@@ -337,7 +400,7 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun addSongsToPlaylist(playlistId: String, songIds: List<String>): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+                val user = accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
                 val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
                 val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
                 val playlistRef = firestore.collection(FirestoreCollections.PLAYLISTS).document(playlistId)
@@ -411,7 +474,7 @@ class PlayerRepositoryImpl @Inject constructor(
         fallbackCoverUrl: String
     ): Result<Playlist> = withContext(Dispatchers.IO) {
         runCatching {
-            val user = accessControlManager.requireFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+            val user = accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
             val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_login_save_queue))
             val cleanName = name.trim()
             require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.player_err_empty_playlist_name) }
@@ -496,16 +559,6 @@ class PlayerRepositoryImpl @Inject constructor(
         excludeIds: Set<String>,
         limit: Int
     ): List<Song> = withContext(Dispatchers.IO) {
-        val remotePool = runCatching {
-            val raw = firestore.collection(FirestoreCollections.SONGS)
-                .limit(AUTOPLAY_CANDIDATE_POOL_LIMIT)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toSongSafe() }
-            catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
-        }.getOrDefault(emptyList())
-
         val cachedPool = runCatching {
             catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS)
                 .filter {
@@ -516,6 +569,24 @@ class PlayerRepositoryImpl @Inject constructor(
                 }
         }.getOrDefault(emptyList())
 
+        val isHomeFresh = runCatching {
+            catalogCacheStore.isFresh(CatalogCacheStore.KEY_HOME_SONGS, AUTOPLAY_CACHE_TTL_MS)
+        }.getOrDefault(false)
+
+        val remotePool = if (cachedPool.size >= 25 && isHomeFresh) {
+            emptyList()
+        } else {
+            runCatching {
+                val raw = firestore.collection(FirestoreCollections.SONGS)
+                    .limit(AUTOPLAY_CANDIDATE_POOL_LIMIT)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toSongSafe() }
+                catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
+            }.getOrDefault(emptyList())
+        }
+
         val mergedPool = (remotePool + cachedPool)
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
@@ -525,7 +596,7 @@ class PlayerRepositoryImpl @Inject constructor(
             pool = mergedPool,
             excludeIds = excludeIds,
             limit = limit
-        ).let { firestore.hydrateSongArtists(it) }
+        )
     }
 
     companion object {
@@ -535,6 +606,7 @@ class PlayerRepositoryImpl @Inject constructor(
         private const val COLLECTION_ARTISTS = "artists"
         private const val MAX_RECENT_SONGS = 20
         private const val AUTOPLAY_CANDIDATE_POOL_LIMIT = 80L
+        private const val AUTOPLAY_CACHE_TTL_MS = 30L * 60_000L
         private const val FIRESTORE_WHERE_IN_LIMIT = FirestoreSchema.WHERE_IN_LIMIT
 
         /**

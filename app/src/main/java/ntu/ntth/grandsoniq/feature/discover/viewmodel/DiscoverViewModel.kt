@@ -78,7 +78,7 @@ internal class DiscoverViewModel @Inject constructor(
         observeDownloads()
         observeFavorites()
         observeNetworkChanges()
-        retryAll()
+        loadAll(forceRefresh = false)
     }
 
     private fun observeFavorites() {
@@ -206,35 +206,39 @@ internal class DiscoverViewModel @Inject constructor(
         }
     }
 
-    fun retryAll() {
-        loadChart()
-        loadReleases()
-        loadGenres()
+    private fun loadAll(forceRefresh: Boolean) {
+        loadChart(forceRefresh = forceRefresh)
+        loadReleases(forceRefresh = forceRefresh)
+        loadGenres(forceRefresh = forceRefresh)
     }
 
-    fun loadChart() {
+    fun retryAll() {
+        loadAll(forceRefresh = true)
+    }
+
+    fun loadChart(forceRefresh: Boolean = chart.hasError) {
         viewModelScope.launch {
             loadSectionWithCache(
                 readCache = { repository.readCachedChart() },
-                refresh = { repository.refreshChart() },
+                refresh = { repository.refreshChart(forceRefresh = forceRefresh) },
                 currentState = { chart },
                 updateState = { chart = it }
             )
         }
     }
 
-    fun loadReleases() {
+    fun loadReleases(forceRefresh: Boolean = releases.hasError) {
         viewModelScope.launch {
             loadSectionWithCache(
                 readCache = { repository.readCachedReleases() },
-                refresh = { repository.refreshReleases() },
+                refresh = { repository.refreshReleases(forceRefresh = forceRefresh) },
                 currentState = { releases },
                 updateState = { releases = it }
             )
         }
     }
 
-    fun loadGenres() {
+    fun loadGenres(forceRefresh: Boolean = genres.hasError) {
         viewModelScope.launch {
             loadSectionWithCache(
                 readCache = {
@@ -243,7 +247,7 @@ internal class DiscoverViewModel @Inject constructor(
                     }
                 },
                 refresh = {
-                    repository.refreshGenreShowcase().map { list ->
+                    repository.refreshGenreShowcase(forceRefresh = forceRefresh).map { list ->
                         list.map { (id, name, coverUrl) ->
                             DiscoverGenre(id = id, name = name, coverUrl = coverUrl)
                         }

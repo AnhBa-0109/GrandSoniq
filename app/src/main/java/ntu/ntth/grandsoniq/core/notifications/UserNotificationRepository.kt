@@ -127,11 +127,11 @@ class FirestoreUserNotificationRepository @Inject constructor(
         trySend(NotificationFeedState.Loading)
         var lastItems: List<UserNotification> = emptyList()
 
-        // Chỉ lọc theo `user_id` (single-field index tự động) rồi sắp xếp trong bộ nhớ
-        // để hoạt động ổn định ngay cả khi chưa triển khai composite index.
+        // Chỉ lọc theo `user_id` (single-field index tự động) + giới hạn tối đa để không tải vô hạn.
         val registration: ListenerRegistration = firestore
             .collection(Collections.USER_NOTIFICATIONS)
             .whereEqualTo(UserNotificationFields.USER_ID, uid)
+            .limit(MAX_NOTIFICATIONS_LIMIT)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     val isOnline = networkMonitor.currentStatus().isOnline
@@ -174,6 +174,14 @@ class FirestoreUserNotificationRepository @Inject constructor(
                 }
             )
             val docId = buildNotificationDocId(cleanUid, cleanDedup)
+            val alreadyInFeed = when (val state = feedState.value) {
+                is NotificationFeedState.Success -> state.items.any { it.id == docId }
+                is NotificationFeedState.Error -> state.cachedItems.any { it.id == docId }
+                else -> false
+            }
+            if (alreadyInFeed) {
+                return@runCatching
+            }
             val docRef = firestore.collection(Collections.USER_NOTIFICATIONS).document(docId)
 
             val existing = runCatching { docRef.get().await() }.getOrNull()
@@ -286,13 +294,23 @@ class FirestoreUserNotificationRepository @Inject constructor(
             val uid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
             if (uid.isEmpty()) return@runCatching 0
 
-            val snap = firestore.collection(Collections.USER_NOTIFICATIONS)
-                .whereEqualTo(UserNotificationFields.USER_ID, uid)
-                .get()
-                .await()
-            val unreadRefs = snap.documents
-                .filter { it.getBoolean(UserNotificationFields.IS_READ) != true }
-                .map { it.reference }
+            val unreadRefs = when (val currentFeed = feedState.value) {
+                is NotificationFeedState.Success -> {
+                    currentFeed.items
+                        .filter { !it.isRead }
+                        .map { firestore.collection(Collections.USER_NOTIFICATIONS).document(it.id) }
+                }
+                else -> {
+                    firestore.collection(Collections.USER_NOTIFICATIONS)
+                        .whereEqualTo(UserNotificationFields.USER_ID, uid)
+                        .limit(MAX_CLEANUP_QUERY_LIMIT)
+                        .get()
+                        .await()
+                        .documents
+                        .filter { it.getBoolean(UserNotificationFields.IS_READ) != true }
+                        .map { it.reference }
+                }
+            }
             if (unreadRefs.isEmpty()) return@runCatching 0
 
             unreadRefs.chunked(BATCH_WRITE_LIMIT).forEach { chunk ->
@@ -339,13 +357,21 @@ class FirestoreUserNotificationRepository @Inject constructor(
             val uid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
             if (uid.isEmpty()) return@runCatching 0
 
-            val snap = firestore.collection(Collections.USER_NOTIFICATIONS)
-                .whereEqualTo(UserNotificationFields.USER_ID, uid)
-                .get()
-                .await()
-            if (snap.isEmpty) return@runCatching 0
-
-            val refs = snap.documents.map { it.reference }
+            val currentFeed = feedState.value
+            val refs = if (currentFeed is NotificationFeedState.Success &&
+                currentFeed.items.size < MAX_NOTIFICATIONS_LIMIT.toInt()
+            ) {
+                currentFeed.items.map { firestore.collection(Collections.USER_NOTIFICATIONS).document(it.id) }
+            } else {
+                firestore.collection(Collections.USER_NOTIFICATIONS)
+                    .whereEqualTo(UserNotificationFields.USER_ID, uid)
+                    .limit(MAX_CLEANUP_QUERY_LIMIT)
+                    .get()
+                    .await()
+                    .documents
+                    .map { it.reference }
+            }
+            if (refs.isEmpty()) return@runCatching 0
             refs.chunked(BATCH_WRITE_LIMIT).forEach { chunk ->
                 val batch = firestore.batch()
                 chunk.forEach { ref -> batch.delete(ref) }
@@ -363,6 +389,8 @@ class FirestoreUserNotificationRepository @Inject constructor(
 
     internal companion object {
         private const val BATCH_WRITE_LIMIT = 400
+        private const val MAX_NOTIFICATIONS_LIMIT = 100L
+        private const val MAX_CLEANUP_QUERY_LIMIT = 500L
 
         fun sanitizeDedupKey(raw: String): String =
             raw.trim()

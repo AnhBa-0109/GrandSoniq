@@ -252,6 +252,11 @@ internal class OnboardingViewModel @Inject constructor(
         }
         val displayName = profile.getString("display_name") ?: profile.getString("displayName") ?: name
         _access.value = AccountAccess.SignedIn(uid, email, displayName, step, requiresEmailCode(provider))
+        if (step == AccountStep.Home) {
+            // Onboarding đã hoàn tất -> gỡ listener thừa vì AuthRepository và BillingRepository đã đồng bộ phiên.
+            profileListener?.remove()
+            profileListener = null
+        }
     }
 
     fun sendCode(uid: String, automatic: Boolean = false) {

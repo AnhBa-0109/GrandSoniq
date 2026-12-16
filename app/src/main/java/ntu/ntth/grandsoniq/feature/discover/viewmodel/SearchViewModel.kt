@@ -12,15 +12,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
-import ntu.ntth.grandsoniq.core.network.CatalogHydrator
-import ntu.ntth.grandsoniq.core.network.toAlbumSafe
-import ntu.ntth.grandsoniq.core.network.toArtistSafe
-import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
-import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.feature.discover.data.SearchRepository
 import ntu.ntth.grandsoniq.feature.library.data.LocalMusicScanner
 import javax.inject.Inject
@@ -28,7 +22,6 @@ import javax.inject.Inject
 @HiltViewModel
 internal class SearchViewModel @Inject constructor(
     private val repository: SearchRepository,
-    private val catalogHydrator: CatalogHydrator,
     private val localScanner: LocalMusicScanner,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager,
@@ -43,6 +36,7 @@ internal class SearchViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
+                repository.removePlaylistFromMemory(deletedId)
                 removeDeletedPlaylistFromUi(deletedId)
                 if (uiState.query.isNotBlank()) {
                     searchJob?.cancel()
@@ -98,7 +92,7 @@ internal class SearchViewModel @Inject constructor(
         }
 
         searchJob = viewModelScope.launch {
-            if (!openAllImmediately) delay(250L)
+            if (!openAllImmediately) delay(350L)
             executeSearch(newQuery)
         }
     }
@@ -146,35 +140,20 @@ internal class SearchViewModel @Inject constructor(
     fun retry() {
         if (uiState.query.isNotBlank()) {
             searchJob?.cancel()
-            searchJob = viewModelScope.launch { executeSearch(uiState.query) }
+            searchJob = viewModelScope.launch { executeSearch(uiState.query, forceRefresh = true) }
         }
     }
 
-    private suspend fun executeSearch(query: String) {
+    private suspend fun executeSearch(query: String, forceRefresh: Boolean = false) {
         uiState = uiState.copy(isLoading = true, errorMessage = null)
         try {
             val normalizedQuery = repository.normalizeKeyword(query)
-            val snapshots = repository.search(query).await()
-
-            val rawSongs = snapshots.getOrNull(0)?.documents
-                ?.mapNotNull { it.toSongSafe() }
-                ?.filter { it.isPubliclyApproved }
-                .orEmpty()
-            val allSongs = runCatching {
-                catalogHydrator.hydrateSongs(rawSongs, includeUnapproved = false)
-            }.getOrElse { err ->
-                if (err is CancellationException) throw err
-                rawSongs
-            }
-            val allArtists = snapshots.getOrNull(1)?.documents?.mapNotNull { it.toArtistSafe() }.orEmpty()
-            val allAlbums = snapshots.getOrNull(2)?.documents
-                ?.mapNotNull { it.toAlbumSafe() }
-                ?.filter { it.isPubliclyApproved }
-                .orEmpty()
-            val allPlaylists = snapshots.getOrNull(3)?.documents
-                ?.mapNotNull { it.toPlaylistSafe() }
-                ?.filterNot { playlistSyncCoordinator.isDeleted(it.id) }
-                .orEmpty()
+            val catalog = repository.loadSearchCatalog(forceRefresh = forceRefresh)
+            val allSongs = catalog.songs
+            val allArtists = catalog.artists
+            val allAlbums = catalog.albums
+            val allPlaylists = catalog.playlists
+                .filterNot { playlistSyncCoordinator.isDeleted(it.id) }
 
             // 1. Lọc Bài hát theo tên, nghệ sĩ tham gia & theo lời bài hát
             val titleMatched = allSongs.filter { song ->

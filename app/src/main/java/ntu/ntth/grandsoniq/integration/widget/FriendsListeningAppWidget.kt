@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.integration.widget
 
 import android.app.KeyguardManager
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
@@ -11,6 +12,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.ImageProvider
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -31,12 +33,13 @@ import androidx.glance.text.TextStyle as GlanceTextStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
+import org.json.JSONArray
+import org.json.JSONObject
 
 class FriendsListeningAppWidget : GlanceAppWidgetReceiver() {
 
@@ -49,6 +52,10 @@ class FriendsListeningAppWidget : GlanceAppWidgetReceiver() {
             val appContext = context.applicationContext
             widgetScope.launch {
                 runCatching {
+                    val manager = GlanceAppWidgetManager(appContext)
+                    if (manager.getGlanceIds(FriendsListeningGlanceWidget::class.java).isEmpty()) {
+                        return@runCatching
+                    }
                     FriendsListeningGlanceWidget().updateAll(appContext)
                 }
             }
@@ -56,34 +63,89 @@ class FriendsListeningAppWidget : GlanceAppWidgetReceiver() {
     }
 }
 
+private const val FRIENDS_WIDGET_CACHE_PREFS = "grandsoniq_friends_widget_cache"
+private const val KEY_CACHED_FRIENDS_JSON = "cached_friends_json"
+private const val KEY_CACHED_FRIENDS_AT_MS = "cached_friends_at_ms"
+private const val FRIENDS_WIDGET_CACHE_TTL_MS = 10L * 60_000L
+
+private fun readCachedFriends(context: Context): Pair<List<FriendProfile>, Long> {
+    val prefs = context.getSharedPreferences(FRIENDS_WIDGET_CACHE_PREFS, Context.MODE_PRIVATE)
+    val savedAt = prefs.getLong(KEY_CACHED_FRIENDS_AT_MS, 0L)
+    val raw = prefs.getString(KEY_CACHED_FRIENDS_JSON, null).orEmpty()
+    if (raw.isBlank()) return emptyList<FriendProfile>() to savedAt
+    val list = runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                add(
+                    FriendProfile(
+                        id = obj.optString("id"),
+                        name = obj.optString("name"),
+                        avatarUrl = "",
+                        isPrivateListening = obj.optBoolean("isPrivateListening", false),
+                        currentSongTitle = obj.optString("currentSongTitle").takeIf { it.isNotBlank() },
+                        currentSongArtist = obj.optString("currentSongArtist").takeIf { it.isNotBlank() },
+                        lastListenedMinutesAgo = if (obj.has("lastListenedMinutesAgo") && !obj.isNull("lastListenedMinutesAgo")) {
+                            obj.optInt("lastListenedMinutesAgo")
+                        } else {
+                            null
+                        }
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+    return list to savedAt
+}
+
+private fun saveCachedFriends(context: Context, friends: List<FriendProfile>, now: Long) {
+    val array = JSONArray()
+    friends.take(3).forEach { f ->
+        array.put(
+            JSONObject().apply {
+                put("id", f.id)
+                put("name", f.name)
+                put("isPrivateListening", f.isPrivateListening)
+                put("currentSongTitle", f.currentSongTitle.orEmpty())
+                put("currentSongArtist", f.currentSongArtist.orEmpty())
+                if (f.lastListenedMinutesAgo != null) {
+                    put("lastListenedMinutesAgo", f.lastListenedMinutesAgo)
+                }
+            }
+        )
+    }
+    context.getSharedPreferences(FRIENDS_WIDGET_CACHE_PREFS, Context.MODE_PRIVATE).edit {
+        putString(KEY_CACHED_FRIENDS_JSON, array.toString())
+        putLong(KEY_CACHED_FRIENDS_AT_MS, now)
+    }
+}
+
 private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WidgetPlaybackCache(context).read()
-        val socialRepo = SocialRepository()
-        val connections = withTimeoutOrNull(3_000L) {
-            runCatching { socialRepo.connections.firstOrNull() }.getOrNull()
-        }
-        val people = withTimeoutOrNull(3_000L) {
-            runCatching { socialRepo.people.firstOrNull() }.getOrNull()
-        }.orEmpty()
-        val followingIds = connections?.following.orEmpty()
-        val mutualIds = connections?.friends.orEmpty()
-        val friends = people
-            .let { list ->
-                if (followingIds.isEmpty()) list
-                else {
-                    val followed = list.filter { it.id in followingIds }
-                    if (followed.isNotEmpty()) followed else list
-                }
+        val initiallyLocked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val (cachedFriends, cachedAtMs) = readCachedFriends(context)
+        val now = System.currentTimeMillis()
+        val canFetchFriends = initialState.isLoggedIn &&
+            !(initialState.hideFriendsOnLockScreen && initiallyLocked) &&
+            !initialState.privateListeningEnabled
+        val friends = if (!canFetchFriends) {
+            cachedFriends
+        } else if ((now - cachedAtMs) <= FRIENDS_WIDGET_CACHE_TTL_MS && cachedAtMs > 0L) {
+            cachedFriends
+        } else {
+            val fetched = withTimeoutOrNull(3_000L) {
+                runCatching { SocialRepository().fetchWidgetFriendsSnapshot() }.getOrNull()
             }
-            .sortedWith(
-                compareByDescending<FriendProfile> { it.isNowPlaying }
-                    .thenByDescending { it.id in mutualIds }
-                    .thenByDescending { it.id in followingIds }
-                    .thenByDescending { it.trendingScore }
-            )
-            .take(3)
+            if (fetched != null) {
+                saveCachedFriends(context, fetched, now)
+                fetched
+            } else {
+                cachedFriends
+            }
+        }
         val openAuth = openAuthAction(context, uriSuffix = "friends_auth")
         val openFriends = openAppAction(
             context = context,

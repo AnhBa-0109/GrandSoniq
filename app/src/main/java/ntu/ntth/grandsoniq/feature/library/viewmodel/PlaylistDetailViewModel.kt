@@ -175,13 +175,11 @@ class PlaylistDetailViewModel @Inject constructor(
         val songs = _uiState.value.songs
         if (songs.isEmpty()) return
         playbackController.playList(songs, shuffle = shuffle, sourceTitle = _uiState.value.playlist.name)
-        viewModelScope.launch { repository.recordSongPlayed(songs.first().id) }
     }
 
     fun playSong(song: Song) {
         val songs = _uiState.value.songs
         playbackController.playSong(song, songs, sourceTitle = _uiState.value.playlist.name)
-        viewModelScope.launch { repository.recordSongPlayed(song.id) }
     }
 
     fun toggleShuffle() {
