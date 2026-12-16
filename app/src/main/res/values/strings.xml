@@ -1795,7 +1795,7 @@
     <string name="ai_playlist_title">AI Playlist</string>
     <string name="ai_playlist_subtitle">Mô tả tâm trạng, thể loại hoặc BPM để chọn bài thật từ kho nhạc</string>
     <string name="ai_playlist_entry_title">Tạo Playlist bằng AI</string>
-    <string name="ai_playlist_entry_subtitle">Nhập mô tả tự nhiên • Chỉ chọn bài thật trong kho</string>
+    <string name="ai_playlist_entry_subtitle">Gợi ý theo tâm trạng &amp; thể loại</string>
     <string name="ai_playlist_prompt_label">Bạn muốn nghe nhạc thế nào?</string>
     <string name="ai_playlist_prompt_placeholder">Ví dụ: nhạc V-Pop buồn để code đêm mưa, không rap</string>
     <string name="ai_playlist_char_count">%1$d/220</string>
@@ -1840,11 +1840,27 @@
     <string name="ai_playlist_saved_toast">Đã lưu playlist \"%1$s\"</string>
     <string name="ai_playlist_err_prompt_short">Vui lòng nhập mô tả tối thiểu 3 ký tự.</string>
     <string name="ai_playlist_err_network">Không thể kết nối máy chủ AI. Kiểm tra mạng và thử lại.</string>
-    <string name="ai_playlist_err_server">Không thể tạo AI Playlist lúc này. Vui lòng thử lại sau.</string>
+    <string name="ai_playlist_err_server">Không thể phân tích yêu cầu lúc này. Vui lòng thử lại.</string>
     <string name="ai_playlist_err_quota_reached">Bạn đã dùng hết lượt AI Playlist hôm nay.</string>
     <string name="ai_playlist_err_save">Không thể lưu playlist vào thư viện.</string>
     <string name="ai_playlist_guest_cta">Đăng nhập ngay</string>
     <string name="ai_playlist_upgrade_cta">Nâng cấp Premium</string>
     <string name="ai_playlist_bpm_badge">%1$d BPM</string>
     <string name="ai_playlist_premium_badge">Premium</string>
+    <string name="ai_playlist_eyebrow">AI PLAYLIST</string>
+    <string name="ai_playlist_hero_title">Hôm nay\nnghe gì?</string>
+    <string name="ai_playlist_editorial_prompt_hint">Mô tả tâm trạng, thể loại hoặc BPM</string>
+    <string name="ai_playlist_quota_unit">/%1$d lượt</string>
+    <string name="ai_playlist_clear_btn">Xoá</string>
+    <string name="ai_playlist_suggestions_eyebrow">GỢI Ý</string>
+    <string name="ai_playlist_filters_eyebrow">BỘ LỌC ĐANG ÁP DỤNG</string>
+    <string name="ai_playlist_tracks_eyebrow">DANH SÁCH GỢI Ý</string>
+    <string name="ai_playlist_cta_create">Tạo playlist</string>
+    <string name="ai_playlist_mood_sad">buồn</string>
+    <string name="ai_playlist_mood_chill">chill</string>
+    <string name="ai_playlist_mood_focus">tập trung</string>
+    <string name="ai_playlist_mood_happy">vui</string>
+    <string name="ai_playlist_mood_energetic">sôi động</string>
+    <string name="ai_playlist_mood_romantic">lãng mạn</string>
+    <string name="ai_playlist_mood_dark">u tối</string>
 </resources>

@@ -388,7 +388,7 @@ class TierConfigAndQuotaRepository @Inject constructor(
             freePreviewSeconds = previewSecondsFree,
             premiumPreviewSeconds = premium.numInt("preview_seconds", 0).coerceAtLeast(0),
             freeDailySkipLimit = free.numInt("daily_skip_limit", 6).coerceAtLeast(0),
-            freeDailyAiPlaylistLimit = free.numInt("daily_ai_playlist_limit", 2).coerceAtLeast(0),
+            freeDailyAiPlaylistLimit = free.numInt("daily_ai_playlist_limit", 0).coerceAtLeast(0),
             premiumDailyAiPlaylistLimit = premium.numInt("daily_ai_playlist_limit", 50).coerceAtLeast(1),
             freeAllowedQualities = free.buildQualities(defaultNormal = true, defaultHigh = false, defaultLossless = false),
             premiumAllowedQualities = premium.buildQualities(defaultNormal = true, defaultHigh = true, defaultLossless = true),
@@ -455,7 +455,7 @@ class TierConfigAndQuotaRepository @Inject constructor(
                 freePreviewSeconds = obj.optInt("freePreviewSeconds", 30),
                 premiumPreviewSeconds = obj.optInt("premiumPreviewSeconds", 0),
                 freeDailySkipLimit = obj.optInt("freeDailySkipLimit", 6),
-                freeDailyAiPlaylistLimit = obj.optInt("freeDailyAiPlaylistLimit", 2),
+                freeDailyAiPlaylistLimit = obj.optInt("freeDailyAiPlaylistLimit", 0),
                 premiumDailyAiPlaylistLimit = obj.optInt("premiumDailyAiPlaylistLimit", 50),
                 freeAllowedQualities = jsonQualities("freeAllowedQualities", setOf(AudioQuality.NORMAL)),
                 premiumAllowedQualities = jsonQualities(
@@ -510,7 +510,7 @@ class TierConfigAndQuotaRepository @Inject constructor(
 
     companion object {
         private const val PREFS_NAME = "grandsoniq_tier_quota_v2"
-        private const val KEY_CACHED_CONFIG = "tier_policies_json"
+        private const val KEY_CACHED_CONFIG = "tier_policies_json_v2"
         private const val COLLECTION_TIER_POLICIES = "tier_policies"
         private const val COLLECTION_USER_DAILY_USAGE = "user_daily_usage"
 

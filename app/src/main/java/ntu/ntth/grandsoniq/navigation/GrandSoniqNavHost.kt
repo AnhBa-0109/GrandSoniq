@@ -465,8 +465,10 @@ internal fun GrandSoniqNavHost(
         }
     }
     val openAiPlaylistScreen = {
-        navController.navigate(AppDestination.AiPlaylist.route) {
-            launchSingleTop = true
+        if (authViewModel.canOpenAiPlaylist()) {
+            navController.navigate(AppDestination.AiPlaylist.route) {
+                launchSingleTop = true
+            }
         }
     }
      LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
@@ -724,7 +726,6 @@ internal fun GrandSoniqNavHost(
                                 launchSingleTop = true
                             }
                         },
-                        onOpenAiPlaylist = openAiPlaylistScreen,
                         onOpenAuth = {
                             navController.navigate(AppDestination.Auth.route) {
                                 launchSingleTop = true

@@ -17,7 +17,7 @@ data class TierQuotaConfig(
     val freePreviewSeconds: Int = 30,
     val premiumPreviewSeconds: Int = 0,
     val freeDailySkipLimit: Int = 6,
-    val freeDailyAiPlaylistLimit: Int = 2,
+    val freeDailyAiPlaylistLimit: Int = 0,
     val premiumDailyAiPlaylistLimit: Int = 50,
     val freeAllowedQualities: Set<AudioQuality> = setOf(AudioQuality.NORMAL),
     val premiumAllowedQualities: Set<AudioQuality> = setOf(

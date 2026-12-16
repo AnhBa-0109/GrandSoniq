@@ -20,6 +20,7 @@ data class AiPlaylistUiState(
     val effectiveTier: ListeningTier = ListeningTier.GUEST,
     val isSignedIn: Boolean = false,
     val isAccountLocked: Boolean = false,
+    val isPremiumExpired: Boolean = false,
     val quotaStatus: QuotaStatus = QuotaStatus(
         type = QuotaType.AI_PLAYLIST,
         usedToday = 0,
@@ -34,6 +35,15 @@ data class AiPlaylistUiState(
     val errorMessage: String? = null,
     val denialState: PermissionCheckResult.Denied? = null
 ) {
+    val isPremiumRequired: Boolean
+        get() = isSignedIn &&
+            !isAccountLocked &&
+            effectiveTier != ListeningTier.PREMIUM &&
+            (quotaStatus.dailyLimit ?: 0) <= 0
+
+    val canSubmitPrompt: Boolean
+        get() = isSignedIn && !isAccountLocked && !quotaStatus.isExhausted
+
     val visibleSongs: List<AiMatchedSong>
         get() = matchedSongs.filterNot { it.song.id in removedSongIds }
 

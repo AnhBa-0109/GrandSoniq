@@ -1788,7 +1788,7 @@
     <string name="ai_playlist_title">AI Playlist</string>
     <string name="ai_playlist_subtitle">Describe mood, genre, or BPM to match real tracks in the catalog</string>
     <string name="ai_playlist_entry_title">Create with AI</string>
-    <string name="ai_playlist_entry_subtitle">Describe your vibe • Matches real catalog tracks only</string>
+    <string name="ai_playlist_entry_subtitle">Curated by mood &amp; genre</string>
     <string name="ai_playlist_prompt_label">What vibe are you looking for?</string>
     <string name="ai_playlist_prompt_placeholder">Example: sad V-Pop for rainy night coding, no rap</string>
     <string name="ai_playlist_char_count">%1$d/220</string>
@@ -1833,11 +1833,27 @@
     <string name="ai_playlist_saved_toast">Saved playlist \"%1$s\"</string>
     <string name="ai_playlist_err_prompt_short">Please enter at least 3 characters.</string>
     <string name="ai_playlist_err_network">Unable to reach the AI service. Check your connection and try again.</string>
-    <string name="ai_playlist_err_server">Unable to generate AI Playlist right now. Please try again later.</string>
+    <string name="ai_playlist_err_server">Unable to analyze your request right now. Please try again.</string>
     <string name="ai_playlist_err_quota_reached">You have reached today\'s AI Playlist limit.</string>
     <string name="ai_playlist_err_save">Unable to save playlist to library.</string>
     <string name="ai_playlist_guest_cta">Sign in</string>
     <string name="ai_playlist_upgrade_cta">Upgrade to Premium</string>
     <string name="ai_playlist_bpm_badge">%1$d BPM</string>
     <string name="ai_playlist_premium_badge">Premium</string>
+    <string name="ai_playlist_eyebrow">AI PLAYLIST</string>
+    <string name="ai_playlist_hero_title">What should\nwe play?</string>
+    <string name="ai_playlist_editorial_prompt_hint">Describe mood, genre, or BPM</string>
+    <string name="ai_playlist_quota_unit">/%1$d left</string>
+    <string name="ai_playlist_clear_btn">Clear</string>
+    <string name="ai_playlist_suggestions_eyebrow">IDEAS</string>
+    <string name="ai_playlist_filters_eyebrow">APPLIED FILTERS</string>
+    <string name="ai_playlist_tracks_eyebrow">MATCHED TRACKS</string>
+    <string name="ai_playlist_cta_create">Create playlist</string>
+    <string name="ai_playlist_mood_sad">sad</string>
+    <string name="ai_playlist_mood_chill">chill</string>
+    <string name="ai_playlist_mood_focus">focus</string>
+    <string name="ai_playlist_mood_happy">happy</string>
+    <string name="ai_playlist_mood_energetic">energetic</string>
+    <string name="ai_playlist_mood_romantic">romantic</string>
+    <string name="ai_playlist_mood_dark">dark</string>
 </resources>

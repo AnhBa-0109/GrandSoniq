@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.QuotaType
 import ntu.ntth.grandsoniq.core.auth.TierConfigAndQuotaRepository
@@ -51,14 +53,22 @@ class AiPlaylistViewModel @Inject constructor(
             }.collect { (user, config, usage) ->
                 val tier = PermissionChecker.resolveEffectiveTier(user)
                 val locked = user != null && PermissionChecker.isLocked(user)
+                val expired = PermissionChecker.isPremiumExpired(user)
                 val status = PermissionChecker.quotaStatus(user, QuotaType.AI_PLAYLIST, config, usage)
+                val currentDenial = (PermissionChecker.check(
+                    user = user,
+                    permission = AppPermission.GENERATE_AI_PLAYLIST,
+                    config = config,
+                    usage = usage
+                ) as? PermissionCheckResult.Denied)?.localizedWith(appLocaleManager)
                 _uiState.update { state ->
                     state.copy(
                         effectiveTier = tier,
                         isSignedIn = user != null,
                         isAccountLocked = locked,
+                        isPremiumExpired = expired,
                         quotaStatus = status,
-                        denialState = if (user == null || !status.isExhausted) null else state.denialState
+                        denialState = currentDenial
                     )
                 }
             }
@@ -66,12 +76,17 @@ class AiPlaylistViewModel @Inject constructor(
     }
 
     fun onPromptChanged(value: String) {
-        val trimmed = if (value.length <= MAX_PROMPT_CHARS) value else value.take(MAX_PROMPT_CHARS)
-        _uiState.update { it.copy(promptInput = trimmed, errorMessage = null) }
+        val clipped = if (value.length <= MAX_PROMPT_CHARS) value else value.take(MAX_PROMPT_CHARS)
+        _uiState.update { it.copy(promptInput = clipped, errorMessage = null) }
     }
 
     fun onQuickPromptSelected(prompt: String) {
-        _uiState.update { it.copy(promptInput = prompt.take(MAX_PROMPT_CHARS), errorMessage = null) }
+        if (!_uiState.value.canSubmitPrompt) {
+            reportAccessDenied()
+            return
+        }
+        val clipped = prompt.take(MAX_PROMPT_CHARS)
+        _uiState.update { it.copy(promptInput = clipped, errorMessage = null) }
         generate()
     }
 
@@ -93,6 +108,10 @@ class AiPlaylistViewModel @Inject constructor(
     fun generate() {
         val current = _uiState.value
         if (current.isGenerating) return
+        if (!current.canSubmitPrompt) {
+            reportAccessDenied()
+            return
+        }
         val prompt = current.promptInput.trim()
         if (prompt.length < MIN_PROMPT_CHARS) {
             _uiState.update {
@@ -233,6 +252,19 @@ class AiPlaylistViewModel @Inject constructor(
                     matchedSongs = matches,
                     removedSongIds = emptySet(),
                     emptyCatalogMatch = matches.isEmpty()
+                )
+            }
+        }
+    }
+
+    private fun reportAccessDenied() {
+        val check = accessControlManager.check(AppPermission.GENERATE_AI_PLAYLIST, emitDenialEvent = true)
+        if (check is PermissionCheckResult.Denied) {
+            _uiState.update { state ->
+                state.copy(
+                    denialState = check,
+                    quotaStatus = check.quotaStatus ?: state.quotaStatus,
+                    errorMessage = check.message
                 )
             }
         }

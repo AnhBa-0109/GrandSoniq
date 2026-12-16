@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.AiPlaylistDiscoverHeroBanner
 import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
 import ntu.ntth.grandsoniq.core.ui.BrowseSectionHeader
 import ntu.ntth.grandsoniq.core.ui.DiscoverGenresSkeleton
@@ -285,7 +286,7 @@ internal fun DiscoverScreen(
                         ) }
                         item {
                             Spacer(Modifier.height(12.dp))
-                            AiPlaylistDiscoverCard(onClick = onOpenAiPlaylist)
+                            AiPlaylistDiscoverHeroBanner(onClick = onOpenAiPlaylist)
                         }
                         if (viewModel.isOfflineOverviewEmpty) {
                             item {
@@ -342,58 +343,6 @@ internal fun DiscoverScreen(
                 autoStartRecognition = false
             },
             onOpenPlayer = onOpenPlayer
-        )
-    }
-}
-
-@Composable
-private fun AiPlaylistDiscoverCard(
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .browseSurface(RoundedCornerShape(16.dp), BrowseDesign.Surface1)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .browseSurface(RoundedCornerShape(12.dp), Accent.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = GrandSoniqIcons.Sparkle,
-                contentDescription = null,
-                tint = Accent,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = stringResource(R.string.ai_playlist_entry_title),
-                color = Foreground,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = stringResource(R.string.ai_playlist_entry_subtitle),
-                color = Muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(
-            imageVector = GrandSoniqIcons.ChevronRight,
-            contentDescription = null,
-            tint = Muted,
-            modifier = Modifier.size(20.dp)
         )
     }
 }

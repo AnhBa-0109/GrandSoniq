@@ -196,10 +196,16 @@ class AiPlaylistRepositoryImpl @Inject constructor(
                         usedToday = serverResponse.usedToday
                     )
                 }
+                val baseConfig = tierConfigAndQuotaRepository.currentConfig()
+                val effectiveConfig = if (serverResponse.dailyLimit <= 0 && effectiveTier != ListeningTier.PREMIUM) {
+                    baseConfig.copy(freeDailyAiPlaylistLimit = 0)
+                } else {
+                    baseConfig
+                }
                 val denied = PermissionChecker.check(
                     user = activeUser,
                     permission = AppPermission.GENERATE_AI_PLAYLIST,
-                    config = tierConfigAndQuotaRepository.currentConfig(),
+                    config = effectiveConfig,
                     usage = tierConfigAndQuotaRepository.currentUsage()
                 ) as? PermissionCheckResult.Denied ?: PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
@@ -360,9 +366,16 @@ class AiPlaylistRepositoryImpl @Inject constructor(
                 dailyLimit = root?.optInt("dailyLimit", 2) ?: 2,
                 message = message
             )
-            else -> ServerCallResult.Failed(
-                message.ifBlank { appLocaleManager.getString(R.string.ai_playlist_err_server) }
-            )
+            else -> {
+                val localizedServerError = appLocaleManager.getString(R.string.ai_playlist_err_server)
+                ServerCallResult.Failed(
+                    if (statusCode >= 500 || code == "AI_SERVICE_ERROR") {
+                        localizedServerError
+                    } else {
+                        message.ifBlank { localizedServerError }
+                    }
+                )
+            }
         }
     }
 

@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -21,9 +23,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -33,27 +36,27 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,15 +65,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
-import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.auth.QuotaStatus
 import ntu.ntth.grandsoniq.core.auth.QuotaType
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.BrowsePremiumBadge
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
-import ntu.ntth.grandsoniq.core.ui.PrimaryPlayPillButton
-import ntu.ntth.grandsoniq.core.ui.browseBackdrop
-import ntu.ntth.grandsoniq.core.ui.browseSurface
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiMatchLevel
@@ -136,7 +136,10 @@ fun AiPlaylistRoute(
             onPlayAll = {
                 val songs = state.visibleSongs.map { it.song }
                 if (songs.isNotEmpty()) {
-                    onPlaySongs(songs, state.playlistTitleInput.ifBlank { context.getString(R.string.ai_playlist_title) })
+                    onPlaySongs(
+                        songs,
+                        state.playlistTitleInput.ifBlank { context.getString(R.string.ai_playlist_title) }
+                    )
                 }
             },
             onPlayTrack = { song ->
@@ -191,11 +194,15 @@ internal fun AiPlaylistScreen(
         stringResource(R.string.ai_playlist_suggestion_3),
         stringResource(R.string.ai_playlist_suggestion_4)
     )
+    val visibleSuggestions = remember(suggestions, state.promptInput) {
+        val current = state.promptInput.trim()
+        suggestions.filterNot { it.equals(current, ignoreCase = true) }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .browseBackdrop()
+            .background(HomeDesign.Background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -207,10 +214,14 @@ internal fun AiPlaylistScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            if (!state.isSignedIn || state.isAccountLocked || state.quotaStatus.isExhausted) {
+            item(key = "hero_header") {
+                AiPlaylistHeroHeader()
+            }
+
+            if (!state.canSubmitPrompt) {
                 item(key = "tier_banner") {
                     AiPlaylistAccessBanner(
                         state = state,
@@ -220,12 +231,11 @@ internal fun AiPlaylistScreen(
                 }
             }
 
-            item(key = "prompt_card") {
-                AiPromptInputCard(
+            item(key = "prompt_section") {
+                AiPromptEditorialSection(
                     prompt = state.promptInput,
                     isGenerating = state.isGenerating,
-                    errorMessage = state.errorMessage,
-                    canSubmit = state.isSignedIn && !state.isAccountLocked && !state.quotaStatus.isExhausted,
+                    canSubmit = state.canSubmitPrompt,
                     onPromptChanged = onPromptChanged,
                     onSubmit = {
                         keyboard?.hide()
@@ -234,44 +244,46 @@ internal fun AiPlaylistScreen(
                 )
             }
 
-            item(key = "suggestions") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.ai_playlist_quick_suggestions),
-                        color = HomeDesign.Muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        suggestions.forEach { sample ->
-                            Box(
-                                modifier = Modifier
-                                    .browseSurface(RoundedCornerShape(50), BrowseDesign.Surface2)
-                                    .clickable(enabled = !state.isGenerating) {
-                                        keyboard?.hide()
-                                        onQuickPromptSelected(sample)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = sample,
-                                    color = HomeDesign.Text,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+            if (!state.errorMessage.isNullOrBlank() && state.canSubmitPrompt) {
+                item(key = "inline_error") {
+                    AiInlineErrorRow(
+                        message = state.errorMessage,
+                        onRetry = {
+                            keyboard?.hide()
+                            onGenerateClick()
                         }
+                    )
+                }
+            }
+
+            item(key = "generate_cta") {
+                AiGenerateEditorialButton(
+                    isGenerating = state.isGenerating,
+                    enabled = state.canSubmitPrompt && !state.isGenerating && state.promptInput.trim().length >= 3,
+                    onClick = {
+                        keyboard?.hide()
+                        onGenerateClick()
                     }
+                )
+            }
+
+            if (visibleSuggestions.isNotEmpty() && !state.hasSearched) {
+                item(key = "suggestions") {
+                    AiSuggestionsEditorialList(
+                        suggestions = visibleSuggestions,
+                        enabled = !state.isGenerating,
+                        dimmed = !state.canSubmitPrompt,
+                        onSelect = { sample ->
+                            keyboard?.hide()
+                            onQuickPromptSelected(sample)
+                        }
+                    )
                 }
             }
 
             state.activeFilter?.let { filter ->
                 item(key = "active_filters") {
-                    AppliedFiltersCard(
+                    AppliedFiltersSection(
                         filter = filter,
                         showPlayableOnlyToggle = state.effectiveTier != ListeningTier.PREMIUM,
                         playableOnlyEnabled = state.playableOnlyForFreeTier,
@@ -289,14 +301,14 @@ internal fun AiPlaylistScreen(
             if (state.hasSearched) {
                 if (state.visibleSongs.isEmpty()) {
                     item(key = "empty_matches") {
-                        AiPlaylistEmptyResultCard(
+                        AiPlaylistEmptyResultSection(
                             removedCount = state.removedSongIds.size,
                             onRestoreRemovedSongs = onRestoreRemovedSongs
                         )
                     }
                 } else {
                     item(key = "result_header_controls") {
-                        AiPlaylistResultControlsCard(
+                        AiPlaylistResultControlsSection(
                             totalSongs = state.visibleSongs.size,
                             exactCount = state.exactMatchCount,
                             relaxedCount = state.relaxedMatchCount,
@@ -312,12 +324,33 @@ internal fun AiPlaylistScreen(
                         )
                     }
 
-                    items(state.visibleSongs, key = { "ai_song_${it.song.id}" }) { matched ->
-                        AiMatchedSongRow(
-                            item = matched,
-                            onPlayClick = { onPlayTrack(matched.song) },
-                            onRemoveClick = { onRemoveSong(matched.song.id) }
-                        )
+                    item(key = "tracks_eyebrow") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = stringResource(R.string.ai_playlist_tracks_eyebrow),
+                                color = HomeDesign.Muted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.8.sp
+                            )
+                            HorizontalDivider(color = HomeDesign.Outline)
+                        }
+                    }
+
+                    itemsIndexed(
+                        items = state.visibleSongs,
+                        key = { _, item -> "ai_song_${item.song.id}" }
+                    ) { index, matched ->
+                        Column {
+                            AiMatchedSongRow(
+                                item = matched,
+                                onPlayClick = { onPlayTrack(matched.song) },
+                                onRemoveClick = { onRemoveSong(matched.song.id) }
+                            )
+                            if (index < state.visibleSongs.lastIndex) {
+                                HorizontalDivider(color = HomeDesign.Outline)
+                            }
+                        }
                     }
                 }
             }
@@ -333,9 +366,9 @@ private fun AiPlaylistTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = 24.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         IconButton(onClick = onBack) {
             Icon(
@@ -344,74 +377,87 @@ private fun AiPlaylistTopBar(
                 tint = HomeDesign.Text
             )
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = GrandSoniqIcons.Sparkle,
-                    contentDescription = null,
-                    tint = HomeDesign.Lime,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = stringResource(R.string.ai_playlist_title),
-                    color = HomeDesign.Text,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-            Text(
-                text = stringResource(R.string.ai_playlist_subtitle),
-                color = HomeDesign.Muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
 
-        QuotaStatusBadge(state = state)
+        EditorialQuotaIndicator(state = state)
     }
 }
 
 @Composable
-private fun QuotaStatusBadge(state: AiPlaylistUiState) {
-    val label = when {
-        !state.isSignedIn -> stringResource(R.string.tier_guest)
-        else -> {
-            val remaining = state.quotaStatus.remaining ?: 0
-            val limit = state.quotaStatus.dailyLimit ?: 0
-            "$remaining/$limit"
-        }
+private fun EditorialQuotaIndicator(state: AiPlaylistUiState) {
+    val isNumericQuota = state.isSignedIn && !state.isAccountLocked && !state.isPremiumRequired
+    val remaining = state.quotaStatus.remaining ?: 0
+    val limit = state.quotaStatus.dailyLimit ?: 0
+    val barColor = when {
+        state.isAccountLocked -> GrandSoniqError
+        !state.isSignedIn -> HomeDesign.Violet
+        state.isPremiumRequired -> HomeDesign.Lime
+        remaining > 0 -> HomeDesign.Lime
+        else -> GrandSoniqError
     }
-    val tierColor = when {
-        state.effectiveTier == ListeningTier.PREMIUM -> HomeDesign.Lime
-        state.quotaStatus.isExhausted -> GrandSoniqError
-        else -> HomeDesign.Violet
-    }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(tierColor.copy(alpha = 0.16f))
-            .border(1.dp, tierColor.copy(alpha = 0.45f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+
+    Column(
+        modifier = Modifier.width(IntrinsicSize.Max),
+        horizontalAlignment = Alignment.End
     ) {
-        if (state.effectiveTier == ListeningTier.PREMIUM) {
-            Icon(
-                imageVector = GrandSoniqIcons.Premium,
-                contentDescription = null,
-                tint = tierColor,
-                modifier = Modifier.size(14.dp)
+        if (isNumericQuota) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = remaining.toString(),
+                    color = if (remaining > 0) HomeDesign.Lime else GrandSoniqError,
+                    fontSize = 28.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = stringResource(R.string.ai_playlist_quota_unit, limit),
+                    color = HomeDesign.Muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
+        } else {
+            val statusText = when {
+                !state.isSignedIn -> stringResource(R.string.tier_guest)
+                state.isAccountLocked -> stringResource(R.string.account_status_locked)
+                else -> stringResource(R.string.ai_playlist_premium_badge)
+            }
+            Text(
+                text = statusText,
+                color = barColor,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold
             )
         }
+        Spacer(Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(barColor)
+        )
+    }
+}
+
+@Composable
+private fun AiPlaylistHeroHeader() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = label,
-            color = tierColor,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
+            text = stringResource(R.string.ai_playlist_eyebrow),
+            color = HomeDesign.Lime,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp
+        )
+        Text(
+            text = stringResource(R.string.ai_playlist_hero_title),
+            color = HomeDesign.Text,
+            fontSize = 34.sp,
+            lineHeight = 38.sp,
+            fontWeight = FontWeight.ExtraBold
         )
     }
 }
@@ -424,186 +470,311 @@ private fun AiPlaylistAccessBanner(
 ) {
     val isGuest = !state.isSignedIn
     val isLocked = state.isAccountLocked
-    val accent = if (isLocked) GrandSoniqError else HomeDesign.Lime
-    val title = when {
-        isGuest -> stringResource(R.string.ai_playlist_quota_guest)
+    val isPremiumGate = !isGuest && !isLocked && state.isPremiumRequired
+    val dotColor = if (isLocked) GrandSoniqError else HomeDesign.Lime
+    val headline = when {
+        isGuest -> stringResource(R.string.denial_title_guest)
+        isLocked -> stringResource(R.string.denial_title_account_locked)
+        state.isPremiumExpired -> stringResource(R.string.denial_title_premium_expired)
+        isPremiumGate -> stringResource(R.string.denial_title_premium_required)
+        else -> stringResource(R.string.denial_title_quota_exceeded)
+    }
+    val message = when {
+        isGuest -> state.denialState?.message ?: stringResource(R.string.ai_playlist_quota_guest)
         isLocked -> state.denialState?.message ?: stringResource(R.string.account_status_locked)
+        isPremiumGate -> state.denialState?.message ?: stringResource(
+            R.string.denial_msg_premium_required,
+            stringResource(R.string.perm_generate_ai_playlist),
+            stringResource(R.string.ai_playlist_tier_free)
+        )
         else -> state.denialState?.message ?: stringResource(R.string.ai_playlist_err_quota_reached)
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(accent.copy(alpha = 0.12f))
-            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(BrowseDesign.Surface1)
+            .border(1.dp, HomeDesign.Outline, RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(
-            imageVector = if (isGuest || isLocked) GrandSoniqIcons.Lock else GrandSoniqIcons.Premium,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(22.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = headline,
+                color = HomeDesign.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Text(
-            text = title,
-            color = HomeDesign.Text,
+            text = message,
+            color = HomeDesign.Muted,
             fontSize = 13.sp,
-            lineHeight = 18.sp,
-            modifier = Modifier.weight(1f)
+            lineHeight = 19.sp
         )
         if (isGuest) {
-            TextButton(onClick = onOpenAuth) {
-                Text(
-                    text = stringResource(R.string.ai_playlist_guest_cta),
-                    color = HomeDesign.Lime,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-            }
+            EditorialActionArrowButton(
+                label = stringResource(R.string.ai_playlist_guest_cta),
+                onClick = onOpenAuth
+            )
         } else if (!isLocked && state.effectiveTier != ListeningTier.PREMIUM) {
-            TextButton(onClick = onOpenPremium) {
-                Text(
-                    text = stringResource(R.string.ai_playlist_upgrade_cta),
-                    color = HomeDesign.Lime,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-            }
+            EditorialActionArrowButton(
+                label = stringResource(
+                    if (state.isPremiumExpired) R.string.permission_action_renew_premium
+                    else R.string.ai_playlist_upgrade_cta
+                ),
+                onClick = onOpenPremium
+            )
         }
     }
 }
 
 @Composable
-private fun AiPromptInputCard(
+private fun EditorialActionArrowButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(HomeDesign.Lime)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            color = HomeDesign.OnLime,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Icon(
+            imageVector = GrandSoniqIcons.ArrowForward,
+            contentDescription = null,
+            tint = HomeDesign.OnLime,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun AiPromptEditorialSection(
     prompt: String,
     isGenerating: Boolean,
-    errorMessage: String?,
     canSubmit: Boolean,
     onPromptChanged: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .browseSurface(RoundedCornerShape(18.dp), BrowseDesign.Surface1)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.ai_playlist_editorial_prompt_hint),
+            color = HomeDesign.Muted,
+            fontSize = 12.sp
+        )
+        Spacer(Modifier.height(10.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (prompt.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.ai_playlist_prompt_placeholder),
+                    color = HomeDesign.Muted.copy(alpha = 0.42f),
+                    fontSize = 19.sp,
+                    lineHeight = 27.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            BasicTextField(
+                value = prompt,
+                onValueChange = onPromptChanged,
+                enabled = canSubmit && !isGenerating,
+                textStyle = TextStyle(
+                    color = if (canSubmit) HomeDesign.Text else HomeDesign.Muted,
+                    fontSize = 21.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                cursorBrush = SolidColor(HomeDesign.Lime),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canSubmit) onSubmit() }),
+                minLines = 1,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(if (canSubmit) HomeDesign.Lime else HomeDesign.Outline)
+        )
+        Spacer(Modifier.height(10.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.ai_playlist_prompt_label),
-                color = HomeDesign.Text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
                 text = stringResource(R.string.ai_playlist_char_count, prompt.length),
                 color = HomeDesign.Muted,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
-        }
-
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = onPromptChanged,
-            enabled = !isGenerating,
-            minLines = 2,
-            maxLines = 4,
-            placeholder = {
+            if (prompt.isNotEmpty() && !isGenerating && canSubmit) {
                 Text(
-                    text = stringResource(R.string.ai_playlist_prompt_placeholder),
+                    text = stringResource(R.string.ai_playlist_clear_btn),
                     color = HomeDesign.Muted,
-                    fontSize = 13.sp
-                )
-            },
-            trailingIcon = {
-                if (prompt.isNotEmpty() && !isGenerating) {
-                    IconButton(onClick = { onPromptChanged("") }) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.Close,
-                            contentDescription = null,
-                            tint = HomeDesign.Muted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (canSubmit) onSubmit() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = HomeDesign.Text,
-                unfocusedTextColor = HomeDesign.Text,
-                focusedBorderColor = HomeDesign.Lime,
-                unfocusedBorderColor = HomeDesign.Outline,
-                focusedContainerColor = BrowseDesign.Surface2,
-                unfocusedContainerColor = BrowseDesign.Surface2,
-                cursorColor = HomeDesign.Lime
-            ),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (!errorMessage.isNullOrBlank()) {
-            Text(
-                text = errorMessage,
-                color = GrandSoniqError,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
-        }
-
-        Button(
-            onClick = onSubmit,
-            enabled = canSubmit && !isGenerating && prompt.trim().length >= 3,
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = HomeDesign.Lime,
-                contentColor = HomeDesign.OnLime,
-                disabledContainerColor = BrowseDesign.Surface2,
-                disabledContentColor = HomeDesign.Muted
-            ),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (isGenerating) {
-                CircularProgressIndicator(
-                    color = HomeDesign.Lime,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.ai_playlist_generating_btn),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-            } else {
-                Icon(
-                    imageVector = GrandSoniqIcons.Sparkle,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.ai_playlist_generate_btn),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onPromptChanged("") }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
         }
     }
 }
 
+@Composable
+private fun AiInlineErrorRow(
+    message: String,
+    onRetry: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = message,
+            color = GrandSoniqError,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = stringResource(R.string.common_retry),
+            color = HomeDesign.Text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onRetry)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun AiGenerateEditorialButton(
+    isGenerating: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (enabled || isGenerating) HomeDesign.Lime else BrowseDesign.Surface2
+    val contentColor = if (enabled || isGenerating) HomeDesign.OnLime else HomeDesign.Muted
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerColor)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = stringResource(
+                if (isGenerating) R.string.ai_playlist_generating_btn
+                else R.string.ai_playlist_cta_create
+            ),
+            color = contentColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (isGenerating) {
+            CircularProgressIndicator(
+                color = contentColor,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp)
+            )
+        } else {
+            Icon(
+                imageVector = GrandSoniqIcons.ArrowForward,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiSuggestionsEditorialList(
+    suggestions: List<String>,
+    enabled: Boolean,
+    dimmed: Boolean,
+    onSelect: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (dimmed) 0.55f else 1f)
+    ) {
+        Text(
+            text = stringResource(R.string.ai_playlist_suggestions_eyebrow),
+            color = HomeDesign.Muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.8.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = HomeDesign.Outline)
+        suggestions.forEach { sample ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = enabled) { onSelect(sample) }
+                    .padding(vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(HomeDesign.Lime)
+                )
+                Text(
+                    text = sample,
+                    color = HomeDesign.Text,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            }
+            HorizontalDivider(color = HomeDesign.Outline)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppliedFiltersCard(
+private fun AppliedFiltersSection(
     filter: AiPlaylistFilterSpec,
     showPlayableOnlyToggle: Boolean,
     playableOnlyEnabled: Boolean,
@@ -616,11 +787,8 @@ private fun AppliedFiltersCard(
     onClearBpmRange: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .browseSurface(RoundedCornerShape(16.dp), BrowseDesign.Surface1)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -628,10 +796,11 @@ private fun AppliedFiltersCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.ai_playlist_filters_title),
-                color = HomeDesign.Text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
+                text = stringResource(R.string.ai_playlist_filters_eyebrow),
+                color = HomeDesign.Muted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.8.sp
             )
             if (isRefiltering) {
                 CircularProgressIndicator(
@@ -642,66 +811,53 @@ private fun AppliedFiltersCard(
             }
         }
 
-        Text(
-            text = stringResource(R.string.ai_playlist_filters_free_hint),
-            color = HomeDesign.Muted,
-            fontSize = 11.sp
-        )
-
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             filter.includeGenres.forEach { genre ->
-                RemovableFilterChip(
-                    label = "+ $genre",
-                    containerColor = HomeDesign.Lime.copy(alpha = 0.16f),
-                    contentColor = HomeDesign.Lime,
+                EditorialFilterChip(
+                    label = formatGenreLabel(genre),
+                    dotColor = HomeDesign.Lime,
                     onRemove = { onRemoveIncludeGenre(genre) }
                 )
             }
             filter.includeMoods.forEach { mood ->
-                RemovableFilterChip(
-                    label = "+ $mood",
-                    containerColor = HomeDesign.Violet.copy(alpha = 0.18f),
-                    contentColor = HomeDesign.Violet,
+                EditorialFilterChip(
+                    label = formatMoodLabel(mood),
+                    dotColor = HomeDesign.Violet,
                     onRemove = { onRemoveIncludeMood(mood) }
                 )
             }
-            val bpmLabel = when {
-                filter.bpmMin != null && filter.bpmMax != null ->
-                    stringResource(R.string.ai_playlist_bpm_range, filter.bpmMin, filter.bpmMax)
-                filter.bpmMin != null ->
-                    stringResource(R.string.ai_playlist_bpm_min, filter.bpmMin)
-                filter.bpmMax != null ->
-                    stringResource(R.string.ai_playlist_bpm_max, filter.bpmMax)
-                else -> null
-            }
+            val bpmLabel = formatBpmRangeLabel(filter.bpmMin, filter.bpmMax)
             if (bpmLabel != null) {
-                RemovableFilterChip(
+                EditorialFilterChip(
                     label = bpmLabel,
-                    containerColor = HomeDesign.DnaMint.copy(alpha = 0.16f),
-                    contentColor = HomeDesign.DnaMint,
+                    dotColor = HomeDesign.DnaMint,
                     onRemove = onClearBpmRange
                 )
             }
             filter.excludeGenres.forEach { exGenre ->
-                RemovableFilterChip(
-                    label = stringResource(R.string.ai_playlist_exclude_prefix, exGenre),
-                    containerColor = GrandSoniqError.copy(alpha = 0.16f),
-                    contentColor = GrandSoniqError,
+                EditorialFilterChip(
+                    label = stringResource(R.string.ai_playlist_exclude_prefix, formatGenreLabel(exGenre)),
+                    dotColor = GrandSoniqError,
                     onRemove = { onRemoveExcludeGenre(exGenre) }
                 )
             }
             filter.excludeKeywords.forEach { exKw ->
-                RemovableFilterChip(
+                EditorialFilterChip(
                     label = stringResource(R.string.ai_playlist_exclude_prefix, exKw),
-                    containerColor = GrandSoniqError.copy(alpha = 0.16f),
-                    contentColor = GrandSoniqError,
+                    dotColor = GrandSoniqError,
                     onRemove = { onRemoveExcludeKeyword(exKw) }
                 )
             }
         }
+
+        Text(
+            text = stringResource(R.string.ai_playlist_filters_free_hint),
+            color = HomeDesign.Muted,
+            fontSize = 11.sp
+        )
 
         if (showPlayableOnlyToggle) {
             HorizontalDivider(color = HomeDesign.Outline)
@@ -726,43 +882,49 @@ private fun AppliedFiltersCard(
                 )
             }
         }
+        HorizontalDivider(color = HomeDesign.Outline)
     }
 }
 
 @Composable
-private fun RemovableFilterChip(
+private fun EditorialFilterChip(
     label: String,
-    containerColor: Color,
-    contentColor: Color,
+    dotColor: Color,
     onRemove: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(containerColor)
-            .border(1.dp, contentColor.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .background(BrowseDesign.Surface1)
+            .border(1.dp, HomeDesign.Outline, RoundedCornerShape(50))
             .clickable(onClick = onRemove)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
         Text(
             text = label,
-            color = contentColor,
+            color = HomeDesign.Text,
             fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.Medium
         )
         Icon(
             imageVector = GrandSoniqIcons.Close,
             contentDescription = null,
-            tint = contentColor,
+            tint = HomeDesign.Muted,
             modifier = Modifier.size(13.dp)
         )
     }
 }
 
 @Composable
-private fun AiPlaylistResultControlsCard(
+private fun AiPlaylistResultControlsSection(
     totalSongs: Int,
     exactCount: Int,
     relaxedCount: Int,
@@ -777,16 +939,13 @@ private fun AiPlaylistResultControlsCard(
     onSavePlaylist: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .browseSurface(RoundedCornerShape(18.dp), BrowseDesign.Surface1)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = stringResource(R.string.ai_playlist_result_summary, totalSongs),
             color = HomeDesign.Text,
-            fontSize = 16.sp,
+            fontSize = 20.sp,
             fontWeight = FontWeight.ExtraBold
         )
 
@@ -799,26 +958,31 @@ private fun AiPlaylistResultControlsCard(
             )
         }
 
-        OutlinedTextField(
-            value = playlistTitle,
-            onValueChange = onPlaylistTitleChanged,
-            singleLine = true,
-            label = {
-                Text(stringResource(R.string.ai_playlist_name_label), fontSize = 12.sp)
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = HomeDesign.Text,
-                unfocusedTextColor = HomeDesign.Text,
-                focusedBorderColor = HomeDesign.Lime,
-                unfocusedBorderColor = HomeDesign.Outline,
-                focusedLabelColor = HomeDesign.Lime,
-                unfocusedLabelColor = HomeDesign.Muted,
-                focusedContainerColor = BrowseDesign.Surface2,
-                unfocusedContainerColor = BrowseDesign.Surface2
-            ),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.ai_playlist_name_label),
+                color = HomeDesign.Muted,
+                fontSize = 11.sp
+            )
+            BasicTextField(
+                value = playlistTitle,
+                onValueChange = onPlaylistTitleChanged,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = HomeDesign.Text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                cursorBrush = SolidColor(HomeDesign.Lime),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(HomeDesign.Outline)
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -845,17 +1009,37 @@ private fun AiPlaylistResultControlsCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PrimaryPlayPillButton(
-                text = stringResource(R.string.ai_playlist_play_now),
-                onClick = onPlayAll,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(HomeDesign.Lime)
+                    .clickable(onClick = onPlayAll)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.ai_playlist_play_now),
+                    color = HomeDesign.OnLime,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    imageVector = GrandSoniqIcons.ArrowForward,
+                    contentDescription = null,
+                    tint = HomeDesign.OnLime,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
             OutlinedButton(
                 onClick = onSavePlaylist,
                 enabled = !isSaving && totalSongs > 0,
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeDesign.Text),
-                modifier = Modifier.weight(1f).height(44.dp)
+                modifier = Modifier.weight(1f).height(46.dp)
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(
@@ -886,24 +1070,17 @@ private fun AiPlaylistResultControlsCard(
         }
 
         if (removedCount > 0) {
-            TextButton(
-                onClick = onRestoreRemovedSongs,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-            ) {
-                Icon(
-                    imageVector = GrandSoniqIcons.Refresh,
-                    contentDescription = null,
-                    tint = HomeDesign.Lime,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.ai_playlist_restore_removed, removedCount),
-                    color = HomeDesign.Lime,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Text(
+                text = stringResource(R.string.ai_playlist_restore_removed, removedCount),
+                color = HomeDesign.Lime,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.Underline,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onRestoreRemovedSongs)
+                    .padding(vertical = 4.dp)
+            )
         }
     }
 }
@@ -935,15 +1112,14 @@ private fun AiMatchedSongRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .browseSurface(RoundedCornerShape(14.dp), BrowseDesign.Surface1)
             .clickable(onClick = onPlayClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         GrandSoniqArtwork(
             url = song.coverUrl,
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier.size(48.dp),
             shape = RoundedCornerShape(10.dp)
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -961,16 +1137,7 @@ private fun AiMatchedSongRow(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (song.isPremium) {
-                    Text(
-                        text = stringResource(R.string.ai_playlist_premium_badge),
-                        color = HomeDesign.Lime,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(HomeDesign.Lime.copy(alpha = 0.16f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                    BrowsePremiumBadge()
                 }
             }
             Text(
@@ -981,7 +1148,7 @@ private fun AiMatchedSongRow(
                 overflow = TextOverflow.Ellipsis
             )
             if (metaParts.isNotEmpty() || reasonLabel != null) {
-                val infoLine = (metaParts + listOfNotNull(reasonLabel)).joinToString(" • ")
+                val infoLine = (metaParts + listOfNotNull(reasonLabel)).joinToString(" · ")
                 Text(
                     text = infoLine,
                     color = if (item.matchLevel == AiMatchLevel.EXACT) HomeDesign.DnaMint else HomeDesign.Violet,
@@ -1003,49 +1170,48 @@ private fun AiMatchedSongRow(
 }
 
 @Composable
-private fun AiPlaylistEmptyResultCard(
+private fun AiPlaylistEmptyResultSection(
     removedCount: Int,
     onRestoreRemovedSongs: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .browseSurface(RoundedCornerShape(18.dp), BrowseDesign.Surface1)
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(HomeDesign.Violet.copy(alpha = 0.25f), HomeDesign.Lime.copy(alpha = 0.2f)))),
-            contentAlignment = Alignment.Center
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = GrandSoniqIcons.MusicNote,
-                contentDescription = null,
-                tint = HomeDesign.Lime,
-                modifier = Modifier.size(24.dp)
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(HomeDesign.Lime)
+            )
+            Text(
+                text = stringResource(R.string.ai_playlist_empty_match_title),
+                color = HomeDesign.Text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
             )
         }
-        Text(
-            text = stringResource(R.string.ai_playlist_empty_match_title),
-            color = HomeDesign.Text,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold
-        )
         Text(
             text = stringResource(R.string.ai_playlist_empty_match_subtitle),
             color = HomeDesign.Muted,
             fontSize = 13.sp,
-            lineHeight = 18.sp
+            lineHeight = 19.sp
         )
         if (removedCount > 0) {
-            OutlinedButton(
+            Spacer(Modifier.height(4.dp))
+            Button(
                 onClick = onRestoreRemovedSongs,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeDesign.Lime)
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = BrowseDesign.Surface2,
+                    contentColor = HomeDesign.Lime
+                )
             ) {
                 Text(stringResource(R.string.ai_playlist_restore_removed, removedCount))
             }
@@ -1053,9 +1219,75 @@ private fun AiPlaylistEmptyResultCard(
     }
 }
 
+private fun formatGenreLabel(raw: String): String = when (raw.trim().lowercase()) {
+    "vpop", "v-pop" -> "V-Pop"
+    "rap" -> "Rap"
+    "ballad" -> "Ballad"
+    "indie" -> "Indie"
+    "chill" -> "Chill"
+    "pop" -> "Pop"
+    "electronica" -> "Electronica"
+    else -> raw.trim().replaceFirstChar { it.uppercase() }
+}
+
+@Composable
+private fun formatMoodLabel(raw: String): String = when (raw.trim().lowercase()) {
+    "sad" -> stringResource(R.string.ai_playlist_mood_sad)
+    "chill" -> stringResource(R.string.ai_playlist_mood_chill)
+    "focus" -> stringResource(R.string.ai_playlist_mood_focus)
+    "happy" -> stringResource(R.string.ai_playlist_mood_happy)
+    "energetic" -> stringResource(R.string.ai_playlist_mood_energetic)
+    "romantic" -> stringResource(R.string.ai_playlist_mood_romantic)
+    "dark" -> stringResource(R.string.ai_playlist_mood_dark)
+    else -> raw.trim().lowercase()
+}
+
+@Composable
+private fun formatBpmRangeLabel(bpmMin: Int?, bpmMax: Int?): String? = when {
+    bpmMin != null && bpmMax != null -> stringResource(R.string.ai_playlist_bpm_range, bpmMin, bpmMax)
+    bpmMin != null -> stringResource(R.string.ai_playlist_bpm_min, bpmMin)
+    bpmMax != null -> stringResource(R.string.ai_playlist_bpm_max, bpmMax)
+    else -> null
+}
+
 @Preview(showBackground = true, backgroundColor = 0xFF0E0D14, locale = "vi")
 @Composable
-private fun AiPlaylistScreenPreview() {
+private fun AiPlaylistEditorialInputPreview() {
+    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+        AiPlaylistScreen(
+            state = AiPlaylistUiState(
+                promptInput = "nhạc V-Pop buồn để code đêm mưa, không rap",
+                isSignedIn = true,
+                effectiveTier = ListeningTier.PREMIUM,
+                quotaStatus = QuotaStatus(QuotaType.AI_PLAYLIST, usedToday = 0, dailyLimit = 50, dateKey = "2026-12-16"),
+                errorMessage = "Không thể phân tích yêu cầu lúc này. Vui lòng thử lại."
+            ),
+            onBack = {},
+            onPromptChanged = {},
+            onQuickPromptSelected = {},
+            onGenerateClick = {},
+            onPlaylistTitleChanged = {},
+            onTogglePublicPlaylist = {},
+            onTogglePlayableOnly = {},
+            onRemoveIncludeGenre = {},
+            onRemoveIncludeMood = {},
+            onRemoveExcludeGenre = {},
+            onRemoveExcludeKeyword = {},
+            onClearBpmRange = {},
+            onRemoveSong = {},
+            onRestoreRemovedSongs = {},
+            onPlayAll = {},
+            onPlayTrack = {},
+            onSavePlaylist = {},
+            onOpenAuth = {},
+            onOpenPremium = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0E0D14, locale = "vi")
+@Composable
+private fun AiPlaylistResultsPreview() {
     val sampleSongs = listOf(
         AiMatchedSong(
             song = Song(
@@ -1095,14 +1327,15 @@ private fun AiPlaylistScreenPreview() {
         AiPlaylistScreen(
             state = AiPlaylistUiState(
                 promptInput = "nhạc V-Pop buồn để code đêm mưa, không rap",
+                lastGeneratedPrompt = "nhạc V-Pop buồn để code đêm mưa, không rap",
                 playlistTitleInput = "Code Đêm Mưa — V-Pop Sâu Lắng",
                 isSignedIn = true,
-                effectiveTier = ListeningTier.FREE,
-                quotaStatus = QuotaStatus(QuotaType.AI_PLAYLIST, usedToday = 1, dailyLimit = 2, dateKey = "2026-12-15"),
+                effectiveTier = ListeningTier.PREMIUM,
+                quotaStatus = QuotaStatus(QuotaType.AI_PLAYLIST, usedToday = 1, dailyLimit = 50, dateKey = "2026-12-16"),
                 activeFilter = AiPlaylistFilterSpec(
                     includeGenres = listOf("vpop", "ballad"),
                     excludeGenres = listOf("rap"),
-                    includeMoods = listOf("sad", "chill"),
+                    includeMoods = listOf("sad", "focus"),
                     bpmMin = 60,
                     bpmMax = 98
                 ),
