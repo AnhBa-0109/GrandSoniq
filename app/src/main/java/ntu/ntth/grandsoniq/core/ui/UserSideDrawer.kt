@@ -50,7 +50,8 @@ internal fun UserSideDrawerSheet(
     onProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onUpgradeClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onWidgetsClick: () -> Unit = {}
 ) {
     val summary = PermissionChecker.summarize(user)
     val displayName = when {
@@ -154,6 +155,7 @@ internal fun UserSideDrawerSheet(
             )
 
             DrawerAction(GrandSoniqIcons.Settings, stringResource(R.string.settings_title), onSettingsClick)
+            DrawerAction(GrandSoniqIcons.Widget, stringResource(R.string.widget_manager_title), onWidgetsClick)
             DrawerAction(
                 GrandSoniqIcons.Premium,
                 stringResource(if (user?.isPremium == true) R.string.premium_already_active else R.string.premium_upgrade),

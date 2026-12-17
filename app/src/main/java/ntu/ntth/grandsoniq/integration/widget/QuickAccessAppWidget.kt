@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
@@ -78,9 +77,12 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initialState = WidgetPlaybackCache(context).read()
         val openAuth = openAuthAction(context, uriSuffix = "quick_auth")
+        val openWidgets = openWidgetManagerAction(context, uriSuffix = "quick_widgets")
 
         provideContent {
             val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            val config = state.customization
+            val palette = config.toGlancePalette()
             val favoritesTile = QuickTileItem(
                 title = context.getString(R.string.widget_quick_favorites),
                 subtitle = if (state.favoriteSongs.isNotEmpty()) {
@@ -218,15 +220,29 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
             }
 
             val size = LocalSize.current
-            if (!state.isLoggedIn) {
+            if (!config.isWidgetEnabled(GrandSoniqWidgetType.QUICK_ACCESS)) {
+                WidgetDisabledCard(
+                    title = context.getString(R.string.widget_quick_label),
+                    message = context.getString(R.string.widget_disabled_card_message),
+                    actionLabel = context.getString(R.string.widget_disabled_card_action),
+                    openManagerAction = openWidgets,
+                    palette = palette
+                )
+            } else if (!state.isLoggedIn) {
                 WidgetSignInCard(
                     title = context.getString(R.string.widget_quick_title),
                     message = context.getString(R.string.widget_login_prompt_quick),
                     loginLabel = context.getString(R.string.widget_login_button),
-                    loginAction = openAuth
+                    loginAction = openAuth,
+                    palette = palette
                 )
             } else {
-                val showExpandedGrid = size.height >= SIZE_4X4.height
+                val preferredStyle = config.styleFor(GrandSoniqWidgetType.QUICK_ACCESS)
+                val showExpandedGrid = when (preferredStyle) {
+                    WidgetLayoutStyle.COMPACT -> false
+                    WidgetLayoutStyle.LARGE, WidgetLayoutStyle.AUTO -> size.height >= SIZE_4X4.height
+                    WidgetLayoutStyle.MEDIUM -> false
+                }
                 val tiles = if (showExpandedGrid) {
                     (baseTiles + extraPlaylistTiles).take(8)
                 } else {
@@ -236,14 +252,14 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
                 GlanceColumn(
                     modifier = GlanceModifier
                         .glanceFillMaxSize()
-                        .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                        .cornerRadius(18.dp)
+                        .glanceBackground(palette.surface)
+                        .cornerRadius(palette.cornerRadius)
                         .glancePadding(12.dp)
                 ) {
                     GlanceText(
                         text = context.getString(R.string.widget_quick_title),
                         style = GlanceTextStyle(
-                            color = WidgetColors.accent,
+                            color = palette.accent,
                             fontSize = 11.sp,
                             fontWeight = GlanceFontWeight.Bold
                         ),
@@ -258,12 +274,16 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
                         GlanceRow(modifier = GlanceModifier.glanceFillMaxWidth()) {
                             QuickAccessTileCard(
                                 item = rowItems[0],
+                                showCountSubtitle = config.showQuickAccessSongCounts,
+                                palette = palette,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
                             if (rowItems.size > 1) {
                                 QuickAccessTileCard(
                                     item = rowItems[1],
+                                    showCountSubtitle = config.showQuickAccessSongCounts,
+                                    palette = palette,
                                     modifier = GlanceModifier.defaultWeight()
                                 )
                             } else {
@@ -280,11 +300,13 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
 @Composable
 private fun QuickAccessTileCard(
     item: QuickTileItem,
+    showCountSubtitle: Boolean,
+    palette: WidgetGlancePalette,
     modifier: GlanceModifier = GlanceModifier
 ) {
     GlanceColumn(
         modifier = modifier
-            .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+            .glanceBackground(palette.tile)
             .cornerRadius(12.dp)
             .glancePadding(horizontal = 10.dp, vertical = 8.dp)
             .clickable(item.action)
@@ -292,19 +314,21 @@ private fun QuickAccessTileCard(
         GlanceText(
             text = item.title,
             style = GlanceTextStyle(
-                color = WidgetColors.textPrimary,
+                color = palette.textPrimary,
                 fontSize = 12.sp,
                 fontWeight = GlanceFontWeight.Bold
             ),
             maxLines = 1
         )
-        GlanceText(
-            text = item.subtitle,
-            style = GlanceTextStyle(
-                color = if (item.isReady) WidgetColors.accent else WidgetColors.textMuted,
-                fontSize = 10.sp
-            ),
-            maxLines = 1
-        )
+        if (showCountSubtitle) {
+            GlanceText(
+                text = item.subtitle,
+                style = GlanceTextStyle(
+                    color = if (item.isReady) palette.accent else palette.textMuted,
+                    fontSize = 10.sp
+                ),
+                maxLines = 1
+            )
+        }
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter as GlanceColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image as GlanceImage
@@ -78,19 +79,40 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
             uriSuffix = "recognize"
         )
         val openAuth = openAuthAction(context, uriSuffix = "recognize_auth")
+        val openWidgets = openWidgetManagerAction(context, uriSuffix = "recognize_widgets")
 
         provideContent {
             val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            val config = state.customization
+            val palette = config.toGlancePalette()
             val size = LocalSize.current
-            val isWide = size.width >= SIZE_2X1.width
+            val preferredStyle = config.styleFor(GrandSoniqWidgetType.RECOGNIZE)
+            val isWide = when (preferredStyle) {
+                WidgetLayoutStyle.COMPACT -> false
+                WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> size.width >= SIZE_2X1.width
+                WidgetLayoutStyle.AUTO -> size.width >= SIZE_2X1.width
+            }
             val primaryAction = if (state.isLoggedIn) openRecognize else openAuth
+            val lastRecognition = if (config.showLastRecognizedSong) {
+                WidgetPlaybackCache(context).readLastRecognition()
+            } else {
+                null
+            }
 
-            if (isWide) {
+            if (!config.isWidgetEnabled(GrandSoniqWidgetType.RECOGNIZE)) {
+                WidgetDisabledCard(
+                    title = context.getString(R.string.widget_recognize_label),
+                    message = context.getString(R.string.widget_disabled_card_message),
+                    actionLabel = context.getString(R.string.widget_disabled_card_action),
+                    openManagerAction = openWidgets,
+                    palette = palette
+                )
+            } else if (isWide) {
                 GlanceRow(
                     modifier = GlanceModifier
                         .glanceFillMaxSize()
-                        .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                        .cornerRadius(18.dp)
+                        .glanceBackground(palette.surface)
+                        .cornerRadius(palette.cornerRadius)
                         .glancePadding(horizontal = 12.dp, vertical = 10.dp)
                         .clickable(primaryAction),
                     verticalAlignment = GlanceAlignment.Vertical.CenterVertically
@@ -98,7 +120,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                     GlanceBox(
                         modifier = GlanceModifier
                             .glanceSize(40.dp)
-                            .glanceBackground(ImageProvider(R.drawable.widget_play_btn_bg))
+                            .glanceBackground(palette.accentFill)
                             .cornerRadius(20.dp)
                             .glancePadding(9.dp),
                         contentAlignment = GlanceAlignment.Center
@@ -107,6 +129,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                             provider = ImageProvider(R.drawable.ic_widget_mic),
                             contentDescription = context.getString(R.string.widget_recognize_title),
                             contentScale = GlanceContentScale.Fit,
+                            colorFilter = GlanceColorFilter.tint(palette.onAccent),
                             modifier = GlanceModifier.glanceFillMaxSize()
                         )
                     }
@@ -115,7 +138,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_recognize_title),
                             style = GlanceTextStyle(
-                                color = WidgetColors.textPrimary,
+                                color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = GlanceFontWeight.Bold
                             ),
@@ -123,13 +146,13 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                         )
                         GlanceText(
                             text = if (state.isLoggedIn) {
-                                WidgetPlaybackCache(context).readLastRecognition()?.let { "${it.title} · ${it.artistName}" }
+                                lastRecognition?.let { "${it.title} · ${it.artistName}" }
                                     ?: context.getString(R.string.widget_recognize_idle_subtitle)
                             } else {
                                 context.getString(R.string.widget_login_button)
                             },
                             style = GlanceTextStyle(
-                                color = WidgetColors.accent,
+                                color = palette.accent,
                                 fontSize = 11.sp
                             ),
                             maxLines = 1
@@ -139,7 +162,8 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                         GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
                         WidgetLoginButton(
                             label = context.getString(R.string.widget_login_button),
-                            action = openAuth
+                            action = openAuth,
+                            palette = palette
                         )
                     }
                 }
@@ -147,8 +171,8 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                 GlanceColumn(
                     modifier = GlanceModifier
                         .glanceFillMaxSize()
-                        .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                        .cornerRadius(18.dp)
+                        .glanceBackground(palette.surface)
+                        .cornerRadius(palette.cornerRadius)
                         .glancePadding(8.dp)
                         .clickable(primaryAction),
                     horizontalAlignment = GlanceAlignment.Horizontal.CenterHorizontally,
@@ -157,7 +181,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                     GlanceBox(
                         modifier = GlanceModifier
                             .glanceSize(34.dp)
-                            .glanceBackground(ImageProvider(R.drawable.widget_play_btn_bg))
+                            .glanceBackground(palette.accentFill)
                             .cornerRadius(17.dp)
                             .glancePadding(7.dp),
                         contentAlignment = GlanceAlignment.Center
@@ -166,19 +190,20 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
                             provider = ImageProvider(R.drawable.ic_widget_mic),
                             contentDescription = context.getString(R.string.widget_recognize_title),
                             contentScale = GlanceContentScale.Fit,
+                            colorFilter = GlanceColorFilter.tint(palette.onAccent),
                             modifier = GlanceModifier.glanceFillMaxSize()
                         )
                     }
                     GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
                     GlanceText(
                         text = if (state.isLoggedIn) {
-                            WidgetPlaybackCache(context).readLastRecognition()?.title
+                            lastRecognition?.title
                                 ?: context.getString(R.string.widget_recognize_idle_title)
                         } else {
                             context.getString(R.string.widget_login_button)
                         },
                         style = GlanceTextStyle(
-                            color = if (state.isLoggedIn) WidgetColors.textMuted else WidgetColors.accent,
+                            color = if (state.isLoggedIn) palette.textMuted else palette.accent,
                             fontSize = 9.sp,
                             fontWeight = GlanceFontWeight.Bold
                         ),
