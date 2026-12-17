@@ -66,7 +66,12 @@ class OfflineViewModel @Inject constructor(
         showClearAllDialog,
         playbackController.snapshot
     ) { qualityDialog, clearDialog, snapshot ->
-        Triple(qualityDialog, clearDialog, snapshot.currentSong?.id)
+        DialogAndPlaybackBundle(
+            showQuality = qualityDialog,
+            showClearAll = clearDialog,
+            songId = snapshot.currentSong?.id,
+            isPlaying = snapshot.isPlaying
+        )
     }
 
     val uiState: StateFlow<OfflineUiState> = combine(
@@ -86,9 +91,10 @@ class OfflineViewModel @Inject constructor(
             audioQuality = storagePrefs.quality,
             isOnline = storagePrefs.networkStatus.isOnline,
             isWifiConnected = storagePrefs.networkStatus.isWifi,
-            currentPlayingSongId = dialogAndPlaying.third,
-            showQualityDialog = dialogAndPlaying.first,
-            showClearAllDialog = dialogAndPlaying.second,
+            currentPlayingSongId = dialogAndPlaying.songId,
+            isPlaybackActive = dialogAndPlaying.isPlaying,
+            showQualityDialog = dialogAndPlaying.showQuality,
+            showClearAllDialog = dialogAndPlaying.showClearAll,
             offlinePlaybackAccess = offlineAccess
         )
     }.stateIn(
@@ -190,6 +196,13 @@ class OfflineViewModel @Inject constructor(
         val wifiOnly: Boolean,
         val quality: AudioQuality,
         val networkStatus: NetworkStatus
+    )
+
+    private data class DialogAndPlaybackBundle(
+        val showQuality: Boolean,
+        val showClearAll: Boolean,
+        val songId: String?,
+        val isPlaying: Boolean
     )
 }
 

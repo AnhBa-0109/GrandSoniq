@@ -45,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -83,6 +85,7 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
+import ntu.ntth.grandsoniq.core.ui.PlayingWaveBadge
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSkeleton
 import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
@@ -186,6 +189,7 @@ fun LibraryScreen(
         LibraryContent(
             state = state,
             currentPlayingSongId = playbackSnapshot.currentSong?.id,
+            isPlaybackActive = playbackSnapshot.isPlaying,
             onToggleSearch = viewModel::toggleSearch,
             onSearchQueryChange = viewModel::onSearchQueryChange,
             onFilterSelect = viewModel::selectFilter,
@@ -319,6 +323,7 @@ internal fun LibraryContent(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    isPlaybackActive: Boolean = currentPlayingSongId != null,
     onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
@@ -562,6 +567,7 @@ internal fun LibraryContent(
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
                                 isDownloaded = downloaded,
                                 onClick = { onPlaySong(song, listOf(song)) },
                                 onMoreClick = handleMore,
@@ -706,6 +712,7 @@ internal fun LibraryContent(
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
                                 isDownloaded = downloaded,
                                 onClick = { onPlaySong(song, filteredFavorites) },
                                 onMoreClick = handleMore,
@@ -750,6 +757,7 @@ internal fun LibraryContent(
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
                                 isDownloaded = true,
                                 onClick = { onPlaySong(song, filteredDownloaded) },
                                 onMoreClick = handleMore,
@@ -906,11 +914,15 @@ internal fun LibraryContent(
                                     )
                                 }
                                 if (isPlaying) {
-                                    Icon(
-                                        imageVector = GrandSoniqIcons.Equalizer,
-                                        contentDescription = stringResource(R.string.common_playing),
-                                        tint = GrandSoniqAccent,
-                                        modifier = Modifier.size(20.dp)
+                                    val waveDesc = stringResource(
+                                        if (isPlaybackActive) R.string.common_playing else R.string.common_paused
+                                    )
+                                    PlayingWaveBadge(
+                                        isPlaying = isPlaybackActive,
+                                        color = GrandSoniqAccent,
+                                        badgeSize = 28.dp,
+                                        waveSize = 15.dp,
+                                        modifier = Modifier.semantics { contentDescription = waveDesc }
                                     )
                                 }
                             }

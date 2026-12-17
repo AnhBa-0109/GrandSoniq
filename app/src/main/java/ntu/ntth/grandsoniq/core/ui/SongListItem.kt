@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,6 +32,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
@@ -155,23 +158,18 @@ fun SongListItem(
             }
         }
 
-        if (isPlaying && !catalogDetailStyle) {
+        if (isPlaying) {
             val playingDesc = stringResource(R.string.common_playing)
             val pausedDesc = stringResource(R.string.common_paused)
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .semantics {
-                        contentDescription = if (isPlaybackActive) playingDesc else pausedDesc
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                EqualizerWaveBars(
-                    isAnimating = isPlaybackActive,
-                    color = GrandSoniqAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            PlayingWaveBadge(
+                isPlaying = isPlaybackActive,
+                color = GrandSoniqAccent,
+                badgeSize = if (catalogDetailStyle) 32.dp else 28.dp,
+                waveSize = if (catalogDetailStyle) 17.dp else 15.dp,
+                modifier = Modifier.semantics {
+                    contentDescription = if (isPlaybackActive) playingDesc else pausedDesc
+                }
+            )
         }
 
         if (!catalogDetailStyle) SongPlaybackStatusIcon(availability, Modifier.size(18.dp))
@@ -254,6 +252,64 @@ fun EqualizerWaveBars(
                 cornerRadius = radius
             )
         }
+    }
+}
+
+/**
+ * Icon gợn sóng đồng bộ cho bài hát đang phát (dùng chung giữa QueueSheet và HomeScreen):
+ * vòng tròn nền nhẹ + gợn sóng lan tỏa khi đang phát + [EqualizerWaveBars].
+ */
+@Composable
+fun PlayingWaveBadge(
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    color: Color = GrandSoniqAccent,
+    badgeSize: Dp = 34.dp,
+    waveSize: Dp = 18.dp
+) {
+    val ripplePhase = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "playing_wave_badge_ripple")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ripple_phase"
+        ).value
+    } else {
+        0f
+    }
+
+    Box(
+        modifier = modifier
+            .size(badgeSize)
+            .clip(CircleShape)
+            .background(color.copy(alpha = if (isPlaying) 0.16f else 0.10f)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isPlaying) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val minRadius = size.minDimension * 0.28f
+                val maxRadius = size.minDimension * 0.49f
+                for (ring in 0..1) {
+                    val progress = (ripplePhase + ring * 0.5f) % 1f
+                    val radius = minRadius + (maxRadius - minRadius) * progress
+                    val alpha = (1f - progress) * 0.36f
+                    drawCircle(
+                        color = color.copy(alpha = alpha),
+                        radius = radius,
+                        style = Stroke(width = 1.25.dp.toPx())
+                    )
+                }
+            }
+        }
+        EqualizerWaveBars(
+            isAnimating = isPlaying,
+            color = color,
+            modifier = Modifier.size(waveSize)
+        )
     }
 }
 

@@ -1,6 +1,13 @@
 package ntu.ntth.grandsoniq.feature.player.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -42,20 +49,26 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.PI
+import kotlin.math.sin
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.PlayingWaveBadge
 import ntu.ntth.grandsoniq.core.ui.SavePlaylistFullScreenDialog
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
@@ -497,6 +510,23 @@ private fun NowPlayingCard(
     onClick: () -> Unit
 ) {
     val availability = songPlaybackAvailability(song)
+    val statusDescription = stringResource(
+        if (isPlaying) R.string.common_playing else R.string.common_paused
+    )
+    val wavePhase = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "queue_now_playing_wave")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase"
+        ).value
+    } else {
+        0f
+    }
     Column {
         QueueSectionLabel(
             text = stringResource(R.string.common_playing),
@@ -507,52 +537,86 @@ private fun NowPlayingCard(
             onClick = onClick,
             shape = RoundedCornerShape(16.dp),
             color = GrandSoniqAccent.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.35f)),
+            border = BorderStroke(
+                1.dp,
+                GrandSoniqAccent.copy(
+                    alpha = if (isPlaying) {
+                        0.32f + 0.16f * sin(wavePhase * 2f * PI.toFloat()).let { (it + 1f) * 0.5f }
+                    } else {
+                        0.35f
+                    }
+                )
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
         ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GrandSoniqArtwork(
-                    url = song.coverUrl,
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .size(56.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    fallbackIcon = GrandSoniqIcons.MusicNote
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        color = GrandSoniqAccent,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = song.artistName,
-                        color = GrandSoniqTextMuted,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (isPlaying) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        // Dải sóng sin dịu nhẹ chạy dọc cạnh dưới card đang phát
+                        val wavePath = Path()
+                        val baseY = size.height * 0.84f
+                        val amplitude = 4.dp.toPx()
+                        val phaseRad = wavePhase * 2f * PI.toFloat()
+                        wavePath.moveTo(0f, size.height)
+                        wavePath.lineTo(0f, baseY)
+                        val steps = 36
+                        for (i in 0..steps) {
+                            val x = size.width * (i.toFloat() / steps)
+                            val angle = (i.toFloat() / steps) * (3.2f * PI.toFloat()) - phaseRad
+                            val y = baseY + sin(angle) * amplitude
+                            wavePath.lineTo(x, y)
+                        }
+                        wavePath.lineTo(size.width, size.height)
+                        wavePath.close()
+                        drawPath(
+                            path = wavePath,
+                            color = GrandSoniqAccent.copy(alpha = 0.08f)
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = if (isPlaying) GrandSoniqIcons.AudioWave else GrandSoniqIcons.MusicNote,
-                    contentDescription = stringResource(
-                        if (isPlaying) R.string.common_playing else R.string.common_paused
-                    ),
-                    tint = GrandSoniqAccent,
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .size(24.dp)
-                )
-                SongPlaybackStatusIcon(availability)
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GrandSoniqArtwork(
+                        url = song.coverUrl,
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .size(56.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        fallbackIcon = GrandSoniqIcons.MusicNote
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.title,
+                            color = GrandSoniqAccent,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = song.artistName,
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    PlayingWaveBadge(
+                        isPlaying = isPlaying,
+                        color = GrandSoniqAccent,
+                        badgeSize = 34.dp,
+                        waveSize = 18.dp,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .semantics { contentDescription = statusDescription }
+                    )
+                    SongPlaybackStatusIcon(availability)
+                }
             }
         }
     }
