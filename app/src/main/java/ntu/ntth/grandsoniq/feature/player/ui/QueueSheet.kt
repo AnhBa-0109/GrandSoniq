@@ -129,32 +129,47 @@ internal fun QueueSheetContent(
             .map { idx -> IndexedValue(idx, queue[idx]) }
             .filter { entry -> entry.value.id !in autoplaySongIds }
     }
+    val previousEntries = remember(queue, currentIndex, autoplaySongIds) {
+        if (currentIndex <= 0 || queue.isEmpty()) emptyList()
+        else (0 until currentIndex.coerceAtMost(queue.size))
+            .map { idx -> IndexedValue(idx, queue[idx]) }
+            .filter { entry -> entry.value.id !in autoplaySongIds }
+    }
     val upcomingUserEntries = remember(upcomingEntries, userQueuedSongIds) {
-        upcomingEntries.filter { it.value.id in userQueuedSongIds }
+        upcomingEntries.takeWhile { it.value.id in userQueuedSongIds }
     }
-    val upcomingContextEntries = remember(upcomingEntries, userQueuedSongIds) {
-        upcomingEntries.filter { it.value.id !in userQueuedSongIds }
+    val upcomingContextEntries = remember(upcomingEntries, upcomingUserEntries) {
+        upcomingEntries.drop(upcomingUserEntries.size)
     }
-    val minUpcomingIdx = upcomingEntries.firstOrNull()?.index ?: 0
-    val maxUpcomingIdx = upcomingEntries.lastOrNull()?.index ?: 0
+    val minUpcomingIdx = upcomingEntries.firstOrNull()?.index ?: -1
+    val maxUpcomingIdx = upcomingEntries.lastOrNull()?.index ?: -1
+    val minPreviousIdx = previousEntries.firstOrNull()?.index ?: -1
+    val maxPreviousIdx = previousEntries.lastOrNull()?.index ?: -1
 
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var rowHeightPx by remember { mutableFloatStateOf(168f) }
 
     val handleDragDelta: (Float) -> Unit = { deltaY ->
-        if (draggedIndex in minUpcomingIdx..maxUpcomingIdx && maxUpcomingIdx > minUpcomingIdx) {
-            val localOffset = draggedIndex - minUpcomingIdx
+        val activeRange = when {
+            upcomingEntries.isNotEmpty() && draggedIndex in minUpcomingIdx..maxUpcomingIdx ->
+                minUpcomingIdx..maxUpcomingIdx
+            previousEntries.isNotEmpty() && draggedIndex in minPreviousIdx..maxPreviousIdx ->
+                minPreviousIdx..maxPreviousIdx
+            else -> null
+        }
+        if (activeRange != null && activeRange.last > activeRange.first) {
+            val localOffset = draggedIndex - activeRange.first
             val step = stepVerticalDragSwap(
                 currentIndex = localOffset,
-                itemCount = (maxUpcomingIdx - minUpcomingIdx + 1),
+                itemCount = activeRange.last - activeRange.first + 1,
                 dragOffsetY = dragOffsetY + deltaY,
                 rowHeightPx = rowHeightPx,
                 onSwap = { fromLocal, toLocal ->
-                    onMoveAt(minUpcomingIdx + fromLocal, minUpcomingIdx + toLocal)
+                    onMoveAt(activeRange.first + fromLocal, activeRange.first + toLocal)
                 }
             )
-            draggedIndex = minUpcomingIdx + step.nextIndex
+            draggedIndex = activeRange.first + step.nextIndex
             dragOffsetY = step.remainingOffsetY
         }
     }
@@ -182,9 +197,11 @@ internal fun QueueSheetContent(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
+                val activeVisibleCount = if (queue.getOrNull(currentIndex)?.let { it.id !in autoplaySongIds } == true) 1 else 0
+                val totalVisibleQueueCount = previousEntries.size + activeVisibleCount + upcomingEntries.size
                 Text(
                     text = if (queue.isEmpty()) stringResource(R.string.queue_empty_short)
-                    else stringResource(R.string.queue_drag_hint, upcomingEntries.size + if (queue.getOrNull(currentIndex) != null) 1 else 0),
+                    else stringResource(R.string.queue_drag_hint, totalVisibleQueueCount),
                     color = GrandSoniqTextMuted,
                     fontSize = 12.sp
                 )
@@ -339,7 +356,7 @@ internal fun QueueSheetContent(
                 }
             }
 
-            if (upcomingEntries.isEmpty()) {
+            if (upcomingEntries.isEmpty() && previousEntries.isEmpty()) {
                 Text(
                     text = stringResource(R.string.queue_upcoming_empty),
                     color = GrandSoniqTextMuted,
@@ -414,6 +431,43 @@ internal fun QueueSheetContent(
                                 song = entry.value,
                                 queueSize = queue.size,
                                 isCurrent = entry.index == currentIndex,
+                                isDragging = entry.index == draggedIndex,
+                                dragOffsetY = dragOffsetY,
+                                onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },
+                                onStartDrag = { idx ->
+                                    draggedIndex = idx
+                                    dragOffsetY = 0f
+                                },
+                                onResetDrag = resetDrag,
+                                onDragDelta = handleDragDelta,
+                                onPlayAt = onPlayAt,
+                                onRemoveAt = onRemoveAt
+                            )
+                        }
+                    }
+
+                    if (previousEntries.isNotEmpty()) {
+                        item(key = "header_previous_queue") {
+                            Text(
+                                text = stringResource(R.string.queue_section_previous, previousEntries.size),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(
+                                    top = if (upcomingEntries.isNotEmpty()) 10.dp else 2.dp,
+                                    bottom = 2.dp
+                                )
+                            )
+                        }
+                        itemsIndexed(
+                            items = previousEntries,
+                            key = { _, entry -> "prev_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}" }
+                        ) { _, entry ->
+                            QueueUpcomingRow(
+                                index = entry.index,
+                                song = entry.value,
+                                queueSize = queue.size,
+                                isCurrent = false,
                                 isDragging = entry.index == draggedIndex,
                                 dragOffsetY = dragOffsetY,
                                 onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },

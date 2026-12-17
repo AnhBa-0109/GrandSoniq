@@ -1528,6 +1528,7 @@
     <string name="queue_section_user_added">Next in queue (%1$d)</string>
     <string name="queue_section_from_source">Next from: %1$s</string>
     <string name="queue_section_playlist_default">Next up</string>
+    <string name="queue_section_previous">Earlier in queue (%1$d)</string>
     <string name="queue_upcoming_empty">No upcoming songs in queue.</string>
     <string name="widget_up_next_user_badge">Queued</string>
     <string name="queue_remove_item_desc">Remove from queue</string>

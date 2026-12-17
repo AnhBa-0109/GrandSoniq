@@ -1535,6 +1535,7 @@
     <string name="queue_section_user_added">Tiếp theo trong hàng đợi (%1$d)</string>
     <string name="queue_section_from_source">Tiếp theo từ: %1$s</string>
     <string name="queue_section_playlist_default">Tiếp theo trong danh sách phát</string>
+    <string name="queue_section_previous">Trước đó trong hàng đợi (%1$d)</string>
     <string name="queue_upcoming_empty">Chưa có bài hát tiếp theo trong hàng đợi.</string>
     <string name="widget_up_next_user_badge">Hàng đợi</string>
     <string name="queue_remove_item_desc">Xóa khỏi hàng đợi</string>
