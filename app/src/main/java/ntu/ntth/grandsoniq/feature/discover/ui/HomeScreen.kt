@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -66,12 +65,12 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.EqualizerWaveBars
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
+import ntu.ntth.grandsoniq.core.ui.PlayingWaveBadge
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.rememberSongLongPressFeedback
@@ -796,7 +795,7 @@ private fun SongTile(
         Modifier.size(46.dp).clip(CircleShape).clickable { onMoreClick(song) }
             .semantics { contentDescription = moreLabel }
     } else {
-        Modifier.size(22.dp)
+        Modifier.size(34.dp)
     }
 
     Row(
@@ -833,9 +832,7 @@ private fun PlaybackIndicator(playing: Boolean) {
     ) { if (it) 1f else 0f }
 
     Box(
-        modifier = Modifier
-            .size(24.dp)
-            .clipToBounds(),
+        modifier = Modifier.size(34.dp),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -850,14 +847,16 @@ private fun PlaybackIndicator(playing: Boolean) {
                     .matchParentSize()
                     .graphicsLayer {
                         alpha = equalizerAlpha
-                        scaleY = 0.65f + 0.35f * equalizerAlpha
+                        scaleX = 0.72f + 0.28f * equalizerAlpha
+                        scaleY = 0.72f + 0.28f * equalizerAlpha
                     },
                 contentAlignment = Alignment.Center
             ) {
-                EqualizerWaveBars(
-                    isAnimating = playing,
+                PlayingWaveBadge(
+                    isPlaying = playing,
                     color = Accent,
-                    modifier = Modifier.size(18.dp)
+                    badgeSize = 34.dp,
+                    waveSize = 18.dp
                 )
             }
         }

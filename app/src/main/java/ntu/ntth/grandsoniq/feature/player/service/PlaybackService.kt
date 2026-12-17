@@ -20,6 +20,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -393,7 +395,17 @@ class PlaybackService : MediaLibraryService() {
             )
             .build()
 
-        return ExoPlayer.Builder(this)
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setMediaCodecSelector { mimeType, secure, tunneling ->
+                val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+                // Goldfish's H.264 decoder can fail on this clip after successful initialization.
+                if (mimeType.startsWith("video/")) {
+                    decoders.sortedBy { it.name.startsWith("c2.goldfish.") }
+                } else {
+                    decoders
+                }
+            }
+        return ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, handleAudioFocus)

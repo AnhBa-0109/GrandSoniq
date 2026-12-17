@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="player_demo_ad_title">Advertisement</string>
     <string name="app_name" translatable="false">GrandSoniq</string>
     <string name="facebook_app_id" translatable="false">1130818186627490</string>
     <string name="facebook_client_token" translatable="false">945e4ad4e291ee6c4a973eb7f5397368</string>
@@ -1483,6 +1484,9 @@
     <string name="player_song_options_desc">Tùy chọn bài hát</string>
     <string name="player_shuffle_off_desc">Tắt phát ngẫu nhiên</string>
     <string name="player_shuffle_on_desc">Bật phát ngẫu nhiên</string>
+    <string name="player_repeat_all_desc">Bật lặp lại danh sách</string>
+    <string name="player_repeat_one_desc">Bật lặp lại một bài hát</string>
+    <string name="player_repeat_off_desc">Tắt lặp lại</string>
     <string name="player_sleep_timer_desc">Hẹn giờ ngủ</string>
     <string name="player_queue_desc">Danh sách chờ</string>
     <string name="player_empty_title">Chưa có bài hát nào đang phát</string>

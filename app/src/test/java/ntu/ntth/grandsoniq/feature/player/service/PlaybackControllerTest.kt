@@ -33,10 +33,20 @@ class PlaybackControllerTest {
         var playCalls = 0
         var pauseCalls = 0
         var stopCalls = 0
+        var clearPreparedNextCalls = 0
         val seekCalls = mutableListOf<Long>()
+        val repeatModes = mutableListOf<RepeatMode>()
 
         override fun setListener(listener: MediaPlaybackBridge.Listener?) {
             this.listener = listener
+        }
+
+        override fun setRepeatMode(mode: RepeatMode) {
+            repeatModes += mode
+        }
+
+        override fun clearPreparedNext() {
+            clearPreparedNextCalls++
         }
 
         override fun loadAndPlay(
@@ -154,7 +164,7 @@ class PlaybackControllerTest {
     @Test
     fun `onTrackEnded respects RepeatMode OFF ALL and ONE`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val (controller, bridge, _) = newController(scope = scope)
+        val (controller, bridge, sleepTimer) = newController(scope = scope)
         val q = listOf(song("s1"), song("s2"))
         controller.playSong(q[0], queue = q)
 
@@ -171,11 +181,25 @@ class PlaybackControllerTest {
         bridge.completeCurrentTrack()
         assertEquals("s1", controller.snapshot.value.currentSong?.id)
 
-        // ONE replays the same song
+        // ONE replays the same song and syncs repeat mode to MediaPlaybackBridge
         controller.cycleRepeatMode()
         assertEquals(RepeatMode.ONE, controller.snapshot.value.repeatMode)
+        assertEquals(listOf(RepeatMode.ALL, RepeatMode.ONE), bridge.repeatModes)
         bridge.completeCurrentTrack()
         assertEquals("s1", controller.snapshot.value.currentSong?.id)
+
+        // Works together with shuffle and stops at end when END_OF_SONG sleep timer is set
+        controller.toggleShuffle()
+        controller.seekTo(25_000L)
+        bridge.listener?.onRepeatedCurrentTrack()
+        assertEquals("s1", controller.snapshot.value.currentSong?.id)
+        assertEquals(0L, controller.snapshot.value.currentPositionMs)
+        assertTrue(controller.snapshot.value.isPlaying)
+
+        sleepTimer.selectPreset(SleepTimerPreset.END_OF_SONG)
+        bridge.listener?.onRepeatedCurrentTrack()
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertFalse(sleepTimer.state.value.isActive)
         scope.cancel()
     }
 
