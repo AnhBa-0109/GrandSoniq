@@ -66,6 +66,7 @@ object GrandSoniqIcons {
     val OpenInFull: ImageVector get() = Nav.OpenInFull
     val OpenInBrowser: ImageVector get() = Nav.OpenInBrowser
     val SwapVert: ImageVector get() = Nav.SwapVert
+    val Widget: ImageVector get() = Nav.Widget
 
     // Media & Audio
     val Play: ImageVector get() = Media.Play

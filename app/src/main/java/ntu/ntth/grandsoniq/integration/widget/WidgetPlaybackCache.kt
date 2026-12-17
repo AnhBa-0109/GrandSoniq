@@ -45,7 +45,8 @@ data class WidgetPlaybackState(
     val libraryPlaylists: List<WidgetQuickPlaylist> = emptyList(),
     val dnaTopArtist: String = "",
     val dnaMinutes: Long = 0L,
-    val dnaTopGenre: String = ""
+    val dnaTopGenre: String = "",
+    val customization: WidgetCustomizationConfig = WidgetCustomizationConfig()
 )
 
 @Singleton
@@ -206,6 +207,16 @@ class WidgetPlaybackCache @Inject constructor(
         publishSnapshot()
     }
 
+    fun saveCustomization(config: WidgetCustomizationConfig) {
+        prefs.edit {
+            putString(KEY_WIDGET_CUSTOMIZATION, config.toJsonString())
+        }
+        publishSnapshot()
+    }
+
+    fun readCustomization(): WidgetCustomizationConfig =
+        WidgetCustomizationConfig.fromJsonString(prefs.getString(KEY_WIDGET_CUSTOMIZATION, null))
+
     private fun publishSnapshot() {
         liveState.value = read()
     }
@@ -251,7 +262,8 @@ class WidgetPlaybackCache @Inject constructor(
             libraryPlaylists = parseQuickPlaylists(prefs.getString(KEY_LIBRARY_PLAYLISTS, null)),
             dnaTopArtist = prefs.getString(KEY_DNA_TOP_ARTIST, "").orEmpty(),
             dnaMinutes = prefs.getLong(KEY_DNA_MINUTES, 0L).coerceAtLeast(0L),
-            dnaTopGenre = prefs.getString(KEY_DNA_TOP_GENRE, "").orEmpty()
+            dnaTopGenre = prefs.getString(KEY_DNA_TOP_GENRE, "").orEmpty(),
+            customization = readCustomization()
         )
     }
 
@@ -403,10 +415,12 @@ class WidgetPlaybackCache @Inject constructor(
         private const val KEY_DNA_TOP_ARTIST = "dna_top_artist"
         private const val KEY_DNA_MINUTES = "dna_minutes"
         private const val KEY_DNA_TOP_GENRE = "dna_top_genre"
+        private const val KEY_WIDGET_CUSTOMIZATION = "widget_customization_json"
 
         private val liveStateLock = Any()
         private val liveState = MutableStateFlow<WidgetPlaybackState?>(null)
         private val lockStateTick = MutableStateFlow(0L)
+        private val pinnedWidgetTick = MutableStateFlow(0L)
 
         fun observe(context: Context): Flow<WidgetPlaybackState> {
             val cache = WidgetPlaybackCache(context.applicationContext)
@@ -422,6 +436,12 @@ class WidgetPlaybackCache @Inject constructor(
 
         fun notifyLockStateChanged() {
             lockStateTick.value += 1L
+        }
+
+        fun observePinnedTick(): StateFlow<Long> = pinnedWidgetTick.asStateFlow()
+
+        fun notifyWidgetsPinned() {
+            pinnedWidgetTick.value += 1L
         }
     }
 }

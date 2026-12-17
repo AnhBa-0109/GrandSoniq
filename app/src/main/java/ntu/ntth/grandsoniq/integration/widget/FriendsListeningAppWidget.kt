@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.ImageProvider
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -157,20 +156,34 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
             destination = WidgetDeepLinks.DEST_FRIENDS,
             uriSuffix = "friends_locked"
         )
+        val openWidgets = openWidgetManagerAction(context, uriSuffix = "friends_widgets")
 
         provideContent {
             val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
+            val config = state.customization
+            val palette = config.toGlancePalette()
             @Suppress("UNUSED_VARIABLE")
             val lockTick by WidgetPlaybackCache.observeLockTick().collectAsState()
             val isDeviceLocked = context.getSystemService(KeyguardManager::class.java)
                 ?.isKeyguardLocked == true
             when {
+                !config.isWidgetEnabled(GrandSoniqWidgetType.FRIENDS_LISTENING) -> {
+                    WidgetDisabledCard(
+                        title = context.getString(R.string.widget_friends_label),
+                        message = context.getString(R.string.widget_disabled_card_message),
+                        actionLabel = context.getString(R.string.widget_disabled_card_action),
+                        openManagerAction = openWidgets,
+                        palette = palette
+                    )
+                }
+
                 !state.isLoggedIn -> {
                     WidgetSignInCard(
                         title = context.getString(R.string.widget_friends_title),
                         message = context.getString(R.string.widget_login_prompt_friends),
                         loginLabel = context.getString(R.string.widget_login_button),
-                        loginAction = openAuth
+                        loginAction = openAuth,
+                        palette = palette
                     )
                 }
 
@@ -178,8 +191,8 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                     GlanceColumn(
                         modifier = GlanceModifier
                             .glanceFillMaxSize()
-                            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                            .cornerRadius(18.dp)
+                            .glanceBackground(palette.surface)
+                            .cornerRadius(palette.cornerRadius)
                             .glancePadding(12.dp)
                             .clickable(openFriendsPlain),
                         verticalAlignment = GlanceAlignment.Vertical.CenterVertically
@@ -187,7 +200,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_friends_title),
                             style = GlanceTextStyle(
-                                color = WidgetColors.accent,
+                                color = palette.accent,
                                 fontSize = 11.sp,
                                 fontWeight = GlanceFontWeight.Bold
                             ),
@@ -197,7 +210,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_friends_lock_hidden_title),
                             style = GlanceTextStyle(
-                                color = WidgetColors.textPrimary,
+                                color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = GlanceFontWeight.Bold
                             ),
@@ -207,7 +220,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_friends_lock_hidden_subtitle),
                             style = GlanceTextStyle(
-                                color = WidgetColors.textMuted,
+                                color = palette.textMuted,
                                 fontSize = 11.sp
                             ),
                             maxLines = 2
@@ -219,8 +232,8 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                     GlanceColumn(
                         modifier = GlanceModifier
                             .glanceFillMaxSize()
-                            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                            .cornerRadius(18.dp)
+                            .glanceBackground(palette.surface)
+                            .cornerRadius(palette.cornerRadius)
                             .glancePadding(12.dp)
                             .clickable(openFriends),
                         verticalAlignment = GlanceAlignment.Vertical.CenterVertically
@@ -228,7 +241,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_friends_title),
                             style = GlanceTextStyle(
-                                color = WidgetColors.accent,
+                                color = palette.accent,
                                 fontSize = 11.sp,
                                 fontWeight = GlanceFontWeight.Bold
                             ),
@@ -238,7 +251,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_friends_private_title),
                             style = GlanceTextStyle(
-                                color = WidgetColors.textPrimary,
+                                color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = GlanceFontWeight.Bold
                             ),
@@ -248,7 +261,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_friends_private_subtitle),
                             style = GlanceTextStyle(
-                                color = WidgetColors.textMuted,
+                                color = palette.textMuted,
                                 fontSize = 11.sp
                             ),
                             maxLines = 2
@@ -266,8 +279,8 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                     GlanceColumn(
                         modifier = GlanceModifier
                             .glanceFillMaxSize()
-                            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                            .cornerRadius(18.dp)
+                            .glanceBackground(palette.surface)
+                            .cornerRadius(palette.cornerRadius)
                             .glancePadding(12.dp)
                             .clickable(openFriends)
                     ) {
@@ -278,7 +291,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                             GlanceText(
                                 text = context.getString(R.string.widget_friends_title),
                                 style = GlanceTextStyle(
-                                    color = WidgetColors.accent,
+                                    color = palette.accent,
                                     fontSize = 11.sp,
                                     fontWeight = GlanceFontWeight.Bold
                                 ),
@@ -288,7 +301,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                             GlanceText(
                                 text = badgeText,
                                 style = GlanceTextStyle(
-                                    color = if (nowPlayingCount > 0) WidgetColors.accent else WidgetColors.textMuted,
+                                    color = if (nowPlayingCount > 0) palette.accent else palette.textMuted,
                                     fontSize = 10.sp
                                 ),
                                 maxLines = 1
@@ -301,14 +314,14 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                             GlanceColumn(
                                 modifier = GlanceModifier
                                     .glanceFillMaxWidth()
-                                    .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+                                    .glanceBackground(palette.tile)
                                     .cornerRadius(10.dp)
                                     .glancePadding(horizontal = 10.dp, vertical = 10.dp)
                             ) {
                                 GlanceText(
                                     text = context.getString(R.string.widget_friends_empty_title),
                                     style = GlanceTextStyle(
-                                        color = WidgetColors.textPrimary,
+                                        color = palette.textPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = GlanceFontWeight.Bold
                                     ),
@@ -318,7 +331,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                                 GlanceText(
                                     text = context.getString(R.string.widget_friends_empty_subtitle),
                                     style = GlanceTextStyle(
-                                        color = WidgetColors.textMuted,
+                                        color = palette.textMuted,
                                         fontSize = 10.sp
                                     ),
                                     maxLines = 1
@@ -349,7 +362,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                                 GlanceRow(
                                     modifier = GlanceModifier
                                         .glanceFillMaxWidth()
-                                        .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+                                        .glanceBackground(palette.tile)
                                         .cornerRadius(10.dp)
                                         .glancePadding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = GlanceAlignment.Vertical.CenterVertically
@@ -357,7 +370,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                                     GlanceText(
                                         text = friend.name,
                                         style = GlanceTextStyle(
-                                            color = WidgetColors.textPrimary,
+                                            color = palette.textPrimary,
                                             fontSize = 12.sp,
                                             fontWeight = GlanceFontWeight.Bold
                                         ),
@@ -367,7 +380,7 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
                                     GlanceText(
                                         text = activityText,
                                         style = GlanceTextStyle(
-                                            color = if (friend.isNowPlaying) WidgetColors.accent else WidgetColors.textMuted,
+                                            color = if (friend.isNowPlaying) palette.accent else palette.textMuted,
                                             fontSize = 10.sp
                                         ),
                                         maxLines = 1,

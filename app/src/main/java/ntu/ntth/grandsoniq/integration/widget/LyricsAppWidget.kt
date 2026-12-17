@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.ImageProvider
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -63,10 +62,13 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
             uriSuffix = "lyrics"
         )
         val openAuth = openAuthAction(context, uriSuffix = "lyrics_auth")
+        val openWidgets = openWidgetManagerAction(context, uriSuffix = "lyrics_widgets")
 
         provideContent {
             val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
             val song = state.song
+            val config = state.customization
+            val palette = config.toGlancePalette()
 
             val headerText = if (song != null) {
                 "${song.title} · ${song.artistName}"
@@ -83,19 +85,28 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
                 state.nextLyricLine.isNotBlank() -> state.nextLyricLine
                 else -> context.getString(R.string.widget_lyrics_tap_hint)
             }
-            if (!state.isLoggedIn && song == null) {
+            if (!config.isWidgetEnabled(GrandSoniqWidgetType.LYRICS)) {
+                WidgetDisabledCard(
+                    title = context.getString(R.string.widget_lyrics_label),
+                    message = context.getString(R.string.widget_disabled_card_message),
+                    actionLabel = context.getString(R.string.widget_disabled_card_action),
+                    openManagerAction = openWidgets,
+                    palette = palette
+                )
+            } else if (!state.isLoggedIn && song == null) {
                 WidgetSignInCard(
                     title = context.getString(R.string.widget_lyrics_badge),
                     message = context.getString(R.string.widget_login_prompt_lyrics),
                     loginLabel = context.getString(R.string.widget_login_button),
-                    loginAction = openAuth
+                    loginAction = openAuth,
+                    palette = palette
                 )
             } else {
                 GlanceColumn(
                     modifier = GlanceModifier
                         .glanceFillMaxSize()
-                        .glanceBackground(ImageProvider(R.drawable.widget_bg))
-                        .cornerRadius(18.dp)
+                        .glanceBackground(palette.surface)
+                        .cornerRadius(palette.cornerRadius)
                         .glancePadding(12.dp)
                         .clickable(openLyrics),
                     verticalAlignment = GlanceAlignment.Vertical.CenterVertically
@@ -107,21 +118,23 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
                         GlanceText(
                             text = context.getString(R.string.widget_lyrics_badge),
                             style = GlanceTextStyle(
-                                color = WidgetColors.accent,
+                                color = palette.accent,
                                 fontSize = 10.sp,
                                 fontWeight = GlanceFontWeight.Bold
                             ),
                             maxLines = 1
                         )
-                        GlanceSpacer(modifier = GlanceModifier.defaultWeight())
-                        GlanceText(
-                            text = headerText,
-                            style = GlanceTextStyle(
-                                color = WidgetColors.textMuted,
-                                fontSize = 10.sp
-                            ),
-                            maxLines = 1
-                        )
+                        if (config.showLyricsSongHeader) {
+                            GlanceSpacer(modifier = GlanceModifier.defaultWeight())
+                            GlanceText(
+                                text = headerText,
+                                style = GlanceTextStyle(
+                                    color = palette.textMuted,
+                                    fontSize = 10.sp
+                                ),
+                                maxLines = 1
+                            )
+                        }
                     }
 
                     GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
@@ -129,23 +142,25 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
                     GlanceText(
                         text = currentLine,
                         style = GlanceTextStyle(
-                            color = WidgetColors.textPrimary,
+                            color = palette.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = GlanceFontWeight.Bold
                         ),
                         maxLines = 2
                     )
 
-                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+                    if (config.showNextLyricLine) {
+                        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
 
-                    GlanceText(
-                        text = nextLine,
-                        style = GlanceTextStyle(
-                            color = WidgetColors.textMuted,
-                            fontSize = 12.sp
-                        ),
-                        maxLines = 1
-                    )
+                        GlanceText(
+                            text = nextLine,
+                            style = GlanceTextStyle(
+                                color = palette.textMuted,
+                                fontSize = 12.sp
+                            ),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

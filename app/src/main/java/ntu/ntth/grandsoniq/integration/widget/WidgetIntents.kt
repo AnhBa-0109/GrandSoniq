@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter as GlanceColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image as GlanceImage
 import androidx.glance.ImageProvider
@@ -75,6 +76,7 @@ internal object WidgetDeepLinks {
     const val DEST_PROFILE = "profile"
     const val DEST_MUSIC_DNA = "music_dna"
     const val DEST_AUTH = "auth"
+    const val DEST_WIDGETS = "widgets"
 }
 
 internal fun openAppAction(
@@ -102,6 +104,15 @@ internal fun openAuthAction(
 ): Action = openAppAction(
     context = context,
     destination = WidgetDeepLinks.DEST_AUTH,
+    uriSuffix = uriSuffix
+)
+
+internal fun openWidgetManagerAction(
+    context: Context,
+    uriSuffix: String = "widgets"
+): Action = openAppAction(
+    context = context,
+    destination = WidgetDeepLinks.DEST_WIDGETS,
     uriSuffix = uriSuffix
 )
 
@@ -137,16 +148,20 @@ internal suspend fun loadRoundedWidgetBitmap(
 @Composable
 internal fun WidgetIconButton(
     iconRes: Int,
-    bgRes: Int,
     contentDescription: String,
     buttonSize: Dp,
     iconPadding: Dp,
-    action: Action
+    action: Action,
+    bgColor: ColorProvider = DayNightColorProvider(
+        day = Color(0xFFE2E9E3),
+        night = Color(0xFF232A26)
+    ),
+    iconTint: ColorProvider? = null
 ) {
     GlanceBox(
         modifier = GlanceModifier
             .glanceSize(buttonSize)
-            .glanceBackground(ImageProvider(bgRes))
+            .glanceBackground(bgColor)
             .cornerRadius(buttonSize / 2)
             .clickable(action)
             .glancePadding(iconPadding),
@@ -156,6 +171,7 @@ internal fun WidgetIconButton(
             provider = ImageProvider(iconRes),
             contentDescription = contentDescription,
             contentScale = GlanceContentScale.Fit,
+            colorFilter = iconTint?.let { GlanceColorFilter.tint(it) },
             modifier = GlanceModifier.glanceFillMaxSize()
         )
     }
@@ -164,11 +180,12 @@ internal fun WidgetIconButton(
 @Composable
 internal fun WidgetLoginButton(
     label: String,
-    action: Action
+    action: Action,
+    palette: WidgetGlancePalette = WidgetCustomizationConfig().toGlancePalette()
 ) {
     GlanceBox(
         modifier = GlanceModifier
-            .glanceBackground(ImageProvider(R.drawable.widget_login_btn_bg))
+            .glanceBackground(palette.accentFill)
             .cornerRadius(50.dp)
             .glancePadding(horizontal = 14.dp, vertical = 7.dp)
             .clickable(action),
@@ -177,7 +194,7 @@ internal fun WidgetLoginButton(
         GlanceText(
             text = label,
             style = GlanceTextStyle(
-                color = WidgetColors.onAccent,
+                color = palette.onAccent,
                 fontSize = 12.sp,
                 fontWeight = GlanceFontWeight.Bold
             ),
@@ -191,13 +208,14 @@ internal fun WidgetSignInCard(
     title: String,
     message: String,
     loginLabel: String,
-    loginAction: Action
+    loginAction: Action,
+    palette: WidgetGlancePalette = WidgetCustomizationConfig().toGlancePalette()
 ) {
     GlanceColumn(
         modifier = GlanceModifier
             .glanceFillMaxSize()
-            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-            .cornerRadius(18.dp)
+            .glanceBackground(palette.surface)
+            .cornerRadius(palette.cornerRadius)
             .glancePadding(12.dp)
             .clickable(loginAction),
         verticalAlignment = GlanceAlignment.Vertical.CenterVertically
@@ -205,7 +223,7 @@ internal fun WidgetSignInCard(
         GlanceText(
             text = title,
             style = GlanceTextStyle(
-                color = WidgetColors.accent,
+                color = palette.accent,
                 fontSize = 11.sp,
                 fontWeight = GlanceFontWeight.Bold
             ),
@@ -215,7 +233,7 @@ internal fun WidgetSignInCard(
         GlanceText(
             text = message,
             style = GlanceTextStyle(
-                color = WidgetColors.textPrimary,
+                color = palette.textPrimary,
                 fontSize = 12.sp
             ),
             maxLines = 2
@@ -223,7 +241,56 @@ internal fun WidgetSignInCard(
         GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
         WidgetLoginButton(
             label = loginLabel,
-            action = loginAction
+            action = loginAction,
+            palette = palette
+        )
+    }
+}
+
+@Composable
+internal fun WidgetDisabledCard(
+    title: String,
+    message: String,
+    actionLabel: String,
+    openManagerAction: Action,
+    palette: WidgetGlancePalette
+) {
+    GlanceColumn(
+        modifier = GlanceModifier
+            .glanceFillMaxSize()
+            .glanceBackground(palette.surface)
+            .cornerRadius(palette.cornerRadius)
+            .glancePadding(12.dp)
+            .clickable(openManagerAction),
+        verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+    ) {
+        GlanceText(
+            text = title,
+            style = GlanceTextStyle(
+                color = palette.textMuted,
+                fontSize = 11.sp,
+                fontWeight = GlanceFontWeight.Bold
+            ),
+            maxLines = 1
+        )
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+        GlanceText(
+            text = message,
+            style = GlanceTextStyle(
+                color = palette.textPrimary,
+                fontSize = 12.sp
+            ),
+            maxLines = 2
+        )
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(6.dp))
+        GlanceText(
+            text = actionLabel,
+            style = GlanceTextStyle(
+                color = palette.accent,
+                fontSize = 11.sp,
+                fontWeight = GlanceFontWeight.Bold
+            ),
+            maxLines = 1
         )
     }
 }

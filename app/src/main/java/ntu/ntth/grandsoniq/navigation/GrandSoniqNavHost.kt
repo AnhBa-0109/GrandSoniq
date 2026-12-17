@@ -129,6 +129,7 @@ import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
+import ntu.ntth.grandsoniq.feature.settings.ui.WidgetManagerRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
 import ntu.ntth.grandsoniq.feature.social.ui.FollowListsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
@@ -232,6 +233,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
+            currentRoute == AppDestination.Widgets.route ||
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||
@@ -292,6 +294,7 @@ internal fun GrandSoniqNavHost(
             WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
             WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
             WidgetDeepLinks.DEST_MUSIC_DNA -> AppDestination.MusicDna.route
+            WidgetDeepLinks.DEST_WIDGETS -> AppDestination.Widgets.route
             WidgetDeepLinks.DEST_AUTH -> AppDestination.Auth.route
             WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) {
                 AppDestination.Profile.route
@@ -535,6 +538,12 @@ internal fun GrandSoniqNavHost(
                 onSettingsClick = {
                     coroutineScope.launch { drawerState.close() }
                     navController.navigate(AppDestination.Settings.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onWidgetsClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    navController.navigate(AppDestination.Widgets.route) {
                         launchSingleTop = true
                     }
                 }
@@ -1064,6 +1073,12 @@ internal fun GrandSoniqNavHost(
                                 navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
                             }
                         }
+                    )
+                }
+
+                composable(AppDestination.Widgets.route) {
+                    WidgetManagerRoute(
+                        onBack = { navController.popBackStack() }
                     )
                 }
 

@@ -302,6 +302,25 @@ class WidgetSyncManager @Inject constructor(
         }
     }
 
+    fun saveCustomizationAndRefresh(
+        config: WidgetCustomizationConfig,
+        hideFriendsOnLockScreen: Boolean? = null
+    ) {
+        widgetPlaybackCache.saveCustomization(config)
+        if (hideFriendsOnLockScreen != null) {
+            val currentState = widgetPlaybackCache.read()
+            widgetPlaybackCache.saveAccountAndPrivacy(
+                isLoggedIn = currentState.isLoggedIn,
+                privateListeningEnabled = currentState.privateListeningEnabled,
+                hideFriendsOnLockScreen = hideFriendsOnLockScreen
+            )
+            scope.launch {
+                settingsRepository.setHideFriendsWidgetOnLockScreen(hideFriendsOnLockScreen)
+            }
+        }
+        updateAllWidgets()
+    }
+
     private fun updateAllWidgets() {
         MusicAppWidget.updateAllWidgets(context)
         RecognizeAppWidget.updateAllWidgets(context)

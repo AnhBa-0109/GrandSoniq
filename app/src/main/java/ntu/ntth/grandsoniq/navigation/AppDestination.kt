@@ -38,6 +38,7 @@ sealed class AppDestination(val route: String) {
             "follow-lists/${Uri.encode(uid)}/$followers?name=${Uri.encode(name)}"
     }
     data object Settings : AppDestination("settings")
+    data object Widgets : AppDestination("widgets")
     data object PersonalData : AppDestination("personal_data")
     data object Offline : AppDestination("offline")
     data object MusicDna : AppDestination("music_dna")

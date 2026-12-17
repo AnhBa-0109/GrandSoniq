@@ -240,6 +240,19 @@ object GrandSoniqNavIcons {
         }
     }
 
+    val Widget: ImageVector by lazy {
+        gsIcon("Nav.Widget") {
+            gsStroke {
+                gsRoundedRect(3.5f, 3.5f, 10.6f, 10.6f, 2.2f)
+                gsRoundedRect(13.4f, 3.5f, 20.5f, 10.6f, 2.2f)
+                gsRoundedRect(3.5f, 13.4f, 20.5f, 20.5f, 2.3f)
+            }
+            gsFill {
+                gsCircle(7.2f, 17f, 1.3f)
+            }
+        }
+    }
+
     internal val allIcons: List<Pair<String, ImageVector>> by lazy {
         listOf(
             "Home" to Home, "Discover" to Discover, "Library" to Library, "Friends" to Friends,
@@ -247,7 +260,7 @@ object GrandSoniqNavIcons {
             "ChevronDown" to ChevronDown, "ArrowDownward" to ArrowDownward,
             "ArrowDropDown" to ArrowDropDown, "Close" to Close, "MoreVert" to MoreVert,
             "MoreHoriz" to MoreHoriz, "DragHandle" to DragHandle, "OpenInFull" to OpenInFull,
-            "OpenInBrowser" to OpenInBrowser, "SwapVert" to SwapVert
+            "OpenInBrowser" to OpenInBrowser, "SwapVert" to SwapVert, "Widget" to Widget
         )
     }
 }

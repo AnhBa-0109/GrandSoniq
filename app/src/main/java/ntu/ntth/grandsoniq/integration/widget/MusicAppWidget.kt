@@ -96,20 +96,34 @@ class MusicAppWidget : GlanceAppWidgetReceiver() {
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
             widgetScope.launch {
-                runCatching {
-                    MusicGlanceWidget().updateAll(appContext)
-                }
+                runCatching { MusicGlanceWidget().updateAll(appContext) }
+                runCatching { MusicCompactGlanceWidget().updateAll(appContext) }
+                runCatching { MusicLargeGlanceWidget().updateAll(appContext) }
             }
         }
     }
 }
 
-private class MusicGlanceWidget : GlanceAppWidget() {
+class MusicCompactAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MusicCompactGlanceWidget()
+}
+
+class MusicLargeAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MusicLargeGlanceWidget()
+}
+
+private class MusicCompactGlanceWidget : MusicGlanceWidget(forcedStyle = WidgetLayoutStyle.COMPACT)
+
+private class MusicLargeGlanceWidget : MusicGlanceWidget(forcedStyle = WidgetLayoutStyle.LARGE)
+
+private open class MusicGlanceWidget(
+    private val forcedStyle: WidgetLayoutStyle? = null
+) : GlanceAppWidget() {
 
     companion object {
         private val SIZE_COMPACT_2X2 = DpSize(120.dp, 110.dp)
-        private val SIZE_MEDIUM_4X2 = DpSize(240.dp, 110.dp)
-        private val SIZE_LARGE_4X4 = DpSize(240.dp, 220.dp)
+        private val SIZE_MEDIUM_4X2 = DpSize(220.dp, 110.dp)
+        private val SIZE_LARGE_4X4 = DpSize(220.dp, 180.dp)
     }
 
     override val sizeMode: SizeMode = SizeMode.Responsive(
@@ -125,10 +139,13 @@ private class MusicGlanceWidget : GlanceAppWidget() {
 
         val openPlayer = openAppAction(context, WidgetDeepLinks.DEST_PLAYER, uriSuffix = "now_playing")
         val openAuth = openAuthAction(context, uriSuffix = "now_playing_auth")
+        val openWidgets = openWidgetManagerAction(context, uriSuffix = "now_playing_widgets")
 
         provideContent {
             val state by WidgetPlaybackCache.observe(context).collectAsState(initial = initialState)
             val song = state.song
+            val config = state.customization
+            val palette = config.toGlancePalette()
 
             var artworkBitmap by remember { mutableStateOf(initialBitmap) }
             var loadedCoverUrl by remember { mutableStateOf(initialCoverUrl) }
@@ -189,60 +206,91 @@ private class MusicGlanceWidget : GlanceAppWidget() {
             }
 
             val size = LocalSize.current
-            if (!state.isLoggedIn && song == null) {
+            if (!config.isWidgetEnabled(GrandSoniqWidgetType.NOW_PLAYING)) {
+                WidgetDisabledCard(
+                    title = context.getString(R.string.widget_now_playing_label),
+                    message = context.getString(R.string.widget_disabled_card_message),
+                    actionLabel = context.getString(R.string.widget_disabled_card_action),
+                    openManagerAction = openWidgets,
+                    palette = palette
+                )
+            } else if (!state.isLoggedIn && song == null) {
                 WidgetSignInCard(
                     title = context.getString(R.string.widget_now_playing_label),
                     message = context.getString(R.string.widget_login_prompt_music),
                     loginLabel = context.getString(R.string.widget_login_button),
-                    loginAction = openAuth
+                    loginAction = openAuth,
+                    palette = palette
                 )
-            } else when {
-                size.height >= SIZE_LARGE_4X4.height && size.width >= SIZE_LARGE_4X4.width -> {
-                    LargeNowPlayingWidgetContent(
-                        context = context,
-                        state = state,
-                        artworkBitmap = artworkBitmap,
-                        statusText = statusText,
-                        titleText = titleText,
-                        artistText = artistText,
-                        upcomingSongs = upcomingSongs,
-                        openPlayer = openPlayer,
-                        favoriteAction = favoriteAction,
-                        prevAction = prevAction,
-                        playPauseAction = playPauseAction,
-                        nextAction = nextAction
-                    )
+            } else {
+                val preferredStyle = forcedStyle ?: config.styleFor(GrandSoniqWidgetType.NOW_PLAYING)
+                val useCompact = when (preferredStyle) {
+                    WidgetLayoutStyle.COMPACT -> true
+                    WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> false
+                    WidgetLayoutStyle.AUTO -> size.width < SIZE_MEDIUM_4X2.width
                 }
-
-                size.width < SIZE_MEDIUM_4X2.width -> {
-                    CompactNowPlayingWidgetContent(
-                        context = context,
-                        state = state,
-                        artworkBitmap = artworkBitmap,
-                        titleText = titleText,
-                        artistText = artistText,
-                        openPlayer = openPlayer,
-                        favoriteAction = favoriteAction,
-                        prevAction = prevAction,
-                        playPauseAction = playPauseAction,
-                        nextAction = nextAction
-                    )
+                val useLarge = when (preferredStyle) {
+                    WidgetLayoutStyle.LARGE -> true
+                    WidgetLayoutStyle.COMPACT, WidgetLayoutStyle.MEDIUM -> false
+                    WidgetLayoutStyle.AUTO -> size.height >= SIZE_LARGE_4X4.height &&
+                        size.width >= SIZE_LARGE_4X4.width
                 }
+                val isCompactHeightForLarge = size.height < SIZE_LARGE_4X4.height
+                when {
+                    useLarge -> {
+                        LargeNowPlayingWidgetContent(
+                            context = context,
+                            state = state,
+                            config = config,
+                            palette = palette,
+                            artworkBitmap = artworkBitmap,
+                            statusText = statusText,
+                            titleText = titleText,
+                            artistText = artistText,
+                            upcomingSongs = upcomingSongs,
+                            compactHeight = isCompactHeightForLarge,
+                            openPlayer = openPlayer,
+                            favoriteAction = favoriteAction,
+                            prevAction = prevAction,
+                            playPauseAction = playPauseAction,
+                            nextAction = nextAction
+                        )
+                    }
 
-                else -> {
-                    MediumNowPlayingWidgetContent(
-                        context = context,
-                        state = state,
-                        artworkBitmap = artworkBitmap,
-                        statusText = statusText,
-                        titleText = titleText,
-                        artistText = artistText,
-                        openPlayer = openPlayer,
-                        favoriteAction = favoriteAction,
-                        prevAction = prevAction,
-                        playPauseAction = playPauseAction,
-                        nextAction = nextAction
-                    )
+                    useCompact -> {
+                        CompactNowPlayingWidgetContent(
+                            context = context,
+                            state = state,
+                            config = config,
+                            palette = palette,
+                            artworkBitmap = artworkBitmap,
+                            titleText = titleText,
+                            artistText = artistText,
+                            openPlayer = openPlayer,
+                            favoriteAction = favoriteAction,
+                            prevAction = prevAction,
+                            playPauseAction = playPauseAction,
+                            nextAction = nextAction
+                        )
+                    }
+
+                    else -> {
+                        MediumNowPlayingWidgetContent(
+                            context = context,
+                            state = state,
+                            config = config,
+                            palette = palette,
+                            artworkBitmap = artworkBitmap,
+                            statusText = statusText,
+                            titleText = titleText,
+                            artistText = artistText,
+                            openPlayer = openPlayer,
+                            favoriteAction = favoriteAction,
+                            prevAction = prevAction,
+                            playPauseAction = playPauseAction,
+                            nextAction = nextAction
+                        )
+                    }
                 }
             }
         }
@@ -253,6 +301,8 @@ private class MusicGlanceWidget : GlanceAppWidget() {
 private fun CompactNowPlayingWidgetContent(
     context: Context,
     state: WidgetPlaybackState,
+    config: WidgetCustomizationConfig,
+    palette: WidgetGlancePalette,
     artworkBitmap: Bitmap?,
     titleText: String,
     artistText: String,
@@ -266,8 +316,8 @@ private fun CompactNowPlayingWidgetContent(
     GlanceColumn(
         modifier = GlanceModifier
             .glanceFillMaxSize()
-            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-            .cornerRadius(18.dp)
+            .glanceBackground(palette.surface)
+            .cornerRadius(palette.cornerRadius)
             .glancePadding(10.dp),
         verticalAlignment = GlanceAlignment.Vertical.CenterVertically
     ) {
@@ -275,13 +325,16 @@ private fun CompactNowPlayingWidgetContent(
             modifier = GlanceModifier.glanceFillMaxWidth(),
             verticalAlignment = GlanceAlignment.Vertical.CenterVertically
         ) {
-            WidgetArtworkBox(
-                artworkBitmap = artworkBitmap,
-                contentDescription = context.getString(R.string.widget_artwork_desc),
-                sizeDp = 42,
-                onClick = openPlayer
-            )
-            GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+            if (config.showArtwork) {
+                WidgetArtworkBox(
+                    artworkBitmap = artworkBitmap,
+                    contentDescription = context.getString(R.string.widget_artwork_desc),
+                    sizeDp = 42,
+                    palette = palette,
+                    onClick = openPlayer
+                )
+                GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
+            }
             GlanceColumn(
                 modifier = GlanceModifier
                     .defaultWeight()
@@ -290,7 +343,7 @@ private fun CompactNowPlayingWidgetContent(
                 GlanceText(
                     text = titleText,
                     style = GlanceTextStyle(
-                        color = WidgetColors.textPrimary,
+                        color = palette.textPrimary,
                         fontSize = 13.sp,
                         fontWeight = GlanceFontWeight.Bold
                     ),
@@ -299,25 +352,28 @@ private fun CompactNowPlayingWidgetContent(
                 GlanceText(
                     text = artistText,
                     style = GlanceTextStyle(
-                        color = WidgetColors.textMuted,
+                        color = palette.textMuted,
                         fontSize = 11.sp
                     ),
                     maxLines = 1
                 )
             }
-            GlanceSpacer(modifier = GlanceModifier.glanceWidth(4.dp))
-            WidgetIconButton(
-                iconRes = if (state.isFavorite) {
-                    R.drawable.ic_widget_heart_filled
-                } else {
-                    R.drawable.ic_widget_heart_outline
-                },
-                bgRes = R.drawable.widget_control_bg,
-                contentDescription = context.getString(R.string.widget_favorite_desc),
-                buttonSize = 28.dp,
-                iconPadding = 6.dp,
-                action = favoriteAction
-            )
+            if (config.showFavoriteButton) {
+                GlanceSpacer(modifier = GlanceModifier.glanceWidth(4.dp))
+                WidgetIconButton(
+                    iconRes = if (state.isFavorite) {
+                        R.drawable.ic_widget_heart_filled
+                    } else {
+                        R.drawable.ic_widget_heart_outline
+                    },
+                    contentDescription = context.getString(R.string.widget_favorite_desc),
+                    buttonSize = 28.dp,
+                    iconPadding = 6.dp,
+                    action = favoriteAction,
+                    bgColor = palette.control,
+                    iconTint = if (state.isFavorite) palette.accent else palette.textPrimary
+                )
+            }
         }
 
         GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
@@ -329,11 +385,12 @@ private fun CompactNowPlayingWidgetContent(
         ) {
             WidgetIconButton(
                 iconRes = R.drawable.ic_widget_prev,
-                bgRes = R.drawable.widget_control_bg,
                 contentDescription = context.getString(R.string.widget_prev_desc),
                 buttonSize = 32.dp,
                 iconPadding = 7.dp,
-                action = prevAction
+                action = prevAction,
+                bgColor = palette.control,
+                iconTint = palette.textPrimary
             )
             GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
             WidgetIconButton(
@@ -342,20 +399,22 @@ private fun CompactNowPlayingWidgetContent(
                 } else {
                     R.drawable.ic_widget_play
                 },
-                bgRes = R.drawable.widget_play_btn_bg,
                 contentDescription = context.getString(R.string.widget_play_pause_desc),
                 buttonSize = 36.dp,
                 iconPadding = 8.dp,
-                action = playPauseAction
+                action = playPauseAction,
+                bgColor = palette.accentFill,
+                iconTint = palette.onAccent
             )
             GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
             WidgetIconButton(
                 iconRes = R.drawable.ic_widget_next,
-                bgRes = R.drawable.widget_control_bg,
                 contentDescription = context.getString(R.string.widget_next_desc),
                 buttonSize = 32.dp,
                 iconPadding = 7.dp,
-                action = nextAction
+                action = nextAction,
+                bgColor = palette.control,
+                iconTint = palette.textPrimary
             )
         }
     }
@@ -365,6 +424,8 @@ private fun CompactNowPlayingWidgetContent(
 private fun MediumNowPlayingWidgetContent(
     context: Context,
     state: WidgetPlaybackState,
+    config: WidgetCustomizationConfig,
+    palette: WidgetGlancePalette,
     artworkBitmap: Bitmap?,
     statusText: String,
     titleText: String,
@@ -379,38 +440,42 @@ private fun MediumNowPlayingWidgetContent(
     GlanceRow(
         modifier = GlanceModifier
             .glanceFillMaxSize()
-            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-            .cornerRadius(18.dp)
+            .glanceBackground(palette.surface)
+            .cornerRadius(palette.cornerRadius)
             .glancePadding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = GlanceAlignment.Vertical.CenterVertically
     ) {
-        WidgetArtworkBox(
-            artworkBitmap = artworkBitmap,
-            contentDescription = context.getString(R.string.widget_artwork_desc),
-            sizeDp = 50,
-            onClick = openPlayer
-        )
-
-        GlanceSpacer(modifier = GlanceModifier.glanceWidth(10.dp))
+        if (config.showArtwork) {
+            WidgetArtworkBox(
+                artworkBitmap = artworkBitmap,
+                contentDescription = context.getString(R.string.widget_artwork_desc),
+                sizeDp = 50,
+                palette = palette,
+                onClick = openPlayer
+            )
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(10.dp))
+        }
 
         GlanceColumn(
             modifier = GlanceModifier
                 .defaultWeight()
                 .clickable(openPlayer)
         ) {
-            GlanceText(
-                text = statusText,
-                style = GlanceTextStyle(
-                    color = WidgetColors.accent,
-                    fontSize = 10.sp,
-                    fontWeight = GlanceFontWeight.Bold
-                ),
-                maxLines = 1
-            )
+            if (config.showStatusLabel) {
+                GlanceText(
+                    text = statusText,
+                    style = GlanceTextStyle(
+                        color = palette.accent,
+                        fontSize = 10.sp,
+                        fontWeight = GlanceFontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+            }
             GlanceText(
                 text = titleText,
                 style = GlanceTextStyle(
-                    color = WidgetColors.textPrimary,
+                    color = palette.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = GlanceFontWeight.Bold
                 ),
@@ -419,37 +484,40 @@ private fun MediumNowPlayingWidgetContent(
             GlanceText(
                 text = artistText,
                 style = GlanceTextStyle(
-                    color = WidgetColors.textMuted,
+                    color = palette.textMuted,
                     fontSize = 12.sp
                 ),
                 maxLines = 1
             )
         }
 
-        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
-
-        WidgetIconButton(
-            iconRes = if (state.isFavorite) {
-                R.drawable.ic_widget_heart_filled
-            } else {
-                R.drawable.ic_widget_heart_outline
-            },
-            bgRes = R.drawable.widget_control_bg,
-            contentDescription = context.getString(R.string.widget_favorite_desc),
-            buttonSize = 32.dp,
-            iconPadding = 7.dp,
-            action = favoriteAction
-        )
+        if (config.showFavoriteButton) {
+            GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+            WidgetIconButton(
+                iconRes = if (state.isFavorite) {
+                    R.drawable.ic_widget_heart_filled
+                } else {
+                    R.drawable.ic_widget_heart_outline
+                },
+                contentDescription = context.getString(R.string.widget_favorite_desc),
+                buttonSize = 32.dp,
+                iconPadding = 7.dp,
+                action = favoriteAction,
+                bgColor = palette.control,
+                iconTint = if (state.isFavorite) palette.accent else palette.textPrimary
+            )
+        }
 
         GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
 
         WidgetIconButton(
             iconRes = R.drawable.ic_widget_prev,
-            bgRes = R.drawable.widget_control_bg,
             contentDescription = context.getString(R.string.widget_prev_desc),
             buttonSize = 32.dp,
             iconPadding = 7.dp,
-            action = prevAction
+            action = prevAction,
+            bgColor = palette.control,
+            iconTint = palette.textPrimary
         )
 
         GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
@@ -460,22 +528,24 @@ private fun MediumNowPlayingWidgetContent(
             } else {
                 R.drawable.ic_widget_play
             },
-            bgRes = R.drawable.widget_play_btn_bg,
             contentDescription = context.getString(R.string.widget_play_pause_desc),
             buttonSize = 38.dp,
             iconPadding = 8.dp,
-            action = playPauseAction
+            action = playPauseAction,
+            bgColor = palette.accentFill,
+            iconTint = palette.onAccent
         )
 
         GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
 
         WidgetIconButton(
             iconRes = R.drawable.ic_widget_next,
-            bgRes = R.drawable.widget_control_bg,
             contentDescription = context.getString(R.string.widget_next_desc),
             buttonSize = 32.dp,
             iconPadding = 7.dp,
-            action = nextAction
+            action = nextAction,
+            bgColor = palette.control,
+            iconTint = palette.textPrimary
         )
     }
 }
@@ -484,11 +554,14 @@ private fun MediumNowPlayingWidgetContent(
 private fun LargeNowPlayingWidgetContent(
     context: Context,
     state: WidgetPlaybackState,
+    config: WidgetCustomizationConfig,
+    palette: WidgetGlancePalette,
     artworkBitmap: Bitmap?,
     statusText: String,
     titleText: String,
     artistText: String,
     upcomingSongs: List<Pair<Int, Song>>,
+    compactHeight: Boolean,
     openPlayer: Action,
     favoriteAction: Action,
     prevAction: Action,
@@ -506,39 +579,44 @@ private fun LargeNowPlayingWidgetContent(
     GlanceColumn(
         modifier = GlanceModifier
             .glanceFillMaxSize()
-            .glanceBackground(ImageProvider(R.drawable.widget_bg))
-            .cornerRadius(18.dp)
-            .glancePadding(12.dp)
+            .glanceBackground(palette.surface)
+            .cornerRadius(palette.cornerRadius)
+            .glancePadding(if (compactHeight) 10.dp else 12.dp)
     ) {
         GlanceRow(
             modifier = GlanceModifier.glanceFillMaxWidth(),
             verticalAlignment = GlanceAlignment.Vertical.CenterVertically
         ) {
-            WidgetArtworkBox(
-                artworkBitmap = artworkBitmap,
-                contentDescription = context.getString(R.string.widget_artwork_desc),
-                sizeDp = 52,
-                onClick = openPlayer
-            )
-            GlanceSpacer(modifier = GlanceModifier.glanceWidth(10.dp))
+            if (config.showArtwork) {
+                WidgetArtworkBox(
+                    artworkBitmap = artworkBitmap,
+                    contentDescription = context.getString(R.string.widget_artwork_desc),
+                    sizeDp = if (compactHeight) 38 else 52,
+                    palette = palette,
+                    onClick = openPlayer
+                )
+                GlanceSpacer(modifier = GlanceModifier.glanceWidth(if (compactHeight) 8.dp else 10.dp))
+            }
             GlanceColumn(
                 modifier = GlanceModifier
                     .defaultWeight()
                     .clickable(openPlayer)
             ) {
-                GlanceText(
-                    text = statusText,
-                    style = GlanceTextStyle(
-                        color = WidgetColors.accent,
-                        fontSize = 10.sp,
-                        fontWeight = GlanceFontWeight.Bold
-                    ),
-                    maxLines = 1
-                )
+                if (config.showStatusLabel) {
+                    GlanceText(
+                        text = statusText,
+                        style = GlanceTextStyle(
+                            color = palette.accent,
+                            fontSize = 10.sp,
+                            fontWeight = GlanceFontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                }
                 GlanceText(
                     text = titleText,
                     style = GlanceTextStyle(
-                        color = WidgetColors.textPrimary,
+                        color = palette.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = GlanceFontWeight.Bold
                     ),
@@ -547,28 +625,31 @@ private fun LargeNowPlayingWidgetContent(
                 GlanceText(
                     text = artistText,
                     style = GlanceTextStyle(
-                        color = WidgetColors.textMuted,
+                        color = palette.textMuted,
                         fontSize = 12.sp
                     ),
                     maxLines = 1
                 )
             }
-            GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
-            WidgetIconButton(
-                iconRes = if (state.isFavorite) {
-                    R.drawable.ic_widget_heart_filled
-                } else {
-                    R.drawable.ic_widget_heart_outline
-                },
-                bgRes = R.drawable.widget_control_bg,
-                contentDescription = context.getString(R.string.widget_favorite_desc),
-                buttonSize = 34.dp,
-                iconPadding = 8.dp,
-                action = favoriteAction
-            )
+            if (config.showFavoriteButton) {
+                GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                WidgetIconButton(
+                    iconRes = if (state.isFavorite) {
+                        R.drawable.ic_widget_heart_filled
+                    } else {
+                        R.drawable.ic_widget_heart_outline
+                    },
+                    contentDescription = context.getString(R.string.widget_favorite_desc),
+                    buttonSize = 34.dp,
+                    iconPadding = 8.dp,
+                    action = favoriteAction,
+                    bgColor = palette.control,
+                    iconTint = if (state.isFavorite) palette.accent else palette.textPrimary
+                )
+            }
         }
 
-        GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (compactHeight) 5.dp else 8.dp))
 
         LinearProgressIndicator(
             progress = progress,
@@ -576,11 +657,11 @@ private fun LargeNowPlayingWidgetContent(
                 .glanceFillMaxWidth()
                 .glanceHeight(4.dp)
                 .cornerRadius(2.dp),
-            color = WidgetColors.accent,
-            backgroundColor = WidgetColors.divider
+            color = palette.accent,
+            backgroundColor = palette.divider
         )
 
-        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (compactHeight) 3.dp else 4.dp))
 
         GlanceRow(
             modifier = GlanceModifier.glanceFillMaxWidth(),
@@ -589,7 +670,7 @@ private fun LargeNowPlayingWidgetContent(
             GlanceText(
                 text = DateTimeUtils.formatTrackDuration(state.currentPositionMs),
                 style = GlanceTextStyle(
-                    color = WidgetColors.textMuted,
+                    color = palette.textMuted,
                     fontSize = 10.sp
                 )
             )
@@ -597,11 +678,12 @@ private fun LargeNowPlayingWidgetContent(
             GlanceRow(verticalAlignment = GlanceAlignment.Vertical.CenterVertically) {
                 WidgetIconButton(
                     iconRes = R.drawable.ic_widget_prev,
-                    bgRes = R.drawable.widget_control_bg,
                     contentDescription = context.getString(R.string.widget_prev_desc),
-                    buttonSize = 32.dp,
-                    iconPadding = 7.dp,
-                    action = prevAction
+                    buttonSize = if (compactHeight) 28.dp else 32.dp,
+                    iconPadding = if (compactHeight) 6.dp else 7.dp,
+                    action = prevAction,
+                    bgColor = palette.control,
+                    iconTint = palette.textPrimary
                 )
                 GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
                 WidgetIconButton(
@@ -610,123 +692,130 @@ private fun LargeNowPlayingWidgetContent(
                     } else {
                         R.drawable.ic_widget_play
                     },
-                    bgRes = R.drawable.widget_play_btn_bg,
                     contentDescription = context.getString(R.string.widget_play_pause_desc),
-                    buttonSize = 38.dp,
-                    iconPadding = 8.dp,
-                    action = playPauseAction
+                    buttonSize = if (compactHeight) 34.dp else 38.dp,
+                    iconPadding = if (compactHeight) 7.dp else 8.dp,
+                    action = playPauseAction,
+                    bgColor = palette.accentFill,
+                    iconTint = palette.onAccent
                 )
                 GlanceSpacer(modifier = GlanceModifier.glanceWidth(8.dp))
                 WidgetIconButton(
                     iconRes = R.drawable.ic_widget_next,
-                    bgRes = R.drawable.widget_control_bg,
                     contentDescription = context.getString(R.string.widget_next_desc),
-                    buttonSize = 32.dp,
-                    iconPadding = 7.dp,
-                    action = nextAction
+                    buttonSize = if (compactHeight) 28.dp else 32.dp,
+                    iconPadding = if (compactHeight) 6.dp else 7.dp,
+                    action = nextAction,
+                    bgColor = palette.control,
+                    iconTint = palette.textPrimary
                 )
             }
             GlanceSpacer(modifier = GlanceModifier.defaultWeight())
             GlanceText(
                 text = DateTimeUtils.formatTrackDuration(durationMs),
                 style = GlanceTextStyle(
-                    color = WidgetColors.textMuted,
+                    color = palette.textMuted,
                     fontSize = 10.sp
                 )
             )
         }
 
-        GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+        if (config.showUpcomingQueue) {
+            GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (compactHeight) 4.dp else 8.dp))
 
-        GlanceText(
-            text = context.getString(R.string.widget_up_next),
-            style = GlanceTextStyle(
-                color = WidgetColors.accent,
-                fontSize = 11.sp,
-                fontWeight = GlanceFontWeight.Bold
-            ),
-            maxLines = 1
-        )
-        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
-
-        if (upcomingSongs.isEmpty()) {
-            GlanceBox(
-                modifier = GlanceModifier
-                    .glanceFillMaxWidth()
-                    .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
-                    .cornerRadius(10.dp)
-                    .glancePadding(horizontal = 10.dp, vertical = 8.dp)
-                    .clickable(openPlayer)
-            ) {
+            if (!compactHeight) {
                 GlanceText(
-                    text = context.getString(R.string.widget_up_next_empty),
+                    text = context.getString(R.string.widget_up_next),
                     style = GlanceTextStyle(
-                        color = WidgetColors.textMuted,
-                        fontSize = 11.sp
+                        color = palette.accent,
+                        fontSize = 11.sp,
+                        fontWeight = GlanceFontWeight.Bold
                     ),
                     maxLines = 1
                 )
+                GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
             }
-        } else {
-            upcomingSongs.forEachIndexed { idx, (queueIndex, upcomingSong) ->
-                if (idx > 0) {
-                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
-                }
-                val playQueueItemAction = playbackServiceAction(
-                    context = context,
-                    action = PlaybackService.ACTION_WIDGET_PLAY_QUEUE_INDEX,
-                    uriSuffix = "queue_$queueIndex"
-                ) {
-                    putExtra(PlaybackService.EXTRA_QUEUE_INDEX, queueIndex)
-                }
-                GlanceRow(
+
+            val visibleUpcoming = if (compactHeight) upcomingSongs.take(1) else upcomingSongs
+            if (visibleUpcoming.isEmpty()) {
+                GlanceBox(
                     modifier = GlanceModifier
                         .glanceFillMaxWidth()
-                        .glanceBackground(ImageProvider(R.drawable.widget_tile_bg))
+                        .glanceBackground(palette.tile)
                         .cornerRadius(10.dp)
-                        .glancePadding(horizontal = 10.dp, vertical = 6.dp)
-                        .clickable(playQueueItemAction),
-                    verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+                        .glancePadding(horizontal = 10.dp, vertical = 8.dp)
+                        .clickable(openPlayer)
                 ) {
                     GlanceText(
-                        text = "${idx + 1}.",
+                        text = context.getString(R.string.widget_up_next_empty),
                         style = GlanceTextStyle(
-                            color = WidgetColors.accent,
-                            fontSize = 11.sp,
-                            fontWeight = GlanceFontWeight.Bold
-                        )
-                    )
-                    GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
-                    GlanceText(
-                        text = upcomingSong.title.ifBlank { context.getString(R.string.app_name) },
-                        style = GlanceTextStyle(
-                            color = WidgetColors.textPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = GlanceFontWeight.Medium
-                        ),
-                        maxLines = 1,
-                        modifier = GlanceModifier.defaultWeight()
-                    )
-                    GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
-                    val isUserQueued = upcomingSong.id in state.userQueuedSongIds
-                    val subtitleText = if (isUserQueued) {
-                        val userBadge = context.getString(R.string.widget_up_next_user_badge)
-                        if (upcomingSong.artistName.isNotBlank()) {
-                            "$userBadge · ${upcomingSong.artistName}"
-                        } else {
-                            userBadge
-                        }
-                    } else {
-                        upcomingSong.artistName
-                    }
-                    GlanceText(
-                        text = subtitleText,
-                        style = GlanceTextStyle(
-                            color = if (isUserQueued) WidgetColors.accent else WidgetColors.textMuted,
+                            color = palette.textMuted,
                             fontSize = 11.sp
                         ),
                         maxLines = 1
                     )
+                }
+            } else {
+                visibleUpcoming.forEachIndexed { idx, (queueIndex, upcomingSong) ->
+                    if (idx > 0) {
+                        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+                    }
+                    val playQueueItemAction = playbackServiceAction(
+                        context = context,
+                        action = PlaybackService.ACTION_WIDGET_PLAY_QUEUE_INDEX,
+                        uriSuffix = "queue_$queueIndex"
+                    ) {
+                        putExtra(PlaybackService.EXTRA_QUEUE_INDEX, queueIndex)
+                    }
+                    GlanceRow(
+                        modifier = GlanceModifier
+                            .glanceFillMaxWidth()
+                            .glanceBackground(palette.tile)
+                            .cornerRadius(10.dp)
+                            .glancePadding(horizontal = 10.dp, vertical = 6.dp)
+                            .clickable(playQueueItemAction),
+                        verticalAlignment = GlanceAlignment.Vertical.CenterVertically
+                    ) {
+                        GlanceText(
+                            text = "${idx + 1}.",
+                            style = GlanceTextStyle(
+                                color = palette.accent,
+                                fontSize = 11.sp,
+                                fontWeight = GlanceFontWeight.Bold
+                            )
+                        )
+                        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                        GlanceText(
+                            text = upcomingSong.title.ifBlank { context.getString(R.string.app_name) },
+                            style = GlanceTextStyle(
+                                color = palette.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = GlanceFontWeight.Medium
+                            ),
+                            maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight()
+                        )
+                        GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                        val isUserQueued = upcomingSong.id in state.userQueuedSongIds
+                        val subtitleText = if (isUserQueued) {
+                            val userBadge = context.getString(R.string.widget_up_next_user_badge)
+                            if (upcomingSong.artistName.isNotBlank()) {
+                                "$userBadge · ${upcomingSong.artistName}"
+                            } else {
+                                userBadge
+                            }
+                        } else {
+                            upcomingSong.artistName
+                        }
+                        GlanceText(
+                            text = subtitleText,
+                            style = GlanceTextStyle(
+                                color = if (isUserQueued) palette.accent else palette.textMuted,
+                                fontSize = 11.sp
+                            ),
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -738,12 +827,13 @@ private fun WidgetArtworkBox(
     artworkBitmap: Bitmap?,
     contentDescription: String,
     sizeDp: Int,
+    palette: WidgetGlancePalette,
     onClick: Action
 ) {
     GlanceBox(
         modifier = GlanceModifier
             .glanceSize(sizeDp.dp)
-            .glanceBackground(ImageProvider(R.drawable.widget_art_bg))
+            .glanceBackground(palette.tile)
             .cornerRadius(12.dp)
             .clickable(onClick),
         contentAlignment = GlanceAlignment.Center

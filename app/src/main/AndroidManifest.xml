@@ -160,6 +160,30 @@
         </receiver>
 
         <receiver
+            android:name=".integration.widget.MusicCompactAppWidget"
+            android:exported="true"
+            android:label="@string/widget_now_playing_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/music_widget_2x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".integration.widget.MusicLargeAppWidget"
+            android:exported="true"
+            android:label="@string/widget_now_playing_4x4_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/music_widget_4x4_info" />
+        </receiver>
+
+        <receiver
             android:name=".integration.widget.RecognizeAppWidget"
             android:exported="true"
             android:label="@string/widget_recognize_label">
@@ -172,6 +196,18 @@
         </receiver>
 
         <receiver
+            android:name=".integration.widget.RecognizeCompactAppWidget"
+            android:exported="true"
+            android:label="@string/widget_recognize_1x1_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/recognize_widget_1x1_info" />
+        </receiver>
+
+        <receiver
             android:name=".integration.widget.QuickAccessAppWidget"
             android:exported="true"
             android:label="@string/widget_quick_label">
@@ -181,6 +217,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/quick_access_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".integration.widget.QuickAccessLargeAppWidget"
+            android:exported="true"
+            android:label="@string/widget_quick_4x4_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_access_widget_4x4_info" />
         </receiver>
 
         <receiver
@@ -220,7 +268,23 @@
         </receiver>
 
         <receiver
+            android:name=".integration.widget.MusicDnaCompactAppWidget"
+            android:exported="true"
+            android:label="@string/widget_dna_2x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/music_dna_widget_2x2_info" />
+        </receiver>
+
+        <receiver
             android:name=".integration.widget.LiveJamActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".integration.widget.WidgetPinCallbackReceiver"
             android:exported="false" />
 
         <meta-data
