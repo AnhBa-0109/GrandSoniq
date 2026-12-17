@@ -62,6 +62,7 @@ import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
 import ntu.ntth.grandsoniq.core.model.Song
@@ -1002,6 +1003,11 @@ internal fun GrandSoniqNavHost(
                                 launchSingleTop = true
                             }
                         },
+                        onPlaylistSavedMessage = { message ->
+                            coroutineScope.launch {
+                                snackbarHostState.showFeedback(message)
+                            }
+                        },
                         onOpenAuth = {
                             navController.navigate(AppDestination.Auth.route) {
                                 launchSingleTop = true
@@ -1366,6 +1372,7 @@ internal fun GrandSoniqNavHost(
     activePermissionDenial?.let { denial ->
         PermissionDeniedDialog(
             denial = denial,
+            isPremiumUser = sessionUser?.hasEffectivePremium() == true,
             onDismiss = { activePermissionDenial = null },
             onOpenAuth = {
                 navController.navigate(AppDestination.Auth.route) {

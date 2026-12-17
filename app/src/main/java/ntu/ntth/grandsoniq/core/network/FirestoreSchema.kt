@@ -198,6 +198,7 @@ object FirestoreSchema {
         const val DESCRIPTION = "description"
         const val OWNER_ID = "owner_id"
         const val COVER_URL = "cover_url"
+        const val CATEGORY = "category"
         const val IS_PUBLIC = "is_public"
         const val IS_COLLABORATIVE = "is_collaborative"
         const val LAST_EDITED_BY = "last_edited_by"

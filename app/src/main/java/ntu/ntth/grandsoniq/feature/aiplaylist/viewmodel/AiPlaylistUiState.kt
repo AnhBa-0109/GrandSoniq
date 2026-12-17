@@ -31,6 +31,7 @@ data class AiPlaylistUiState(
     val matchedSongs: List<AiMatchedSong> = emptyList(),
     val removedSongIds: Set<String> = emptySet(),
     val hasSearched: Boolean = false,
+    val isEditingPrompt: Boolean = false,
     val emptyCatalogMatch: Boolean = false,
     val errorMessage: String? = null,
     val denialState: PermissionCheckResult.Denied? = null
@@ -40,6 +41,9 @@ data class AiPlaylistUiState(
             !isAccountLocked &&
             effectiveTier != ListeningTier.PREMIUM &&
             (quotaStatus.dailyLimit ?: 0) <= 0
+
+    val isShowingResults: Boolean
+        get() = hasSearched && activeFilter != null && !isEditingPrompt
 
     val canSubmitPrompt: Boolean
         get() = isSignedIn && !isAccountLocked && !quotaStatus.isExhausted

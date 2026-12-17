@@ -1862,4 +1862,14 @@
     <string name="ai_playlist_mood_energetic">energetic</string>
     <string name="ai_playlist_mood_romantic">romantic</string>
     <string name="ai_playlist_mood_dark">dark</string>
+    <string name="ai_playlist_result_eyebrow">AI PLAYLIST · %1$d TRACKS</string>
+    <string name="ai_playlist_from_prompt">From prompt “%1$s”</string>
+    <string name="ai_playlist_edit_prompt">Edit</string>
+    <string name="ai_playlist_edit_title_desc">Edit playlist name</string>
+    <string name="ai_playlist_save_title_desc">Confirm playlist name</string>
+    <string name="ai_playlist_filters_chip_hint">Tap × to remove a filter without spending quota.</string>
+    <string name="ai_playlist_public_on_save">Make public when saved</string>
+    <string name="ai_playlist_quota_modal_eyebrow">OUT OF QUOTA TODAY</string>
+    <string name="ai_playlist_quota_modal_title">See you tomorrow</string>
+    <string name="ai_playlist_quota_modal_body">You have used all %1$d AI playlist creations for today. New turns will be available tomorrow.</string>
 </resources>

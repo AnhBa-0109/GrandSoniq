@@ -118,6 +118,7 @@ class LibraryRepository @Inject constructor(
     @Volatile private var cachedOverviewUid: String? = null
     @Volatile private var cachedOverviewData: LibraryOverviewData? = null
     @Volatile private var cachedOverviewAtMs: Long = 0L
+    @Volatile private var cachedOverviewMutationVersion: Long = -1L
 
     /** Xóa cache RAM của Thư viện sau khi người dùng tạo/sửa/xóa playlist hoặc đổi quan hệ yêu thích. */
     fun invalidateOverviewCache() {
@@ -125,6 +126,7 @@ class LibraryRepository @Inject constructor(
             cachedOverviewUid = null
             cachedOverviewData = null
             cachedOverviewAtMs = 0L
+            cachedOverviewMutationVersion = -1L
         }
     }
 
@@ -167,11 +169,17 @@ class LibraryRepository @Inject constructor(
                 savedPlaylistIds = emptySet()
             )
         }
+        val currentMutationVersion = playlistSyncCoordinator.mutationVersion.value
         if (!forceRefresh) {
             val now = System.currentTimeMillis()
             val cached = synchronized(overviewCacheLock) {
                 val snapshot = cachedOverviewData
-                if (snapshot != null && cachedOverviewUid == uid && (now - cachedOverviewAtMs) <= LIBRARY_OVERVIEW_TTL_MS) {
+                if (
+                    snapshot != null &&
+                    cachedOverviewUid == uid &&
+                    cachedOverviewMutationVersion == currentMutationVersion &&
+                    (now - cachedOverviewAtMs) <= LIBRARY_OVERVIEW_TTL_MS
+                ) {
                     snapshot
                 } else {
                     null
@@ -295,9 +303,12 @@ class LibraryRepository @Inject constructor(
             pinnedPlaylistIds = pinnedPlaylistIds
         )
         synchronized(overviewCacheLock) {
-            cachedOverviewUid = uid
-            cachedOverviewData = result
-            cachedOverviewAtMs = System.currentTimeMillis()
+            if (playlistSyncCoordinator.mutationVersion.value == currentMutationVersion) {
+                cachedOverviewUid = uid
+                cachedOverviewData = result
+                cachedOverviewAtMs = System.currentTimeMillis()
+                cachedOverviewMutationVersion = currentMutationVersion
+            }
         }
         result
     }
@@ -915,6 +926,7 @@ class LibraryRepository @Inject constructor(
             "description" to cleanDescription.ifBlank { null },
             FIELD_OWNER_ID to uid,
             "cover_url" to "",
+            "category" to "user",
             FIELD_IS_PUBLIC to isPublic,
             "is_collaborative" to isCollaborative,
             "last_edited_by" to uid,
@@ -923,7 +935,7 @@ class LibraryRepository @Inject constructor(
         )
         docRef.set(payload).await()
         invalidateOverviewCache()
-        return Playlist(
+        val created = Playlist(
             id = docRef.id,
             name = cleanName,
             description = cleanDescription,
@@ -941,6 +953,8 @@ class LibraryRepository @Inject constructor(
             lastEditedBy = uid,
             createdAt = now.toDate().time
         )
+        playlistSyncCoordinator.notifyPlaylistUpserted(created)
+        return created
     }
 
     /**
@@ -1016,7 +1030,7 @@ class LibraryRepository @Inject constructor(
         batch.commit().await()
         invalidateOverviewCache()
 
-        return Playlist(
+        val created = Playlist(
             id = docRef.id,
             name = cleanName,
             description = cleanDescription,
@@ -1034,6 +1048,8 @@ class LibraryRepository @Inject constructor(
             lastEditedBy = uid,
             createdAt = now.toDate().time
         )
+        playlistSyncCoordinator.notifyPlaylistUpserted(created)
+        return created
     }
 
     suspend fun updatePlaylist(
@@ -1072,6 +1088,7 @@ class LibraryRepository @Inject constructor(
             tx.update(docRef, updates)
         }.await()
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
     }
 
     suspend fun deletePlaylist(playlistId: String) {
@@ -1227,6 +1244,7 @@ class LibraryRepository @Inject constructor(
             batch.commit().await()
         }
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
         return songsToAdd.size
     }
 
@@ -1264,6 +1282,7 @@ class LibraryRepository @Inject constructor(
         )
         batch.commit().await()
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
     }
 
     suspend fun reorderSongsInPlaylist(
@@ -1325,6 +1344,7 @@ class LibraryRepository @Inject constructor(
         )
         batch.commit().await()
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
     }
 
     suspend fun joinCollaborativePlaylistIfEligible(playlistId: String): Boolean {
@@ -1362,6 +1382,7 @@ class LibraryRepository @Inject constructor(
         )
         batch.commit().await()
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
         return true
     }
 
@@ -1410,6 +1431,7 @@ class LibraryRepository @Inject constructor(
         )
         batch.commit().await()
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
     }
 
     suspend fun removeMember(playlistId: String, memberUid: String) {
@@ -1445,6 +1467,7 @@ class LibraryRepository @Inject constructor(
         )
         batch.commit().await()
         invalidateOverviewCache()
+        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
     }
 
     suspend fun toggleSavePlaylist(playlistId: String, currentlySaved: Boolean): Boolean {
@@ -1527,6 +1550,9 @@ class LibraryRepository @Inject constructor(
             ).await()
         }
         invalidateOverviewCache()
+        if (collection == COL_USER_SAVED_PLAYLISTS) {
+            playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        }
         return !currentlyExists
     }
 

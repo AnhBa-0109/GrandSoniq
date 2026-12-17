@@ -202,12 +202,13 @@ class AiPlaylistRepositoryImpl @Inject constructor(
                 } else {
                     baseConfig
                 }
-                val denied = PermissionChecker.check(
+                val checked = PermissionChecker.check(
                     user = activeUser,
                     permission = AppPermission.GENERATE_AI_PLAYLIST,
                     config = effectiveConfig,
                     usage = tierConfigAndQuotaRepository.currentUsage()
-                ) as? PermissionCheckResult.Denied ?: PermissionCheckResult.Denied(
+                ) as? PermissionCheckResult.Denied
+                val denied = (checked ?: PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
                     message = serverResponse.message.ifBlank {
                         appLocaleManager.getString(R.string.ai_playlist_err_quota_reached)
@@ -219,8 +220,17 @@ class AiPlaylistRepositoryImpl @Inject constructor(
                         dateKey = serverResponse.dateKey.ifBlank {
                             ntu.ntth.grandsoniq.core.auth.DailyQuotaUsage.currentUtcDateKey()
                         }
-                    )
-                )
+                    ),
+                    allowUpgradeAction = effectiveTier != ListeningTier.PREMIUM
+                )).let { result ->
+                    if (effectiveTier == ListeningTier.PREMIUM &&
+                        result.reason == PermissionDenialReason.DAILY_QUOTA_EXCEEDED
+                    ) {
+                        result.copy(allowUpgradeAction = false)
+                    } else {
+                        result
+                    }
+                }
                 val localized = denied.localizedWith(appLocaleManager)
                 accessControlManager.reportDenial(localized)
                 AiPlaylistOutcome.Denied(localized)

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -76,7 +77,8 @@ class ProfileViewModel @Inject constructor(
     private val appLocaleManager: AppLocaleManager,
     private val savedStateHandle: SavedStateHandle,
     private val settingsRepository: SettingsRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -93,6 +95,7 @@ class ProfileViewModel @Inject constructor(
     private var overviewJob: Job? = null
     private var lastOverviewLoadedMs: Long = 0L
     private var lastOverviewUid: String? = null
+    private var lastOverviewMutationVersion: Long = -1L
     private var latestPrivacy: ProfilePrivacy? = null
     private var privacyRevision = 0
     private val pending = mutableMapOf<ProfilePrivacySection, Boolean>()
@@ -238,6 +241,7 @@ class ProfileViewModel @Inject constructor(
         val uid = privacyUid ?: return
         val now = System.currentTimeMillis()
         if (lastOverviewUid == uid &&
+            lastOverviewMutationVersion == playlistSyncCoordinator.mutationVersion.value &&
             lastOverviewLoadedMs > 0L &&
             (now - lastOverviewLoadedMs) < OVERVIEW_REFRESH_TTL_MS &&
             !_uiState.value.isLoading
@@ -250,6 +254,7 @@ class ProfileViewModel @Inject constructor(
     fun refresh() {
         val uid = privacyUid ?: return
         val visibility = _uiState.value.visibility
+        val versionAtStart = playlistSyncCoordinator.mutationVersion.value
         overviewJob?.cancel()
         overviewJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = !_uiState.value.user?.uid.equals(uid)) }
@@ -259,6 +264,7 @@ class ProfileViewModel @Inject constructor(
                     currentCoroutineContext().ensureActive()
                     lastOverviewUid = uid
                     lastOverviewLoadedMs = System.currentTimeMillis()
+                    lastOverviewMutationVersion = versionAtStart
                     _uiState.update { state ->
                         val resolvedTab = when {
                             !visibility.recentArtists && visibility.recentSongs -> ProfileRecentTab.SONGS

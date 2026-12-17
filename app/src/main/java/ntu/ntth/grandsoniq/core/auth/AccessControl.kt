@@ -181,7 +181,8 @@ sealed interface PermissionCheckResult {
         val quotaStatus: QuotaStatus? = null,
         @param:StringRes val titleRes: Int = reasonTitleRes(reason),
         @param:StringRes val messageRes: Int? = null,
-        val messageArgs: List<Any> = emptyList()
+        val messageArgs: List<Any> = emptyList(),
+        val allowUpgradeAction: Boolean = reason != PermissionDenialReason.INSUFFICIENT_ROLE
     ) : PermissionCheckResult {
         fun resolveTitle(localeManager: AppLocaleManager): String =
             localeManager.getString(titleRes)
@@ -971,7 +972,8 @@ object PermissionChecker {
                 message = hint,
                 quotaStatus = status,
                 messageRes = msgRes,
-                messageArgs = msgArgs
+                messageArgs = msgArgs,
+                allowUpgradeAction = !summary.hasEffectivePremium
             )
         }
         return PermissionCheckResult.Allowed

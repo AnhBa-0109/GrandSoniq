@@ -27,6 +27,7 @@ import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -93,6 +94,7 @@ class PlayerRepositoryImpl @Inject constructor(
     private val accessControlManager: AccessControlManager,
     private val catalogHydrator: CatalogHydrator,
     private val catalogCacheStore: CatalogCacheStore,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager
 ) : PlayerRepository {
 
@@ -470,6 +472,9 @@ class PlayerRepositoryImpl @Inject constructor(
                     )
                     batch.commit().await()
                 }
+                if (missingSongIds.isNotEmpty()) {
+                    playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                }
                 missingSongIds.size
             }
         }
@@ -506,6 +511,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 PlaylistFields.DESCRIPTION to description.trim().ifBlank { null },
                 PlaylistFields.OWNER_ID to uid,
                 PlaylistFields.COVER_URL to fallbackCoverUrl.trim().ifBlank { null },
+                PlaylistFields.CATEGORY to "user",
                 PlaylistFields.IS_PUBLIC to isPublic,
                 PlaylistFields.IS_COLLABORATIVE to false,
                 PlaylistFields.LAST_EDITED_BY to uid,
@@ -541,7 +547,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             batch.commit().await()
 
-            Playlist(
+            val created = Playlist(
                 id = docRef.id,
                 name = cleanName,
                 description = description.trim(),
@@ -559,6 +565,8 @@ class PlayerRepositoryImpl @Inject constructor(
                 lastEditedBy = uid,
                 createdAt = now.toDate().time
             )
+            playlistSyncCoordinator.notifyPlaylistUpserted(created)
+            created
         }
     }
 

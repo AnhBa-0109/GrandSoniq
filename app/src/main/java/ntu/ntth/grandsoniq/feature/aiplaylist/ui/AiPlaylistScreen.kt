@@ -1,17 +1,18 @@
 package ntu.ntth.grandsoniq.feature.aiplaylist.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +38,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -43,12 +45,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalResources
@@ -69,7 +75,6 @@ import ntu.ntth.grandsoniq.core.auth.ListeningTier
 import ntu.ntth.grandsoniq.core.auth.QuotaStatus
 import ntu.ntth.grandsoniq.core.auth.QuotaType
 import ntu.ntth.grandsoniq.core.model.Song
-import ntu.ntth.grandsoniq.core.ui.BrowsePremiumBadge
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -94,6 +99,7 @@ fun AiPlaylistRoute(
     onOpenPremium: () -> Unit,
     onPlaySongs: (songs: List<Song>, sourceTitle: String) -> Unit,
     onPlaySingleSong: (song: Song, queue: List<Song>) -> Unit,
+    onPlaylistSavedMessage: ((String) -> Unit)? = null,
     viewModel: AiPlaylistViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -104,9 +110,8 @@ fun AiPlaylistRoute(
         viewModel.events.collect { event ->
             when (event) {
                 is AiPlaylistUiEvent.PlaylistSaved -> {
-                    snackbarHostState.showFeedback(
-                        resources.getString(R.string.ai_playlist_saved_toast, event.playlistName)
-                    )
+                    val savedMsg = resources.getString(R.string.ai_playlist_saved_toast, event.playlistName)
+                    onPlaylistSavedMessage?.invoke(savedMsg)
                     onOpenPlaylistDetail(event.playlistId)
                 }
 
@@ -124,6 +129,8 @@ fun AiPlaylistRoute(
             onPromptChanged = viewModel::onPromptChanged,
             onQuickPromptSelected = viewModel::onQuickPromptSelected,
             onGenerateClick = viewModel::generate,
+            onEditPrompt = viewModel::startEditingPrompt,
+            onCancelEditPrompt = viewModel::cancelEditingPrompt,
             onPlaylistTitleChanged = viewModel::onPlaylistTitleChanged,
             onTogglePublicPlaylist = viewModel::onTogglePublicPlaylist,
             onTogglePlayableOnly = viewModel::onTogglePlayableOnly,
@@ -158,12 +165,11 @@ fun AiPlaylistRoute(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp)
+                .padding(bottom = if (state.isShowingResults) 92.dp else 16.dp)
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AiPlaylistScreen(
     state: AiPlaylistUiState,
@@ -171,6 +177,8 @@ internal fun AiPlaylistScreen(
     onPromptChanged: (String) -> Unit,
     onQuickPromptSelected: (String) -> Unit,
     onGenerateClick: () -> Unit,
+    onEditPrompt: () -> Unit,
+    onCancelEditPrompt: () -> Unit,
     onPlaylistTitleChanged: (String) -> Unit,
     onTogglePublicPlaylist: (Boolean) -> Unit,
     onTogglePlayableOnly: (Boolean) -> Unit,
@@ -188,16 +196,13 @@ internal fun AiPlaylistScreen(
     onOpenPremium: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    val suggestions = listOf(
-        stringResource(R.string.ai_playlist_suggestion_1),
-        stringResource(R.string.ai_playlist_suggestion_2),
-        stringResource(R.string.ai_playlist_suggestion_3),
-        stringResource(R.string.ai_playlist_suggestion_4)
-    )
-    val visibleSuggestions = remember(suggestions, state.promptInput) {
-        val current = state.promptInput.trim()
-        suggestions.filterNot { it.equals(current, ignoreCase = true) }
+    val canCancelEdit = state.isEditingPrompt && state.hasSearched && state.activeFilter != null
+    BackHandler(enabled = canCancelEdit) {
+        onCancelEditPrompt()
+    }
+
+    val handleTopBack: () -> Unit = {
+        if (canCancelEdit) onCancelEditPrompt() else onBack()
     }
 
     Column(
@@ -210,152 +215,242 @@ internal fun AiPlaylistScreen(
     ) {
         AiPlaylistTopBar(
             state = state,
-            onBack = onBack
+            onBack = handleTopBack
         )
 
+        if (state.isShowingResults) {
+            AiPlaylistResultContent(
+                state = state,
+                onEditPrompt = onEditPrompt,
+                onPlaylistTitleChanged = onPlaylistTitleChanged,
+                onTogglePublicPlaylist = onTogglePublicPlaylist,
+                onTogglePlayableOnly = onTogglePlayableOnly,
+                onRemoveIncludeGenre = onRemoveIncludeGenre,
+                onRemoveIncludeMood = onRemoveIncludeMood,
+                onRemoveExcludeGenre = onRemoveExcludeGenre,
+                onRemoveExcludeKeyword = onRemoveExcludeKeyword,
+                onClearBpmRange = onClearBpmRange,
+                onRemoveSong = onRemoveSong,
+                onRestoreRemovedSongs = onRestoreRemovedSongs,
+                onPlayAll = onPlayAll,
+                onPlayTrack = onPlayTrack,
+                onSavePlaylist = onSavePlaylist,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else {
+            AiPlaylistPromptContent(
+                state = state,
+                onPromptChanged = onPromptChanged,
+                onQuickPromptSelected = onQuickPromptSelected,
+                onGenerateClick = onGenerateClick,
+                onOpenAuth = onOpenAuth,
+                onOpenPremium = onOpenPremium,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiPlaylistPromptContent(
+    state: AiPlaylistUiState,
+    onPromptChanged: (String) -> Unit,
+    onQuickPromptSelected: (String) -> Unit,
+    onGenerateClick: () -> Unit,
+    onOpenAuth: () -> Unit,
+    onOpenPremium: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val suggestions = listOf(
+        stringResource(R.string.ai_playlist_suggestion_1),
+        stringResource(R.string.ai_playlist_suggestion_2),
+        stringResource(R.string.ai_playlist_suggestion_3),
+        stringResource(R.string.ai_playlist_suggestion_4)
+    )
+    val visibleSuggestions = remember(suggestions, state.promptInput) {
+        val current = state.promptInput.trim()
+        suggestions.filterNot { it.equals(current, ignoreCase = true) }
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item(key = "hero_header") {
+            AiPlaylistHeroHeader()
+        }
+
+        val showInlineAccessBanner = !state.isSignedIn || state.isAccountLocked || state.isPremiumRequired
+        if (showInlineAccessBanner) {
+            item(key = "tier_banner") {
+                AiPlaylistAccessBanner(
+                    state = state,
+                    onOpenAuth = onOpenAuth,
+                    onOpenPremium = onOpenPremium
+                )
+            }
+        }
+
+        item(key = "prompt_section") {
+            AiPromptEditorialSection(
+                prompt = state.promptInput,
+                isGenerating = state.isGenerating,
+                canSubmit = state.canSubmitPrompt,
+                onPromptChanged = onPromptChanged,
+                onSubmit = {
+                    keyboard?.hide()
+                    onGenerateClick()
+                },
+                onBlockedClick = {
+                    keyboard?.hide()
+                    onGenerateClick()
+                }
+            )
+        }
+
+        if (!state.errorMessage.isNullOrBlank() && state.canSubmitPrompt) {
+            item(key = "inline_error") {
+                AiInlineErrorRow(
+                    message = state.errorMessage,
+                    onRetry = {
+                        keyboard?.hide()
+                        onGenerateClick()
+                    }
+                )
+            }
+        }
+
+        item(key = "generate_cta") {
+            val isReadyToGenerate = state.canSubmitPrompt && !state.isGenerating && state.promptInput.trim().length >= 3
+            val canTapGenerate = !state.isGenerating && (!state.canSubmitPrompt || isReadyToGenerate)
+            AiGenerateEditorialButton(
+                isGenerating = state.isGenerating,
+                activeVisual = isReadyToGenerate,
+                enabled = canTapGenerate,
+                onClick = {
+                    keyboard?.hide()
+                    onGenerateClick()
+                }
+            )
+        }
+
+        if (visibleSuggestions.isNotEmpty()) {
+            item(key = "suggestions") {
+                AiSuggestionsEditorialList(
+                    suggestions = visibleSuggestions,
+                    enabled = !state.isGenerating,
+                    dimmed = !state.canSubmitPrompt,
+                    onSelect = { sample ->
+                        keyboard?.hide()
+                        onQuickPromptSelected(sample)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiPlaylistResultContent(
+    state: AiPlaylistUiState,
+    onEditPrompt: () -> Unit,
+    onPlaylistTitleChanged: (String) -> Unit,
+    onTogglePublicPlaylist: (Boolean) -> Unit,
+    onTogglePlayableOnly: (Boolean) -> Unit,
+    onRemoveIncludeGenre: (String) -> Unit,
+    onRemoveIncludeMood: (String) -> Unit,
+    onRemoveExcludeGenre: (String) -> Unit,
+    onRemoveExcludeKeyword: (String) -> Unit,
+    onClearBpmRange: () -> Unit,
+    onRemoveSong: (String) -> Unit,
+    onRestoreRemovedSongs: () -> Unit,
+    onPlayAll: () -> Unit,
+    onPlayTrack: (Song) -> Unit,
+    onSavePlaylist: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeFilter = state.activeFilter ?: return
+
+    Column(modifier = modifier) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "hero_header") {
-                AiPlaylistHeroHeader()
-            }
-
-            if (!state.canSubmitPrompt) {
-                item(key = "tier_banner") {
-                    AiPlaylistAccessBanner(
-                        state = state,
-                        onOpenAuth = onOpenAuth,
-                        onOpenPremium = onOpenPremium
-                    )
-                }
-            }
-
-            item(key = "prompt_section") {
-                AiPromptEditorialSection(
-                    prompt = state.promptInput,
-                    isGenerating = state.isGenerating,
-                    canSubmit = state.canSubmitPrompt,
-                    onPromptChanged = onPromptChanged,
-                    onSubmit = {
-                        keyboard?.hide()
-                        onGenerateClick()
-                    }
+            item(key = "result_header") {
+                AiResultHeaderSection(
+                    songCount = state.visibleSongs.size,
+                    playlistTitle = state.playlistTitleInput,
+                    promptText = state.lastGeneratedPrompt.ifBlank { state.promptInput },
+                    onPlaylistTitleChanged = onPlaylistTitleChanged,
+                    onEditPrompt = onEditPrompt
                 )
             }
 
-            if (!state.errorMessage.isNullOrBlank() && state.canSubmitPrompt) {
-                item(key = "inline_error") {
-                    AiInlineErrorRow(
-                        message = state.errorMessage,
-                        onRetry = {
-                            keyboard?.hide()
-                            onGenerateClick()
-                        }
-                    )
-                }
-            }
-
-            item(key = "generate_cta") {
-                AiGenerateEditorialButton(
-                    isGenerating = state.isGenerating,
-                    enabled = state.canSubmitPrompt && !state.isGenerating && state.promptInput.trim().length >= 3,
-                    onClick = {
-                        keyboard?.hide()
-                        onGenerateClick()
-                    }
+            item(key = "active_filters") {
+                AppliedFiltersSection(
+                    filter = activeFilter,
+                    showPlayableOnlyToggle = state.effectiveTier != ListeningTier.PREMIUM,
+                    playableOnlyEnabled = state.playableOnlyForFreeTier,
+                    isRefiltering = state.isRefiltering,
+                    removedCount = state.removedSongIds.size,
+                    onTogglePlayableOnly = onTogglePlayableOnly,
+                    onRemoveIncludeGenre = onRemoveIncludeGenre,
+                    onRemoveIncludeMood = onRemoveIncludeMood,
+                    onRemoveExcludeGenre = onRemoveExcludeGenre,
+                    onRemoveExcludeKeyword = onRemoveExcludeKeyword,
+                    onClearBpmRange = onClearBpmRange,
+                    onRestoreRemovedSongs = onRestoreRemovedSongs
                 )
             }
 
-            if (visibleSuggestions.isNotEmpty() && !state.hasSearched) {
-                item(key = "suggestions") {
-                    AiSuggestionsEditorialList(
-                        suggestions = visibleSuggestions,
-                        enabled = !state.isGenerating,
-                        dimmed = !state.canSubmitPrompt,
-                        onSelect = { sample ->
-                            keyboard?.hide()
-                            onQuickPromptSelected(sample)
-                        }
-                    )
-                }
+            item(key = "public_toggle") {
+                PublicPlaylistToggleSection(
+                    isPublic = state.isPublicPlaylist,
+                    onToggle = onTogglePublicPlaylist
+                )
             }
 
-            state.activeFilter?.let { filter ->
-                item(key = "active_filters") {
-                    AppliedFiltersSection(
-                        filter = filter,
-                        showPlayableOnlyToggle = state.effectiveTier != ListeningTier.PREMIUM,
-                        playableOnlyEnabled = state.playableOnlyForFreeTier,
-                        isRefiltering = state.isRefiltering,
-                        onTogglePlayableOnly = onTogglePlayableOnly,
-                        onRemoveIncludeGenre = onRemoveIncludeGenre,
-                        onRemoveIncludeMood = onRemoveIncludeMood,
-                        onRemoveExcludeGenre = onRemoveExcludeGenre,
-                        onRemoveExcludeKeyword = onRemoveExcludeKeyword,
-                        onClearBpmRange = onClearBpmRange
-                    )
-                }
+            item(key = "tracks_eyebrow") {
+                Text(
+                    text = stringResource(R.string.ai_playlist_tracks_eyebrow),
+                    color = HomeDesign.Muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.8.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
 
-            if (state.hasSearched) {
-                if (state.visibleSongs.isEmpty()) {
-                    item(key = "empty_matches") {
-                        AiPlaylistEmptyResultSection(
-                            removedCount = state.removedSongIds.size,
-                            onRestoreRemovedSongs = onRestoreRemovedSongs
-                        )
-                    }
-                } else {
-                    item(key = "result_header_controls") {
-                        AiPlaylistResultControlsSection(
-                            totalSongs = state.visibleSongs.size,
-                            exactCount = state.exactMatchCount,
-                            relaxedCount = state.relaxedMatchCount,
-                            removedCount = state.removedSongIds.size,
-                            playlistTitle = state.playlistTitleInput,
-                            isPublicPlaylist = state.isPublicPlaylist,
-                            isSaving = state.isSaving,
-                            onPlaylistTitleChanged = onPlaylistTitleChanged,
-                            onTogglePublicPlaylist = onTogglePublicPlaylist,
-                            onRestoreRemovedSongs = onRestoreRemovedSongs,
-                            onPlayAll = onPlayAll,
-                            onSavePlaylist = onSavePlaylist
-                        )
-                    }
-
-                    item(key = "tracks_eyebrow") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = stringResource(R.string.ai_playlist_tracks_eyebrow),
-                                color = HomeDesign.Muted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.8.sp
-                            )
-                            HorizontalDivider(color = HomeDesign.Outline)
-                        }
-                    }
-
-                    itemsIndexed(
-                        items = state.visibleSongs,
-                        key = { _, item -> "ai_song_${item.song.id}" }
-                    ) { index, matched ->
-                        Column {
-                            AiMatchedSongRow(
-                                item = matched,
-                                onPlayClick = { onPlayTrack(matched.song) },
-                                onRemoveClick = { onRemoveSong(matched.song.id) }
-                            )
-                            if (index < state.visibleSongs.lastIndex) {
-                                HorizontalDivider(color = HomeDesign.Outline)
-                            }
-                        }
-                    }
+            if (state.visibleSongs.isEmpty()) {
+                item(key = "empty_matches") {
+                    AiPlaylistEmptyResultSection(
+                        removedCount = state.removedSongIds.size,
+                        onRestoreRemovedSongs = onRestoreRemovedSongs
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = state.visibleSongs,
+                    key = { _, item -> "ai_song_${item.song.id}" }
+                ) { _, matched ->
+                    AiMatchedSongRow(
+                        item = matched,
+                        onPlayClick = { onPlayTrack(matched.song) },
+                        onRemoveClick = { onRemoveSong(matched.song.id) }
+                    )
                 }
             }
         }
+
+        AiResultBottomActionBar(
+            hasSongs = state.visibleSongs.isNotEmpty(),
+            isSaving = state.isSaving,
+            onPlayAll = onPlayAll,
+            onSavePlaylist = onSavePlaylist
+        )
     }
 }
 
@@ -434,12 +529,26 @@ private fun EditorialQuotaIndicator(state: AiPlaylistUiState) {
             )
         }
         Spacer(Modifier.height(5.dp))
+        val progressFraction = if (isNumericQuota && limit > 0) {
+            (remaining.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.5.dp)
-                .background(barColor)
-        )
+                .background(HomeDesign.Outline)
+        ) {
+            if (progressFraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressFraction)
+                        .fillMaxHeight()
+                        .background(barColor)
+                )
+            }
+        }
     }
 }
 
@@ -576,9 +685,25 @@ private fun AiPromptEditorialSection(
     isGenerating: Boolean,
     canSubmit: Boolean,
     onPromptChanged: (String) -> Unit,
-    onSubmit: () -> Unit
+    onSubmit: () -> Unit,
+    onBlockedClick: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val blockedClickInteraction = remember { MutableInteractionSource() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (!canSubmit && !isGenerating) {
+                    Modifier.clickable(
+                        interactionSource = blockedClickInteraction,
+                        indication = null,
+                        onClick = onBlockedClick
+                    )
+                } else {
+                    Modifier
+                }
+            )
+    ) {
         Text(
             text = stringResource(R.string.ai_playlist_editorial_prompt_hint),
             color = HomeDesign.Muted,
@@ -683,11 +808,12 @@ private fun AiInlineErrorRow(
 @Composable
 private fun AiGenerateEditorialButton(
     isGenerating: Boolean,
+    activeVisual: Boolean,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val containerColor = if (enabled || isGenerating) HomeDesign.Lime else BrowseDesign.Surface2
-    val contentColor = if (enabled || isGenerating) HomeDesign.OnLime else HomeDesign.Muted
+    val containerColor = if (activeVisual || isGenerating) HomeDesign.Lime else BrowseDesign.Surface2
+    val contentColor = if (activeVisual || isGenerating) HomeDesign.OnLime else HomeDesign.Muted
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -773,35 +899,225 @@ private fun AiSuggestionsEditorialList(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private data class AiFilterChipItem(
+    val key: String,
+    val label: String,
+    val onRemove: () -> Unit
+)
+
+@Composable
+private fun AiResultHeaderSection(
+    songCount: Int,
+    playlistTitle: String,
+    promptText: String,
+    onPlaylistTitleChanged: (String) -> Unit,
+    onEditPrompt: () -> Unit
+) {
+    var isEditingTitle by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val defaultTitle = stringResource(R.string.ai_playlist_default_name)
+
+    LaunchedEffect(isEditingTitle) {
+        if (isEditingTitle) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.ai_playlist_result_eyebrow, songCount),
+            color = HomeDesign.Lime,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.8.sp
+        )
+        Spacer(Modifier.height(6.dp))
+
+        if (isEditingTitle) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BasicTextField(
+                    value = playlistTitle,
+                    onValueChange = onPlaylistTitleChanged,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = HomeDesign.Text,
+                        fontSize = 24.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    cursorBrush = SolidColor(HomeDesign.Lime),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            isEditingTitle = false
+                            keyboard?.hide()
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                )
+                IconButton(
+                    onClick = {
+                        isEditingTitle = false
+                        keyboard?.hide()
+                    },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Check,
+                        contentDescription = stringResource(R.string.ai_playlist_save_title_desc),
+                        tint = HomeDesign.Lime,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(HomeDesign.Lime)
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = playlistTitle.ifBlank { defaultTitle },
+                    color = HomeDesign.Text,
+                    fontSize = 27.sp,
+                    lineHeight = 33.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { isEditingTitle = true }
+                        .padding(end = 10.dp)
+                )
+                IconButton(
+                    onClick = { isEditingTitle = true },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Edit,
+                        contentDescription = stringResource(R.string.ai_playlist_edit_title_desc),
+                        tint = HomeDesign.Muted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.ai_playlist_from_prompt, promptText.trim()),
+                color = HomeDesign.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = stringResource(R.string.ai_playlist_edit_prompt),
+                color = HomeDesign.Text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = TextDecoration.Underline,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onEditPrompt)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun AppliedFiltersSection(
     filter: AiPlaylistFilterSpec,
     showPlayableOnlyToggle: Boolean,
     playableOnlyEnabled: Boolean,
     isRefiltering: Boolean,
+    removedCount: Int,
     onTogglePlayableOnly: (Boolean) -> Unit,
     onRemoveIncludeGenre: (String) -> Unit,
     onRemoveIncludeMood: (String) -> Unit,
     onRemoveExcludeGenre: (String) -> Unit,
     onRemoveExcludeKeyword: (String) -> Unit,
-    onClearBpmRange: () -> Unit
+    onClearBpmRange: () -> Unit,
+    onRestoreRemovedSongs: () -> Unit
 ) {
+    val bpmLabel = formatBpmRangeLabel(filter.bpmMin, filter.bpmMax)
+    val chips = buildList {
+        filter.includeGenres.forEach { genre ->
+            add(AiFilterChipItem("in_g_$genre", formatGenreLabel(genre)) { onRemoveIncludeGenre(genre) })
+        }
+        filter.includeMoods.forEach { mood ->
+            add(AiFilterChipItem("in_m_$mood", formatMoodLabel(mood)) { onRemoveIncludeMood(mood) })
+        }
+        if (bpmLabel != null) {
+            add(AiFilterChipItem("bpm", bpmLabel, onClearBpmRange))
+        }
+        filter.excludeGenres.forEach { exGenre ->
+            add(
+                AiFilterChipItem(
+                    "ex_g_$exGenre",
+                    stringResource(R.string.ai_playlist_exclude_prefix, formatGenreLabel(exGenre))
+                ) { onRemoveExcludeGenre(exGenre) }
+            )
+        }
+        filter.excludeKeywords.forEach { exKw ->
+            add(
+                AiFilterChipItem(
+                    "ex_k_$exKw",
+                    stringResource(R.string.ai_playlist_exclude_prefix, exKw)
+                ) { onRemoveExcludeKeyword(exKw) }
+            )
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (chips.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(chips, key = { it.key }) { chip ->
+                    EditorialFilterChip(
+                        label = chip.label,
+                        onRemove = chip.onRemove
+                    )
+                }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = stringResource(R.string.ai_playlist_filters_eyebrow),
+                text = stringResource(R.string.ai_playlist_filters_chip_hint),
                 color = HomeDesign.Muted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.8.sp
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
             )
             if (isRefiltering) {
                 CircularProgressIndicator(
@@ -812,56 +1128,7 @@ private fun AppliedFiltersSection(
             }
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            filter.includeGenres.forEach { genre ->
-                EditorialFilterChip(
-                    label = formatGenreLabel(genre),
-                    dotColor = HomeDesign.Lime,
-                    onRemove = { onRemoveIncludeGenre(genre) }
-                )
-            }
-            filter.includeMoods.forEach { mood ->
-                EditorialFilterChip(
-                    label = formatMoodLabel(mood),
-                    dotColor = HomeDesign.Violet,
-                    onRemove = { onRemoveIncludeMood(mood) }
-                )
-            }
-            val bpmLabel = formatBpmRangeLabel(filter.bpmMin, filter.bpmMax)
-            if (bpmLabel != null) {
-                EditorialFilterChip(
-                    label = bpmLabel,
-                    dotColor = HomeDesign.DnaMint,
-                    onRemove = onClearBpmRange
-                )
-            }
-            filter.excludeGenres.forEach { exGenre ->
-                EditorialFilterChip(
-                    label = stringResource(R.string.ai_playlist_exclude_prefix, formatGenreLabel(exGenre)),
-                    dotColor = GrandSoniqError,
-                    onRemove = { onRemoveExcludeGenre(exGenre) }
-                )
-            }
-            filter.excludeKeywords.forEach { exKw ->
-                EditorialFilterChip(
-                    label = stringResource(R.string.ai_playlist_exclude_prefix, exKw),
-                    dotColor = GrandSoniqError,
-                    onRemove = { onRemoveExcludeKeyword(exKw) }
-                )
-            }
-        }
-
-        Text(
-            text = stringResource(R.string.ai_playlist_filters_free_hint),
-            color = HomeDesign.Muted,
-            fontSize = 11.sp
-        )
-
         if (showPlayableOnlyToggle) {
-            HorizontalDivider(color = HomeDesign.Outline)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -883,192 +1150,6 @@ private fun AppliedFiltersSection(
                 )
             }
         }
-        HorizontalDivider(color = HomeDesign.Outline)
-    }
-}
-
-@Composable
-private fun EditorialFilterChip(
-    label: String,
-    dotColor: Color,
-    onRemove: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(BrowseDesign.Surface1)
-            .border(1.dp, HomeDesign.Outline, RoundedCornerShape(50))
-            .clickable(onClick = onRemove)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Text(
-            text = label,
-            color = HomeDesign.Text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Icon(
-            imageVector = GrandSoniqIcons.Close,
-            contentDescription = null,
-            tint = HomeDesign.Muted,
-            modifier = Modifier.size(13.dp)
-        )
-    }
-}
-
-@Composable
-private fun AiPlaylistResultControlsSection(
-    totalSongs: Int,
-    exactCount: Int,
-    relaxedCount: Int,
-    removedCount: Int,
-    playlistTitle: String,
-    isPublicPlaylist: Boolean,
-    isSaving: Boolean,
-    onPlaylistTitleChanged: (String) -> Unit,
-    onTogglePublicPlaylist: (Boolean) -> Unit,
-    onRestoreRemovedSongs: () -> Unit,
-    onPlayAll: () -> Unit,
-    onSavePlaylist: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.ai_playlist_result_summary, totalSongs),
-            color = HomeDesign.Text,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-
-        if (relaxedCount > 0) {
-            Text(
-                text = stringResource(R.string.ai_playlist_result_relaxed_note, exactCount, relaxedCount),
-                color = HomeDesign.DnaMint,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = stringResource(R.string.ai_playlist_name_label),
-                color = HomeDesign.Muted,
-                fontSize = 11.sp
-            )
-            BasicTextField(
-                value = playlistTitle,
-                onValueChange = onPlaylistTitleChanged,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = HomeDesign.Text,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                cursorBrush = SolidColor(HomeDesign.Lime),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(HomeDesign.Outline)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.ai_playlist_public_label),
-                color = HomeDesign.Muted,
-                fontSize = 12.sp
-            )
-            Switch(
-                checked = isPublicPlaylist,
-                onCheckedChange = onTogglePublicPlaylist,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = HomeDesign.OnLime,
-                    checkedTrackColor = HomeDesign.Lime
-                )
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(HomeDesign.Lime)
-                    .clickable(onClick = onPlayAll)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = stringResource(R.string.ai_playlist_play_now),
-                    color = HomeDesign.OnLime,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Icon(
-                    imageVector = GrandSoniqIcons.ArrowForward,
-                    contentDescription = null,
-                    tint = HomeDesign.OnLime,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            OutlinedButton(
-                onClick = onSavePlaylist,
-                enabled = !isSaving && totalSongs > 0,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = HomeDesign.Text),
-                modifier = Modifier.weight(1f).height(46.dp)
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        color = HomeDesign.Lime,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.ai_playlist_saving_btn),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                } else {
-                    Icon(
-                        imageVector = GrandSoniqIcons.PlaylistAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.ai_playlist_save_btn),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                }
-            }
-        }
 
         if (removedCount > 0) {
             Text(
@@ -1080,8 +1161,162 @@ private fun AiPlaylistResultControlsSection(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onRestoreRemovedSongs)
-                    .padding(vertical = 4.dp)
+                    .padding(vertical = 2.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun EditorialFilterChip(
+    label: String,
+    onRemove: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(BrowseDesign.Surface1)
+            .border(1.dp, HomeDesign.Outline, RoundedCornerShape(10.dp))
+            .clickable(onClick = onRemove)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            color = HomeDesign.Text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+        Icon(
+            imageVector = GrandSoniqIcons.Close,
+            contentDescription = null,
+            tint = HomeDesign.Muted,
+            modifier = Modifier.size(14.dp)
+        )
+    }
+}
+
+@Composable
+private fun PublicPlaylistToggleSection(
+    isPublic: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = HomeDesign.Outline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.ai_playlist_public_on_save),
+                color = HomeDesign.Text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Switch(
+                checked = isPublic,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = HomeDesign.OnLime,
+                    checkedTrackColor = HomeDesign.Lime,
+                    uncheckedThumbColor = HomeDesign.Muted,
+                    uncheckedTrackColor = BrowseDesign.Surface2,
+                    uncheckedBorderColor = HomeDesign.Outline
+                )
+            )
+        }
+        HorizontalDivider(color = HomeDesign.Outline)
+    }
+}
+
+@Composable
+private fun AiResultBottomActionBar(
+    hasSongs: Boolean,
+    isSaving: Boolean,
+    onPlayAll: () -> Unit,
+    onSavePlaylist: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HomeDesign.Background)
+    ) {
+        HorizontalDivider(color = HomeDesign.Outline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1.15f)
+                    .height(52.dp)
+                    .alpha(if (hasSongs) 1f else 0.45f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(HomeDesign.Lime)
+                    .clickable(enabled = hasSongs, onClick = onPlayAll)
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.ai_playlist_play_now),
+                    color = HomeDesign.OnLime,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Icon(
+                    imageVector = GrandSoniqIcons.ArrowForward,
+                    contentDescription = null,
+                    tint = HomeDesign.OnLime,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .alpha(if (hasSongs && !isSaving) 1f else 0.55f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(BrowseDesign.Surface1)
+                    .border(1.dp, HomeDesign.Outline, RoundedCornerShape(14.dp))
+                    .clickable(enabled = hasSongs && !isSaving, onClick = onSavePlaylist),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSaving) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = HomeDesign.Lime,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_playlist_saving_btn),
+                            color = HomeDesign.Text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.ai_playlist_save_btn),
+                        color = HomeDesign.Text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
@@ -1093,28 +1328,12 @@ private fun AiMatchedSongRow(
     onRemoveClick: () -> Unit
 ) {
     val song = item.song
-    val metaParts = buildList {
-        if (song.genre.isNotBlank()) add(song.genre)
-        if (song.mood.isNotBlank()) add(song.mood)
-        item.effectiveBpm?.let { add(stringResource(R.string.ai_playlist_bpm_badge, it)) }
-    }
-    val reasonLabel = item.reasons.firstOrNull()?.let { reason ->
-        when (reason) {
-            AiMatchReason.GENRE_MATCH -> stringResource(R.string.ai_playlist_reason_genre)
-            AiMatchReason.MOOD_MATCH -> stringResource(R.string.ai_playlist_reason_mood)
-            AiMatchReason.BPM_IN_RANGE -> stringResource(R.string.ai_playlist_reason_bpm)
-            AiMatchReason.BPM_ESTIMATED -> stringResource(R.string.ai_playlist_reason_bpm_est)
-            AiMatchReason.KEYWORD_MATCH -> stringResource(R.string.ai_playlist_reason_keyword)
-            AiMatchReason.ARTIST_MATCH -> stringResource(R.string.ai_playlist_reason_artist)
-            AiMatchReason.RELAXED_SIMILAR_VIBE -> stringResource(R.string.ai_playlist_reason_relaxed)
-        }
-    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onPlayClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1124,40 +1343,21 @@ private fun AiMatchedSongRow(
             shape = RoundedCornerShape(10.dp)
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = song.title,
-                    color = HomeDesign.Text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (song.isPremium) {
-                    BrowsePremiumBadge()
-                }
-            }
             Text(
-                text = song.artistName,
-                color = HomeDesign.Muted,
-                fontSize = 12.sp,
+                text = song.title,
+                color = HomeDesign.Text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (metaParts.isNotEmpty() || reasonLabel != null) {
-                val infoLine = (metaParts + listOfNotNull(reasonLabel)).joinToString(" · ")
-                Text(
-                    text = infoLine,
-                    color = if (item.matchLevel == AiMatchLevel.EXACT) HomeDesign.DnaMint else HomeDesign.Violet,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = song.artistName,
+                color = HomeDesign.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         IconButton(onClick = onRemoveClick, modifier = Modifier.size(34.dp)) {
             Icon(
@@ -1267,6 +1467,8 @@ private fun AiPlaylistEditorialInputPreview() {
             onPromptChanged = {},
             onQuickPromptSelected = {},
             onGenerateClick = {},
+            onEditPrompt = {},
+            onCancelEditPrompt = {},
             onPlaylistTitleChanged = {},
             onTogglePublicPlaylist = {},
             onTogglePlayableOnly = {},
@@ -1347,6 +1549,8 @@ private fun AiPlaylistResultsPreview() {
             onPromptChanged = {},
             onQuickPromptSelected = {},
             onGenerateClick = {},
+            onEditPrompt = {},
+            onCancelEditPrompt = {},
             onPlaylistTitleChanged = {},
             onTogglePublicPlaylist = {},
             onTogglePlayableOnly = {},
