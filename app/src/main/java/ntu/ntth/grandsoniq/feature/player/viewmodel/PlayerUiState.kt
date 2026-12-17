@@ -27,6 +27,7 @@ data class PlayerUiState(
     val isShuffle: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val autoplayEnabled: Boolean = true,
+    val canReorderQueue: Boolean = false,
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val progress: Float = 0f,

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -99,6 +100,9 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
         }
         playbackController.songPermissionGate = accessControlManager::checkCanPlaySong
         playbackController.skipPermissionGate = accessControlManager::tryConsumeSkip
+        playbackController.queueReorderPermissionGate = {
+            accessControlManager.check(AppPermission.REORDER_QUEUE, emitDenialEvent = true)
+        }
         playbackController.previewLimitMsProvider = accessControlManager::currentPreviewLimitMs
         playbackController.onPreviewLimitReached = { limitMs ->
             val secs = (limitMs / 1_000L).coerceAtLeast(1L)

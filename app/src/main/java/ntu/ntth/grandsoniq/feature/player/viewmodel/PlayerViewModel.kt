@@ -40,6 +40,7 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
@@ -112,7 +113,8 @@ class PlayerViewModel @Inject constructor(
         val isOnline: Boolean = true,
         val dsp: AudioDspUiBundle = AudioDspUiBundle(),
         val followingArtistIds: Set<String> = emptySet(),
-        val songArtists: SongArtistsCache = SongArtistsCache()
+        val songArtists: SongArtistsCache = SongArtistsCache(),
+        val canReorderQueue: Boolean = false
     )
 
     private data class SongArtistsCache(
@@ -150,6 +152,10 @@ class PlayerViewModel @Inject constructor(
 
     private val remoteFollowingArtistIdsFlow = playerRepository.observeFollowingArtistIds()
         .catch { emit(emptySet()) }
+
+    private val canReorderQueueFlow = accessControlManager.currentUser
+        .map { user -> user.hasEffectivePremium() }
+        .distinctUntilChanged()
 
     private val effectiveFavoriteIdsFlow = combine(
         remoteFavoriteIdsFlow,
@@ -213,12 +219,14 @@ class PlayerViewModel @Inject constructor(
             },
             dspBundleFlow,
             effectiveFollowingArtistIdsFlow,
-            songArtistsState
-        ) { aux, dsp, followingArtistIds, artistsCache ->
+            songArtistsState,
+            canReorderQueueFlow
+        ) { aux, dsp, followingArtistIds, artistsCache, canReorderQueue ->
             aux.copy(
                 dsp = dsp,
                 followingArtistIds = followingArtistIds,
-                songArtists = artistsCache
+                songArtists = artistsCache,
+                canReorderQueue = canReorderQueue
             )
         }
     ) { snapshot, sleepTimer, favoriteIds, lyricsCache, aux ->
@@ -249,6 +257,7 @@ class PlayerViewModel @Inject constructor(
             isShuffle = snapshot.isShuffle,
             repeatMode = snapshot.repeatMode,
             autoplayEnabled = snapshot.autoplayEnabled,
+            canReorderQueue = aux.canReorderQueue,
             currentPositionMs = snapshot.currentPositionMs,
             durationMs = snapshot.durationMs,
             progress = snapshot.progress,
@@ -839,7 +848,13 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val permission = accessControlManager.check(AppPermission.REORDER_QUEUE, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) return
         playbackController.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun requestQueueReorderAccess() {
+        accessControlManager.check(AppPermission.REORDER_QUEUE, emitDenialEvent = true)
     }
 
     fun setAutoplayEnabled(enabled: Boolean) {

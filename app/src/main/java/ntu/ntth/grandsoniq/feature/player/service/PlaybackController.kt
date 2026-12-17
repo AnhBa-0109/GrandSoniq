@@ -140,6 +140,7 @@ class PlaybackController internal constructor(
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
     internal var skipPermissionGate: (() -> PermissionCheckResult)? = null
+    internal var queueReorderPermissionGate: (() -> PermissionCheckResult)? = null
     internal var previewLimitMsProvider: (() -> Long?)? = null
     internal var onPreviewLimitReached: ((Long) -> Unit)? = null
     internal var onPlaybackModesChanged: ((RepeatMode, Boolean) -> Unit)? = null
@@ -357,6 +358,10 @@ class PlaybackController internal constructor(
      * Kéo thả đổi thứ tự bài hát trong hàng đợi và tự cập nhật lại [PlaybackUiSnapshot.currentIndex].
      */
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val gate = queueReorderPermissionGate?.invoke()
+        if (gate is PermissionCheckResult.Denied) {
+            return
+        }
         val current = _snapshot.value
         val q = current.queue
         if (fromIndex !in q.indices || toIndex !in q.indices || fromIndex == toIndex) return

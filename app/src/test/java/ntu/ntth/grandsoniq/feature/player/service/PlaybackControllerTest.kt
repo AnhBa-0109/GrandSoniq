@@ -9,6 +9,8 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
@@ -282,6 +284,40 @@ class PlaybackControllerTest {
             assertEquals(0, snapBackToStart.currentIndex)
             assertEquals("s0", snapBackToStart.currentSong?.id)
             assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapBackToStart.queue.map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `queueReorderPermissionGate blocks moveQueueItem for Free while allowing Premium`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            var allowed = false
+            controller.queueReorderPermissionGate = {
+                if (allowed) {
+                    PermissionCheckResult.Allowed
+                } else {
+                    PermissionCheckResult.Denied(
+                        reason = PermissionDenialReason.PREMIUM_REQUIRED,
+                        message = "Premium required"
+                    )
+                }
+            }
+            val songs = listOf(song("s0"), song("s1"), song("s2"))
+            controller.playSong(songs[0], queue = songs)
+
+            // Free bị chặn đổi thứ tự hàng đợi nhưng vẫn Shuffle bình thường
+            controller.moveQueueItem(fromIndex = 2, toIndex = 1)
+            assertEquals(listOf("s0", "s1", "s2"), controller.snapshot.value.queue.map { it.id })
+            controller.toggleShuffle()
+            assertTrue(controller.snapshot.value.isShuffle)
+
+            // Nâng lên Premium -> cho phép đổi thứ tự
+            allowed = true
+            controller.moveQueueItem(fromIndex = 2, toIndex = 1)
+            assertEquals(listOf("s0", "s2", "s1"), controller.snapshot.value.queue.map { it.id })
         } finally {
             scope.cancel()
         }

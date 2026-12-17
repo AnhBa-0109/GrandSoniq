@@ -320,11 +320,16 @@ fun PlayerRoute(
             sourceTitle = state.sourceTitle,
             isPlaying = state.isPlaying,
             autoplayEnabled = state.autoplayEnabled,
+            canReorderQueue = state.canReorderQueue,
             onPlayAt = { index ->
                 viewModel.playQueueAt(index)
             },
             onRemoveAt = viewModel::removeFromQueue,
             onMoveAt = viewModel::moveQueueItem,
+            onReorderRestricted = {
+                showQueueSheet = false
+                viewModel.requestQueueReorderAccess()
+            },
             onToggleAutoplay = viewModel::setAutoplayEnabled,
             onSaveQueueAsPlaylist = {
                 showQueueSheet = false
