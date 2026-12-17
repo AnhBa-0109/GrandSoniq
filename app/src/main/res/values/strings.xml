@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="player_demo_ad_title">Advertisement</string>
     <string name="app_name" translatable="false">GrandSoniq</string>
     <string name="facebook_app_id" translatable="false">1130818186627490</string>
     <string name="facebook_client_token" translatable="false">945e4ad4e291ee6c4a973eb7f5397368</string>

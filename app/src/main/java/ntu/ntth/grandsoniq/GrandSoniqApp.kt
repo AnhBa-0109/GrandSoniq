@@ -103,6 +103,10 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
         playbackController.queueReorderPermissionGate = {
             accessControlManager.check(AppPermission.REORDER_QUEUE, emitDenialEvent = true)
         }
+        playbackController.freeAdAccountIdProvider = {
+            val access = accessControlManager.currentAccessSummary()
+            accessControlManager.currentUser.value?.uid?.takeIf { access.isFree && !access.isLocked }
+        }
         playbackController.previewLimitMsProvider = accessControlManager::currentPreviewLimitMs
         playbackController.onPreviewLimitReached = { limitMs ->
             val secs = (limitMs / 1_000L).coerceAtLeast(1L)
