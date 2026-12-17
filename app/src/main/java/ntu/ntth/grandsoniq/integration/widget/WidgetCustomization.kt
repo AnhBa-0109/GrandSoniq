@@ -1,9 +1,13 @@
 package ntu.ntth.grandsoniq.integration.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -533,11 +537,106 @@ internal fun Context.isPinWidgetSupported(): Boolean {
     return runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
 }
 
-internal fun Context.requestPinWidget(type: GrandSoniqWidgetType): Boolean {
+internal fun Context.requestPinWidget(
+    type: GrandSoniqWidgetType,
+    style: WidgetLayoutStyle = WidgetLayoutStyle.AUTO
+): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
     val manager = AppWidgetManager.getInstance(this) ?: return false
     if (!runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)) return false
+
+    val sizeOptions = widgetSizeBundleForStyle(type, style)
+    val callbackIntent = Intent(this, WidgetPinCallbackReceiver::class.java).apply {
+        putExtra(WidgetPinCallbackReceiver.EXTRA_WIDGET_TYPE_KEY, type.key)
+        putExtra(WidgetPinCallbackReceiver.EXTRA_WIDGET_STYLE_KEY, style.key)
+    }
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+    val callbackPendingIntent = PendingIntent.getBroadcast(
+        this,
+        type.ordinal * 10 + style.ordinal,
+        callbackIntent,
+        flags
+    )
+
     return runCatching {
-        manager.requestPinAppWidget(ComponentName(this, type.receiverClass), null, null)
+        manager.requestPinAppWidget(
+            ComponentName(this, type.receiverClass),
+            sizeOptions,
+            callbackPendingIntent
+        )
     }.getOrDefault(false)
+}
+
+internal fun widgetSizeBundleForStyle(
+    type: GrandSoniqWidgetType,
+    style: WidgetLayoutStyle
+): Bundle {
+    val (minW, minH) = when (type) {
+        GrandSoniqWidgetType.NOW_PLAYING -> when (style) {
+            WidgetLayoutStyle.COMPACT -> 120 to 110
+            WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.AUTO -> 240 to 110
+            WidgetLayoutStyle.LARGE -> 240 to 220
+        }
+        GrandSoniqWidgetType.QUICK_ACCESS -> when (style) {
+            WidgetLayoutStyle.LARGE -> 240 to 220
+            WidgetLayoutStyle.COMPACT, WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.AUTO -> 240 to 110
+        }
+        GrandSoniqWidgetType.RECOGNIZE -> when (style) {
+            WidgetLayoutStyle.COMPACT -> 56 to 56
+            WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE, WidgetLayoutStyle.AUTO -> 120 to 56
+        }
+        GrandSoniqWidgetType.MUSIC_DNA -> when (style) {
+            WidgetLayoutStyle.COMPACT -> 120 to 110
+            WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE, WidgetLayoutStyle.AUTO -> 240 to 110
+        }
+        GrandSoniqWidgetType.LYRICS,
+        GrandSoniqWidgetType.FRIENDS_LISTENING -> 240 to 110
+    }
+    return Bundle().apply {
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, minW)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minH)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH)
+    }
+}
+
+class WidgetPinCallbackReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val type = GrandSoniqWidgetType.fromKey(intent?.getStringExtra(EXTRA_WIDGET_TYPE_KEY))
+        val style = WidgetLayoutStyle.fromKey(intent?.getStringExtra(EXTRA_WIDGET_STYLE_KEY))
+        val appWidgetId = intent?.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID
+        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+
+        if (type != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            runCatching {
+                AppWidgetManager.getInstance(context)
+                    ?.updateAppWidgetOptions(appWidgetId, widgetSizeBundleForStyle(type, style))
+            }
+        }
+        when (type) {
+            GrandSoniqWidgetType.NOW_PLAYING -> MusicAppWidget.updateAllWidgets(context)
+            GrandSoniqWidgetType.QUICK_ACCESS -> QuickAccessAppWidget.updateAllWidgets(context)
+            GrandSoniqWidgetType.LYRICS -> LyricsAppWidget.updateAllWidgets(context)
+            GrandSoniqWidgetType.RECOGNIZE -> RecognizeAppWidget.updateAllWidgets(context)
+            GrandSoniqWidgetType.MUSIC_DNA -> MusicDnaAppWidget.updateAllWidgets(context)
+            GrandSoniqWidgetType.FRIENDS_LISTENING -> FriendsListeningAppWidget.updateAllWidgets(context)
+            null -> {
+                MusicAppWidget.updateAllWidgets(context)
+                QuickAccessAppWidget.updateAllWidgets(context)
+                LyricsAppWidget.updateAllWidgets(context)
+                RecognizeAppWidget.updateAllWidgets(context)
+                MusicDnaAppWidget.updateAllWidgets(context)
+                FriendsListeningAppWidget.updateAllWidgets(context)
+            }
+        }
+        WidgetPlaybackCache.notifyWidgetsPinned()
+    }
+
+    companion object {
+        const val EXTRA_WIDGET_TYPE_KEY = "extra_widget_type_key"
+        const val EXTRA_WIDGET_STYLE_KEY = "extra_widget_style_key"
+    }
 }

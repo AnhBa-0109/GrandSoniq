@@ -149,7 +149,9 @@ fun WidgetManagerRoute(
             onUpdateContentOption = viewModel::updateContentOption,
             onToggleHideFriendsLockScreen = viewModel::setHideFriendsOnLockScreen,
             onPinWidget = { type ->
-                val msg = if (context.isPinWidgetSupported() && context.requestPinWidget(type)) {
+                viewModel.prepareForPin()
+                val chosenStyle = state.draftConfig.styleFor(type)
+                val msg = if (context.isPinWidgetSupported() && context.requestPinWidget(type, chosenStyle)) {
                     pinRequestedMsg
                 } else {
                     pinUnsupportedMsg
@@ -1668,11 +1670,19 @@ private fun blurModeLabelRes(blurMode: WidgetBlurMode): Int = when (blurMode) {
 
 private fun styleLabelRes(type: GrandSoniqWidgetType, style: WidgetLayoutStyle): Int = when (style) {
     WidgetLayoutStyle.AUTO -> R.string.widget_style_auto
-    WidgetLayoutStyle.COMPACT -> R.string.widget_style_compact
-    WidgetLayoutStyle.MEDIUM -> R.string.widget_style_medium
+    WidgetLayoutStyle.COMPACT -> when (type) {
+        GrandSoniqWidgetType.RECOGNIZE -> R.string.widget_style_compact_1x1
+        GrandSoniqWidgetType.QUICK_ACCESS -> R.string.widget_style_compact_4x2
+        else -> R.string.widget_style_compact_2x2
+    }
+    WidgetLayoutStyle.MEDIUM -> when (type) {
+        GrandSoniqWidgetType.RECOGNIZE -> R.string.widget_style_medium_2x1
+        else -> R.string.widget_style_medium_4x2
+    }
     WidgetLayoutStyle.LARGE -> when (type) {
-        GrandSoniqWidgetType.NOW_PLAYING, GrandSoniqWidgetType.QUICK_ACCESS -> R.string.widget_style_large
-        else -> R.string.widget_style_medium
+        GrandSoniqWidgetType.NOW_PLAYING, GrandSoniqWidgetType.QUICK_ACCESS -> R.string.widget_style_large_4x4
+        GrandSoniqWidgetType.RECOGNIZE -> R.string.widget_style_medium_2x1
+        else -> R.string.widget_style_medium_4x2
     }
 }
 

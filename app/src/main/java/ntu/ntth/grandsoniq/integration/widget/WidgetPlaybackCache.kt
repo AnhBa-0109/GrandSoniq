@@ -420,6 +420,7 @@ class WidgetPlaybackCache @Inject constructor(
         private val liveStateLock = Any()
         private val liveState = MutableStateFlow<WidgetPlaybackState?>(null)
         private val lockStateTick = MutableStateFlow(0L)
+        private val pinnedWidgetTick = MutableStateFlow(0L)
 
         fun observe(context: Context): Flow<WidgetPlaybackState> {
             val cache = WidgetPlaybackCache(context.applicationContext)
@@ -435,6 +436,12 @@ class WidgetPlaybackCache @Inject constructor(
 
         fun notifyLockStateChanged() {
             lockStateTick.value += 1L
+        }
+
+        fun observePinnedTick(): StateFlow<Long> = pinnedWidgetTick.asStateFlow()
+
+        fun notifyWidgetsPinned() {
+            pinnedWidgetTick.value += 1L
         }
     }
 }

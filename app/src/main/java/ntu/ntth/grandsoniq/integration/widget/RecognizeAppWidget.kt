@@ -89,7 +89,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
             val preferredStyle = config.styleFor(GrandSoniqWidgetType.RECOGNIZE)
             val isWide = when (preferredStyle) {
                 WidgetLayoutStyle.COMPACT -> false
-                WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> size.width >= SIZE_2X1.width
+                WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> true
                 WidgetLayoutStyle.AUTO -> size.width >= SIZE_2X1.width
             }
             val primaryAction = if (state.isLoggedIn) openRecognize else openAuth

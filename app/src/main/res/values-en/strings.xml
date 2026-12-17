@@ -1897,6 +1897,12 @@
     <string name="widget_style_compact">Compact</string>
     <string name="widget_style_medium">Medium</string>
     <string name="widget_style_large">Expanded</string>
+    <string name="widget_style_compact_1x1">Compact (1×1)</string>
+    <string name="widget_style_compact_2x2">Compact (2×2)</string>
+    <string name="widget_style_compact_4x2">Compact (4×2)</string>
+    <string name="widget_style_medium_2x1">Wide (2×1)</string>
+    <string name="widget_style_medium_4x2">Medium (4×2)</string>
+    <string name="widget_style_large_4x4">Expanded (4×4)</string>
     <string name="widget_manager_content_section">Displayed content</string>
     <string name="widget_manager_appearance_section">Appearance &amp; colors</string>
     <string name="widget_theme_label">Background theme</string>

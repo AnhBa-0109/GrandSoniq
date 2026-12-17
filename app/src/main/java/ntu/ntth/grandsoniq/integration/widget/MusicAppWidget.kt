@@ -108,8 +108,8 @@ private class MusicGlanceWidget : GlanceAppWidget() {
 
     companion object {
         private val SIZE_COMPACT_2X2 = DpSize(120.dp, 110.dp)
-        private val SIZE_MEDIUM_4X2 = DpSize(240.dp, 110.dp)
-        private val SIZE_LARGE_4X4 = DpSize(240.dp, 220.dp)
+        private val SIZE_MEDIUM_4X2 = DpSize(220.dp, 110.dp)
+        private val SIZE_LARGE_4X4 = DpSize(220.dp, 180.dp)
     }
 
     override val sizeMode: SizeMode = SizeMode.Responsive(
@@ -210,10 +210,18 @@ private class MusicGlanceWidget : GlanceAppWidget() {
                 )
             } else {
                 val preferredStyle = config.styleFor(GrandSoniqWidgetType.NOW_PLAYING)
-                val useCompact = preferredStyle == WidgetLayoutStyle.COMPACT || size.width < SIZE_MEDIUM_4X2.width
-                val canRenderLarge = size.height >= SIZE_LARGE_4X4.height && size.width >= SIZE_LARGE_4X4.width
-                val useLarge = !useCompact && canRenderLarge &&
-                    (preferredStyle == WidgetLayoutStyle.LARGE || preferredStyle == WidgetLayoutStyle.AUTO)
+                val useCompact = when (preferredStyle) {
+                    WidgetLayoutStyle.COMPACT -> true
+                    WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> false
+                    WidgetLayoutStyle.AUTO -> size.width < SIZE_MEDIUM_4X2.width
+                }
+                val useLarge = when (preferredStyle) {
+                    WidgetLayoutStyle.LARGE -> true
+                    WidgetLayoutStyle.COMPACT, WidgetLayoutStyle.MEDIUM -> false
+                    WidgetLayoutStyle.AUTO -> size.height >= SIZE_LARGE_4X4.height &&
+                        size.width >= SIZE_LARGE_4X4.width
+                }
+                val isCompactHeightForLarge = size.height < SIZE_LARGE_4X4.height
                 when {
                     useLarge -> {
                         LargeNowPlayingWidgetContent(
@@ -226,6 +234,7 @@ private class MusicGlanceWidget : GlanceAppWidget() {
                             titleText = titleText,
                             artistText = artistText,
                             upcomingSongs = upcomingSongs,
+                            compactHeight = isCompactHeightForLarge,
                             openPlayer = openPlayer,
                             favoriteAction = favoriteAction,
                             prevAction = prevAction,
@@ -538,6 +547,7 @@ private fun LargeNowPlayingWidgetContent(
     titleText: String,
     artistText: String,
     upcomingSongs: List<Pair<Int, Song>>,
+    compactHeight: Boolean,
     openPlayer: Action,
     favoriteAction: Action,
     prevAction: Action,
@@ -557,7 +567,7 @@ private fun LargeNowPlayingWidgetContent(
             .glanceFillMaxSize()
             .glanceBackground(palette.surface)
             .cornerRadius(palette.cornerRadius)
-            .glancePadding(12.dp)
+            .glancePadding(if (compactHeight) 10.dp else 12.dp)
     ) {
         GlanceRow(
             modifier = GlanceModifier.glanceFillMaxWidth(),
@@ -567,11 +577,11 @@ private fun LargeNowPlayingWidgetContent(
                 WidgetArtworkBox(
                     artworkBitmap = artworkBitmap,
                     contentDescription = context.getString(R.string.widget_artwork_desc),
-                    sizeDp = 52,
+                    sizeDp = if (compactHeight) 38 else 52,
                     palette = palette,
                     onClick = openPlayer
                 )
-                GlanceSpacer(modifier = GlanceModifier.glanceWidth(10.dp))
+                GlanceSpacer(modifier = GlanceModifier.glanceWidth(if (compactHeight) 8.dp else 10.dp))
             }
             GlanceColumn(
                 modifier = GlanceModifier
@@ -625,7 +635,7 @@ private fun LargeNowPlayingWidgetContent(
             }
         }
 
-        GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (compactHeight) 5.dp else 8.dp))
 
         LinearProgressIndicator(
             progress = progress,
@@ -637,7 +647,7 @@ private fun LargeNowPlayingWidgetContent(
             backgroundColor = palette.divider
         )
 
-        GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+        GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (compactHeight) 3.dp else 4.dp))
 
         GlanceRow(
             modifier = GlanceModifier.glanceFillMaxWidth(),
@@ -655,8 +665,8 @@ private fun LargeNowPlayingWidgetContent(
                 WidgetIconButton(
                     iconRes = R.drawable.ic_widget_prev,
                     contentDescription = context.getString(R.string.widget_prev_desc),
-                    buttonSize = 32.dp,
-                    iconPadding = 7.dp,
+                    buttonSize = if (compactHeight) 28.dp else 32.dp,
+                    iconPadding = if (compactHeight) 6.dp else 7.dp,
                     action = prevAction,
                     bgColor = palette.control,
                     iconTint = palette.textPrimary
@@ -669,8 +679,8 @@ private fun LargeNowPlayingWidgetContent(
                         R.drawable.ic_widget_play
                     },
                     contentDescription = context.getString(R.string.widget_play_pause_desc),
-                    buttonSize = 38.dp,
-                    iconPadding = 8.dp,
+                    buttonSize = if (compactHeight) 34.dp else 38.dp,
+                    iconPadding = if (compactHeight) 7.dp else 8.dp,
                     action = playPauseAction,
                     bgColor = palette.accentFill,
                     iconTint = palette.onAccent
@@ -679,8 +689,8 @@ private fun LargeNowPlayingWidgetContent(
                 WidgetIconButton(
                     iconRes = R.drawable.ic_widget_next,
                     contentDescription = context.getString(R.string.widget_next_desc),
-                    buttonSize = 32.dp,
-                    iconPadding = 7.dp,
+                    buttonSize = if (compactHeight) 28.dp else 32.dp,
+                    iconPadding = if (compactHeight) 6.dp else 7.dp,
                     action = nextAction,
                     bgColor = palette.control,
                     iconTint = palette.textPrimary
@@ -697,20 +707,23 @@ private fun LargeNowPlayingWidgetContent(
         }
 
         if (config.showUpcomingQueue) {
-            GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+            GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (compactHeight) 4.dp else 8.dp))
 
-            GlanceText(
-                text = context.getString(R.string.widget_up_next),
-                style = GlanceTextStyle(
-                    color = palette.accent,
-                    fontSize = 11.sp,
-                    fontWeight = GlanceFontWeight.Bold
-                ),
-                maxLines = 1
-            )
-            GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+            if (!compactHeight) {
+                GlanceText(
+                    text = context.getString(R.string.widget_up_next),
+                    style = GlanceTextStyle(
+                        color = palette.accent,
+                        fontSize = 11.sp,
+                        fontWeight = GlanceFontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+                GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
+            }
 
-            if (upcomingSongs.isEmpty()) {
+            val visibleUpcoming = if (compactHeight) upcomingSongs.take(1) else upcomingSongs
+            if (visibleUpcoming.isEmpty()) {
                 GlanceBox(
                     modifier = GlanceModifier
                         .glanceFillMaxWidth()
@@ -729,7 +742,7 @@ private fun LargeNowPlayingWidgetContent(
                     )
                 }
             } else {
-                upcomingSongs.forEachIndexed { idx, (queueIndex, upcomingSong) ->
+                visibleUpcoming.forEachIndexed { idx, (queueIndex, upcomingSong) ->
                     if (idx > 0) {
                         GlanceSpacer(modifier = GlanceModifier.glanceHeight(4.dp))
                     }

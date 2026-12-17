@@ -1897,6 +1897,12 @@
     <string name="widget_style_compact">Gọn</string>
     <string name="widget_style_medium">Vừa</string>
     <string name="widget_style_large">Mở rộng</string>
+    <string name="widget_style_compact_1x1">Gọn (1×1)</string>
+    <string name="widget_style_compact_2x2">Gọn (2×2)</string>
+    <string name="widget_style_compact_4x2">Gọn (4×2)</string>
+    <string name="widget_style_medium_2x1">Rộng (2×1)</string>
+    <string name="widget_style_medium_4x2">Vừa (4×2)</string>
+    <string name="widget_style_large_4x4">Mở rộng (4×4)</string>
     <string name="widget_manager_content_section">Nội dung hiển thị</string>
     <string name="widget_manager_appearance_section">Giao diện &amp; màu sắc</string>
     <string name="widget_theme_label">Chủ đề nền</string>

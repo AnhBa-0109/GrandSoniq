@@ -97,6 +97,12 @@ class WidgetManagerViewModel @Inject constructor(
                 _uiState.update { it.copy(liveWidgetState = liveState) }
             }
         }
+
+        viewModelScope.launch {
+            WidgetPlaybackCache.observePinnedTick().collect {
+                refreshPlacedCounts()
+            }
+        }
     }
 
     fun refreshPlacedCounts() {
@@ -170,6 +176,20 @@ class WidgetManagerViewModel @Inject constructor(
 
     fun setHideFriendsOnLockScreen(enabled: Boolean) {
         _uiState.update { it.copy(draftHideFriendsOnLockScreen = enabled) }
+    }
+
+    fun prepareForPin() {
+        val state = _uiState.value
+        widgetSyncManager.saveCustomizationAndRefresh(
+            config = state.draftConfig,
+            hideFriendsOnLockScreen = state.draftHideFriendsOnLockScreen
+        )
+        _uiState.update {
+            it.copy(
+                savedConfig = state.draftConfig,
+                savedHideFriendsOnLockScreen = state.draftHideFriendsOnLockScreen
+            )
+        }
     }
 
     fun saveAndSync() {

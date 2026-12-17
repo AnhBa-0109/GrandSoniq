@@ -233,6 +233,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Lyrics.route ||
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
+            currentRoute == AppDestination.Widgets.route ||
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||

@@ -61,7 +61,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
 
     companion object {
         private val SIZE_2X2 = DpSize(120.dp, 110.dp)
-        private val SIZE_4X2 = DpSize(240.dp, 110.dp)
+        private val SIZE_4X2 = DpSize(220.dp, 110.dp)
     }
 
     override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_2X2, SIZE_4X2))
@@ -89,7 +89,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
             val preferredStyle = config.styleFor(GrandSoniqWidgetType.MUSIC_DNA)
             val isWide = when (preferredStyle) {
                 WidgetLayoutStyle.COMPACT -> false
-                WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> size.width >= SIZE_4X2.width
+                WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> true
                 WidgetLayoutStyle.AUTO -> size.width >= SIZE_4X2.width
             }
 

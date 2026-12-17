@@ -68,8 +68,8 @@ private data class QuickTileItem(
 private class QuickAccessGlanceWidget : GlanceAppWidget() {
 
     companion object {
-        private val SIZE_4X2 = DpSize(240.dp, 110.dp)
-        private val SIZE_4X4 = DpSize(240.dp, 220.dp)
+        private val SIZE_4X2 = DpSize(220.dp, 110.dp)
+        private val SIZE_4X4 = DpSize(220.dp, 180.dp)
     }
 
     override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_4X2, SIZE_4X4))
@@ -240,13 +240,16 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
                 val preferredStyle = config.styleFor(GrandSoniqWidgetType.QUICK_ACCESS)
                 val showExpandedGrid = when (preferredStyle) {
                     WidgetLayoutStyle.COMPACT -> false
-                    WidgetLayoutStyle.LARGE, WidgetLayoutStyle.AUTO -> size.height >= SIZE_4X4.height
+                    WidgetLayoutStyle.LARGE -> true
                     WidgetLayoutStyle.MEDIUM -> false
+                    WidgetLayoutStyle.AUTO -> size.height >= SIZE_4X4.height
                 }
-                val tiles = if (showExpandedGrid) {
-                    (baseTiles + extraPlaylistTiles).take(8)
-                } else {
-                    baseTiles
+                val isTallSlot = size.height >= SIZE_4X4.height
+                val columns = if (showExpandedGrid && !isTallSlot) 3 else 2
+                val tiles = when {
+                    showExpandedGrid && isTallSlot -> (baseTiles + extraPlaylistTiles).take(8)
+                    showExpandedGrid -> (baseTiles + extraPlaylistTiles).take(6)
+                    else -> baseTiles
                 }
 
                 GlanceColumn(
@@ -254,7 +257,7 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
                         .glanceFillMaxSize()
                         .glanceBackground(palette.surface)
                         .cornerRadius(palette.cornerRadius)
-                        .glancePadding(12.dp)
+                        .glancePadding(if (showExpandedGrid && !isTallSlot) 10.dp else 12.dp)
                 ) {
                     GlanceText(
                         text = context.getString(R.string.widget_quick_title),
@@ -265,29 +268,29 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
                         ),
                         maxLines = 1
                     )
-                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(8.dp))
+                    GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (showExpandedGrid && !isTallSlot) 5.dp else 8.dp))
 
-                    tiles.chunked(2).forEachIndexed { rowIdx, rowItems ->
+                    tiles.chunked(columns).forEachIndexed { rowIdx, rowItems ->
                         if (rowIdx > 0) {
-                            GlanceSpacer(modifier = GlanceModifier.glanceHeight(6.dp))
+                            GlanceSpacer(modifier = GlanceModifier.glanceHeight(if (showExpandedGrid && !isTallSlot) 4.dp else 6.dp))
                         }
                         GlanceRow(modifier = GlanceModifier.glanceFillMaxWidth()) {
-                            QuickAccessTileCard(
-                                item = rowItems[0],
-                                showCountSubtitle = config.showQuickAccessSongCounts,
-                                palette = palette,
-                                modifier = GlanceModifier.defaultWeight()
-                            )
-                            GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
-                            if (rowItems.size > 1) {
-                                QuickAccessTileCard(
-                                    item = rowItems[1],
-                                    showCountSubtitle = config.showQuickAccessSongCounts,
-                                    palette = palette,
-                                    modifier = GlanceModifier.defaultWeight()
-                                )
-                            } else {
-                                GlanceSpacer(modifier = GlanceModifier.defaultWeight())
+                            for (col in 0 until columns) {
+                                if (col > 0) {
+                                    GlanceSpacer(modifier = GlanceModifier.glanceWidth(6.dp))
+                                }
+                                val item = rowItems.getOrNull(col)
+                                if (item != null) {
+                                    QuickAccessTileCard(
+                                        item = item,
+                                        showCountSubtitle = config.showQuickAccessSongCounts,
+                                        compactTile = showExpandedGrid && !isTallSlot,
+                                        palette = palette,
+                                        modifier = GlanceModifier.defaultWeight()
+                                    )
+                                } else {
+                                    GlanceSpacer(modifier = GlanceModifier.defaultWeight())
+                                }
                             }
                         }
                     }
@@ -301,6 +304,7 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
 private fun QuickAccessTileCard(
     item: QuickTileItem,
     showCountSubtitle: Boolean,
+    compactTile: Boolean,
     palette: WidgetGlancePalette,
     modifier: GlanceModifier = GlanceModifier
 ) {
@@ -308,7 +312,10 @@ private fun QuickAccessTileCard(
         modifier = modifier
             .glanceBackground(palette.tile)
             .cornerRadius(12.dp)
-            .glancePadding(horizontal = 10.dp, vertical = 8.dp)
+            .glancePadding(
+                horizontal = if (compactTile) 8.dp else 10.dp,
+                vertical = if (compactTile) 5.dp else 8.dp
+            )
             .clickable(item.action)
     ) {
         GlanceText(
