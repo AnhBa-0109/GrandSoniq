@@ -203,6 +203,91 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `multiple playNextInQueue calls keep selection order right after current song`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            val s1 = song("s1")
+            val p1 = song("p1")
+            val p2 = song("p2")
+            val n1 = song("n1")
+            val n2 = song("n2")
+            val n3 = song("n3")
+            val n4 = song("n4")
+            val u1 = song("u1")
+
+            controller.playSong(s1, queue = listOf(s1, p1, p2), sourceTitle = "Playlist")
+            controller.addToQueue(u1)
+
+            controller.playNextInQueue(n1)
+            controller.playNextInQueue(n2)
+            controller.playNextInQueue(n3)
+
+            assertEquals(
+                listOf("s1", "n1", "n2", "n3", "u1", "p1", "p2"),
+                controller.snapshot.value.queue.map { it.id }
+            )
+
+            controller.skipNext()
+            assertEquals("n1", controller.snapshot.value.currentSong?.id)
+            assertEquals(1, controller.snapshot.value.currentIndex)
+
+            controller.playNextInQueue(n4)
+            assertEquals(
+                listOf("s1", "n1", "n2", "n3", "n4", "u1", "p1", "p2"),
+                controller.snapshot.value.queue.map { it.id }
+            )
+
+            controller.skipNext()
+            assertEquals("n2", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("n3", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("n4", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("u1", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("p1", controller.snapshot.value.currentSong?.id)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `playQueueAt preserves preceding and remaining songs in queue without losing tracks`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            val s0 = song("s0")
+            val s1 = song("s1")
+            val s2 = song("s2")
+            val s3 = song("s3")
+
+            controller.playSong(s0, queue = listOf(s0, s1, s2, s0, s3), sourceTitle = "Album")
+            controller.playQueueAt(3)
+
+            val snapAfterForwardJump = controller.snapshot.value
+            assertEquals(3, snapAfterForwardJump.currentIndex)
+            assertEquals("s0", snapAfterForwardJump.currentSong?.id)
+            assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapAfterForwardJump.queue.map { it.id })
+
+            controller.playQueueAt(2)
+            val snapAtS2 = controller.snapshot.value
+            assertEquals(2, snapAtS2.currentIndex)
+            assertEquals("s2", snapAtS2.currentSong?.id)
+            assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapAtS2.queue.map { it.id })
+
+            controller.playQueueAt(0)
+            val snapBackToStart = controller.snapshot.value
+            assertEquals(0, snapBackToStart.currentIndex)
+            assertEquals("s0", snapBackToStart.currentSong?.id)
+            assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapBackToStart.queue.map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `user queued songs play in FIFO order ahead of playlist tracks even when shuffle is active`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
