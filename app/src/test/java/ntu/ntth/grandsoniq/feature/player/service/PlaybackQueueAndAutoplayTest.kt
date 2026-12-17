@@ -241,6 +241,14 @@ class PlaybackQueueAndAutoplayTest {
             assertEquals(1, bridge.demoAdLoadCount)
             assertEquals("s1", ctrl.snapshot.value.currentSong?.id)
             assertTrue(ctrl.snapshot.value.isDemoAdPlaying)
+            val songPosition = ctrl.snapshot.value.currentPositionMs
+            val songDuration = ctrl.snapshot.value.durationMs
+            ctrl.onPlaybackStateChanged(true, false, 1_000L, 8_000L)
+            ctrl.onPositionTick(2_500L, 8_000L)
+            assertEquals(2_500L, ctrl.snapshot.value.demoAdPositionMs)
+            assertEquals(8_000L, ctrl.snapshot.value.demoAdDurationMs)
+            assertEquals(songPosition, ctrl.snapshot.value.currentPositionMs)
+            assertEquals(songDuration, ctrl.snapshot.value.durationMs)
 
             ctrl.setNowPlayingVisible(false)
             assertTrue(ctrl.snapshot.value.isDemoAdPlaying)

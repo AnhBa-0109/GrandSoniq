@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -51,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,6 +92,8 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.feature.player.service.demoAdPosterUrl
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -154,11 +159,15 @@ fun PlayerRoute(
     if (isDemoAdPlaying) {
         val playback by viewModel.playbackSnapshot.collectAsStateWithLifecycle()
         DemoAdPlayer(
-            viewModel = viewModel,
             isPlaying = playback.isPlaying,
             isBuffering = playback.isBuffering,
             aspectRatio = playback.demoAdVideoAspectRatio,
-            onCollapse = onCollapse
+            positionMs = playback.demoAdPositionMs,
+            durationMs = playback.demoAdDurationMs,
+            onCollapse = onCollapse,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onAttachVideo = viewModel::attachDemoAdVideo,
+            onDetachVideo = viewModel::detachDemoAdVideo
         )
         return
     }
@@ -787,48 +796,109 @@ private fun readableLyricsColor(cover: Color): Color {
 }
 
 @Composable
-private fun DemoAdPlayer(
-    viewModel: PlayerViewModel,
+internal fun DemoAdPlayer(
     isPlaying: Boolean,
     isBuffering: Boolean,
     aspectRatio: Float,
-    onCollapse: () -> Unit
+    positionMs: Long,
+    durationMs: Long,
+    onCollapse: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onAttachVideo: (SurfaceView) -> Unit,
+    onDetachVideo: (SurfaceView) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().background(Color.Black),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        PlayerTopBar(
-            songTitle = stringResource(R.string.player_demo_ad_title),
-            hasSong = false,
-            onCollapse = onCollapse,
-            onOpenMenu = null
-        )
-        Box(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
+    val cover = rememberCoverColor(demoAdPosterUrl, PlayerDesign.DefaultBase)
+    val base by animateColorAsState(readableLyricsColor(cover), tween(360), label = "Advertisement color")
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    Box(Modifier.fillMaxSize().background(HomeDesign.Background).testTag("player_ad_screen")) {
+        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+            val videoWidth = maxOf(maxWidth, maxHeight * aspectRatio)
             AndroidView(
-                factory = { context -> SurfaceView(context).also(viewModel::attachDemoAdVideo) },
-                modifier = Modifier.aspectRatio(aspectRatio),
+                factory = { context -> SurfaceView(context).also(onAttachVideo) },
+                modifier = Modifier.requiredSize(videoWidth, videoWidth / aspectRatio).align(Alignment.Center),
                 onReset = null,
-                onRelease = viewModel::detachDemoAdVideo
+                onRelease = onDetachVideo
             )
-            if (isBuffering) {
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+        }
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.22f),
+                    0.4f to Color.Transparent,
+                    0.68f to lerp(base, HomeDesign.Background, 0.65f).copy(alpha = 0.72f),
+                    1f to HomeDesign.Background
+                )
+            )
+        )
+        Column(Modifier.fillMaxSize()) {
+            PlayerTopBar(
+                songTitle = stringResource(R.string.player_demo_ad_title),
+                hasSong = false,
+                onCollapse = onCollapse,
+                onOpenMenu = null
+            )
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(bottom = 40.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_demo_ad_title),
+                        color = Color.White,
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = PlayerDesign.Gutter)
+                            .testTag("player_song_title")
+                    )
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        color = Color.White,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = PlayerDesign.Gutter, vertical = 18.dp)
+                            .height(4.dp).testTag("player_ad_progress")
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = PlayerDesign.Gutter),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            DateTimeUtils.formatTrackDuration(positionMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("player_ad_elapsed")
+                        )
+                        Text(
+                            DateTimeUtils.formatTrackDuration(durationMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            modifier = Modifier.testTag("player_ad_duration")
+                        )
+                    }
+                    PlayerTransportControls(
+                        isPlaying = isPlaying,
+                        isBuffering = isBuffering,
+                        isShuffle = false,
+                        sleepTimerActive = false,
+                        playIconColor = lerp(base, Color.Black, 0.30f),
+                        onToggleShuffle = {},
+                        onSkipPrevious = {},
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = {},
+                        onOpenSleepTimer = {},
+                        trackControlsEnabled = false
+                    )
+                }
             }
         }
-        IconButton(
-            onClick = viewModel::togglePlayPause,
-            modifier = Modifier.size(56.dp)
-        ) {
-            if (isPlaying) {
-                Icon(GrandSoniqIcons.Pause, stringResource(R.string.common_pause), tint = Color.White)
-            } else {
-                Icon(painterResource(R.drawable.ic_play), stringResource(R.string.common_play), tint = Color.White)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -878,19 +948,21 @@ private fun PlayerTransportControls(
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    onOpenSleepTimer: () -> Unit
+    onOpenSleepTimer: () -> Unit,
+    trackControlsEnabled: Boolean = true
 ) {
+    val trackTint = Color.White.copy(alpha = if (trackControlsEnabled) 1f else 0.35f)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp).padding(horizontal = 16.dp)) {
         val compact = maxWidth < 276.dp
         val skipTouch = if (compact) 44.dp else 52.dp
         val playSize = if (compact) 60.dp else 76.dp
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            IconButton(onClick = onToggleShuffle, modifier = Modifier.size(48.dp).testTag("player_shuffle_button")) {
+            IconButton(onClick = onToggleShuffle, enabled = trackControlsEnabled, modifier = Modifier.size(48.dp).testTag("player_shuffle_button")) {
                 Icon(GrandSoniqIcons.Shuffle, stringResource(if (isShuffle) R.string.player_shuffle_off_desc else R.string.player_shuffle_on_desc),
-                    Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else Color.White)
+                    Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else trackTint)
             }
-            IconButton(onClick = onSkipPrevious, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
-                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = Color.White)
+            IconButton(onClick = onSkipPrevious, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
+                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = trackTint)
             }
             Surface(
                 onClick = onTogglePlayPause, shape = CircleShape,
@@ -907,12 +979,12 @@ private fun PlayerTransportControls(
                     }
                 }
             }
-            IconButton(onClick = onSkipNext, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
-                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = Color.White)
+            IconButton(onClick = onSkipNext, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
+                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = trackTint)
             }
-            IconButton(onClick = onOpenSleepTimer, modifier = Modifier.size(48.dp).testTag("player_sleep_timer_button")) {
+            IconButton(onClick = onOpenSleepTimer, enabled = trackControlsEnabled, modifier = Modifier.size(48.dp).testTag("player_sleep_timer_button")) {
                 Icon(GrandSoniqIcons.Alarm, stringResource(R.string.player_sleep_timer_desc), Modifier.size(24.dp),
-                    tint = if (sleepTimerActive) PlayerDesign.Progress else Color.White)
+                    tint = if (sleepTimerActive) PlayerDesign.Progress else trackTint)
             }
         }
     }

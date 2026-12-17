@@ -79,7 +79,9 @@ data class PlaybackUiSnapshot(
     val offlinePlaybackNotice: OfflinePlaybackNotice? = null,
     val downloadPlaybackBlock: OfflinePlaybackNotice? = null,
     val isDemoAdPlaying: Boolean = false,
-    val demoAdVideoAspectRatio: Float = 16f / 9f
+    val demoAdVideoAspectRatio: Float = 16f / 9f,
+    val demoAdPositionMs: Long = 0L,
+    val demoAdDurationMs: Long = 0L
 ) {
     val effectiveStreamQuality: AudioQuality
         get() = AudioQuality.effectiveStreamQuality(audioQuality, dataSaverEnabled)
@@ -716,7 +718,12 @@ class PlaybackController internal constructor(
     ) {
         _snapshot.update { current ->
             if (current.isDemoAdPlaying) {
-                return@update current.copy(isPlaying = isPlaying, isBuffering = isBuffering)
+                return@update current.copy(
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering,
+                    demoAdPositionMs = currentPositionMs.coerceAtLeast(0L),
+                    demoAdDurationMs = durationMs.takeIf { it > 0L } ?: current.demoAdDurationMs
+                )
             }
             val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
             val effectivePosition = resolveEffectivePosition(currentPositionMs, current.currentPositionMs)
@@ -737,7 +744,15 @@ class PlaybackController internal constructor(
     }
 
     override fun onPositionTick(currentPositionMs: Long, durationMs: Long) {
-        if (_snapshot.value.isDemoAdPlaying) return
+        if (_snapshot.value.isDemoAdPlaying) {
+            _snapshot.update {
+                it.copy(
+                    demoAdPositionMs = currentPositionMs.coerceAtLeast(0L),
+                    demoAdDurationMs = durationMs.takeIf { value -> value > 0L } ?: it.demoAdDurationMs
+                )
+            }
+            return
+        }
         val previewLimit = effectivePreviewLimitMs()
         val shouldCapPreview = previewLimit != null &&
             currentPositionMs >= previewLimit &&
@@ -1012,6 +1027,8 @@ class PlaybackController internal constructor(
                     queue = queue,
                     isDemoAdPlaying = true,
                     demoAdVideoAspectRatio = 16f / 9f,
+                    demoAdPositionMs = 0L,
+                    demoAdDurationMs = 0L,
                     isPlaying = false,
                     isBuffering = true
                 )
