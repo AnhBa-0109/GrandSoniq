@@ -891,6 +891,7 @@
     <string name="perm_stream_lossless">Stream Lossless audio quality</string>
     <string name="perm_skip_song">Skip songs</string>
     <string name="perm_unlimited_skips">Unlimited song skips</string>
+    <string name="perm_reorder_queue">Reorder playback queue</string>
     <string name="perm_download_offline">Download music offline</string>
     <string name="perm_ad_free">Ad-free listening</string>
     <string name="perm_manage_personal_library">Like songs, save albums/playlists &amp; edit playlists</string>
@@ -1524,14 +1525,18 @@
     <string name="queue_title">Up Next</string>
     <string name="queue_empty_short">Empty</string>
     <string name="queue_drag_hint">%1$d tracks · Drag to reorder</string>
+    <string name="queue_free_order_hint">%1$d tracks · Default or Shuffle order</string>
+    <string name="queue_free_reorder_banner">Free plan plays in default or shuffle order. Upgrade to Premium to reorder your queue.</string>
+    <string name="queue_reorder_locked_desc">Queue reordering requires Premium</string>
     <string name="queue_save_playlist_btn">Save playlist</string>
-    <string name="queue_autoplay_title">Autoplay (Similar tracks)</string>
+    <string name="queue_autoplay_title">Autoplay</string>
     <string name="queue_autoplay_subtitle">Automatically play suggested tracks when the queue ends</string>
     <string name="queue_empty_card">Your queue is empty.</string>
     <string name="queue_heading_count">Queue (%1$d)</string>
     <string name="queue_section_user_added">Next in queue (%1$d)</string>
     <string name="queue_section_from_source">Next from: %1$s</string>
     <string name="queue_section_playlist_default">Next up</string>
+    <string name="queue_section_previous">Earlier in queue (%1$d)</string>
     <string name="queue_upcoming_empty">No upcoming songs in queue.</string>
     <string name="widget_up_next_user_badge">Queued</string>
     <string name="queue_remove_item_desc">Remove from queue</string>

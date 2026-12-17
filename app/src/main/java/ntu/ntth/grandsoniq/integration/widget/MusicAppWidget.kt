@@ -181,8 +181,8 @@ private class MusicGlanceWidget : GlanceAppWidget() {
                 val rawUpcoming = ((state.currentIndex + 1) until state.queue.size)
                     .map { idx -> idx to state.queue[idx] }
                     .filter { (_, upcoming) -> upcoming.id !in state.autoplaySongIds }
-                val userQueued = rawUpcoming.filter { (_, upcoming) -> upcoming.id in state.userQueuedSongIds }
-                val playlistUpcoming = rawUpcoming.filter { (_, upcoming) -> upcoming.id !in state.userQueuedSongIds }
+                val userQueued = rawUpcoming.takeWhile { (_, upcoming) -> upcoming.id in state.userQueuedSongIds }
+                val playlistUpcoming = rawUpcoming.drop(userQueued.size)
                 (userQueued + playlistUpcoming).take(3)
             } else {
                 emptyList()

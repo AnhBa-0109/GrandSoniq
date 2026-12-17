@@ -96,6 +96,10 @@ class AccessControlTest {
         assertFalse(PermissionChecker.check(freeUser, AppPermission.MULTI_DEVICE_SYNC, config = customConfig, nowMs = nowMs).isAllowed)
         assertFalse(PermissionChecker.check(freeUser, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs).isAllowed)
 
+        val freeReorder = PermissionChecker.check(freeUser, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs)
+        assertTrue(freeReorder is PermissionCheckResult.Denied)
+        assertEquals(PermissionDenialReason.PREMIUM_REQUIRED, (freeReorder as PermissionCheckResult.Denied).reason)
+
         // Nếu admin mở flag trong tier_policies/free -> permission tự động cho phép mà không hardcode
         val relaxedConfig = customConfig.copy(freeCanUseMusicDna = true, freeCanMultiDeviceSync = true)
         assertTrue(PermissionChecker.check(freeUser, AppPermission.USE_MUSIC_DNA, config = relaxedConfig, nowMs = nowMs).isAllowed)
@@ -197,6 +201,7 @@ class AccessControlTest {
         assertTrue(PermissionChecker.checkAudioQuality(pubRep, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.SKIP_SONG, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(pubRep, AppPermission.REORDER_QUEUE, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.CREATE_LIVE_JAM, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.USE_MUSIC_DNA, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.MULTI_DEVICE_SYNC, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
@@ -250,6 +255,10 @@ class AccessControlTest {
         val download = PermissionChecker.check(expiredEditor, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs)
         assertTrue(download is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (download as PermissionCheckResult.Denied).reason)
+
+        val reorderExpired = PermissionChecker.check(expiredEditor, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs)
+        assertTrue(reorderExpired is PermissionCheckResult.Denied)
+        assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (reorderExpired as PermissionCheckResult.Denied).reason)
 
         val skipAfterDowngrade = PermissionChecker.check(
             expiredEditor, AppPermission.SKIP_SONG, config = customConfig, usage = freeExhaustedUsage, nowMs = nowMs

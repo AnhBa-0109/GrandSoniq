@@ -522,73 +522,84 @@ internal fun LibraryContent(
                 return@LazyColumn
             }
 
-            if (showAll && filteredRecent.isNotEmpty()) {
-                val displayedRecent = if (showAllRecent) filteredRecent else filteredRecent.take(libraryPreviewLimit)
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                if (showAll && filteredRecent.isNotEmpty()) {
+                    val displayedRecent = if (showAllRecent) filteredRecent else filteredRecent.take(libraryPreviewLimit)
+                    item {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.History,
-                                contentDescription = null,
-                                tint = GrandSoniqAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.library_recent_title),
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (filteredRecent.size > libraryPreviewLimit) {
-                            Text(
-                                text = stringResource(
-                                    if (showAllRecent) R.string.common_collapse else R.string.common_see_more
-                                ),
-                                color = GrandSoniqAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { showAllRecent = !showAllRecent }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.History,
+                                    contentDescription = null,
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.library_recent_title),
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
-                }
-                items(displayedRecent, key = { "rec_${it.id}" }) { song ->
-                    val downloaded = song.id in state.downloadedSongIds
-                    val handleMore: () -> Unit = {
-                        onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
-                    }
-                    SongSwipeOptionsRow(
-                        song = song,
-                        onPlayClick = { onPlaySong(song, listOf(song)) },
-                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                        onMoreClick = handleMore
-                    ) {
-                        SongListItem(
+
+                    items(displayedRecent, key = { "rec_${it.id}" }) { song ->
+                        val downloaded = song.id in state.downloadedSongIds
+                        val handleMore: () -> Unit = {
+                            onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                        }
+                        SongSwipeOptionsRow(
                             song = song,
-                            isPlaying = song.id == currentPlayingSongId,
-                            isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
-                            isDownloaded = downloaded,
-                            onClick = { onPlaySong(song, listOf(song)) },
-                            onMoreClick = handleMore,
-                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
-                        )
+                            onPlayClick = { onPlaySong(song, listOf(song)) },
+                            onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
+                            onMoreClick = handleMore
+                        ) {
+                            SongListItem(
+                                song = song,
+                                isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
+                                isDownloaded = downloaded,
+                                onClick = { onPlaySong(song, listOf(song)) },
+                                onMoreClick = handleMore,
+                                onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                            )
+                        }
+                    }
+
+                    if (filteredRecent.size > libraryPreviewLimit) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (showAllRecent) R.string.common_collapse else R.string.common_see_more
+                                    ),
+                                    color = GrandSoniqAccent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { showAllRecent = !showAllRecent }
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
             if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
                 item {

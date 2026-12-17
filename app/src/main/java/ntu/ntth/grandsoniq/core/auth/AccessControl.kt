@@ -94,6 +94,7 @@ enum class AppPermission(
     STREAM_LOSSLESS("Nghe nhạc chất lượng Lossless", R.string.perm_stream_lossless),
     SKIP_SONG("Bỏ qua bài hát", R.string.perm_skip_song),
     UNLIMITED_SKIPS("Bỏ qua bài hát không giới hạn", R.string.perm_unlimited_skips),
+    REORDER_QUEUE("Sắp xếp thứ tự hàng đợi phát nhạc", R.string.perm_reorder_queue),
     DOWNLOAD_OFFLINE("Tải nhạc offline", R.string.perm_download_offline),
     AD_FREE("Nghe nhạc không quảng cáo", R.string.perm_ad_free),
     MANAGE_PERSONAL_LIBRARY("Yêu thích bài hát, lưu album/playlist & chỉnh sửa playlist", R.string.perm_manage_personal_library),
@@ -448,6 +449,7 @@ object PermissionChecker {
             }
 
             AppPermission.PLAY_PREMIUM_SONGS,
+            AppPermission.REORDER_QUEUE,
             AppPermission.DOWNLOAD_OFFLINE,
             AppPermission.AD_FREE -> checkPremiumTierPermission(user, summary, permission)
 

@@ -256,7 +256,8 @@ fun EqualizerWaveBars(
 }
 
 /**
- * Icon gợn sóng đồng bộ cho bài hát đang phát (vòng tròn nền nhẹ + gợn sóng khi đang phát + [EqualizerWaveBars]).
+ * Icon gợn sóng đồng bộ cho bài hát đang phát (dùng chung giữa QueueSheet và HomeScreen):
+ * vòng tròn nền nhẹ + gợn sóng lan tỏa khi đang phát + [EqualizerWaveBars].
  */
 @Composable
 fun PlayingWaveBadge(
