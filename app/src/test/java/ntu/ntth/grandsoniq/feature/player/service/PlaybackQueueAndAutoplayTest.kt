@@ -30,6 +30,7 @@ class PlaybackQueueAndAutoplayTest {
         var clearPreparedNextCount: Int = 0
         var stopCount: Int = 0
         var loadCount: Int = 0
+        var demoAdLoadCount: Int = 0
 
         override fun setListener(listener: MediaPlaybackBridge.Listener?) {
             this.bridgeListener = listener
@@ -45,6 +46,11 @@ class PlaybackQueueAndAutoplayTest {
                 currentPositionMs = startPositionMs,
                 durationMs = song.duration
             )
+        }
+
+        override fun loadAndPlayDemoAd(): Boolean {
+            demoAdLoadCount++
+            return true
         }
 
         override fun prepareNext(song: Song, audioUrl: String) {
@@ -216,6 +222,126 @@ class PlaybackQueueAndAutoplayTest {
         assertNull(bridge.preparedNextSong)
         assertTrue(bridge.clearPreparedNextCount > 0)
         scope.cancel()
+    }
+
+    @Test
+    fun `first natural completion starts an ad that continues after leaving now playing`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val bridge = RecordingBridge()
+            val ctrl = PlaybackController(bridge, SleepTimerManager(scope), scope)
+            ctrl.freeAdAccountIdProvider = { "free-user" }
+            ctrl.setNowPlayingVisible(true)
+            val queue = (1..2).map { sampleSong("s$it") }
+            ctrl.playSong(queue.first(), queue)
+
+            assertNull(bridge.preparedNextSong)
+
+            ctrl.onTrackEnded()
+            assertEquals(1, bridge.demoAdLoadCount)
+            assertEquals("s1", ctrl.snapshot.value.currentSong?.id)
+            assertTrue(ctrl.snapshot.value.isDemoAdPlaying)
+            val songPosition = ctrl.snapshot.value.currentPositionMs
+            val songDuration = ctrl.snapshot.value.durationMs
+            ctrl.onPlaybackStateChanged(true, false, 1_000L, 8_000L)
+            ctrl.onPositionTick(2_500L, 8_000L)
+            assertEquals(2_500L, ctrl.snapshot.value.demoAdPositionMs)
+            assertEquals(8_000L, ctrl.snapshot.value.demoAdDurationMs)
+            assertEquals(songPosition, ctrl.snapshot.value.currentPositionMs)
+            assertEquals(songDuration, ctrl.snapshot.value.durationMs)
+
+            ctrl.setNowPlayingVisible(false)
+            assertTrue(ctrl.snapshot.value.isDemoAdPlaying)
+            ctrl.onTrackEnded()
+            assertFalse(ctrl.snapshot.value.isDemoAdPlaying)
+            assertEquals("s2", bridge.loadedSong?.id)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `switching from premium to free intercepts an already prepared automatic transition`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val bridge = RecordingBridge()
+            var freeAccount: String? = null
+            val ctrl = PlaybackController(bridge, SleepTimerManager(scope), scope)
+            ctrl.freeAdAccountIdProvider = { freeAccount }
+            ctrl.setNowPlayingVisible(true)
+            val queue = (1..2).map { sampleSong("s$it") }
+            ctrl.playSong(queue.first(), queue)
+            assertEquals("s2", bridge.preparedNextSong?.id)
+
+            freeAccount = "free-user"
+            ctrl.onAutoTransitionToPreparedNext("s2", 0L, 180_000L)
+            assertEquals(1, bridge.demoAdLoadCount)
+            assertTrue(ctrl.snapshot.value.isDemoAdPlaying)
+            assertEquals("s1", ctrl.snapshot.value.currentSong?.id)
+
+            ctrl.onTrackEnded()
+            assertFalse(ctrl.snapshot.value.isDemoAdPlaying)
+            assertEquals("s2", bridge.loadedSong?.id)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `manual skip and background completion do not start ads and an ad error advances the queue`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val bridge = RecordingBridge()
+            val ctrl = PlaybackController(bridge, SleepTimerManager(scope), scope)
+            ctrl.freeAdAccountIdProvider = { "free-user" }
+            ctrl.setNowPlayingVisible(true)
+            val queue = (1..4).map { sampleSong("s$it") }
+            ctrl.playSong(queue.first(), queue)
+
+            ctrl.skipNext()
+            assertEquals(0, bridge.demoAdLoadCount)
+            assertEquals("s2", bridge.loadedSong?.id)
+            ctrl.setNowPlayingVisible(false)
+            ctrl.onTrackEnded()
+            assertEquals(0, bridge.demoAdLoadCount)
+            assertEquals("s3", bridge.loadedSong?.id)
+
+            ctrl.setNowPlayingVisible(true)
+            ctrl.onTrackEnded()
+            assertTrue(ctrl.snapshot.value.isDemoAdPlaying)
+            ctrl.onPlaybackError("Video unavailable")
+            assertFalse(ctrl.snapshot.value.isDemoAdPlaying)
+            assertNull(ctrl.snapshot.value.errorMessage)
+            assertEquals("s4", bridge.loadedSong?.id)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `premium or unsigned users and offline streaming do not start ads`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val bridge = RecordingBridge()
+            var online = true
+            val ctrl = PlaybackController(
+                bridge, SleepTimerManager(scope), scope, isNetworkOnline = { online }
+            )
+            ctrl.setNowPlayingVisible(true)
+            val queue = (1..2).map { sampleSong("s$it") }
+            ctrl.playSong(queue.first(), queue)
+            ctrl.onTrackEnded()
+            assertEquals(0, bridge.demoAdLoadCount)
+            assertEquals("s2", bridge.loadedSong?.id)
+
+            ctrl.freeAdAccountIdProvider = { "free-user" }
+            ctrl.playSong(queue.first(), queue)
+            online = false
+            ctrl.onTrackEnded()
+            assertEquals(0, bridge.demoAdLoadCount)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

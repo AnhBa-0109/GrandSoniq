@@ -99,6 +99,10 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
         }
         playbackController.songPermissionGate = accessControlManager::checkCanPlaySong
         playbackController.skipPermissionGate = accessControlManager::tryConsumeSkip
+        playbackController.freeAdAccountIdProvider = {
+            val access = accessControlManager.currentAccessSummary()
+            accessControlManager.currentUser.value?.uid?.takeIf { access.isFree && !access.isLocked }
+        }
         playbackController.previewLimitMsProvider = accessControlManager::currentPreviewLimitMs
         playbackController.onPreviewLimitReached = { limitMs ->
             val secs = (limitMs / 1_000L).coerceAtLeast(1L)

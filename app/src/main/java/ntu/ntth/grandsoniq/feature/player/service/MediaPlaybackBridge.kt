@@ -2,11 +2,14 @@ package ntu.ntth.grandsoniq.feature.player.service
 
 import android.content.ComponentName
 import android.content.Context
+import android.view.SurfaceView
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -25,6 +28,10 @@ import ntu.ntth.grandsoniq.core.model.Song
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val DEMO_AD_MEDIA_ID = "grandsoniq:demo-ad"
+private const val DEMO_AD_URL = "https://res.cloudinary.com/is5xhlkn/video/upload/v1797474608/clipquangcao.mp4"
+internal val demoAdPosterUrl = DEMO_AD_URL.replace("/upload/", "/upload/so_0/").removeSuffix(".mp4") + ".jpg"
+
 /**
  * Trừu tượng hóa cầu nối tới trình phát Media3 để tách biệt Engine khỏi logic hàng đợi và dễ Unit Test.
  */
@@ -39,11 +46,15 @@ interface MediaPlaybackBridge {
         fun onPositionTick(currentPositionMs: Long, durationMs: Long)
         fun onTrackEnded()
         fun onAutoTransitionToPreparedNext(songId: String, currentPositionMs: Long, durationMs: Long) {}
+        fun onDemoAdVideoSizeChanged(aspectRatio: Float) {}
         fun onPlaybackError(message: String)
     }
 
     fun setListener(listener: Listener?)
     fun loadAndPlay(song: Song, audioUrl: String, startPositionMs: Long = 0L, playWhenReady: Boolean = true)
+    fun loadAndPlayDemoAd(): Boolean = false
+    fun attachDemoAdVideo(view: SurfaceView) {}
+    fun detachDemoAdVideo(view: SurfaceView) {}
     fun prepareNext(song: Song, audioUrl: String) {}
     fun clearPreparedNext() {}
     fun ensureConnected() {}
@@ -118,6 +129,16 @@ class Media3PlaybackBridge @Inject constructor(
             }
         }
 
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (mediaController?.currentMediaItem?.mediaId == DEMO_AD_MEDIA_ID &&
+                videoSize.width > 0 && videoSize.height > 0
+            ) {
+                listener?.onDemoAdVideoSizeChanged(
+                    videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                )
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             stopPositionPolling()
             audioEngineHost.cancelCrossfade()
@@ -145,6 +166,39 @@ class Media3PlaybackBridge @Inject constructor(
             if (playWhenReady) {
                 controller.play()
             }
+        }
+    }
+
+    override fun loadAndPlayDemoAd(): Boolean {
+        val controller = mediaController ?: return false
+        audioEngineHost.cancelCrossfade()
+        val item = MediaItem.Builder()
+            .setMediaId(DEMO_AD_MEDIA_ID)
+            .setUri(DEMO_AD_URL)
+            .setMimeType(MimeTypes.VIDEO_MP4)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(appLocaleManager.getString(R.string.player_demo_ad_title))
+                    .build()
+            )
+            .build()
+        controller.setMediaItem(item)
+        controller.prepare()
+        controller.play()
+        return true
+    }
+
+    override fun attachDemoAdVideo(view: SurfaceView) {
+        val controller = mediaController ?: return
+        if (controller.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE)) {
+            controller.setVideoSurfaceView(view)
+        }
+    }
+
+    override fun detachDemoAdVideo(view: SurfaceView) {
+        val controller = mediaController ?: return
+        if (controller.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE)) {
+            controller.clearVideoSurfaceView(view)
         }
     }
 
