@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -63,7 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.R
@@ -123,21 +126,7 @@ fun PlayerRoute(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val shareChooser = stringResource(R.string.share_song_chooser)
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    var showMenuSheet by remember { mutableStateOf(false) }
-    var showSleepTimerSheet by remember { mutableStateOf(false) }
-    var showQueueSheet by remember { mutableStateOf(false) }
-    var showSaveQueueDialog by remember { mutableStateOf(false) }
-    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
-    var showSongInfoDialog by remember { mutableStateOf(false) }
-    var showArtistsSheet by remember { mutableStateOf(false) }
-    var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
-    var lyricCardInitialMode by remember { mutableStateOf<LyricCardMode?>(null) }
-
     var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -156,6 +145,37 @@ fun PlayerRoute(
             }
         }
     }
+
+    val isDemoAdPlaying by viewModel.isDemoAdPlaying.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.setNowPlayingVisible(true)
+        onPauseOrDispose { viewModel.setNowPlayingVisible(false) }
+    }
+    if (isDemoAdPlaying) {
+        val playback by viewModel.playbackSnapshot.collectAsStateWithLifecycle()
+        DemoAdPlayer(
+            viewModel = viewModel,
+            isPlaying = playback.isPlaying,
+            isBuffering = playback.isBuffering,
+            aspectRatio = playback.demoAdVideoAspectRatio,
+            onCollapse = onCollapse
+        )
+        return
+    }
+
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val shareChooser = stringResource(R.string.share_song_chooser)
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showMenuSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var showSaveQueueDialog by remember { mutableStateOf(false) }
+    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
+    var showSongInfoDialog by remember { mutableStateOf(false) }
+    var showArtistsSheet by remember { mutableStateOf(false) }
+    var selectedPublisherForDialog by remember { mutableStateOf<Publisher?>(null) }
+    var lyricCardInitialMode by remember { mutableStateOf<LyricCardMode?>(null) }
 
     LaunchedEffect(state.currentSong?.id) {
         val song = state.currentSong ?: return@LaunchedEffect
@@ -767,11 +787,57 @@ private fun readableLyricsColor(cover: Color): Color {
 }
 
 @Composable
+private fun DemoAdPlayer(
+    viewModel: PlayerViewModel,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    aspectRatio: Float,
+    onCollapse: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(Color.Black),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        PlayerTopBar(
+            songTitle = stringResource(R.string.player_demo_ad_title),
+            hasSong = false,
+            onCollapse = onCollapse,
+            onOpenMenu = null
+        )
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                factory = { context -> SurfaceView(context).also(viewModel::attachDemoAdVideo) },
+                modifier = Modifier.aspectRatio(aspectRatio),
+                onReset = null,
+                onRelease = viewModel::detachDemoAdVideo
+            )
+            if (isBuffering) {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
+            }
+        }
+        IconButton(
+            onClick = viewModel::togglePlayPause,
+            modifier = Modifier.size(56.dp)
+        ) {
+            if (isPlaying) {
+                Icon(GrandSoniqIcons.Pause, stringResource(R.string.common_pause), tint = Color.White)
+            } else {
+                Icon(painterResource(R.drawable.ic_play), stringResource(R.string.common_play), tint = Color.White)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
 private fun PlayerTopBar(
     songTitle: String,
     hasSong: Boolean,
     onCollapse: () -> Unit,
-    onOpenMenu: () -> Unit
+    onOpenMenu: (() -> Unit)?
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp),
@@ -791,8 +857,12 @@ private fun PlayerTopBar(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
-        IconButton(onClick = onOpenMenu, enabled = hasSong, modifier = Modifier.testTag("player_menu_button")) {
-            Icon(GrandSoniqIcons.MoreVert, stringResource(R.string.player_song_options_desc), Modifier.size(22.dp), tint = Color.White)
+        if (onOpenMenu == null) {
+            Spacer(Modifier.size(48.dp))
+        } else {
+            IconButton(onClick = onOpenMenu, enabled = hasSong, modifier = Modifier.testTag("player_menu_button")) {
+                Icon(GrandSoniqIcons.MoreVert, stringResource(R.string.player_song_options_desc), Modifier.size(22.dp), tint = Color.White)
+            }
         }
     }
 }

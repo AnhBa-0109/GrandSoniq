@@ -28,6 +28,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import java.io.File
+import android.view.SurfaceView
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -55,6 +56,8 @@ enum class RepeatMode {
     }
 }
 
+private const val SONGS_PER_DEMO_AD = 1
+
 data class PlaybackUiSnapshot(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
@@ -74,7 +77,9 @@ data class PlaybackUiSnapshot(
     val dataSaverEnabled: Boolean = false,
     val errorMessage: String? = null,
     val offlinePlaybackNotice: OfflinePlaybackNotice? = null,
-    val downloadPlaybackBlock: OfflinePlaybackNotice? = null
+    val downloadPlaybackBlock: OfflinePlaybackNotice? = null,
+    val isDemoAdPlaying: Boolean = false,
+    val demoAdVideoAspectRatio: Float = 16f / 9f
 ) {
     val effectiveStreamQuality: AudioQuality
         get() = AudioQuality.effectiveStreamQuality(audioQuality, dataSaverEnabled)
@@ -134,6 +139,12 @@ class PlaybackController internal constructor(
     private var activeTrackUsesLocalFile = false
     private var activeTrackUsesDeviceFile = false
     private var preparedNextSource: Pair<String, PlaybackSource>? = null
+    private var isNowPlayingVisible = false
+    private var demoAdAccountId: String? = null
+    private var completedSongsSinceAd = 0
+    private var advanceAfterDemoAd: (() -> Unit)? = null
+
+    internal var freeAdAccountIdProvider: (() -> String?)? = null
 
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
@@ -386,6 +397,7 @@ class PlaybackController internal constructor(
         resolvedAudioUrl: String
     ) {
         val activeSong = songs.getOrNull(index) ?: return
+        advanceAfterDemoAd = null
         val duration = activeSong.duration.coerceAtLeast(0L)
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
@@ -398,6 +410,7 @@ class PlaybackController internal constructor(
         _snapshot.update {
             it.copy(
                 currentSong = activeSong,
+                isDemoAdPlaying = false,
                 queue = songs,
                 currentIndex = index,
                 userQueuedSongIds = emptySet(),
@@ -424,11 +437,25 @@ class PlaybackController internal constructor(
         setAutoplayEnabled(!_snapshot.value.autoplayEnabled)
     }
 
+    fun setNowPlayingVisible(visible: Boolean) {
+        if (isNowPlayingVisible == visible) return
+        isNowPlayingVisible = visible
+        refreshPreparedNextTrack()
+    }
+
+    fun attachDemoAdVideo(view: SurfaceView) = mediaBridge.attachDemoAdVideo(view)
+
+    fun detachDemoAdVideo(view: SurfaceView) = mediaBridge.detachDemoAdVideo(view)
+
     fun togglePlayPause() {
         val current = _snapshot.value
         val song = current.currentSong ?: return
         if (current.isPlaying) {
             pause()
+            return
+        }
+        if (current.isDemoAdPlaying) {
+            mediaBridge.play()
             return
         }
         val gateResult = songPermissionGate?.invoke(song)
@@ -510,6 +537,7 @@ class PlaybackController internal constructor(
     }
 
     private fun stopAndClearSession() {
+        advanceAfterDemoAd = null
         val current = _snapshot.value
         ++trackRequestId
         autoplayJob?.cancel()
@@ -530,6 +558,7 @@ class PlaybackController internal constructor(
     }
 
     fun seekTo(positionMs: Long) {
+        if (_snapshot.value.isDemoAdPlaying) return
         val current = _snapshot.value
         val duration = if (current.durationMs > 0L) {
             current.durationMs
@@ -594,6 +623,7 @@ class PlaybackController internal constructor(
         val prevActual = current.actualCurrentQuality
         val prevUrl = current.currentSong?.resolveAudioUrl(prevActual).orEmpty()
         _snapshot.update(transform)
+        if (current.isDemoAdPlaying) return
         val next = _snapshot.value
         val nextActual = next.actualCurrentQuality
         val nextUrl = next.currentSong?.resolveAudioUrl(nextActual).orEmpty()
@@ -618,7 +648,10 @@ class PlaybackController internal constructor(
         )
     }
 
-    fun skipNext() {
+    fun skipNext() = skipNext(fromSongEnd = false)
+
+    private fun skipNext(fromSongEnd: Boolean) {
+        if (_snapshot.value.isDemoAdPlaying) return
         val current = _snapshot.value
         val q = current.queue
         if (q.isEmpty()) return
@@ -640,10 +673,15 @@ class PlaybackController internal constructor(
             current.isShuffle && q.size > 1 -> q.indices.filter { it != current.currentIndex }.random()
             else -> (current.currentIndex + 1) % q.size
         }
-        startTrackAt(q, nextIdx, current.sourceTitle)
+        if (fromSongEnd) {
+            playAfterNaturalTransition(q, nextIdx, current.sourceTitle)
+        } else {
+            startTrackAt(q, nextIdx, current.sourceTitle)
+        }
     }
 
     fun skipPrevious() {
+        if (_snapshot.value.isDemoAdPlaying) return
         val current = _snapshot.value
         val q = current.queue
         if (q.isEmpty()) return
@@ -677,6 +715,9 @@ class PlaybackController internal constructor(
         durationMs: Long
     ) {
         _snapshot.update { current ->
+            if (current.isDemoAdPlaying) {
+                return@update current.copy(isPlaying = isPlaying, isBuffering = isBuffering)
+            }
             val effectiveDuration = if (durationMs > 0L) durationMs else current.durationMs
             val effectivePosition = resolveEffectivePosition(currentPositionMs, current.currentPositionMs)
             current.copy(
@@ -689,7 +730,14 @@ class PlaybackController internal constructor(
         }
     }
 
+    override fun onDemoAdVideoSizeChanged(aspectRatio: Float) {
+        if (_snapshot.value.isDemoAdPlaying && aspectRatio.isFinite() && aspectRatio > 0f) {
+            _snapshot.update { it.copy(demoAdVideoAspectRatio = aspectRatio) }
+        }
+    }
+
     override fun onPositionTick(currentPositionMs: Long, durationMs: Long) {
+        if (_snapshot.value.isDemoAdPlaying) return
         val previewLimit = effectivePreviewLimitMs()
         val shouldCapPreview = previewLimit != null &&
             currentPositionMs >= previewLimit &&
@@ -727,8 +775,10 @@ class PlaybackController internal constructor(
 
         val nextIdx = resolveSequentialNextIndex(current) ?: return
         val nextSong = q.getOrNull(nextIdx) ?: return
-        if (nextSong.id != songId) return
+        if (nextSong.id != songId || current.isDemoAdPlaying) return
 
+        recordCompletedSong()
+        if (tryStartDemoAd(q, nextIdx, current.sourceTitle)) return
         pendingSeekTargetMs = null
         val effectiveDur = if (durationMs > 0L) durationMs else nextSong.duration.coerceAtLeast(0L)
         val effectivePos = currentPositionMs.coerceAtLeast(0L)
@@ -758,7 +808,10 @@ class PlaybackController internal constructor(
 
     fun refreshPreparedNextTrack() {
         val current = _snapshot.value
-        if (!current.isPlaying || current.currentSong == null) return
+        if (current.isDemoAdPlaying || current.currentSong == null) return
+        if (!current.isPlaying && !current.isBuffering &&
+            !(canStartDemoAd() && completedSongsSinceAd >= SONGS_PER_DEMO_AD - 1)
+        ) return
         schedulePreloadNextTrack(requestId = trackRequestId, snapshot = current)
     }
 
@@ -782,6 +835,12 @@ class PlaybackController internal constructor(
     private fun schedulePreloadNextTrack(requestId: Long, snapshot: PlaybackUiSnapshot) {
         preloadNextJob?.cancel()
         preparedNextSource = null
+        if (snapshot.isDemoAdPlaying ||
+            (canStartDemoAd() && completedSongsSinceAd >= SONGS_PER_DEMO_AD - 1)
+        ) {
+            mediaBridge.clearPreparedNext()
+            return
+        }
         val nextIdx = resolveSequentialNextIndex(snapshot) ?: run {
             mediaBridge.clearPreparedNext()
             return
@@ -810,7 +869,9 @@ class PlaybackController internal constructor(
     }
 
     override fun onTrackEnded() {
+        if (finishDemoAd()) return
         pendingSeekTargetMs = null
+        recordCompletedSong()
         val wasStoppedBySleepTimer = sleepTimerManager.state.value.stopAfterCurrentSong
         sleepTimerManager.onSongEnded()
         if (wasStoppedBySleepTimer) {
@@ -827,7 +888,7 @@ class PlaybackController internal constructor(
                 startTrackAt(q, current.currentIndex.coerceIn(q.indices), current.sourceTitle)
             }
             RepeatMode.ALL -> {
-                skipNext()
+                skipNext(fromSongEnd = true)
             }
             RepeatMode.OFF -> {
                 if (current.currentIndex in 0 until q.lastIndex) {
@@ -843,7 +904,7 @@ class PlaybackController internal constructor(
                     } else {
                         nextPos
                     }
-                    startTrackAt(q, nextIdx, current.sourceTitle)
+                    playAfterNaturalTransition(q, nextIdx, current.sourceTitle)
                 } else if (current.autoplayEnabled && autoplayResolver != null) {
                     triggerAutoplayFromQueueEnd(current)
                 } else {
@@ -894,12 +955,83 @@ class PlaybackController internal constructor(
             _snapshot.update {
                 it.copy(autoplaySongIds = it.autoplaySongIds + playableCandidates.map { c -> c.id })
             }
-            startTrackAt(
+            playAfterNaturalTransition(
                 queue = appendedQueue,
                 index = nextIdx,
                 sourceTitle = autoplaySourceTitle(seedSong.title)
             )
         }
+    }
+
+    private fun syncDemoAdAccount(): String? {
+        val accountId = freeAdAccountIdProvider?.invoke()
+        if (accountId != demoAdAccountId) {
+            demoAdAccountId = accountId
+            completedSongsSinceAd = 0
+        }
+        return accountId
+    }
+
+    private fun recordCompletedSong() {
+        if (syncDemoAdAccount() != null && isNetworkOnline() && !activeTrackUsesLocalFile) {
+            completedSongsSinceAd = (completedSongsSinceAd + 1).coerceAtMost(SONGS_PER_DEMO_AD)
+        }
+    }
+
+    private fun canStartDemoAd(): Boolean =
+        syncDemoAdAccount() != null && isNowPlayingVisible && isNetworkOnline() && !activeTrackUsesLocalFile
+
+    private fun playAfterNaturalTransition(queue: List<Song>, index: Int, sourceTitle: String) {
+        if (!tryStartDemoAd(queue, index, sourceTitle)) {
+            startTrackAt(queue, index, sourceTitle)
+        }
+    }
+
+    private fun tryStartDemoAd(queue: List<Song>, index: Int, sourceTitle: String): Boolean {
+        val current = _snapshot.value
+        val next = queue.getOrNull(index)
+        if (canStartDemoAd() && completedSongsSinceAd >= SONGS_PER_DEMO_AD &&
+            next != null && next.id != current.currentSong?.id &&
+            next.resolveAudioUrl(next.resolveEffectiveQuality(current.audioQuality, current.dataSaverEnabled)).isNotBlank()
+        ) {
+            preloadNextJob?.cancel()
+            offlinePlaybackCheckJob?.cancel()
+            mediaBridge.clearPreparedNext()
+            advanceAfterDemoAd = {
+                val latestQueue = _snapshot.value.queue
+                val updatedIndex = latestQueue.indexOfFirst { it.id == next.id }
+                if (updatedIndex >= 0) {
+                    startTrackAt(latestQueue, updatedIndex, sourceTitle)
+                } else {
+                    mediaBridge.stop()
+                    stopAtQueueEnd()
+                }
+            }
+            _snapshot.update {
+                it.copy(
+                    queue = queue,
+                    isDemoAdPlaying = true,
+                    demoAdVideoAspectRatio = 16f / 9f,
+                    isPlaying = false,
+                    isBuffering = true
+                )
+            }
+            if (mediaBridge.loadAndPlayDemoAd()) {
+                completedSongsSinceAd = 0
+            } else {
+                finishDemoAd()
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun finishDemoAd(): Boolean {
+        val advance = advanceAfterDemoAd ?: return false
+        advanceAfterDemoAd = null
+        _snapshot.update { it.copy(isDemoAdPlaying = false, isPlaying = false, isBuffering = false) }
+        advance()
+        return true
     }
 
     private fun stopAtQueueEnd() {
@@ -914,6 +1046,7 @@ class PlaybackController internal constructor(
     }
 
     override fun onPlaybackError(message: String) {
+        if (finishDemoAd()) return
         offlinePlaybackCheckJob?.cancel()
         val friendly = if (!isNetworkOnline()) {
             offlineUnavailableMessage()
@@ -1040,6 +1173,7 @@ class PlaybackController internal constructor(
     }
 
     private fun stopForUnavailableQueue(notice: OfflinePlaybackNotice) {
+        advanceAfterDemoAd = null
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
         offlinePlaybackCheckJob?.cancel()
@@ -1057,7 +1191,8 @@ class PlaybackController internal constructor(
                 progress = 0f,
                 errorMessage = null,
                 offlinePlaybackNotice = notice,
-                downloadPlaybackBlock = null
+                downloadPlaybackBlock = null,
+                isDemoAdPlaying = false
             )
         }
     }
@@ -1084,6 +1219,11 @@ class PlaybackController internal constructor(
         startPositionMs: Long,
         playWhenReady: Boolean
     ) {
+        if (_snapshot.value.isDemoAdPlaying) {
+            advanceAfterDemoAd = null
+            mediaBridge.stop()
+            _snapshot.update { it.copy(isDemoAdPlaying = false) }
+        }
         if (playWhenReady) {
             val gateResult = songPermissionGate?.invoke(song)
             if (gateResult is PermissionCheckResult.Denied) {
