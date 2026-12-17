@@ -260,12 +260,6 @@ fun WidgetManagerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Icon(
-                        imageVector = widgetTypeIcon(type),
-                        contentDescription = null,
-                        tint = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
                     Text(
                         text = stringResource(type.titleRes),
                         color = if (selected) GrandSoniqOnAccent else GrandSoniqTextPrimary,
@@ -624,11 +618,6 @@ fun WidgetManagerScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Icon(
-                        imageVector = GrandSoniqIcons.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.widget_manager_save),

@@ -50,13 +50,18 @@ class QuickAccessAppWidget : GlanceAppWidgetReceiver() {
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
             widgetScope.launch {
-                runCatching {
-                    QuickAccessGlanceWidget().updateAll(appContext)
-                }
+                runCatching { QuickAccessGlanceWidget().updateAll(appContext) }
+                runCatching { QuickAccessLargeGlanceWidget().updateAll(appContext) }
             }
         }
     }
 }
+
+class QuickAccessLargeAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = QuickAccessLargeGlanceWidget()
+}
+
+private class QuickAccessLargeGlanceWidget : QuickAccessGlanceWidget(forcedStyle = WidgetLayoutStyle.LARGE)
 
 private data class QuickTileItem(
     val title: String,
@@ -65,7 +70,9 @@ private data class QuickTileItem(
     val action: Action
 )
 
-private class QuickAccessGlanceWidget : GlanceAppWidget() {
+private open class QuickAccessGlanceWidget(
+    private val forcedStyle: WidgetLayoutStyle? = null
+) : GlanceAppWidget() {
 
     companion object {
         private val SIZE_4X2 = DpSize(220.dp, 110.dp)
@@ -237,7 +244,7 @@ private class QuickAccessGlanceWidget : GlanceAppWidget() {
                     palette = palette
                 )
             } else {
-                val preferredStyle = config.styleFor(GrandSoniqWidgetType.QUICK_ACCESS)
+                val preferredStyle = forcedStyle ?: config.styleFor(GrandSoniqWidgetType.QUICK_ACCESS)
                 val showExpandedGrid = when (preferredStyle) {
                     WidgetLayoutStyle.COMPACT -> false
                     WidgetLayoutStyle.LARGE -> true

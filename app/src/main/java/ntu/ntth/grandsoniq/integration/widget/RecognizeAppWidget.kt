@@ -53,15 +53,22 @@ class RecognizeAppWidget : GlanceAppWidgetReceiver() {
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
             widgetScope.launch {
-                runCatching {
-                    RecognizeGlanceWidget().updateAll(appContext)
-                }
+                runCatching { RecognizeGlanceWidget().updateAll(appContext) }
+                runCatching { RecognizeCompactGlanceWidget().updateAll(appContext) }
             }
         }
     }
 }
 
-private class RecognizeGlanceWidget : GlanceAppWidget() {
+class RecognizeCompactAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = RecognizeCompactGlanceWidget()
+}
+
+private class RecognizeCompactGlanceWidget : RecognizeGlanceWidget(forcedStyle = WidgetLayoutStyle.COMPACT)
+
+private open class RecognizeGlanceWidget(
+    private val forcedStyle: WidgetLayoutStyle? = null
+) : GlanceAppWidget() {
 
     companion object {
         private val SIZE_1X1 = DpSize(56.dp, 56.dp)
@@ -86,7 +93,7 @@ private class RecognizeGlanceWidget : GlanceAppWidget() {
             val config = state.customization
             val palette = config.toGlancePalette()
             val size = LocalSize.current
-            val preferredStyle = config.styleFor(GrandSoniqWidgetType.RECOGNIZE)
+            val preferredStyle = forcedStyle ?: config.styleFor(GrandSoniqWidgetType.RECOGNIZE)
             val isWide = when (preferredStyle) {
                 WidgetLayoutStyle.COMPACT -> false
                 WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> true

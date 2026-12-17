@@ -1880,7 +1880,7 @@
     <string name="widget_manager_title">Widget</string>
     <string name="widget_manager_subtitle">Tùy chỉnh giao diện, nội dung hiển thị và đồng bộ với màn hình chính</string>
     <string name="widget_manager_reset">Đặt lại</string>
-    <string name="widget_manager_save">Lưu &amp; đồng bộ</string>
+    <string name="widget_manager_save">Đồng bộ</string>
     <string name="widget_manager_saved_notice">Đã lưu và đồng bộ widget ra màn hình chính</string>
     <string name="widget_manager_reset_notice">Đã khôi phục thiết lập widget mặc định</string>
     <string name="widget_manager_unsaved_hint">Có thay đổi chưa lưu</string>
@@ -1903,6 +1903,11 @@
     <string name="widget_style_medium_2x1">Rộng (2×1)</string>
     <string name="widget_style_medium_4x2">Vừa (4×2)</string>
     <string name="widget_style_large_4x4">Mở rộng (4×4)</string>
+    <string name="widget_now_playing_2x2_label">Đang phát (2×2)</string>
+    <string name="widget_now_playing_4x4_label">Đang phát (4×4)</string>
+    <string name="widget_quick_4x4_label">Truy cập nhanh (4×4)</string>
+    <string name="widget_recognize_1x1_label">Nhận diện bài hát (1×1)</string>
+    <string name="widget_dna_2x2_label">Music DNA tuần (2×2)</string>
     <string name="widget_manager_content_section">Nội dung hiển thị</string>
     <string name="widget_manager_appearance_section">Giao diện &amp; màu sắc</string>
     <string name="widget_theme_label">Chủ đề nền</string>

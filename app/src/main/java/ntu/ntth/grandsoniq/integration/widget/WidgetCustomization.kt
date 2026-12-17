@@ -94,6 +94,50 @@ enum class GrandSoniqWidgetType(
         fun fromKey(raw: String?): GrandSoniqWidgetType? =
             entries.firstOrNull { it.key == raw?.trim()?.lowercase() }
     }
+
+    fun receiverClassFor(style: WidgetLayoutStyle): Class<out GlanceAppWidgetReceiver> = when (this) {
+        NOW_PLAYING -> when (style) {
+            WidgetLayoutStyle.COMPACT -> MusicCompactAppWidget::class.java
+            WidgetLayoutStyle.LARGE -> MusicLargeAppWidget::class.java
+            WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.AUTO -> MusicAppWidget::class.java
+        }
+        QUICK_ACCESS -> when (style) {
+            WidgetLayoutStyle.LARGE -> QuickAccessLargeAppWidget::class.java
+            WidgetLayoutStyle.COMPACT, WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.AUTO -> QuickAccessAppWidget::class.java
+        }
+        RECOGNIZE -> when (style) {
+            WidgetLayoutStyle.COMPACT -> RecognizeCompactAppWidget::class.java
+            WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE, WidgetLayoutStyle.AUTO -> RecognizeAppWidget::class.java
+        }
+        MUSIC_DNA -> when (style) {
+            WidgetLayoutStyle.COMPACT -> MusicDnaCompactAppWidget::class.java
+            WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE, WidgetLayoutStyle.AUTO -> MusicDnaAppWidget::class.java
+        }
+        LYRICS -> LyricsAppWidget::class.java
+        FRIENDS_LISTENING -> FriendsListeningAppWidget::class.java
+    }
+
+    fun allReceiverClasses(): List<Class<out GlanceAppWidgetReceiver>> = when (this) {
+        NOW_PLAYING -> listOf(
+            MusicAppWidget::class.java,
+            MusicCompactAppWidget::class.java,
+            MusicLargeAppWidget::class.java
+        )
+        QUICK_ACCESS -> listOf(
+            QuickAccessAppWidget::class.java,
+            QuickAccessLargeAppWidget::class.java
+        )
+        RECOGNIZE -> listOf(
+            RecognizeAppWidget::class.java,
+            RecognizeCompactAppWidget::class.java
+        )
+        MUSIC_DNA -> listOf(
+            MusicDnaAppWidget::class.java,
+            MusicDnaCompactAppWidget::class.java
+        )
+        LYRICS -> listOf(LyricsAppWidget::class.java)
+        FRIENDS_LISTENING -> listOf(FriendsListeningAppWidget::class.java)
+    }
 }
 
 enum class WidgetLayoutStyle(val key: String) {
@@ -528,7 +572,9 @@ fun WidgetCustomizationConfig.toPreviewPalette(isSystemDark: Boolean = true): Wi
 
 internal fun Context.activeWidgetCount(type: GrandSoniqWidgetType): Int = runCatching {
     val manager = AppWidgetManager.getInstance(this) ?: return 0
-    manager.getAppWidgetIds(ComponentName(this, type.receiverClass)).size
+    type.allReceiverClasses().sumOf { cls ->
+        manager.getAppWidgetIds(ComponentName(this, cls)).size
+    }
 }.getOrDefault(0)
 
 internal fun Context.isPinWidgetSupported(): Boolean {
@@ -561,7 +607,7 @@ internal fun Context.requestPinWidget(
 
     return runCatching {
         manager.requestPinAppWidget(
-            ComponentName(this, type.receiverClass),
+            ComponentName(this, type.receiverClassFor(style)),
             sizeOptions,
             callbackPendingIntent
         )

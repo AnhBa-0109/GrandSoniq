@@ -96,15 +96,29 @@ class MusicAppWidget : GlanceAppWidgetReceiver() {
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
             widgetScope.launch {
-                runCatching {
-                    MusicGlanceWidget().updateAll(appContext)
-                }
+                runCatching { MusicGlanceWidget().updateAll(appContext) }
+                runCatching { MusicCompactGlanceWidget().updateAll(appContext) }
+                runCatching { MusicLargeGlanceWidget().updateAll(appContext) }
             }
         }
     }
 }
 
-private class MusicGlanceWidget : GlanceAppWidget() {
+class MusicCompactAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MusicCompactGlanceWidget()
+}
+
+class MusicLargeAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MusicLargeGlanceWidget()
+}
+
+private class MusicCompactGlanceWidget : MusicGlanceWidget(forcedStyle = WidgetLayoutStyle.COMPACT)
+
+private class MusicLargeGlanceWidget : MusicGlanceWidget(forcedStyle = WidgetLayoutStyle.LARGE)
+
+private open class MusicGlanceWidget(
+    private val forcedStyle: WidgetLayoutStyle? = null
+) : GlanceAppWidget() {
 
     companion object {
         private val SIZE_COMPACT_2X2 = DpSize(120.dp, 110.dp)
@@ -209,7 +223,7 @@ private class MusicGlanceWidget : GlanceAppWidget() {
                     palette = palette
                 )
             } else {
-                val preferredStyle = config.styleFor(GrandSoniqWidgetType.NOW_PLAYING)
+                val preferredStyle = forcedStyle ?: config.styleFor(GrandSoniqWidgetType.NOW_PLAYING)
                 val useCompact = when (preferredStyle) {
                     WidgetLayoutStyle.COMPACT -> true
                     WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> false

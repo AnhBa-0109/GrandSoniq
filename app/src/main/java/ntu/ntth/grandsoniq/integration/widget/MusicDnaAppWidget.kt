@@ -49,15 +49,22 @@ class MusicDnaAppWidget : GlanceAppWidgetReceiver() {
         fun updateAllWidgets(context: Context) {
             val appContext = context.applicationContext
             widgetScope.launch {
-                runCatching {
-                    MusicDnaGlanceWidget().updateAll(appContext)
-                }
+                runCatching { MusicDnaGlanceWidget().updateAll(appContext) }
+                runCatching { MusicDnaCompactGlanceWidget().updateAll(appContext) }
             }
         }
     }
 }
 
-private class MusicDnaGlanceWidget : GlanceAppWidget() {
+class MusicDnaCompactAppWidget : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = MusicDnaCompactGlanceWidget()
+}
+
+private class MusicDnaCompactGlanceWidget : MusicDnaGlanceWidget(forcedStyle = WidgetLayoutStyle.COMPACT)
+
+private open class MusicDnaGlanceWidget(
+    private val forcedStyle: WidgetLayoutStyle? = null
+) : GlanceAppWidget() {
 
     companion object {
         private val SIZE_2X2 = DpSize(120.dp, 110.dp)
@@ -86,7 +93,7 @@ private class MusicDnaGlanceWidget : GlanceAppWidget() {
             val config = state.customization
             val palette = config.toGlancePalette()
             val size = LocalSize.current
-            val preferredStyle = config.styleFor(GrandSoniqWidgetType.MUSIC_DNA)
+            val preferredStyle = forcedStyle ?: config.styleFor(GrandSoniqWidgetType.MUSIC_DNA)
             val isWide = when (preferredStyle) {
                 WidgetLayoutStyle.COMPACT -> false
                 WidgetLayoutStyle.MEDIUM, WidgetLayoutStyle.LARGE -> true

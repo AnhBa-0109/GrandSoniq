@@ -93,4 +93,32 @@ class WidgetCustomizationTest {
         assertEquals(0f, palette.surface.alpha, 0.001f)
         assertTrue(palette.tile.alpha > 0f)
     }
+
+    @Test
+    fun `receiverClassFor maps each widget layout style to dedicated size provider`() {
+        assertEquals(
+            MusicCompactAppWidget::class.java,
+            GrandSoniqWidgetType.NOW_PLAYING.receiverClassFor(WidgetLayoutStyle.COMPACT)
+        )
+        assertEquals(
+            MusicAppWidget::class.java,
+            GrandSoniqWidgetType.NOW_PLAYING.receiverClassFor(WidgetLayoutStyle.MEDIUM)
+        )
+        assertEquals(
+            MusicLargeAppWidget::class.java,
+            GrandSoniqWidgetType.NOW_PLAYING.receiverClassFor(WidgetLayoutStyle.LARGE)
+        )
+        assertEquals(
+            QuickAccessLargeAppWidget::class.java,
+            GrandSoniqWidgetType.QUICK_ACCESS.receiverClassFor(WidgetLayoutStyle.LARGE)
+        )
+        assertEquals(
+            RecognizeCompactAppWidget::class.java,
+            GrandSoniqWidgetType.RECOGNIZE.receiverClassFor(WidgetLayoutStyle.COMPACT)
+        )
+        assertEquals(
+            MusicDnaCompactAppWidget::class.java,
+            GrandSoniqWidgetType.MUSIC_DNA.receiverClassFor(WidgetLayoutStyle.COMPACT)
+        )
+    }
 }
