@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
 import android.content.Context
+import android.view.SurfaceView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -309,6 +310,17 @@ class PlayerViewModel @Inject constructor(
         initialValue = PlayerUiState()
     )
 
+    val playbackSnapshot = playbackController.snapshot
+    val isDemoAdPlaying = playbackSnapshot
+        .map { it.isDemoAdPlaying }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, playbackSnapshot.value.isDemoAdPlaying)
+
+    fun setNowPlayingVisible(visible: Boolean) = playbackController.setNowPlayingVisible(visible)
+
+    fun attachDemoAdVideo(view: SurfaceView) = playbackController.attachDemoAdVideo(view)
+
+    fun detachDemoAdVideo(view: SurfaceView) = playbackController.detachDemoAdVideo(view)
+
     init {
         observeCurrentSongChanges()
     }
@@ -358,7 +370,7 @@ class PlayerViewModel @Inject constructor(
                     null
                 } else {
                     val song = snap.currentSong
-                    if (song != null && snap.isPlaying && !isPrivate) {
+                    if (song != null && snap.isPlaying && !snap.isDemoAdPlaying && !isPrivate) {
                         ListeningPresenceKey(
                             uid = uid,
                             songId = song.id,
@@ -404,6 +416,7 @@ class PlayerViewModel @Inject constructor(
                 if (song != null &&
                     playKey != null &&
                     snap.isPlaying &&
+                    !snap.isDemoAdPlaying &&
                     !isPrivate &&
                     snap.currentPositionMs >= 30_000L
                 ) {
