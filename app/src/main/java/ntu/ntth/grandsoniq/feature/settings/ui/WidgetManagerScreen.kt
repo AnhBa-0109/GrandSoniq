@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,6 +78,7 @@ import ntu.ntth.grandsoniq.feature.settings.viewmodel.WidgetManagerUiState
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.WidgetManagerViewModel
 import ntu.ntth.grandsoniq.integration.widget.GrandSoniqWidgetType
 import ntu.ntth.grandsoniq.integration.widget.WidgetAccentColor
+import ntu.ntth.grandsoniq.integration.widget.WidgetBlurMode
 import ntu.ntth.grandsoniq.integration.widget.WidgetCornerStyle
 import ntu.ntth.grandsoniq.integration.widget.WidgetCustomizationConfig
 import ntu.ntth.grandsoniq.integration.widget.WidgetLayoutStyle
@@ -142,6 +144,7 @@ fun WidgetManagerRoute(
             onSelectThemeMode = viewModel::selectThemeMode,
             onSelectAccentColor = viewModel::selectAccentColor,
             onSelectCornerStyle = viewModel::selectCornerStyle,
+            onSelectBlurMode = viewModel::selectBlurMode,
             onSurfaceAlphaChange = viewModel::setSurfaceAlphaPercent,
             onUpdateContentOption = viewModel::updateContentOption,
             onToggleHideFriendsLockScreen = viewModel::setHideFriendsOnLockScreen,
@@ -176,6 +179,7 @@ fun WidgetManagerScreen(
     onSelectThemeMode: (WidgetThemeMode) -> Unit,
     onSelectAccentColor: (WidgetAccentColor) -> Unit,
     onSelectCornerStyle: (WidgetCornerStyle) -> Unit,
+    onSelectBlurMode: (WidgetBlurMode) -> Unit,
     onSurfaceAlphaChange: (Int) -> Unit,
     onUpdateContentOption: ((WidgetCustomizationConfig) -> WidgetCustomizationConfig) -> Unit,
     onToggleHideFriendsLockScreen: (Boolean) -> Unit,
@@ -523,6 +527,26 @@ fun WidgetManagerScreen(
 
                         HorizontalDivider(color = GrandSoniqDivider)
 
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.widget_blur_label),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                WidgetBlurMode.entries.forEach { mode ->
+                                    WidgetChoicePill(
+                                        label = stringResource(blurModeLabelRes(mode)),
+                                        selected = config.blurMode == mode,
+                                        onClick = { onSelectBlurMode(mode) }
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = GrandSoniqDivider)
+
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -555,6 +579,11 @@ fun WidgetManagerScreen(
                                     activeTrackColor = GrandSoniqAccent,
                                     inactiveTrackColor = GrandSoniqElevated
                                 )
+                            )
+                            Text(
+                                text = stringResource(R.string.widget_opacity_hint),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 11.sp
                             )
                         }
                     }
@@ -654,6 +683,11 @@ private fun WidgetLivePreviewStage(
             )
         }
 
+        val wallpaperBlurDp = when (config.blurMode) {
+            WidgetBlurMode.NONE -> 0.dp
+            WidgetBlurMode.SOFT -> 10.dp
+            WidgetBlurMode.STRONG -> 22.dp
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -661,21 +695,49 @@ private fun WidgetLivePreviewStage(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF1F3027),
-                            Color(0xFF141B19),
-                            Color(0xFF1C2331)
+                            Color(0xFF1F3A2E),
+                            Color(0xFF141B29),
+                            Color(0xFF282038)
                         )
                     )
-                )
-                .padding(16.dp),
+                ),
             contentAlignment = Alignment.Center
         ) {
-            WidgetCardPreview(
-                type = type,
-                config = config,
-                liveState = liveState,
-                palette = palette
-            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(if (wallpaperBlurDp > 0.dp) Modifier.blur(wallpaperBlurDp) else Modifier)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 16.dp, top = 8.dp)
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentFill.copy(alpha = 0.28f))
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 6.dp)
+                        .size(110.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF38BDF8).copy(alpha = 0.22f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                WidgetCardPreview(
+                    type = type,
+                    config = config,
+                    liveState = liveState,
+                    palette = palette
+                )
+            }
         }
 
         Text(
@@ -1598,6 +1660,12 @@ private fun cornerStyleLabelRes(corner: WidgetCornerStyle): Int = when (corner) 
     WidgetCornerStyle.SHARP -> R.string.widget_corner_sharp
 }
 
+private fun blurModeLabelRes(blurMode: WidgetBlurMode): Int = when (blurMode) {
+    WidgetBlurMode.NONE -> R.string.widget_blur_none
+    WidgetBlurMode.SOFT -> R.string.widget_blur_soft
+    WidgetBlurMode.STRONG -> R.string.widget_blur_strong
+}
+
 private fun styleLabelRes(type: GrandSoniqWidgetType, style: WidgetLayoutStyle): Int = when (style) {
     WidgetLayoutStyle.AUTO -> R.string.widget_style_auto
     WidgetLayoutStyle.COMPACT -> R.string.widget_style_compact
@@ -1629,6 +1697,7 @@ private fun WidgetManagerScreenPreview() {
             onSelectThemeMode = {},
             onSelectAccentColor = {},
             onSelectCornerStyle = {},
+            onSelectBlurMode = {},
             onSurfaceAlphaChange = {},
             onUpdateContentOption = {},
             onToggleHideFriendsLockScreen = {},

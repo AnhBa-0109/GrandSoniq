@@ -22,7 +22,8 @@ class WidgetCustomizationTest {
             themeMode = WidgetThemeMode.AMOLED,
             accentColor = WidgetAccentColor.CYAN,
             cornerStyle = WidgetCornerStyle.SOFT,
-            surfaceAlphaPercent = 82,
+            blurMode = WidgetBlurMode.STRONG,
+            surfaceAlphaPercent = 45,
             showArtwork = false,
             showStatusLabel = true,
             showFavoriteButton = false,
@@ -53,7 +54,7 @@ class WidgetCustomizationTest {
                 GrandSoniqWidgetType.LYRICS to WidgetLayoutStyle.LARGE,
                 GrandSoniqWidgetType.RECOGNIZE to WidgetLayoutStyle.LARGE
             ),
-            surfaceAlphaPercent = 10
+            surfaceAlphaPercent = -10
         )
         assertEquals(WidgetLayoutStyle.AUTO, custom.styleFor(GrandSoniqWidgetType.LYRICS))
         assertEquals(WidgetLayoutStyle.AUTO, custom.styleFor(GrandSoniqWidgetType.RECOGNIZE))
@@ -61,11 +62,12 @@ class WidgetCustomizationTest {
     }
 
     @Test
-    fun `preview palette applies selected theme accent corner and opacity`() {
+    fun `preview palette applies selected theme accent corner blur and opacity`() {
         val config = WidgetCustomizationConfig(
             themeMode = WidgetThemeMode.LIGHT,
             accentColor = WidgetAccentColor.EMERALD,
             cornerStyle = WidgetCornerStyle.SHARP,
+            blurMode = WidgetBlurMode.SOFT,
             surfaceAlphaPercent = 80
         )
 
@@ -74,6 +76,21 @@ class WidgetCustomizationTest {
         assertEquals(WidgetAccentColor.EMERALD.lightAccent, palette.accent)
         assertEquals(WidgetAccentColor.EMERALD.fillColor, palette.accentFill)
         assertEquals(10, palette.cornerRadius.value.toInt())
-        assertEquals(0.80f, palette.surface.alpha, 0.02f)
+        assertEquals(0.80f * 0.72f, palette.surface.alpha, 0.02f)
+        assertEquals(0.56f, palette.tile.alpha, 0.02f)
+    }
+
+    @Test
+    fun `zero opacity produces fully transparent surface while preserving readable tiles`() {
+        val config = WidgetCustomizationConfig(
+            themeMode = WidgetThemeMode.DARK,
+            blurMode = WidgetBlurMode.NONE,
+            surfaceAlphaPercent = 0
+        )
+
+        val palette = config.toPreviewPalette(isSystemDark = true)
+
+        assertEquals(0f, palette.surface.alpha, 0.001f)
+        assertTrue(palette.tile.alpha > 0f)
     }
 }

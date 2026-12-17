@@ -1916,7 +1916,12 @@
     <string name="widget_corner_soft">Mềm</string>
     <string name="widget_corner_medium">Vừa</string>
     <string name="widget_corner_sharp">Nhọn</string>
+    <string name="widget_blur_label">Chế độ làm mờ</string>
+    <string name="widget_blur_none">Không mờ</string>
+    <string name="widget_blur_soft">Mờ nhẹ</string>
+    <string name="widget_blur_strong">Mờ sâu</string>
     <string name="widget_opacity_label">Độ đậm nền</string>
+    <string name="widget_opacity_hint">Kéo về 0% để nền widget trong suốt hoàn toàn trên hình nền</string>
     <string name="widget_opacity_value">%1$d%%</string>
     <string name="widget_opt_artwork_title">Ảnh bìa bài hát</string>
     <string name="widget_opt_artwork_subtitle">Hiển thị ảnh bìa trong widget Đang phát</string>

@@ -1909,7 +1909,12 @@
     <string name="widget_corner_soft">Soft</string>
     <string name="widget_corner_medium">Medium</string>
     <string name="widget_corner_sharp">Sharp</string>
+    <string name="widget_blur_label">Blur mode</string>
+    <string name="widget_blur_none">Off</string>
+    <string name="widget_blur_soft">Soft blur</string>
+    <string name="widget_blur_strong">Deep blur</string>
     <string name="widget_opacity_label">Background opacity</string>
+    <string name="widget_opacity_hint">Slide to 0% for a fully transparent background over wallpaper</string>
     <string name="widget_opacity_value">%1$d%%</string>
     <string name="widget_opt_artwork_title">Song artwork</string>
     <string name="widget_opt_artwork_subtitle">Show cover art inside Now Playing widget</string>
