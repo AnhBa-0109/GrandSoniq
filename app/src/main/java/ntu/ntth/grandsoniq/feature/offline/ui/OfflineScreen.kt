@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,6 +65,7 @@ import ntu.ntth.grandsoniq.core.ui.BrowseSwitchIndicator
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqConfirmDialog
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.PlayingWaveBadge
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.browseBackdrop
@@ -357,6 +360,7 @@ fun OfflineScreen(
                     DownloadedSongRow(
                         song = song,
                         isPlaying = song.songId == state.currentPlayingSongId,
+                        isPlaybackActive = song.songId == state.currentPlayingSongId && state.isPlaybackActive,
                         isLocked = isLocked,
                         onPlay = { if (isLocked) showLockedSongDialog = true else onPlaySong(song) },
                         onDelete = { onDeleteSong(song) }
@@ -567,6 +571,7 @@ private fun NetworkConstraintBanner(
 private fun DownloadedSongRow(
     song: DownloadedSong,
     isPlaying: Boolean,
+    isPlaybackActive: Boolean,
     isLocked: Boolean,
     onPlay: () -> Unit,
     onDelete: () -> Unit
@@ -616,6 +621,19 @@ private fun DownloadedSongRow(
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (isPlaying) {
+            val waveDesc = stringResource(
+                if (isPlaybackActive) R.string.common_playing else R.string.common_paused
+            )
+            PlayingWaveBadge(
+                isPlaying = isPlaybackActive,
+                color = GrandSoniqAccent,
+                badgeSize = 28.dp,
+                waveSize = 15.dp,
+                modifier = Modifier.semantics { contentDescription = waveDesc }
             )
         }
 

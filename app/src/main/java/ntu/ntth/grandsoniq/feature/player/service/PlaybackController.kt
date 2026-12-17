@@ -141,6 +141,8 @@ class PlaybackController internal constructor(
     private var activeTrackUsesLocalFile = false
     private var activeTrackUsesDeviceFile = false
     private var preparedNextSource: Pair<String, PlaybackSource>? = null
+    // Số bài được chọn "Phát tiếp" đang nằm liên tiếp ngay sau currentIndex (giữ đúng thứ tự FIFO)
+    private var playNextPendingCount: Int = 0
     private var isNowPlayingVisible = false
     private var demoAdAccountId: String? = null
     private var completedSongsSinceAd = 0
@@ -151,6 +153,7 @@ class PlaybackController internal constructor(
     /** Cổng kiểm tra quyền phát bài hát (do AccessControlManager gắn khi khởi động). */
     internal var songPermissionGate: ((Song) -> PermissionCheckResult)? = null
     internal var skipPermissionGate: (() -> PermissionCheckResult)? = null
+    internal var queueReorderPermissionGate: (() -> PermissionCheckResult)? = null
     internal var previewLimitMsProvider: (() -> Long?)? = null
     internal var onPreviewLimitReached: ((Long) -> Unit)? = null
     internal var onPlaybackModesChanged: ((RepeatMode, Boolean) -> Unit)? = null
@@ -183,16 +186,20 @@ class PlaybackController internal constructor(
         song: Song,
         queue: List<Song>,
         sourceTitle: String,
-        preserveQueueOrigins: Boolean
+        preserveQueueOrigins: Boolean,
+        requestedIndex: Int? = null
     ) {
         val effectiveQueue = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
-        val index = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        val index = requestedIndex
+            ?.takeIf { it in effectiveQueue.indices && effectiveQueue[it].id == song.id }
+            ?: effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         val title = if (preserveQueueOrigins) {
             sourceTitle.ifBlank { _snapshot.value.sourceTitle }
         } else {
             sourceTitle
         }
         if (!preserveQueueOrigins) {
+            playNextPendingCount = 0
             _snapshot.update {
                 it.copy(
                     userQueuedSongIds = emptySet(),
@@ -225,11 +232,19 @@ class PlaybackController internal constructor(
         val current = _snapshot.value
         val currentQueue = current.queue
         if (index !in currentQueue.indices) return
+        val playNextStart = current.currentIndex + 1
+        val playNextEnd = current.currentIndex + playNextPendingCount
+        playNextPendingCount = if (playNextPendingCount > 0 && index in playNextStart..playNextEnd) {
+            playNextEnd - index
+        } else {
+            0
+        }
         playSongInternal(
             song = currentQueue[index],
             queue = currentQueue,
             sourceTitle = current.sourceTitle,
-            preserveQueueOrigins = true
+            preserveQueueOrigins = true,
+            requestedIndex = index
         )
     }
 
@@ -288,8 +303,11 @@ class PlaybackController internal constructor(
             return
         }
         val updatedQueue = current.queue.toMutableList()
-        val insertIndex = (current.currentIndex + 1).coerceAtMost(updatedQueue.size)
+        val maxUpcomingSlots = (updatedQueue.size - 1 - current.currentIndex).coerceAtLeast(0)
+        val boundedPending = playNextPendingCount.coerceIn(0, maxUpcomingSlots)
+        val insertIndex = (current.currentIndex + 1 + boundedPending).coerceAtMost(updatedQueue.size)
         updatedQueue.add(insertIndex, song)
+        playNextPendingCount = boundedPending + 1
         _snapshot.update {
             it.copy(
                 queue = updatedQueue,
@@ -313,6 +331,11 @@ class PlaybackController internal constructor(
             return
         }
         if (index == current.currentIndex) {
+            playNextPendingCount = if (index < updatedQueue.size) {
+                (playNextPendingCount - 1).coerceAtLeast(0)
+            } else {
+                0
+            }
             val nextIdx = index.coerceAtMost(updatedQueue.lastIndex)
             _snapshot.update {
                 it.copy(
@@ -322,6 +345,11 @@ class PlaybackController internal constructor(
             }
             startTrackAt(updatedQueue, nextIdx, current.sourceTitle)
         } else {
+            val playNextStart = current.currentIndex + 1
+            val playNextEnd = current.currentIndex + playNextPendingCount
+            if (playNextPendingCount > 0 && index in playNextStart..playNextEnd) {
+                playNextPendingCount = (playNextPendingCount - 1).coerceAtLeast(0)
+            }
             val adjustedIndex = if (index < current.currentIndex) {
                 current.currentIndex - 1
             } else {
@@ -343,6 +371,10 @@ class PlaybackController internal constructor(
      * Kéo thả đổi thứ tự bài hát trong hàng đợi và tự cập nhật lại [PlaybackUiSnapshot.currentIndex].
      */
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val gate = queueReorderPermissionGate?.invoke()
+        if (gate is PermissionCheckResult.Denied) {
+            return
+        }
         val current = _snapshot.value
         val q = current.queue
         if (fromIndex !in q.indices || toIndex !in q.indices || fromIndex == toIndex) return
@@ -350,6 +382,21 @@ class PlaybackController internal constructor(
         val updated = q.toMutableList()
         val moved = updated.removeAt(fromIndex)
         updated.add(toIndex, moved)
+
+        if (playNextPendingCount > 0) {
+            val playNextStart = current.currentIndex + 1
+            val playNextEnd = current.currentIndex + playNextPendingCount
+            playNextPendingCount = when {
+                fromIndex == current.currentIndex ||
+                    (fromIndex < current.currentIndex && toIndex >= current.currentIndex) ||
+                    (fromIndex > current.currentIndex && toIndex <= current.currentIndex) -> 0
+                fromIndex in playNextStart..playNextEnd && toIndex > playNextEnd ->
+                    (playNextPendingCount - 1).coerceAtLeast(0)
+                fromIndex > playNextEnd && toIndex in playNextStart..playNextEnd ->
+                    playNextPendingCount + 1
+                else -> playNextPendingCount
+            }
+        }
 
         val nextCurrentIndex = when {
             current.currentIndex == fromIndex -> toIndex
@@ -408,6 +455,7 @@ class PlaybackController internal constructor(
         preparedNextSource = null
         activeTrackUsesLocalFile = isLocalPlayableUri(resolvedAudioUrl)
         activeTrackUsesDeviceFile = activeTrackUsesLocalFile && isDeviceLocalSong(activeSong, resolvedAudioUrl)
+        playNextPendingCount = 0
         val requestId = ++trackRequestId
         _snapshot.update {
             it.copy(
@@ -549,6 +597,7 @@ class PlaybackController internal constructor(
         trackLoadJob?.cancel()
         preloadNextJob?.cancel()
         pendingSeekTargetMs = null
+        playNextPendingCount = 0
         mediaBridge.stop()
         _snapshot.value = PlaybackUiSnapshot(
             isShuffle = current.isShuffle,
@@ -675,6 +724,7 @@ class PlaybackController internal constructor(
             current.isShuffle && q.size > 1 -> q.indices.filter { it != current.currentIndex }.random()
             else -> (current.currentIndex + 1) % q.size
         }
+        updatePlayNextAfterAdvance(current.currentIndex, nextIdx)
         if (fromSongEnd) {
             playAfterNaturalTransition(q, nextIdx, current.sourceTitle)
         } else {
@@ -702,6 +752,7 @@ class PlaybackController internal constructor(
             _snapshot.update { it.copy(errorMessage = deniedMessage(skipGate)) }
             return
         }
+        playNextPendingCount = 0
         val prevIdx = if (current.currentIndex - 1 < 0) q.lastIndex else current.currentIndex - 1
         startTrackAt(q, prevIdx, current.sourceTitle)
     }
@@ -801,6 +852,7 @@ class PlaybackController internal constructor(
         activeTrackUsesLocalFile = source?.isLocal == true
         activeTrackUsesDeviceFile = source?.isDeviceFile == true
         offlinePlaybackCheckJob?.cancel()
+        updatePlayNextAfterAdvance(current.currentIndex, nextIdx)
         _snapshot.update {
             it.copy(
                 currentSong = nextSong,
@@ -919,10 +971,13 @@ class PlaybackController internal constructor(
                     } else {
                         nextPos
                     }
+                    updatePlayNextAfterAdvance(current.currentIndex, nextIdx)
                     playAfterNaturalTransition(q, nextIdx, current.sourceTitle)
                 } else if (current.autoplayEnabled && autoplayResolver != null) {
+                    playNextPendingCount = 0
                     triggerAutoplayFromQueueEnd(current)
                 } else {
+                    playNextPendingCount = 0
                     stopAtQueueEnd()
                 }
             }
@@ -1014,7 +1069,8 @@ class PlaybackController internal constructor(
             mediaBridge.clearPreparedNext()
             advanceAfterDemoAd = {
                 val latestQueue = _snapshot.value.queue
-                val updatedIndex = latestQueue.indexOfFirst { it.id == next.id }
+                val updatedIndex = index.takeIf { it in latestQueue.indices && latestQueue[it].id == next.id }
+                                     ?: latestQueue.indexOfFirst { it.id == next.id }
                 if (updatedIndex >= 0) {
                     startTrackAt(latestQueue, updatedIndex, sourceTitle)
                 } else {
@@ -1112,17 +1168,22 @@ class PlaybackController internal constructor(
                 )
                 return@launch
             }
-            val selectedId = queue.getOrNull(requestedIndex)?.id
-                ?.takeIf { it in playableIds }
+            val selectedOriginalIndex = requestedIndex
+                .takeIf { it in queue.indices && queue[it].id in playableIds }
                 ?: nextPlayableIndex(
                     queueSize = queue.size,
                     currentIndex = requestedIndex.coerceIn(queue.indices),
                     playableIndices = queue.indices.filterTo(mutableSetOf()) { queue[it].id in playableIds },
                     direction = 1,
                     wrap = true
-                )?.let { queue[it].id }
-                ?: playableQueue.first().id
-            startTrackAt(playableQueue, playableQueue.indexOfFirst { it.id == selectedId }, sourceTitle)
+                )
+            val mappedIndex = if (selectedOriginalIndex != null) {
+                (0 until selectedOriginalIndex).count { idx -> queue[idx].id in playableIds }
+                    .coerceIn(playableQueue.indices)
+            } else {
+                0
+            }
+            startTrackAt(playableQueue, mappedIndex, sourceTitle)
         }
     }
 
@@ -1196,6 +1257,7 @@ class PlaybackController internal constructor(
         offlinePlaybackCheckJob?.cancel()
         mediaBridge.stop()
         activeTrackUsesLocalFile = false
+        playNextPendingCount = 0
         _snapshot.update {
             it.copy(
                 currentSong = null,
@@ -1211,6 +1273,14 @@ class PlaybackController internal constructor(
                 downloadPlaybackBlock = null,
                 isDemoAdPlaying = false
             )
+        }
+    }
+
+    private fun updatePlayNextAfterAdvance(previousIndex: Int, nextIndex: Int) {
+        playNextPendingCount = if (nextIndex == previousIndex + 1 && playNextPendingCount > 0) {
+            (playNextPendingCount - 1).coerceAtLeast(0)
+        } else {
+            0
         }
     }
 

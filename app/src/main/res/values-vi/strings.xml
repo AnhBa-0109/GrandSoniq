@@ -891,6 +891,7 @@
     <string name="perm_stream_lossless">Nghe nhạc chất lượng Lossless</string>
     <string name="perm_skip_song">Bỏ qua bài hát</string>
     <string name="perm_unlimited_skips">Bỏ qua bài hát không giới hạn</string>
+    <string name="perm_reorder_queue">Sắp xếp thứ tự hàng đợi phát nhạc</string>
     <string name="perm_download_offline">Tải nhạc offline</string>
     <string name="perm_ad_free">Nghe nhạc không quảng cáo</string>
     <string name="perm_manage_personal_library">Yêu thích bài hát, lưu album/playlist &amp; chỉnh sửa playlist</string>
@@ -1521,14 +1522,18 @@
     <string name="queue_title">Danh sách chờ phát</string>
     <string name="queue_empty_short">Trống</string>
     <string name="queue_drag_hint">%1$d bài · Kéo thả để đổi thứ tự</string>
+    <string name="queue_free_order_hint">%1$d bài · Thứ tự mặc định hoặc Ngẫu nhiên</string>
+    <string name="queue_free_reorder_banner">Gói Free phát theo thứ tự mặc định hoặc Ngẫu nhiên. Nâng cấp Premium để tự do sắp xếp hàng đợi.</string>
+    <string name="queue_reorder_locked_desc">Sắp xếp hàng đợi chỉ dành cho Premium</string>
     <string name="queue_save_playlist_btn">Lưu playlist</string>
-    <string name="queue_autoplay_title">Autoplay (Tự phát bài tương tự)</string>
+    <string name="queue_autoplay_title">Autoplay</string>
     <string name="queue_autoplay_subtitle">Tự thêm &amp; phát bài gợi ý khi hết hàng đợi</string>
     <string name="queue_empty_card">Danh sách chờ đang trống.</string>
     <string name="queue_heading_count">Hàng đợi (%1$d)</string>
     <string name="queue_section_user_added">Tiếp theo trong hàng đợi (%1$d)</string>
     <string name="queue_section_from_source">Tiếp theo từ: %1$s</string>
     <string name="queue_section_playlist_default">Tiếp theo trong danh sách phát</string>
+    <string name="queue_section_previous">Trước đó trong hàng đợi (%1$d)</string>
     <string name="queue_upcoming_empty">Chưa có bài hát tiếp theo trong hàng đợi.</string>
     <string name="widget_up_next_user_badge">Hàng đợi</string>
     <string name="queue_remove_item_desc">Xóa khỏi hàng đợi</string>

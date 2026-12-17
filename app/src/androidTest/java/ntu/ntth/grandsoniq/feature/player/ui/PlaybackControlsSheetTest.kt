@@ -66,6 +66,72 @@ class PlaybackControlsSheetTest {
     }
 
     @Test
+    fun queueSheet_preservesEarlierSongsWhenPlayingLaterTrackInQueue() {
+        var clickedIndex = -1
+        val songs = listOf(
+            Song(id = "s1", title = "Bài Trước Một", artistName = "Ca Sĩ A"),
+            Song(id = "s2", title = "Bài Trước Hai", artistName = "Ca Sĩ B"),
+            Song(id = "s3", title = "Bài Đang Phát", artistName = "Ca Sĩ C"),
+            Song(id = "s4", title = "Bài Tiếp Theo", artistName = "Ca Sĩ D")
+        )
+
+        composeRule.setContent {
+            GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+                QueueSheetContent(
+                    queue = songs,
+                    currentIndex = 2,
+                    isPlaying = true,
+                    autoplayEnabled = false,
+                    onPlayAt = { clickedIndex = it },
+                    onRemoveAt = {},
+                    onMoveAt = { _, _ -> },
+                    onToggleAutoplay = {},
+                    onSaveQueueAsPlaylist = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Bài Đang Phát").assertIsDisplayed()
+        composeRule.onNodeWithText("Bài Tiếp Theo").assertIsDisplayed()
+        composeRule.onNodeWithText("Bài Trước Một").assertIsDisplayed().performClick()
+        assertEquals(0, clickedIndex)
+    }
+
+    @Test
+    fun queueSheet_freeTierShowsPremiumPromptWhenAttemptingToReorder() {
+        var upgradeTriggered = 0
+        var moveCalled = false
+        val songs = listOf(
+            Song(id = "s1", title = "Bài Một", artistName = "Ca Sĩ A"),
+            Song(id = "s2", title = "Bài Hai", artistName = "Ca Sĩ B")
+        )
+
+        composeRule.setContent {
+            GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+                QueueSheetContent(
+                    queue = songs,
+                    currentIndex = 0,
+                    isPlaying = true,
+                    autoplayEnabled = false,
+                    canReorderQueue = false,
+                    onPlayAt = {},
+                    onRemoveAt = {},
+                    onMoveAt = { _, _ -> moveCalled = true },
+                    onReorderRestricted = { upgradeTriggered++ },
+                    onToggleAutoplay = {},
+                    onSaveQueueAsPlaylist = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("queue_premium_reorder_banner").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("queue_locked_reorder_1").assertIsDisplayed().performClick()
+
+        assertEquals(2, upgradeTriggered)
+        assertEquals(false, moveCalled)
+    }
+
+    @Test
     fun equalizerSheet_allowsTogglingEqPresetAndReset() {
         var selectedPreset = ""
         var resetClicked = false

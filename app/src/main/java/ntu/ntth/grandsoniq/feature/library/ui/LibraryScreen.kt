@@ -45,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -83,6 +85,7 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.OfflineEmptyState
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
+import ntu.ntth.grandsoniq.core.ui.PlayingWaveBadge
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSkeleton
 import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
@@ -186,6 +189,7 @@ fun LibraryScreen(
         LibraryContent(
             state = state,
             currentPlayingSongId = playbackSnapshot.currentSong?.id,
+            isPlaybackActive = playbackSnapshot.isPlaying,
             onToggleSearch = viewModel::toggleSearch,
             onSearchQueryChange = viewModel::onSearchQueryChange,
             onFilterSelect = viewModel::selectFilter,
@@ -319,6 +323,7 @@ internal fun LibraryContent(
     onPlaylistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    isPlaybackActive: Boolean = currentPlayingSongId != null,
     onOpenOffline: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
@@ -517,72 +522,84 @@ internal fun LibraryContent(
                 return@LazyColumn
             }
 
-            if (showAll && filteredRecent.isNotEmpty()) {
-                val displayedRecent = if (showAllRecent) filteredRecent else filteredRecent.take(libraryPreviewLimit)
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                if (showAll && filteredRecent.isNotEmpty()) {
+                    val displayedRecent = if (showAllRecent) filteredRecent else filteredRecent.take(libraryPreviewLimit)
+                    item {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.History,
-                                contentDescription = null,
-                                tint = GrandSoniqAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.library_recent_title),
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (filteredRecent.size > libraryPreviewLimit) {
-                            Text(
-                                text = stringResource(
-                                    if (showAllRecent) R.string.common_collapse else R.string.common_see_more
-                                ),
-                                color = GrandSoniqAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { showAllRecent = !showAllRecent }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.History,
+                                    contentDescription = null,
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.library_recent_title),
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
-                }
-                items(displayedRecent, key = { "rec_${it.id}" }) { song ->
-                    val downloaded = song.id in state.downloadedSongIds
-                    val handleMore: () -> Unit = {
-                        onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
-                    }
-                    SongSwipeOptionsRow(
-                        song = song,
-                        onPlayClick = { onPlaySong(song, listOf(song)) },
-                        onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
-                        onMoreClick = handleMore
-                    ) {
-                        SongListItem(
+
+                    items(displayedRecent, key = { "rec_${it.id}" }) { song ->
+                        val downloaded = song.id in state.downloadedSongIds
+                        val handleMore: () -> Unit = {
+                            onSongMoreClick?.invoke(song) ?: onToggleFavoriteSong(song)
+                        }
+                        SongSwipeOptionsRow(
                             song = song,
-                            isPlaying = song.id == currentPlayingSongId,
-                            isDownloaded = downloaded,
-                            onClick = { onPlaySong(song, listOf(song)) },
-                            onMoreClick = handleMore,
-                            onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
-                        )
+                            onPlayClick = { onPlaySong(song, listOf(song)) },
+                            onAddToQueue = onAddToQueue?.let { addFn -> { addFn(song) } },
+                            onMoreClick = handleMore
+                        ) {
+                            SongListItem(
+                                song = song,
+                                isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
+                                isDownloaded = downloaded,
+                                onClick = { onPlaySong(song, listOf(song)) },
+                                onMoreClick = handleMore,
+                                onLongClick = onAddToQueue?.let { addFn -> { addFn(song) } }
+                            )
+                        }
+                    }
+
+                    if (filteredRecent.size > libraryPreviewLimit) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (showAllRecent) R.string.common_collapse else R.string.common_see_more
+                                    ),
+                                    color = GrandSoniqAccent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { showAllRecent = !showAllRecent }
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
             if (showAll || state.selectedFilter == LibraryFilter.PLAYLISTS) {
                 item {
@@ -695,6 +712,7 @@ internal fun LibraryContent(
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
                                 isDownloaded = downloaded,
                                 onClick = { onPlaySong(song, filteredFavorites) },
                                 onMoreClick = handleMore,
@@ -739,6 +757,7 @@ internal fun LibraryContent(
                             SongListItem(
                                 song = song,
                                 isPlaying = song.id == currentPlayingSongId,
+                                isPlaybackActive = song.id == currentPlayingSongId && isPlaybackActive,
                                 isDownloaded = true,
                                 onClick = { onPlaySong(song, filteredDownloaded) },
                                 onMoreClick = handleMore,
@@ -895,11 +914,15 @@ internal fun LibraryContent(
                                     )
                                 }
                                 if (isPlaying) {
-                                    Icon(
-                                        imageVector = GrandSoniqIcons.Equalizer,
-                                        contentDescription = stringResource(R.string.common_playing),
-                                        tint = GrandSoniqAccent,
-                                        modifier = Modifier.size(20.dp)
+                                    val waveDesc = stringResource(
+                                        if (isPlaybackActive) R.string.common_playing else R.string.common_paused
+                                    )
+                                    PlayingWaveBadge(
+                                        isPlaying = isPlaybackActive,
+                                        color = GrandSoniqAccent,
+                                        badgeSize = 28.dp,
+                                        waveSize = 15.dp,
+                                        modifier = Modifier.semantics { contentDescription = waveDesc }
                                     )
                                 }
                             }

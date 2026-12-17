@@ -18,6 +18,7 @@ data class OfflineUiState(
     val isOnline: Boolean = true,
     val isWifiConnected: Boolean = false,
     val currentPlayingSongId: String? = null,
+    val isPlaybackActive: Boolean = false,
     val showQualityDialog: Boolean = false,
     val showClearAllDialog: Boolean = false,
     val offlinePlaybackAccess: OfflinePlaybackAccess? = null

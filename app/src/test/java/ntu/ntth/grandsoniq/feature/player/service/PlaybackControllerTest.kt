@@ -9,6 +9,8 @@ import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.SleepTimerPreset
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackAccess
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackResult
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
@@ -200,6 +202,125 @@ class PlaybackControllerTest {
         assertEquals(setOf("s4"), controller.snapshot.value.userQueuedSongIds)
         assertEquals(0, controller.snapshot.value.currentIndex)
         scope.cancel()
+    }
+
+    @Test
+    fun `multiple playNextInQueue calls keep selection order right after current song`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            val s1 = song("s1")
+            val p1 = song("p1")
+            val p2 = song("p2")
+            val n1 = song("n1")
+            val n2 = song("n2")
+            val n3 = song("n3")
+            val n4 = song("n4")
+            val u1 = song("u1")
+
+            controller.playSong(s1, queue = listOf(s1, p1, p2), sourceTitle = "Playlist")
+            controller.addToQueue(u1)
+
+            controller.playNextInQueue(n1)
+            controller.playNextInQueue(n2)
+            controller.playNextInQueue(n3)
+
+            assertEquals(
+                listOf("s1", "n1", "n2", "n3", "u1", "p1", "p2"),
+                controller.snapshot.value.queue.map { it.id }
+            )
+
+            controller.skipNext()
+            assertEquals("n1", controller.snapshot.value.currentSong?.id)
+            assertEquals(1, controller.snapshot.value.currentIndex)
+
+            controller.playNextInQueue(n4)
+            assertEquals(
+                listOf("s1", "n1", "n2", "n3", "n4", "u1", "p1", "p2"),
+                controller.snapshot.value.queue.map { it.id }
+            )
+
+            controller.skipNext()
+            assertEquals("n2", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("n3", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("n4", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("u1", controller.snapshot.value.currentSong?.id)
+            controller.skipNext()
+            assertEquals("p1", controller.snapshot.value.currentSong?.id)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `playQueueAt preserves preceding and remaining songs in queue without losing tracks`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            val s0 = song("s0")
+            val s1 = song("s1")
+            val s2 = song("s2")
+            val s3 = song("s3")
+
+            controller.playSong(s0, queue = listOf(s0, s1, s2, s0, s3), sourceTitle = "Album")
+            controller.playQueueAt(3)
+
+            val snapAfterForwardJump = controller.snapshot.value
+            assertEquals(3, snapAfterForwardJump.currentIndex)
+            assertEquals("s0", snapAfterForwardJump.currentSong?.id)
+            assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapAfterForwardJump.queue.map { it.id })
+
+            controller.playQueueAt(2)
+            val snapAtS2 = controller.snapshot.value
+            assertEquals(2, snapAtS2.currentIndex)
+            assertEquals("s2", snapAtS2.currentSong?.id)
+            assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapAtS2.queue.map { it.id })
+
+            controller.playQueueAt(0)
+            val snapBackToStart = controller.snapshot.value
+            assertEquals(0, snapBackToStart.currentIndex)
+            assertEquals("s0", snapBackToStart.currentSong?.id)
+            assertEquals(listOf("s0", "s1", "s2", "s0", "s3"), snapBackToStart.queue.map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `queueReorderPermissionGate blocks moveQueueItem for Free while allowing Premium`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val (controller, _, _) = newController(scope = scope)
+            var allowed = false
+            controller.queueReorderPermissionGate = {
+                if (allowed) {
+                    PermissionCheckResult.Allowed
+                } else {
+                    PermissionCheckResult.Denied(
+                        reason = PermissionDenialReason.PREMIUM_REQUIRED,
+                        message = "Premium required"
+                    )
+                }
+            }
+            val songs = listOf(song("s0"), song("s1"), song("s2"))
+            controller.playSong(songs[0], queue = songs)
+
+            // Free bị chặn đổi thứ tự hàng đợi nhưng vẫn Shuffle bình thường
+            controller.moveQueueItem(fromIndex = 2, toIndex = 1)
+            assertEquals(listOf("s0", "s1", "s2"), controller.snapshot.value.queue.map { it.id })
+            controller.toggleShuffle()
+            assertTrue(controller.snapshot.value.isShuffle)
+
+            // Nâng lên Premium -> cho phép đổi thứ tự
+            allowed = true
+            controller.moveQueueItem(fromIndex = 2, toIndex = 1)
+            assertEquals(listOf("s0", "s2", "s1"), controller.snapshot.value.queue.map { it.id })
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
