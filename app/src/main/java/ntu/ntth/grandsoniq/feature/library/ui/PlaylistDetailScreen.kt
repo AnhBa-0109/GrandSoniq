@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -1073,7 +1074,7 @@ internal fun PlaylistDetailContent(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
@@ -1089,7 +1090,7 @@ internal fun PlaylistDetailContent(
                 ) {
                     Text(
                         text = stringResource(R.string.playlist_empty_songs),
-                        color = GrandSoniqTextMuted,
+                        color = CatalogDetailDesign.Muted,
                         fontSize = 14.sp
                     )
                     if (state.canEdit) {
@@ -1183,6 +1184,9 @@ internal fun PlaylistDetailContent(
                             isPlaying = playbackSnapshot.currentSong?.id == song.id,
                             isPlaybackActive = playbackSnapshot.currentSong?.id == song.id && playbackSnapshot.isPlaying,
                             isDownloaded = song.id in state.downloadedSongIds,
+                            trackNumber = index + 1,
+                            subtitleOverride = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
+                            showArtwork = true,
                             onClick = { onSongClick(song) },
                             onMoreClick = { onSongMoreClick(song) },
                             onLongClick = if (draggedSongId == null) {
@@ -1196,9 +1200,11 @@ internal fun PlaylistDetailContent(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(GrandSoniqElevated)
                                     .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp)
                             } else {
-                                Modifier
-                            }
+                                Modifier.padding(horizontal = 16.dp)
+                            },
+                            catalogDetailStyle = true
                         )
                     }
                 }
@@ -1266,31 +1272,32 @@ private fun LazyListScope.suggestedSongsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = !isAdding) { onQuickAddSong(song) }
-                .padding(horizontal = 20.dp, vertical = 9.dp),
+                .heightIn(min = 68.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             GrandSoniqArtwork(
                 url = song.coverUrl,
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(10.dp),
                 fallbackIcon = GrandSoniqIcons.MusicNote
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = song.title,
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = song.artistName,
-                    color = GrandSoniqTextMuted,
+                    text = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
+                    color = CatalogDetailDesign.Muted,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1298,7 +1305,8 @@ private fun LazyListScope.suggestedSongsSection(
             }
             IconButton(
                 onClick = { onQuickAddSong(song) },
-                enabled = !isAdding
+                enabled = !isAdding,
+                modifier = Modifier.size(44.dp)
             ) {
                 Icon(
                     imageVector = GrandSoniqIcons.AddCircle,
@@ -2543,7 +2551,8 @@ private fun ReorderableSongRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .heightIn(min = 68.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 if (isDragging) GrandSoniqElevated
@@ -2558,43 +2567,46 @@ private fun ReorderableSongRow(
             )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(
             imageVector = GrandSoniqIcons.DragHandle,
             contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
-            tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
+            tint = if (isDragging) GrandSoniqAccent else CatalogDetailDesign.Muted,
             modifier = Modifier
                 .size(26.dp)
                 .then(onDragHandleModifier)
         )
         Text(
             text = "${index + 1}",
-            color = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(22.dp),
+            color = if (isDragging) GrandSoniqAccent else CatalogDetailDesign.Muted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(20.dp),
             textAlign = TextAlign.Center
         )
         GrandSoniqArtwork(
             url = song.coverUrl,
-            modifier = Modifier.size(44.dp),
-            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier.size(52.dp),
+            shape = RoundedCornerShape(10.dp),
             fallbackIcon = GrandSoniqIcons.MusicNote
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
             Text(
                 text = song.title,
-                color = if (isDragging) GrandSoniqAccent else GrandSoniqTextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                color = if (isDragging) GrandSoniqAccent else Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = song.artistName,
-                color = GrandSoniqTextMuted,
-                fontSize = 12.sp,
+                text = "${song.artistName} · ${DateTimeUtils.formatTrackDuration(song.duration)}",
+                color = CatalogDetailDesign.Muted,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
