@@ -93,6 +93,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
+import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 import ntu.ntth.grandsoniq.feature.player.service.demoAdPosterUrl
 
 import androidx.compose.foundation.border
@@ -235,6 +236,7 @@ fun PlayerRoute(
             onSkipNext = viewModel::skipNext,
             onSkipPrevious = viewModel::skipPrevious,
             onToggleShuffle = viewModel::toggleShuffle,
+            onCycleRepeatMode = viewModel::cycleRepeatMode,
             onToggleFavorite = { viewModel.toggleFavorite(state.currentSong) },
             onOpenLyrics = onOpenLyrics,
             onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -477,6 +479,7 @@ fun PlayerScreen(
     onOpenArtists: () -> Unit = {},
     onPublisherClick: (Publisher) -> Unit = {},
     onOpenOutputDevice: () -> Unit = {},
+    onCycleRepeatMode: () -> Unit = {},
     onShareCard: () -> Unit = {},
     onShareLyricsCard: () -> Unit = {},
     onDismissError: () -> Unit = {},
@@ -735,20 +738,22 @@ fun PlayerScreen(
             isPlaying = state.isPlaying,
             isBuffering = state.isBuffering,
             isShuffle = state.isShuffle,
-            sleepTimerActive = state.sleepTimer.isActive,
+            repeatMode = state.repeatMode,
             playIconColor = lerp(base, Color.Black, 0.30f),
             onToggleShuffle = onToggleShuffle,
             onSkipPrevious = onSkipPrevious,
             onTogglePlayPause = onTogglePlayPause,
             onSkipNext = onSkipNext,
-            onOpenSleepTimer = onOpenSleepTimer
+            onCycleRepeatMode = onCycleRepeatMode
         )
 
         PlayerUtilityRow(
             outputDeviceLabel = state.outputDeviceLabel,
             isExternalOutputDevice = state.isExternalOutputDevice,
             isBluetoothOutputDevice = state.isBluetoothOutputDevice,
+            sleepTimerActive = state.sleepTimer.isActive,
             onOpenOutputDevice = onOpenOutputDevice,
+            onOpenSleepTimer = onOpenSleepTimer,
             onShareCard = onShareCard,
             onOpenQueue = onOpenQueue
         )
@@ -892,13 +897,13 @@ internal fun DemoAdPlayer(
                         isPlaying = isPlaying,
                         isBuffering = isBuffering,
                         isShuffle = false,
-                        sleepTimerActive = false,
+                        repeatMode = RepeatMode.OFF,
                         playIconColor = lerp(base, Color.Black, 0.30f),
                         onToggleShuffle = {},
                         onSkipPrevious = {},
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = {},
-                        onOpenSleepTimer = {},
+                        onCycleRepeatMode = {},
                         trackControlsEnabled = false
                     )
                 }
@@ -947,13 +952,13 @@ private fun PlayerTransportControls(
     isPlaying: Boolean,
     isBuffering: Boolean,
     isShuffle: Boolean,
-    sleepTimerActive: Boolean,
+    repeatMode: RepeatMode,
     playIconColor: Color,
     onToggleShuffle: () -> Unit,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
+    onCycleRepeatMode: () -> Unit,
     trackControlsEnabled: Boolean = true
 ) {
     val trackTint = Color.White.copy(alpha = if (trackControlsEnabled) 1f else 0.35f)
@@ -987,9 +992,34 @@ private fun PlayerTransportControls(
             IconButton(onClick = onSkipNext, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
                 Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = trackTint)
             }
-            IconButton(onClick = onOpenSleepTimer, enabled = trackControlsEnabled, modifier = Modifier.size(48.dp).testTag("player_sleep_timer_button")) {
-                Icon(GrandSoniqIcons.Alarm, stringResource(R.string.player_sleep_timer_desc), Modifier.size(24.dp),
-                    tint = if (sleepTimerActive) PlayerDesign.Progress else trackTint)
+            val repeatActive = repeatMode != RepeatMode.OFF
+            val repeatIcon = if (repeatMode == RepeatMode.ONE) GrandSoniqIcons.RepeatOne else GrandSoniqIcons.Repeat
+            val repeatDescRes = when (repeatMode) {
+                RepeatMode.OFF -> R.string.player_repeat_all_desc
+                RepeatMode.ALL -> R.string.player_repeat_one_desc
+                RepeatMode.ONE -> R.string.player_repeat_off_desc
+            }
+            IconButton(
+                onClick = onCycleRepeatMode,
+                enabled = trackControlsEnabled,
+                modifier = Modifier.size(48.dp).testTag("player_repeat_button")
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = repeatIcon,
+                        contentDescription = stringResource(repeatDescRes),
+                        modifier = Modifier.size(24.dp),
+                        tint = if (repeatActive) PlayerDesign.Progress else trackTint
+                    )
+                    if (repeatActive) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .background(PlayerDesign.Progress, CircleShape)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1000,7 +1030,9 @@ private fun PlayerUtilityRow(
     outputDeviceLabel: String,
     isExternalOutputDevice: Boolean,
     isBluetoothOutputDevice: Boolean,
+    sleepTimerActive: Boolean,
     onOpenOutputDevice: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onShareCard: () -> Unit,
     onOpenQueue: () -> Unit
 ) {
@@ -1025,6 +1057,17 @@ private fun PlayerUtilityRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Surface(onClick = onOpenSleepTimer, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier.size(44.dp).testTag("player_sleep_timer_button")) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        GrandSoniqIcons.Alarm,
+                        stringResource(R.string.player_sleep_timer_desc),
+                        Modifier.size(20.dp),
+                        tint = if (sleepTimerActive) PlayerDesign.Progress else Color.White
+                    )
+                }
+            }
             Surface(onClick = onShareCard, shape = CircleShape, color = Color.White.copy(alpha = 0.12f),
                 modifier = Modifier.size(44.dp).testTag("player_share_button")) {
                 Box(contentAlignment = Alignment.Center) {

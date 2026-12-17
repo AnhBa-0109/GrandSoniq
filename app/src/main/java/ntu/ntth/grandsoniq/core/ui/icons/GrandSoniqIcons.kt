@@ -74,6 +74,8 @@ object GrandSoniqIcons {
     val SkipNext: ImageVector get() = Media.SkipNext
     val SkipPrevious: ImageVector get() = Media.SkipPrevious
     val Shuffle: ImageVector get() = Media.Shuffle
+    val Repeat: ImageVector get() = Media.Repeat
+    val RepeatOne: ImageVector get() = Media.RepeatOne
     val MusicNote: ImageVector get() = Media.MusicNote
     val Album: ImageVector get() = Media.Album
     val QueueMusic: ImageVector get() = Media.QueueMusic

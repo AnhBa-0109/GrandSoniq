@@ -425,6 +425,7 @@ class PlaybackController internal constructor(
                 dataSaverEnabled = dataSaverEnabled
             )
         }
+        mediaBridge.setRepeatMode(mode)
     }
 
     fun setAutoplayEnabled(enabled: Boolean) {
@@ -654,6 +655,12 @@ class PlaybackController internal constructor(
             RepeatMode.ONE -> RepeatMode.OFF
         }
         _snapshot.update { it.copy(repeatMode = nextMode) }
+        mediaBridge.setRepeatMode(nextMode)
+        if (nextMode == RepeatMode.ONE) {
+            preloadNextJob?.cancel()
+            preparedNextSource = null
+            mediaBridge.clearPreparedNext()
+        }
         onPlaybackModesChanged?.invoke(nextMode, _snapshot.value.isShuffle)
         refreshPreparedNextTrack()
     }
@@ -932,6 +939,46 @@ class PlaybackController internal constructor(
                 preparedNextSource = nextSong.id to source
                 mediaBridge.prepareNext(nextSong, source.url)
             }
+        }
+    }
+
+    override fun onRepeatedCurrentTrack() {
+        pendingSeekTargetMs = null
+        val wasStoppedBySleepTimer = sleepTimerManager.state.value.stopAfterCurrentSong
+        sleepTimerManager.onSongEnded()
+        if (wasStoppedBySleepTimer) {
+            pause()
+            mediaBridge.seekTo(0L)
+            _snapshot.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    currentPositionMs = 0L,
+                    progress = 0f
+                )
+            }
+            return
+        }
+        val current = _snapshot.value
+        val song = current.currentSong ?: return
+        val gateResult = songPermissionGate?.invoke(song)
+        if (gateResult is PermissionCheckResult.Denied) {
+            pause()
+            _snapshot.update {
+                it.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    errorMessage = deniedMessage(gateResult)
+                )
+            }
+            return
+        }
+        _snapshot.update {
+            it.copy(
+                currentPositionMs = 0L,
+                progress = 0f,
+                errorMessage = null
+            )
         }
     }
 

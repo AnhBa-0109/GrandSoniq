@@ -132,7 +132,7 @@ fun SongListItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (isDownloaded && !catalogDetailStyle) {
+                if (isDownloaded) {
                     Box(
                         modifier = Modifier
                             .size(14.dp)

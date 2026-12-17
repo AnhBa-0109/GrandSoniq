@@ -96,6 +96,56 @@ object GrandSoniqMediaIcons {
         }
     }
 
+    val Repeat: ImageVector by lazy {
+        gsIcon("Media.Repeat") {
+            gsStroke {
+                moveTo(16.8f, 3.0f)
+                lineTo(19.8f, 5.8f)
+                lineTo(16.8f, 8.6f)
+                moveTo(4.2f, 11.2f)
+                lineTo(4.2f, 8.5f)
+                curveTo(4.2f, 6.9f, 5.4f, 5.8f, 7.0f, 5.8f)
+                lineTo(19.4f, 5.8f)
+
+                moveTo(7.2f, 21.0f)
+                lineTo(4.2f, 18.2f)
+                lineTo(7.2f, 15.4f)
+                moveTo(19.8f, 12.8f)
+                lineTo(19.8f, 15.5f)
+                curveTo(19.8f, 17.1f, 18.6f, 18.2f, 17.0f, 18.2f)
+                lineTo(4.6f, 18.2f)
+            }
+        }
+    }
+
+    val RepeatOne: ImageVector by lazy {
+        gsIcon("Media.RepeatOne") {
+            gsStroke {
+                moveTo(16.8f, 3.0f)
+                lineTo(19.8f, 5.8f)
+                lineTo(16.8f, 8.6f)
+                moveTo(4.2f, 11.2f)
+                lineTo(4.2f, 8.5f)
+                curveTo(4.2f, 6.9f, 5.4f, 5.8f, 7.0f, 5.8f)
+                lineTo(19.4f, 5.8f)
+
+                moveTo(7.2f, 21.0f)
+                lineTo(4.2f, 18.2f)
+                lineTo(7.2f, 15.4f)
+                moveTo(19.8f, 12.8f)
+                lineTo(19.8f, 15.5f)
+                curveTo(19.8f, 17.1f, 18.6f, 18.2f, 17.0f, 18.2f)
+                lineTo(4.6f, 18.2f)
+
+                moveTo(10.8f, 10.6f)
+                lineTo(12.3f, 9.5f)
+                lineTo(12.3f, 14.6f)
+                moveTo(10.7f, 14.6f)
+                lineTo(13.9f, 14.6f)
+            }
+        }
+    }
+
     val MusicNote: ImageVector by lazy {
         gsIcon("Media.MusicNote") {
             gsStroke(strokeWidth = 2.0f) {
@@ -386,7 +436,8 @@ object GrandSoniqMediaIcons {
     internal val allIcons: List<Pair<String, ImageVector>> by lazy {
         listOf(
             "Play" to Play, "Pause" to Pause, "Stop" to Stop, "SkipNext" to SkipNext,
-            "SkipPrevious" to SkipPrevious, "Shuffle" to Shuffle, "MusicNote" to MusicNote,
+            "SkipPrevious" to SkipPrevious, "Shuffle" to Shuffle, "Repeat" to Repeat,
+            "RepeatOne" to RepeatOne, "MusicNote" to MusicNote,
             "Album" to Album, "QueueMusic" to QueueMusic, "PlaylistAdd" to PlaylistAdd,
             "PlaylistPlay" to PlaylistPlay, "LibraryMusic" to LibraryMusic, "Lyrics" to Lyrics,
             "Equalizer" to Equalizer, "AudioWave" to AudioWave, "Headphones" to Headphones,

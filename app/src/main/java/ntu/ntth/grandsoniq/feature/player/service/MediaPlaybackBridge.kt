@@ -45,6 +45,7 @@ interface MediaPlaybackBridge {
         )
         fun onPositionTick(currentPositionMs: Long, durationMs: Long)
         fun onTrackEnded()
+        fun onRepeatedCurrentTrack() {}
         fun onAutoTransitionToPreparedNext(songId: String, currentPositionMs: Long, durationMs: Long) {}
         fun onDemoAdVideoSizeChanged(aspectRatio: Float) {}
         fun onPlaybackError(message: String)
@@ -57,6 +58,7 @@ interface MediaPlaybackBridge {
     fun detachDemoAdVideo(view: SurfaceView) {}
     fun prepareNext(song: Song, audioUrl: String) {}
     fun clearPreparedNext() {}
+    fun setRepeatMode(mode: RepeatMode) {}
     fun ensureConnected() {}
     fun play()
     fun pause()
@@ -78,6 +80,7 @@ class Media3PlaybackBridge @Inject constructor(
     private var mediaController: MediaController? = null
     private var positionPollingJob: Job? = null
     private val pendingQueue = PendingControllerQueue<MediaController>()
+    private var desiredRepeatMode: RepeatMode = RepeatMode.OFF
 
     init {
         audioEngineHost.setAutoTransitionListener { songId, posMs, durMs ->
@@ -109,6 +112,11 @@ class Media3PlaybackBridge @Inject constructor(
                     runCatching { controller.removeMediaItems(0, curIdx) }
                 }
                 listener?.onAutoTransitionToPreparedNext(mediaItem.mediaId, pos, dur)
+            } else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT &&
+                mediaItem != null &&
+                mediaItem.mediaId != DEMO_AD_MEDIA_ID
+            ) {
+                listener?.onRepeatedCurrentTrack()
             }
         }
 
@@ -161,6 +169,7 @@ class Media3PlaybackBridge @Inject constructor(
                 resolvedUri = audioUrl
             )
             controller.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+            applyRepeatMode(controller, isDemoAd = false)
             controller.prepare()
             controller.playWhenReady = playWhenReady
             if (playWhenReady) {
@@ -182,6 +191,7 @@ class Media3PlaybackBridge @Inject constructor(
                     .build()
             )
             .build()
+        controller.repeatMode = Player.REPEAT_MODE_OFF
         controller.setMediaItem(item)
         controller.prepare()
         controller.play()
@@ -236,6 +246,27 @@ class Media3PlaybackBridge @Inject constructor(
             mainScope.launch {
                 trimPreparedItemsAfterCurrent(controller)
             }
+        }
+    }
+
+    override fun setRepeatMode(mode: RepeatMode) {
+        desiredRepeatMode = mode
+        dispatchOrQueue(CommandKind.CONTROL) { controller ->
+            applyRepeatMode(controller)
+        }
+    }
+
+    private fun applyRepeatMode(
+        controller: MediaController,
+        isDemoAd: Boolean = controller.currentMediaItem?.mediaId == DEMO_AD_MEDIA_ID
+    ) {
+        val targetExoRepeat = if (!isDemoAd && desiredRepeatMode == RepeatMode.ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        if (controller.repeatMode != targetExoRepeat) {
+            controller.repeatMode = targetExoRepeat
         }
     }
 
@@ -333,6 +364,7 @@ class Media3PlaybackBridge @Inject constructor(
                     .onSuccess { controller ->
                         mediaController = controller
                         controller.addListener(playerListener)
+                        applyRepeatMode(controller)
                         pendingQueue.flushTo(controller)
                     }
                     .onFailure { err ->

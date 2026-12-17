@@ -61,6 +61,7 @@ class PlayerScreenTest {
         var lyricsClicked = false
         var menuClicked = false
         var sleepTimerClicked = false
+        var repeatClicked = false
         var queueClicked = false
         var collapseClicked = false
         var outputDeviceClicked = false
@@ -104,6 +105,7 @@ class PlayerScreenTest {
                     onSkipNext = { nextClicked = true },
                     onSkipPrevious = {},
                     onToggleShuffle = {},
+                    onCycleRepeatMode = { repeatClicked = true },
                     onToggleFavorite = { favoriteClicked = true },
                     onOpenLyrics = { lyricsClicked = true },
                     onOpenSleepTimer = { sleepTimerClicked = true },
@@ -131,6 +133,7 @@ class PlayerScreenTest {
         composeRule.onNodeWithTag("player_lyrics_card").performScrollTo().performClick()
         composeRule.onNodeWithTag("player_menu_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("player_sleep_timer_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("player_repeat_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("player_queue_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("player_output_device_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("player_collapse_button").performScrollTo().performClick()
@@ -141,6 +144,7 @@ class PlayerScreenTest {
         assertTrue(lyricsClicked)
         assertTrue(menuClicked)
         assertTrue(sleepTimerClicked)
+        assertTrue(repeatClicked)
         assertTrue(queueClicked)
         assertTrue(outputDeviceClicked)
         assertTrue(collapseClicked)

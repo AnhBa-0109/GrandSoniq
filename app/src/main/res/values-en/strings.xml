@@ -1478,6 +1478,9 @@
     <string name="player_song_options_desc">Song options</string>
     <string name="player_shuffle_off_desc">Disable shuffle</string>
     <string name="player_shuffle_on_desc">Enable shuffle</string>
+    <string name="player_repeat_all_desc">Repeat all</string>
+    <string name="player_repeat_one_desc">Repeat current song</string>
+    <string name="player_repeat_off_desc">Turn off repeat</string>
     <string name="player_sleep_timer_desc">Sleep timer</string>
     <string name="player_queue_desc">Playback queue</string>
     <string name="player_empty_title">No song is playing</string>
