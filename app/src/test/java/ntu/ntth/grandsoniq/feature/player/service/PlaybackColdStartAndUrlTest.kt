@@ -17,6 +17,7 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.SleepTimerManager
 import ntu.ntth.grandsoniq.core.audio.resolveAudioUrl
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
@@ -173,6 +174,7 @@ class PlaybackColdStartAndUrlTest {
             accessControlManager = mock(AccessControlManager::class.java),
             catalogHydrator = catalogHydrator,
             catalogCacheStore = mock(CatalogCacheStore::class.java),
+            playlistSyncCoordinator = PlaylistSyncCoordinator(),
             appLocaleManager = appLocaleManager
         )
 

@@ -160,7 +160,8 @@ class TierConfigAndQuotaRepository @Inject constructor(
             uid = activeUser.uid,
             quotaType = quotaType,
             expectedLimit = limit,
-            dateKey = todayKey
+            dateKey = todayKey,
+            isPremiumUser = effectiveTier == ListeningTier.PREMIUM
         )
     }
 
@@ -201,7 +202,8 @@ class TierConfigAndQuotaRepository @Inject constructor(
         uid: String,
         quotaType: QuotaType,
         expectedLimit: Int?,
-        dateKey: String
+        dateKey: String,
+        isPremiumUser: Boolean = false
     ): PermissionCheckResult {
         val docRef = firestore.collection(COLLECTION_USER_DAILY_USAGE)
             .document(usageDocId(uid, dateKey))
@@ -258,15 +260,26 @@ class TierConfigAndQuotaRepository @Inject constructor(
                 val maxAi = if (quotaType == QuotaType.AI_PLAYLIST) reached.status.usedToday else cur.aiPlaylistsUsed
                 cur.copy(dateKey = dateKey, skipsUsed = maxOf(cur.skipsUsed, maxSkips), aiPlaylistsUsed = maxOf(cur.aiPlaylistsUsed, maxAi))
             }
+            val limit = reached.status.dailyLimit ?: 0
             PermissionCheckResult.Denied(
                 reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
-                message = "Đã hết ${reached.status.dailyLimit} lượt ${quotaType.displayName.lowercase()} hôm nay. Nâng cấp Premium hoặc quay lại vào ngày mai.",
+                message = if (isPremiumUser) {
+                    "Bạn đã đạt hạn mức ${quotaType.displayName.lowercase()} hôm nay ($limit lượt/ngày). Vui lòng quay lại vào ngày mai."
+                } else {
+                    "Đã hết $limit lượt ${quotaType.displayName.lowercase()} hôm nay. Nâng cấp Premium hoặc quay lại vào ngày mai."
+                },
                 quotaStatus = reached.status,
-                messageRes = R.string.denial_msg_quota_transaction_exhausted,
-                messageArgs = listOf(
-                    reached.status.dailyLimit ?: 0,
-                    StringResArg(quotaType.displayNameRes, lowercase = true)
-                )
+                messageRes = if (isPremiumUser) {
+                    R.string.denial_msg_quota_reached
+                } else {
+                    R.string.denial_msg_quota_transaction_exhausted
+                },
+                messageArgs = if (isPremiumUser) {
+                    listOf(StringResArg(quotaType.displayNameRes, lowercase = true), limit)
+                } else {
+                    listOf(limit, StringResArg(quotaType.displayNameRes, lowercase = true))
+                },
+                allowUpgradeAction = !isPremiumUser
             )
         } catch (err: Exception) {
             val msg = err.localizedMessage.orEmpty()
@@ -274,7 +287,8 @@ class TierConfigAndQuotaRepository @Inject constructor(
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
                     message = "Máy chủ từ chối thao tác do vượt hạn mức ngày hoặc chưa xác thực được với máy chủ.",
-                    messageRes = R.string.denial_msg_quota_server_rejected
+                    messageRes = R.string.denial_msg_quota_server_rejected,
+                    allowUpgradeAction = !isPremiumUser
                 )
             } else {
                 PermissionCheckResult.Allowed

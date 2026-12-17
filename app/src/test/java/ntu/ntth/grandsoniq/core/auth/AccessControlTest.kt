@@ -363,4 +363,35 @@ class AccessControlTest {
         assertNull(AdminRole.fromKey("user"))
         assertNull(AdminRole.fromKey(""))
     }
+
+    @Test
+    fun `exhausted daily quota hides premium upgrade for active premium user and keeps it for free user`() {
+        val today = DailyQuotaUsage.currentUtcDateKey(nowMs)
+        val cappedConfig = customConfig.copy(
+            freeDailySkipLimit = 6,
+            premiumDailyAiPlaylistLimit = 3
+        )
+        val freeUser = User(uid = "u_free_skip", listeningTier = "free")
+        val freeSkipDenied = PermissionChecker.check(
+            user = freeUser,
+            permission = AppPermission.SKIP_SONG,
+            config = cappedConfig,
+            usage = DailyQuotaUsage(dateKey = today, skipsUsed = 6),
+            nowMs = nowMs
+        ) as PermissionCheckResult.Denied
+        assertEquals(PermissionDenialReason.DAILY_QUOTA_EXCEEDED, freeSkipDenied.reason)
+        assertTrue(freeSkipDenied.allowUpgradeAction)
+
+        val premiumUser = User(uid = "u_prem_ai", listeningTier = "premium", isPremium = true)
+        val premiumAiDenied = PermissionChecker.check(
+            user = premiumUser,
+            permission = AppPermission.GENERATE_AI_PLAYLIST,
+            config = cappedConfig,
+            usage = DailyQuotaUsage(dateKey = today, aiPlaylistsUsed = 5),
+            nowMs = nowMs
+        ) as PermissionCheckResult.Denied
+        assertEquals(PermissionDenialReason.DAILY_QUOTA_EXCEEDED, premiumAiDenied.reason)
+        assertFalse(premiumAiDenied.allowUpgradeAction)
+        assertEquals(ntu.ntth.grandsoniq.R.string.denial_msg_quota_reached, premiumAiDenied.messageRes)
+    }
 }

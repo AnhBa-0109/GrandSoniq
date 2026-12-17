@@ -152,7 +152,7 @@ fun LibraryScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.syncLocalPermissionOnResume()
+                viewModel.syncOnResume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

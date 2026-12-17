@@ -17,9 +17,10 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
-import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -54,6 +55,8 @@ class LibraryViewModel @Inject constructor(
     )
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
     private var favoriteResolveJob: Job? = null
+    private var refreshJob: Job? = null
+    private var lastSyncedMutationVersion: Long = -1L
     private val knownFavoriteSongCache = linkedMapOf<String, Song>()
     private var syncedPlayerFavoriteIds: Set<String>? = null
 
@@ -64,6 +67,7 @@ class LibraryViewModel @Inject constructor(
         observeOfflineDownloads()
         observeNetworkChanges()
         observeDeletedPlaylists()
+        observePlaylistMutations()
         refresh()
         if (localMusicScanner.hasPermission()) {
             scanLocalMusic(showFeedback = false)
@@ -139,9 +143,37 @@ class LibraryViewModel @Inject constructor(
     private fun observeDeletedPlaylists() {
         viewModelScope.launch {
             playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
+                lastSyncedMutationVersion = playlistSyncCoordinator.mutationVersion.value
                 _uiState.update { state ->
                     if (state.playlists.none { it.id == deletedId }) state
                     else state.copy(playlists = state.playlists.filterNot { it.id == deletedId })
+                }
+            }
+        }
+    }
+
+    private fun observePlaylistMutations() {
+        viewModelScope.launch {
+            playlistSyncCoordinator.upsertedPlaylistEvents.collect { playlist ->
+                if (playlistSyncCoordinator.isDeleted(playlist.id)) return@collect
+                val uid = _uiState.value.user.uid.ifBlank { repository.currentUid() }
+                if (uid.isBlank() || !isPlaylistOwnedOrJoined(playlist, uid)) return@collect
+                if (lastSyncedMutationVersion >= 0L) {
+                    lastSyncedMutationVersion = playlistSyncCoordinator.mutationVersion.value
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        isLoading = false,
+                        errorMessage = null,
+                        playlists = mergeUpsertedPlaylist(state.playlists, playlist, uid)
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            playlistSyncCoordinator.libraryRefreshEvents.collect {
+                if (_uiState.value.isSignedIn || repository.currentUid().isNotBlank()) {
+                    refresh(forceRefresh = true)
                 }
             }
         }
@@ -265,7 +297,9 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun refresh(forceRefresh: Boolean = false) {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val versionAtStart = playlistSyncCoordinator.mutationVersion.value
             _uiState.update { current ->
                 current.copy(
                     isLoading = !current.hasAnyContent,
@@ -274,6 +308,8 @@ class LibraryViewModel @Inject constructor(
             }
             runCatching { repository.loadLibraryOverview(forceRefresh = forceRefresh) }
                 .onSuccess { data ->
+                    val currentVersion = playlistSyncCoordinator.mutationVersion.value
+                    lastSyncedMutationVersion = versionAtStart
                     _uiState.update { state ->
                         (data.favoriteSongs + data.recentSongs).forEach { song ->
                             if (song.id.isNotBlank()) knownFavoriteSongCache[song.id] = song
@@ -300,12 +336,17 @@ class LibraryViewModel @Inject constructor(
                             isOfflineError = false,
                             errorMessage = null,
                             user = data.user.copy(avatarUrl = resolvedAvatar),
-                            playlists = data.playlists.distinctBy { it.id },
+                            playlists = data.playlists
+                                .filterNot { playlistSyncCoordinator.isDeleted(it.id) }
+                                .distinctBy { it.id },
                             favoriteSongs = mergedFavorites,
                             recentSongs = data.recentSongs,
                             savedAlbums = data.savedAlbums,
                             followingArtists = data.followingArtists
                         )
+                    }
+                    if (currentVersion != versionAtStart) {
+                        refresh(forceRefresh = true)
                     }
                 }
                 .onFailure { err ->
@@ -324,6 +365,17 @@ class LibraryViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    fun syncOnResume() {
+        syncLocalPermissionOnResume()
+        val hasAccount = _uiState.value.isSignedIn || repository.currentUid().isNotBlank()
+        if (hasAccount &&
+            lastSyncedMutationVersion != playlistSyncCoordinator.mutationVersion.value &&
+            refreshJob?.isActive != true
+        ) {
+            refresh(forceRefresh = true)
         }
     }
 
@@ -566,4 +618,21 @@ class LibraryViewModel @Inject constructor(
         audioUrl = filePath,
         duration = durationMs
     )
+
+    internal companion object {
+        fun isPlaylistOwnedOrJoined(playlist: Playlist, uid: String): Boolean =
+            playlist.ownerId == uid ||
+                playlist.collaboratorIds.contains(uid) ||
+                playlist.memberRoles.containsKey(uid)
+
+        fun mergeUpsertedPlaylist(
+            existing: List<Playlist>,
+            incoming: Playlist,
+            uid: String
+        ): List<Playlist> = (listOf(incoming) + existing.filterNot { it.id == incoming.id })
+            .sortedWith(
+                compareByDescending<Playlist> { isPlaylistOwnedOrJoined(it, uid) }
+                    .thenByDescending { it.createdAt }
+            )
+    }
 }

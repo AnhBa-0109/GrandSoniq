@@ -1,12 +1,16 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -26,10 +30,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
+import ntu.ntth.grandsoniq.core.auth.QuotaType
 import ntu.ntth.grandsoniq.core.auth.StringResArg
+import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
@@ -37,6 +45,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
 /**
@@ -48,7 +57,8 @@ fun PermissionDeniedDialog(
     denial: PermissionCheckResult.Denied,
     onDismiss: () -> Unit,
     onOpenAuth: () -> Unit,
-    onOpenPremium: () -> Unit
+    onOpenPremium: () -> Unit,
+    isPremiumUser: Boolean = false
 ) {
     val icon = when (denial.reason) {
         PermissionDenialReason.ACCOUNT_LOCKED -> GrandSoniqIcons.Lock
@@ -62,16 +72,31 @@ fun PermissionDeniedDialog(
     val isAlertRed = denial.reason == PermissionDenialReason.ACCOUNT_LOCKED ||
         denial.reason == PermissionDenialReason.PREMIUM_EXPIRED
 
+    val showUpgradeForQuota = denial.allowUpgradeAction && !isPremiumUser
+    if (denial.reason == PermissionDenialReason.DAILY_QUOTA_EXCEEDED && !showUpgradeForQuota) {
+        EditorialQuotaExhaustedDialog(
+            denial = denial,
+            onDismiss = onDismiss
+        )
+        return
+    }
     val primaryAction: Pair<String, () -> Unit>? = when (denial.reason) {
         PermissionDenialReason.UNAUTHENTICATED_GUEST,
         PermissionDenialReason.PREVIEW_LIMIT_REACHED -> stringResource(R.string.permission_action_login_now) to {
             onDismiss()
             onOpenAuth()
         }
-        PermissionDenialReason.PREMIUM_REQUIRED,
-        PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> stringResource(R.string.permission_action_upgrade_premium) to {
+        PermissionDenialReason.PREMIUM_REQUIRED -> stringResource(R.string.permission_action_upgrade_premium) to {
             onDismiss()
             onOpenPremium()
+        }
+        PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> if (showUpgradeForQuota) {
+            stringResource(R.string.permission_action_upgrade_premium) to {
+                onDismiss()
+                onOpenPremium()
+            }
+        } else {
+            null
         }
         PermissionDenialReason.PREMIUM_EXPIRED -> stringResource(R.string.permission_action_renew_premium) to {
             onDismiss()
@@ -169,6 +194,11 @@ fun PermissionDeniedDialog(
                     Text(primaryAction.first, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             } else {
+                val dismissLabel = if (denial.reason == PermissionDenialReason.DAILY_QUOTA_EXCEEDED) {
+                    stringResource(R.string.common_close)
+                } else {
+                    stringResource(R.string.common_understood)
+                }
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(
@@ -176,7 +206,7 @@ fun PermissionDeniedDialog(
                         contentColor = GrandSoniqOnAccent
                     )
                 ) {
-                    Text(stringResource(R.string.common_understood), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(dismissLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }
         },
@@ -188,6 +218,90 @@ fun PermissionDeniedDialog(
             }
         }
     )
+}
+
+@Composable
+private fun EditorialQuotaExhaustedDialog(
+    denial: PermissionCheckResult.Denied,
+    onDismiss: () -> Unit
+) {
+    val quotaLimit = denial.quotaStatus?.dailyLimit ?: 0
+    val context = LocalContext.current
+    val isAiPlaylistQuota = denial.quotaStatus?.type == QuotaType.AI_PLAYLIST
+    val eyebrow = if (isAiPlaylistQuota) {
+        stringResource(R.string.ai_playlist_quota_modal_eyebrow)
+    } else {
+        stringResource(denial.titleRes).uppercase()
+    }
+    val headline = if (isAiPlaylistQuota) {
+        stringResource(R.string.ai_playlist_quota_modal_title)
+    } else {
+        stringResource(denial.titleRes)
+    }
+    val bodyText = if (isAiPlaylistQuota) {
+        if (quotaLimit > 0) {
+            stringResource(R.string.ai_playlist_quota_modal_body, quotaLimit)
+        } else {
+            stringResource(R.string.ai_playlist_err_quota_reached)
+        }
+    } else {
+        resolvePermissionDeniedMessage(context, denial)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(BrowseDesign.Surface1)
+                .border(1.dp, HomeDesign.Outline, RoundedCornerShape(22.dp))
+                .padding(24.dp)
+        ) {
+            Text(
+                text = eyebrow,
+                color = GrandSoniqError,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.8.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = headline,
+                color = HomeDesign.Text,
+                fontSize = 25.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = bodyText,
+                color = HomeDesign.Muted,
+                fontSize = 14.sp,
+                lineHeight = 21.sp
+            )
+            Spacer(Modifier.height(22.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(HomeDesign.Lime)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.common_understood),
+                    color = HomeDesign.OnLime,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
 }
 
 fun resolvePermissionDeniedMessage(

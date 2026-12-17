@@ -17,9 +17,13 @@ import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.auth.QuotaType
+import ntu.ntth.grandsoniq.core.auth.StringResArg
 import ntu.ntth.grandsoniq.core.auth.TierConfigAndQuotaRepository
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.feature.aiplaylist.data.AiPlaylistRepository
 import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiPlaylistFilterSpec
 import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiPlaylistOutcome
@@ -30,6 +34,7 @@ class AiPlaylistViewModel @Inject constructor(
     private val aiPlaylistRepository: AiPlaylistRepository,
     private val accessControlManager: AccessControlManager,
     private val tierConfigAndQuotaRepository: TierConfigAndQuotaRepository,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
@@ -38,6 +43,8 @@ class AiPlaylistViewModel @Inject constructor(
 
     private val _events = Channel<AiPlaylistUiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    private var savedSnapshot: SavedPlaylistSnapshot? = null
 
     init {
         viewModelScope.launch {
@@ -78,6 +85,17 @@ class AiPlaylistViewModel @Inject constructor(
     fun onPromptChanged(value: String) {
         val clipped = if (value.length <= MAX_PROMPT_CHARS) value else value.take(MAX_PROMPT_CHARS)
         _uiState.update { it.copy(promptInput = clipped, errorMessage = null) }
+    }
+
+    fun startEditingPrompt() {
+        _uiState.update { it.copy(isEditingPrompt = true, errorMessage = null) }
+    }
+
+    fun cancelEditingPrompt() {
+        val current = _uiState.value
+        if (current.hasSearched && current.activeFilter != null) {
+            _uiState.update { it.copy(isEditingPrompt = false, errorMessage = null) }
+        }
     }
 
     fun onQuickPromptSelected(prompt: String) {
@@ -130,6 +148,7 @@ class AiPlaylistViewModel @Inject constructor(
             }
             when (val outcome = aiPlaylistRepository.generatePlaylist(prompt, current.playableOnlyForFreeTier)) {
                 is AiPlaylistOutcome.Success -> {
+                    savedSnapshot = null
                     val res = outcome.result
                     _uiState.update { state ->
                         state.copy(
@@ -144,6 +163,7 @@ class AiPlaylistViewModel @Inject constructor(
                             effectiveTier = res.effectiveTier,
                             quotaStatus = res.quotaStatus ?: state.quotaStatus,
                             hasSearched = true,
+                            isEditingPrompt = false,
                             emptyCatalogMatch = res.emptyCatalogMatch,
                             errorMessage = null,
                             denialState = null
@@ -209,6 +229,22 @@ class AiPlaylistViewModel @Inject constructor(
         val songs = current.visibleSongs.map { it.song }
         if (current.isSaving || songs.isEmpty()) return
 
+        val normalizedTitle = current.playlistTitleInput.trim().ifBlank {
+            appLocaleManager.getString(R.string.ai_playlist_default_name)
+        }
+        val signature = SavedPlaylistSignature(
+            title = normalizedTitle,
+            isPublic = current.isPublicPlaylist,
+            songIds = songs.map { it.id }
+        )
+        val cached = savedSnapshot?.takeUnless { playlistSyncCoordinator.isDeleted(it.playlist.id) }
+        if (cached != null && cached.signature == signature) {
+            viewModelScope.launch {
+                _events.send(AiPlaylistUiEvent.PlaylistSaved(cached.playlist.id, cached.playlist.name))
+            }
+            return
+        }
+
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             val result = aiPlaylistRepository.savePlaylist(
@@ -219,6 +255,7 @@ class AiPlaylistViewModel @Inject constructor(
             )
             _uiState.update { it.copy(isSaving = false) }
             result.onSuccess { playlist ->
+                savedSnapshot = SavedPlaylistSnapshot(signature, playlist)
                 _events.send(AiPlaylistUiEvent.PlaylistSaved(playlist.id, playlist.name))
             }.onFailure { err ->
                 _events.send(
@@ -258,17 +295,47 @@ class AiPlaylistViewModel @Inject constructor(
     }
 
     private fun reportAccessDenied() {
-        val check = accessControlManager.check(AppPermission.GENERATE_AI_PLAYLIST, emitDenialEvent = true)
-        if (check is PermissionCheckResult.Denied) {
-            _uiState.update { state ->
-                state.copy(
-                    denialState = check,
-                    quotaStatus = check.quotaStatus ?: state.quotaStatus,
-                    errorMessage = check.message
-                )
+        val current = _uiState.value
+        val check = accessControlManager.check(AppPermission.GENERATE_AI_PLAYLIST, emitDenialEvent = false)
+        val denial = when {
+            check is PermissionCheckResult.Denied -> check
+            current.denialState != null -> current.denialState
+            current.quotaStatus.isExhausted -> {
+                val limit = current.quotaStatus.dailyLimit ?: 0
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.DAILY_QUOTA_EXCEEDED,
+                    message = appLocaleManager.getString(R.string.ai_playlist_err_quota_reached),
+                    quotaStatus = current.quotaStatus,
+                    messageRes = R.string.denial_msg_quota_reached,
+                    messageArgs = listOf(
+                        StringResArg(QuotaType.AI_PLAYLIST.displayNameRes, lowercase = true),
+                        limit
+                    ),
+                    allowUpgradeAction = current.effectiveTier != ListeningTier.PREMIUM
+                ).localizedWith(appLocaleManager)
             }
+            else -> null
+        } ?: return
+        accessControlManager.reportDenial(denial)
+        _uiState.update { state ->
+            state.copy(
+                denialState = denial,
+                quotaStatus = denial.quotaStatus ?: state.quotaStatus,
+                errorMessage = denial.message
+            )
         }
     }
+
+    private data class SavedPlaylistSignature(
+        val title: String,
+        val isPublic: Boolean,
+        val songIds: List<String>
+    )
+
+    private data class SavedPlaylistSnapshot(
+        val signature: SavedPlaylistSignature,
+        val playlist: Playlist
+    )
 
     private companion object {
         const val MIN_PROMPT_CHARS = 3
