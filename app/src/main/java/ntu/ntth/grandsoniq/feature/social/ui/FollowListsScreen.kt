@@ -86,12 +86,13 @@ internal fun FollowListsRoute(
     initialFollowers: Boolean,
     onBack: () -> Unit,
     onOpenUser: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
     viewModel: SocialViewModel = hiltViewModel()
 ) {
     val state by viewModel.followLists.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val errorMessage = rememberUpdatedState(stringResource(R.string.follow_list_change_failed))
-    LaunchedEffect(ownerUid) { viewModel.loadFollowLists(ownerUid) }
+    LaunchedEffect(ownerUid) { viewModel.loadFollowLists(ownerUid, retry = true) }
     LaunchedEffect(viewModel) {
         viewModel.followFailed.collect { snackbar.showFeedback(errorMessage.value) }
     }
@@ -103,6 +104,7 @@ internal fun FollowListsRoute(
             state = state,
             onBack = onBack,
             onOpenUser = onOpenUser,
+            onOpenArtist = onOpenArtist,
             onToggleFollow = viewModel::toggleFollowFromList,
             onRetry = { viewModel.loadFollowLists(ownerUid, retry = true) }
         )
@@ -120,6 +122,7 @@ private fun FollowListsScreen(
     state: FollowListsUiState,
     onBack: () -> Unit,
     onOpenUser: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
     onToggleFollow: (User) -> Unit,
     onRetry: () -> Unit
 ) {
@@ -131,6 +134,11 @@ private fun FollowListsScreen(
     val matches = remember(people, query) {
         val key = searchKey(query)
         if (key.isEmpty()) people else people.filter { searchKey(it.displayName).contains(key) }
+    }
+    val artists = if (followers) emptyList() else state.followingArtists
+    val matchingArtists = remember(artists, query) {
+        val key = searchKey(query)
+        if (key.isEmpty()) artists else artists.filter { searchKey(it.name).contains(key) }
     }
     val shimmer = if (state.loading) rememberShimmerProgress() else null
 
@@ -179,7 +187,7 @@ private fun FollowListsScreen(
                 shimmer != null -> items(count = 6, key = { "loading_$it" }) { index ->
                     FollowSkeletonRow(shimmer, modifier = Modifier.padding(top = if (index == 0) 14.dp else 0.dp))
                 }
-                people.isEmpty() -> item(key = "empty") { FollowEmpty(followers) }
+                people.isEmpty() && artists.isEmpty() -> item(key = "empty") { FollowEmpty(followers) }
                 else -> {
                     item(key = "search") {
                         FollowSearch(
@@ -188,10 +196,10 @@ private fun FollowListsScreen(
                             modifier = Modifier.padding(top = 14.dp, bottom = 10.dp, start = HomeDesign.Gutter, end = HomeDesign.Gutter)
                         )
                     }
-                    if (matches.isEmpty()) item(key = "no-results") {
+                    if (matches.isEmpty() && matchingArtists.isEmpty()) item(key = "no-results") {
                         FollowCenteredText(stringResource(R.string.follow_list_no_results))
                     }
-                    items(matches, key = { it.uid }) { person ->
+                    items(matches, key = { "user:${it.uid}" }) { person ->
                         FollowPersonRow(
                             person = person,
                             followersTab = followers,
@@ -201,10 +209,17 @@ private fun FollowListsScreen(
                             onOpen = { onOpenUser(person.uid) },
                             onToggle = { onToggleFollow(person) }
                         )
-                        if (person.uid != matches.last().uid) HorizontalDivider(
-                            Modifier.padding(start = HomeDesign.Gutter + FollowListDesign.AvatarSize + FollowListDesign.RowGap, end = HomeDesign.Gutter),
-                            color = HomeDesign.Outline
+                        if (person.uid != matches.last().uid || matchingArtists.isNotEmpty()) FollowRowDivider()
+                    }
+                    items(matchingArtists, key = { "artist:${it.id}" }) { artist ->
+                        FollowListRow(
+                            id = artist.id,
+                            name = artist.name.ifBlank { stringResource(R.string.common_artist) },
+                            avatarUrl = artist.avatarUrl.ifBlank { artist.coverUrl },
+                            subtitle = stringResource(R.string.common_artist),
+                            onOpen = { onOpenArtist(artist.id) }
                         )
+                        if (artist.id != matchingArtists.last().id) FollowRowDivider()
                     }
                 }
             }
@@ -344,6 +359,20 @@ private fun FollowPersonRow(
     onToggle: () -> Unit
 ) {
     val name = person.displayName.ifBlank { stringResource(R.string.settings_account_fallback) }
+    FollowListRow(person.uid, name, person.avatarUrl, onOpen) {
+        if (showAction) FollowAction(followersTab, following, working, name, onToggle)
+    }
+}
+
+@Composable
+private fun FollowListRow(
+    id: String,
+    name: String,
+    avatarUrl: String,
+    onOpen: () -> Unit,
+    subtitle: String? = null,
+    action: @Composable () -> Unit = {}
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = FollowListDesign.RowHeight)
             .clickable(role = Role.Button, onClick = onOpen)
@@ -351,19 +380,30 @@ private fun FollowPersonRow(
         horizontalArrangement = Arrangement.spacedBy(FollowListDesign.RowGap),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FollowAvatar(person, name)
-        Text(name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-            color = HomeDesign.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (showAction) {
-            FollowAction(followersTab, following, working, name, onToggle)
+        FollowAvatar(id, avatarUrl, name)
+        Column(Modifier.weight(1f)) {
+            Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = HomeDesign.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, fontSize = 12.sp, color = HomeDesign.Muted, maxLines = 1)
+            }
         }
+        action()
     }
 }
 
 @Composable
-private fun FollowAvatar(person: User, name: String) {
+private fun FollowRowDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = HomeDesign.Gutter + FollowListDesign.AvatarSize + FollowListDesign.RowGap, end = HomeDesign.Gutter),
+        color = HomeDesign.Outline
+    )
+}
+
+@Composable
+private fun FollowAvatar(id: String, avatarUrl: String, name: String) {
     val colors = FollowListDesign.AvatarColors
-    val color = colors[Math.floorMod(person.uid.hashCode(), colors.size)]
+    val color = colors[Math.floorMod(id.hashCode(), colors.size)]
     val initials = remember(name) {
         name.trim().split(Regex("\\s+")).take(2)
             .joinToString("") { word -> word.take(1).uppercase() }
@@ -373,8 +413,8 @@ private fun FollowAvatar(person: User, name: String) {
         contentAlignment = Alignment.Center
     ) {
         Text(initials, color = androidx.compose.ui.graphics.Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        if (person.avatarUrl.isNotBlank()) {
-            AsyncImage(person.avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (avatarUrl.isNotBlank()) {
+            AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }
@@ -471,7 +511,7 @@ private fun FollowListsPreview() {
         FollowListsScreen(
             "Khánh Nguyễn", true,
             FollowListsUiState("owner", "owner", followers, followers.take(1), setOf("minh"), loading = false),
-            {}, {}, {}, {}
+            {}, {}, {}, {}, {}
         )
     }
 }

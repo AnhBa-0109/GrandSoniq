@@ -4,6 +4,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections.USER_FOLLOWING_USERS
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.FOLLOWER_UID
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.TARGET_UID
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -98,7 +101,8 @@ data class ProfileOverviewData(
     val recentSongs: List<Song>,
     val recentArtists: List<Artist>,
     val followerCount: Int = 0,
-    val followingUserCount: Int = 0
+    val followingUserCount: Int = 0,
+    val followingArtistCount: Int = 0
 )
 
 @Singleton
@@ -273,7 +277,7 @@ class LibraryRepository @Inject constructor(
             .distinct()
             .take(MAX_RECENT_SONGS_LIMIT)
         val savedAlbumIds = (savedAlbumIdsDeferred.await() + user.savedAlbumIds).filter { it.isNotBlank() }.distinct()
-        val followingArtistIds = (followingArtistIdsDeferred.await() + user.preferredArtistIds).filter { it.isNotBlank() }.distinct()
+        val followingArtistIds = followingArtistIdsDeferred.await().filter { it.isNotBlank() }.distinct()
 
         val favDeferred = async { fetchSongsByIds(favSongIds) }
         val recentDeferred = async { fetchSongsByIds(recentSongIds) }
@@ -589,18 +593,18 @@ class LibraryRepository @Inject constructor(
         val recentIds = if (visibility.recent) async {
             queryUserRelationIds(COL_USER_RECENT_PLAYS, FIELD_SONG_ID, uid, FIELD_PLAYED_AT)
         } else null
-        val followerCountDeferred = async {
-            runCatching {
-                firestore.collection(COL_USERS).document(uid).collection("followers")
-                    .count().get(AggregateSource.SERVER).await().count.toInt()
-            }.getOrDefault(0)
-        }
-        val followingUserCountDeferred = async {
-            runCatching {
-                firestore.collection(COL_USERS).document(uid).collection("following")
-                    .count().get(AggregateSource.SERVER).await().count.toInt()
-            }.getOrNull()
-        }
+        val followerCountDeferred = if (ownerUid == null) async {
+            firestore.collection(USER_FOLLOWING_USERS).whereEqualTo(TARGET_UID, uid)
+                .count().get(AggregateSource.SERVER).await().count.toInt()
+        } else null
+        val followingUserCountDeferred = if (ownerUid == null) async {
+            firestore.collection(USER_FOLLOWING_USERS).whereEqualTo(FOLLOWER_UID, uid)
+                .count().get(AggregateSource.SERVER).await().count.toInt()
+        } else null
+        val followingArtistCountDeferred = if (ownerUid == null) async {
+            firestore.collection(COL_USER_FOLLOWING_ARTISTS).whereEqualTo(FIELD_USER_ID, uid)
+                .count().get(AggregateSource.SERVER).await().count.toInt()
+        } else null
         val parsedUser = userDoc.await().toUserSafe()
             ?: User(uid = uid, displayName = appLocaleManager.getString(R.string.library_default_user))
         val user = if (ownerUid == null) resolveUserWithAuth(parsedUser, uid) else parsedUser
@@ -621,18 +625,20 @@ class LibraryRepository @Inject constructor(
             myPlaylists = playlists?.await().orEmpty(),
             recentSongs = recentSongs.takeIf { visibility.recentSongs }.orEmpty(),
             recentArtists = recentArtists,
-            followerCount = followerCountDeferred.await(),
-            followingUserCount = followingUserCountDeferred.await() ?: user.followingUserIds.size
+            followerCount = followerCountDeferred?.await() ?: 0,
+            followingUserCount = followingUserCountDeferred?.await() ?: 0,
+            followingArtistCount = followingArtistCountDeferred?.await() ?: 0
         )
     }
     suspend fun loadProfileFollowIds(uid: String, followers: Boolean): List<String> {
-        val relation = if (followers) "followers" else "following"
-        return firestore.collection(COL_USERS).document(uid).collection(relation)
+        val ownerField = if (followers) TARGET_UID else FOLLOWER_UID
+        val otherField = if (followers) FOLLOWER_UID else TARGET_UID
+        return firestore.collection(USER_FOLLOWING_USERS).whereEqualTo(ownerField, uid)
             .limit(MAX_FOLLOW_LIST_LIMIT)
             .get()
             .await()
             .documents
-            .map { it.id }
+            .mapNotNull { it.getString(otherField) }
     }
 
     suspend fun loadProfileFollowUsers(uid: String, followers: Boolean): List<User> {
@@ -644,6 +650,19 @@ class LibraryRepository @Inject constructor(
             doc.toUserSafe()?.copy(uid = doc.id)
         }
         return memberUids.mapNotNull { usersById[it] }.sortedBy { it.displayName }
+    }
+
+    suspend fun loadProfileFollowArtists(ownerUid: String): List<Artist> {
+        val artistIds = firestore.collection(COL_USER_FOLLOWING_ARTISTS)
+            .whereEqualTo(FIELD_USER_ID, ownerUid)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { it.getString(FIELD_ARTIST_ID)?.takeIf(String::isNotBlank) }
+            .distinct()
+        if (artistIds.isEmpty()) return emptyList()
+        return fetchByDocumentIds(COL_ARTISTS, artistIds) { it.toArtistSafe() }
+            .values.sortedBy { it.name }
     }
 
     suspend fun loadAlbumDetail(albumId: String): AlbumDetailData = coroutineScope {
@@ -794,7 +813,7 @@ class LibraryRepository @Inject constructor(
             loadRelatedPublicPlaylistsForArtist(artistId, artistSongIds)
         }
 
-        val isFollowing = (followingDeferred?.await() == true) || user.preferredArtistIds.contains(artistId)
+        val isFollowing = followingDeferred?.await() == true
         val favIds = (favIdsDeferred?.await().orEmpty() + user.favoriteSongIds).toSet()
 
         ArtistProfileData(

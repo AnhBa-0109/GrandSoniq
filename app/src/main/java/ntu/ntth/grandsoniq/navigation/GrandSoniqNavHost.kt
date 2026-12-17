@@ -807,6 +807,9 @@ internal fun GrandSoniqNavHost(
                             val target = if (uid == accountUid) AppDestination.Profile.route
                             else AppDestination.UserProfile.createRoute(uid)
                             navController.navigate(target)
+                        },
+                        onOpenArtist = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         }
                     )
                 }

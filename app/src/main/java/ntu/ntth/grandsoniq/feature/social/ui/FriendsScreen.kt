@@ -167,7 +167,7 @@ internal fun FriendsScreen(
     val viewedId = friendId.takeIf { page == FriendsPage.Profile }
     LaunchedEffect(viewedId) {
         if (viewedId == null) viewModel.closeViewedProfile()
-        else viewModel.loadViewedProfile(viewedId, resolvePerson = profileUid != null)
+        else viewModel.loadViewedProfile(viewedId)
     }
     DisposableEffect(viewModel) {
         onDispose { viewModel.closeViewedProfile() }
@@ -266,7 +266,14 @@ internal fun FriendsScreen(
                     )
                     FriendsPage.Profile -> {
                         val details = viewedProfile?.takeIf { it.uid == id }
-                        val selectedPerson = people.firstOrNull { it.id == id } ?: details?.person
+                        val livePerson = people.firstOrNull { it.id == id }
+                        val countedPerson = details?.person
+                        val selectedPerson = if (livePerson != null && countedPerson != null) {
+                            livePerson.copy(
+                                followerCount = countedPerson.followerCount,
+                                followingCount = countedPerson.followingCount
+                            )
+                        } else livePerson ?: countedPerson
                         FriendProfileContent(
                             person = selectedPerson,
                             connections = connections,
@@ -274,7 +281,7 @@ internal fun FriendsScreen(
                             onToggleFollow = { id?.let(viewModel::toggleFollow) },
                             viewed = details,
                             isPreview = false,
-                            onRetry = { id?.let { viewModel.loadViewedProfile(it, resolvePerson = profileUid != null) } },
+                            onRetry = { id?.let { viewModel.loadViewedProfile(it) } },
                             onOpenFollowList = { followers ->
                                 if (selectedPerson != null && details?.privacy != null) {
                                     if (details.privacy.showFollowLists) {
@@ -831,7 +838,6 @@ private fun FriendProfileContent(
         return
     }
 
-    val isFollowing = person.id in connections.following
     val isFriend = person.id in connections.friends
     val privacy = if (isPreview) ProfilePrivacy() else viewed?.privacy
     val visibility = ProfileVisibility.from(privacy, isOwner = false)
@@ -881,7 +887,7 @@ private fun FriendProfileContent(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    val followers = maxOf(person.followerCount, if (isFollowing) 1 else 0)
+                    val followers = person.followerCount
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)

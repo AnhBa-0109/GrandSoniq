@@ -286,8 +286,16 @@ class PersonalDataRepository @Inject constructor(
         val favSongsDeferred = async { fetchByIds("songs", user.favoriteSongIds) { it.toSongSafe() } }
         val recentSongsDeferred = async { fetchByIds("songs", user.recentSongIds) { it.toSongSafe() } }
         val savedAlbumsDeferred = async { fetchByIds("albums", user.savedAlbumIds) { it.toAlbumSafe() } }
-        val artistsDeferred = async { fetchByIds("artists", user.followingArtistIds) { it.toArtistSafe() } }
-        val usersDeferred = async { fetchByIds("users", user.followingUserIds) { it.toUserSafe() } }
+        val artistsDeferred = async {
+            val ids = firestore.collection("user_following_artists").whereEqualTo("user_id", uid)
+                .get().await().documents.mapNotNull { it.getString("artist_id") }
+            fetchByIds("artists", ids) { it.toArtistSafe() }
+        }
+        val usersDeferred = async {
+            val ids = firestore.collection("user_following_users").whereEqualTo("follower_uid", uid)
+                .get().await().documents.mapNotNull { it.getString("target_uid") }
+            fetchByIds("users", ids) { it.toUserSafe() }
+        }
 
         val playlistArray = JSONArray()
         val seenIds = mutableSetOf<String>()

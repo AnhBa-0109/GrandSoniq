@@ -57,6 +57,7 @@ data class ProfileUiState(
     val isOnline: Boolean = true,
     val privacyFeedback: Boolean = false,
     val followerCount: Int = 0,
+    val followingArtistCount: Int = 0,
     val followingUserCount: Int = 0
 ) {
     val visibility get() = ProfileVisibility.from(privacy, isOwner = true)
@@ -278,7 +279,8 @@ class ProfileViewModel @Inject constructor(
                             recentArtists = data.recentArtists,
                             selectedRecentTab = resolvedTab,
                             followerCount = data.followerCount,
-                            followingUserCount = data.followingUserCount
+                            followingUserCount = data.followingUserCount,
+                            followingArtistCount = data.followingArtistCount
                         )
                     }
                 }

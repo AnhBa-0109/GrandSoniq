@@ -213,8 +213,7 @@ internal fun ProfileScreenContent(
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
         ?: stringResource(R.string.settings_account_fallback)
     val followerCount = state.followerCount
-    val followingUserCount = state.followingUserCount.takeIf { it > 0 } ?: (user?.followingUserIds?.size ?: 0)
-    val totalFollowingCount = (user?.followingArtistIds?.size ?: 0) + followingUserCount
+    val totalFollowingCount = state.followingUserCount + state.followingArtistCount
 
 
 
