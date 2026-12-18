@@ -3,12 +3,16 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,10 +20,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -27,21 +35,37 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.ui.RoundActionIconButton
 import ntu.ntth.grandsoniq.core.ui.SkeletonBox
@@ -53,6 +77,7 @@ import ntu.ntth.grandsoniq.core.ui.rememberShimmerProgress
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 
@@ -119,15 +144,250 @@ internal fun Modifier.catalogArtistBannerFade(accent: Color): Modifier = drawWit
     onDrawBehind { drawRect(brush) }
 }
 
+@Stable
+internal class CollapsingHeaderState(
+    private val listState: LazyListState,
+    private val stickyHeaderOffsetPx: Float,
+    private val fadeRangePx: Float
+) {
+    private var rootTopY by mutableFloatStateOf(0f)
+    private var heroTitleBottomY by mutableFloatStateOf(Float.MAX_VALUE)
+    private var heroPlayBottomY by mutableFloatStateOf(Float.MAX_VALUE)
+
+    private val stickyBarBottomY: Float
+        get() = rootTopY + stickyHeaderOffsetPx
+
+    val titleProgress: Float by derivedStateOf {
+        if (listState.firstVisibleItemIndex > 0) {
+            1f
+        } else {
+            ((stickyBarBottomY + fadeRangePx * 0.4f - heroTitleBottomY) / fadeRangePx).coerceIn(0f, 1f)
+        }
+    }
+
+    val playProgress: Float by derivedStateOf {
+        if (listState.firstVisibleItemIndex > 0) {
+            1f
+        } else {
+            ((stickyBarBottomY + fadeRangePx * 0.4f - heroPlayBottomY) / fadeRangePx).coerceIn(0f, 1f)
+        }
+    }
+
+    fun trackRoot(): Modifier = Modifier.onGloballyPositioned { rootTopY = it.positionInRoot().y }
+
+    fun trackHeroTitle(): Modifier = Modifier.onGloballyPositioned { heroTitleBottomY = it.boundsInRoot().bottom }
+
+    fun trackHeroPlay(): Modifier = Modifier.onGloballyPositioned { heroPlayBottomY = it.boundsInRoot().bottom }
+}
+
 @Composable
-internal fun CatalogDetailList(modifier: Modifier, content: LazyListScope.() -> Unit) {
+internal fun rememberCollapsingHeaderState(listState: LazyListState): CollapsingHeaderState {
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val stickyHeaderOffsetPx = statusBarTopPx + with(density) { 52.dp.toPx() }
+    val fadeRangePx = with(density) { 36.dp.toPx() }
+    return remember(listState, stickyHeaderOffsetPx, fadeRangePx) {
+        CollapsingHeaderState(listState, stickyHeaderOffsetPx, fadeRangePx)
+    }
+}
+
+@Composable
+internal fun CatalogGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.42f),
+                    0.5f to Color.White.copy(alpha = 0.10f),
+                    1f to Color.White.copy(alpha = 0.28f)
+                ),
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = GrandSoniqTextPrimary,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+internal fun CatalogTopBar(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingIcon: ImageVector? = GrandSoniqIcons.MoreVert,
+    trailingContentDescription: String = "",
+    onTrailingClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CatalogGlassIconButton(
+            icon = GrandSoniqIcons.Back,
+            contentDescription = stringResource(R.string.common_back),
+            onClick = onBack
+        )
+        if (trailingIcon != null && onTrailingClick != null) {
+            CatalogGlassIconButton(
+                icon = trailingIcon,
+                contentDescription = trailingContentDescription,
+                onClick = onTrailingClick
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CatalogStickyHeader(
+    title: String,
+    accent: Color,
+    titleProgress: Float,
+    playProgress: Float,
+    showPlayButton: Boolean,
+    onBack: () -> Unit,
+    onPlayClick: () -> Unit,
+    onTrailingClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingIcon: ImageVector = GrandSoniqIcons.MoreVert,
+    trailingContentDescription: String = ""
+) {
+    val barProgress = maxOf(titleProgress, playProgress)
+    val topColor = lerp(accent, CatalogDetailDesign.Background, 0.32f).copy(alpha = 0.96f * barProgress)
+    val midColor = lerp(accent, CatalogDetailDesign.Background, 0.62f).copy(alpha = 0.72f * barProgress)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to topColor,
+                    0.62f to midColor,
+                    1f to Color.Transparent
+                )
+            )
+            .statusBarsPadding()
+            .padding(bottom = 18.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(modifier = Modifier.graphicsLayer { alpha = barProgress }) {
+                CatalogGlassIconButton(
+                    icon = GrandSoniqIcons.Back,
+                    contentDescription = stringResource(R.string.common_back),
+                    onClick = onBack
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        alpha = titleProgress
+                        translationY = (1f - titleProgress) * 10f
+                    },
+                contentAlignment = BiasAlignment(
+                    horizontalBias = if (showPlayButton) -playProgress else 0f,
+                    verticalBias = 0f
+                )
+            ) {
+                Text(
+                    text = title,
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (showPlayButton && playProgress > 0.01f) {
+                Button(
+                    onClick = onPlayClick,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GrandSoniqAccent,
+                        contentColor = GrandSoniqOnAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(34.dp)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val width = (placeable.width * playProgress).roundToInt()
+                            layout(width, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
+                        .graphicsLayer {
+                            alpha = playProgress
+                            val scale = 0.9f + 0.1f * playProgress
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Play,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.common_play),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.graphicsLayer { alpha = barProgress }) {
+                CatalogGlassIconButton(
+                    icon = trailingIcon,
+                    contentDescription = trailingContentDescription,
+                    onClick = onTrailingClick
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CatalogDetailList(
+    modifier: Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    overlayContent: @Composable BoxScope.() -> Unit = {},
+    content: LazyListScope.() -> Unit
+) {
     Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().homeScrollBlur(blurTop = false),
             contentPadding = PaddingValues(bottom = HomeDesign.DockContentPadding),
             content = content
         )
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(HomeDesign.DockFade).homeEdgeTint(top = false))
+        overlayContent()
     }
 }
 
@@ -151,9 +411,14 @@ internal fun CatalogVerifiedBadge() {
 internal fun CatalogPlaybackButtons(
     isShuffle: Boolean,
     onToggleShuffle: () -> Unit,
-    onPlay: () -> Unit
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         RoundActionIconButton(
             icon = GrandSoniqIcons.Shuffle,
             contentDescription = stringResource(R.string.common_shuffle),

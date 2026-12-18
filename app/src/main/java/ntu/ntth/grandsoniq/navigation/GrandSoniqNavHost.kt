@@ -19,7 +19,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
@@ -556,6 +561,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.AiPlaylist.route
         val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
             currentRoute == AppDestination.ArtistDetail.route
+        val isPlaylistDetail = currentRoute == AppDestination.PlaylistDetail.route
         val usesOverlayDock = isMainTab || isCatalogDetail || profileEntry != null
         val backdrop = when {
             currentRoute == AppDestination.Home.route -> Modifier.homeBackdrop()
@@ -571,7 +577,15 @@ internal fun GrandSoniqNavHost(
                 .then(if (showsProfileOverlay) Modifier.profileSheetBackdrop(profileHazeState) else Modifier)
                 .then(backdrop)
                 .then(if (isMainTab) Modifier.tabStatusBarBackground() else Modifier)
-                .safeDrawingPadding()
+                .then(
+                    if (isPlaylistDetail || isCatalogDetail) {
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                        )
+                    } else {
+                        Modifier.safeDrawingPadding()
+                    }
+                )
         ) {
             PlayerDockLayout(overlay = usesOverlayDock, content = {
                 Column(
