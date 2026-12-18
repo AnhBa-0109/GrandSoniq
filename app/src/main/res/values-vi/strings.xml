@@ -408,6 +408,10 @@
     <string name="profile_hidden_list_title">Danh sách đã được ẩn</string>
     <string name="profile_hidden_list_description">%1$s không chia sẻ danh sách người theo dõi và đang theo dõi.</string>
     <string name="profile_switch_account">Chuyển / Đăng nhập tài khoản khác</string>
+    <string name="profile_avatar_crop_title">Căn ảnh đại diện</string>
+    <string name="profile_avatar_crop_hint">Kéo vòng tròn để chọn vùng ảnh. Chụm hoặc tách hai ngón tay để thu phóng.</string>
+    <string name="common_confirm">Xác nhận</string>
+    <string name="profile_edit_saving">Đang lưu...</string>
     <string name="profile_updated_msg">Đã cập nhật hồ sơ</string>
     <string name="profile_update_failed_msg">Không thể cập nhật hồ sơ</string>
     <string name="profile_create_playlist_failed_msg">Không thể tạo playlist</string>

@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import android.graphics.Rect
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +27,7 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.core.model.Song
@@ -49,7 +52,8 @@ data class ProfileUiState(
     val recentArtists: List<Artist> = emptyList(),
     val selectedRecentTab: ProfileRecentTab = ProfileRecentTab.ARTISTS,
     val showAllRecent: Boolean = false,
-    val showEditDialog: Boolean = false,
+    val isSavingProfile: Boolean = false,
+    val profileSaveError: String? = null,
     val showCreatePlaylistDialog: Boolean = false,
     val isSaving: Boolean = false,
     val feedbackMessage: String? = null,
@@ -78,6 +82,7 @@ class ProfileViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
+    private val cloudinaryImageUploader: CloudinaryImageUploader,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) : ViewModel() {
 
@@ -87,6 +92,8 @@ class ProfileViewModel @Inject constructor(
     val profileSheet = savedStateHandle.getStateFlow<ProfileSheet?>("profile_sheet", null)
 
     fun setProfileSheet(sheet: ProfileSheet?) {
+        if (_uiState.value.isSavingProfile) return
+        _uiState.update { it.copy(profileSaveError = null) }
         savedStateHandle["profile_sheet"] = sheet
     }
 
@@ -314,41 +321,61 @@ class ProfileViewModel @Inject constructor(
         )
     }
 
-    fun setEditDialogVisible(visible: Boolean) {
-        _uiState.update { it.copy(showEditDialog = visible) }
-    }
-
     fun setCreatePlaylistDialogVisible(visible: Boolean) {
         _uiState.update { it.copy(showCreatePlaylistDialog = visible) }
     }
 
-    fun updateDisplayName(newName: String) {
-        val clean = newName.trim()
-        if (clean.isBlank()) {
-            _uiState.update { it.copy(feedbackMessage = appLocaleManager.getString(R.string.auth_missing_display_name)) }
-            return
-        }
+    internal suspend fun loadAvatarCropPreview(photo: Uri) = cloudinaryImageUploader.loadCropPreview(photo)
+
+    fun saveProfile(displayName: String, photo: Uri?, crop: Rect?) {
+        val state = _uiState.value
+        val user = state.user ?: return
+        val name = displayName.trim()
+        if (state.isSavingProfile || profileSheet.value != ProfileSheet.EDIT ||
+            name.codePointCount(0, name.length) !in 2..100 || authRepository.currentUserUid != user.uid
+        ) return
+        val changedName = name.takeUnless { it == user.displayName.trim() }
+        if (changedName == null && photo == null || photo != null && crop == null) return
+
+        _uiState.update { it.copy(isSavingProfile = true, profileSaveError = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
-            authRepository.updateDisplayName(clean)
-                .onSuccess { updated ->
-                    _uiState.update {
-                        it.copy(
-                            isSaving = false,
-                            user = updated,
-                            showEditDialog = false,
-                            feedbackMessage = appLocaleManager.getString(R.string.profile_updated_msg)
-                        )
-                    }
+            try {
+                check(networkMonitor.currentStatus().isOnline) {
+                    appLocaleManager.getString(R.string.cloudinary_err_offline)
                 }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            isSaving = false,
-                            feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.profile_update_failed_msg)
-                        )
+                val avatarUrl = if (photo != null) {
+                    val upload = cloudinaryImageUploader.uploadImage(photo, folder = "grandsoniq/avatar", crop = crop)
+                    if (upload.isFailure) {
+                        _uiState.update {
+                            it.copy(profileSaveError = appLocaleManager.getString(R.string.cloudinary_err_generic))
+                        }
+                        return@launch
                     }
+                    upload.getOrThrow()
+                } else null
+                if (!networkMonitor.currentStatus().isOnline) {
+                    _uiState.update {
+                        it.copy(profileSaveError = appLocaleManager.getString(R.string.cloudinary_err_offline))
+                    }
+                    return@launch
                 }
+                authRepository.updateProfile(user.uid, changedName, avatarUrl)
+                savedStateHandle["profile_sheet"] = null
+                _uiState.update {
+                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.profile_updated_msg))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val message = if (networkMonitor.currentStatus().isOnline) {
+                    R.string.profile_update_failed_msg
+                } else {
+                    R.string.cloudinary_err_offline
+                }
+                _uiState.update { it.copy(profileSaveError = appLocaleManager.getString(message)) }
+            } finally {
+                _uiState.update { it.copy(isSavingProfile = false) }
+            }
         }
     }
 
@@ -381,7 +408,6 @@ class ProfileViewModel @Inject constructor(
 
     fun signOut() {
         authRepository.signOut()
-        _uiState.update { it.copy(showEditDialog = false) }
         viewModelScope.launch {
             _events.emit(ProfileUiEvent.SignedOut)
         }
