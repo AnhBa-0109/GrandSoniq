@@ -21,6 +21,7 @@ import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.LocalizedSocialException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -84,13 +85,17 @@ internal interface SocialLibraryLookup {
 @HiltViewModel
 internal class SocialViewModel private constructor(
     private val privacyLookup: SocialPrivacyLookup,
-    private val libraryLookup: SocialLibraryLookup
+    private val libraryLookup: SocialLibraryLookup,
+    private val repository: SocialRepository,
+    privateListeningFlow: Flow<Boolean>,
+    private val onUpdatePrivateListening: suspend (Boolean) -> Unit
 ) : ViewModel() {
 
     @Inject
     constructor(
         settingsRepository: SettingsRepository,
-        libraryRepository: LibraryRepository
+        libraryRepository: LibraryRepository,
+        socialRepository: SocialRepository
     ) : this(
         privacyLookup = object : SocialPrivacyLookup {
             override suspend fun loadPrivacy(uid: String): ProfilePrivacy =
@@ -112,7 +117,10 @@ internal class SocialViewModel private constructor(
                 uid: String,
                 followers: Boolean
             ): List<String> = libraryRepository.loadProfileFollowIds(uid, followers = followers)
-        }
+        },
+        repository = socialRepository,
+        privateListeningFlow = settingsRepository.privateListeningEnabled,
+        onUpdatePrivateListening = { enabled -> settingsRepository.setPrivateListening(enabled) }
     )
 
     internal constructor() : this(
@@ -139,9 +147,11 @@ internal class SocialViewModel private constructor(
                 uid: String,
                 followers: Boolean
             ): List<String> = emptyList()
-        }
+        },
+        repository = SocialRepository(),
+        privateListeningFlow = MutableStateFlow(false),
+        onUpdatePrivateListening = {}
     )
-    private val repository = SocialRepository()
     private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
 
@@ -286,7 +296,7 @@ internal class SocialViewModel private constructor(
     val connections: StateFlow<FriendConnections> = repository.connections
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FriendConnections())
 
-    val isPrivateListening: StateFlow<Boolean> = repository.observeMyPrivateListening()
+    val isPrivateListening: StateFlow<Boolean> = privateListeningFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _listenTogetherEvents = MutableSharedFlow<FriendProfile>()
@@ -351,12 +361,19 @@ internal class SocialViewModel private constructor(
         }
     }
 
+    fun refreshPeople() {
+        viewModelScope.launch { repository.refreshPeople(force = true) }
+    }
+
     fun sendReaction(personId: String, emoji: String) {
         viewModelScope.launch { repository.sendOneTapReaction(personId, emoji) }
     }
 
     fun togglePrivateListening(enabled: Boolean) {
-        viewModelScope.launch { repository.setPrivateListening(enabled) }
+        viewModelScope.launch {
+            onUpdatePrivateListening(enabled)
+            repository.setPrivateListening(enabled)
+        }
     }
 
     fun listenTogether(person: FriendProfile) {

@@ -106,7 +106,7 @@ internal class SocialCollabRepository(
             messageRes = R.string.social_err_not_signed_in,
             fallbackMessage = "Chưa đăng nhập"
         )
-        val roomRef = db.collection("listeningRooms").document()
+        val roomRef = db.collection("listening_rooms").document()
         val now = System.currentTimeMillis()
         val room = LiveJamRoom(
             roomId = roomRef.id,
@@ -141,7 +141,7 @@ internal class SocialCollabRepository(
             messageRes = R.string.social_err_not_signed_in,
             fallbackMessage = "Chưa đăng nhập"
         )
-        val roomRef = db.collection("listeningRooms").document(roomId)
+        val roomRef = db.collection("listening_rooms").document(roomId)
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
             if (!snap.exists()) {
@@ -175,7 +175,7 @@ internal class SocialCollabRepository(
             fallbackMessage = "Chưa đăng nhập"
         )
         val since = System.currentTimeMillis() - LIVE_JAM_STALE_MS
-        val snaps = db.collection("listeningRooms")
+        val snaps = db.collection("listening_rooms")
             .whereGreaterThan("updatedAtMs", since)
             .orderBy("updatedAtMs", Query.Direction.DESCENDING)
             .limit(30)
@@ -191,7 +191,7 @@ internal class SocialCollabRepository(
     /** Rời phòng: xóa mình khỏi danh sách, chuyển chủ phòng nếu cần, xóa phòng nếu không còn ai. */
     suspend fun leaveLiveJamRoom(roomId: String): Result<Unit> = runCatching {
         val myUid = currentUid ?: return@runCatching
-        val roomRef = db.collection("listeningRooms").document(roomId)
+        val roomRef = db.collection("listening_rooms").document(roomId)
         db.runTransaction { tx ->
             val snap = tx.get(roomRef)
             if (!snap.exists()) return@runTransaction null
@@ -221,7 +221,7 @@ internal class SocialCollabRepository(
         isPlaying: Boolean,
         positionMs: Long
     ): Result<Unit> = runCatching {
-        db.collection("listeningRooms").document(roomId).set(
+        db.collection("listening_rooms").document(roomId).update(
             mapOf(
                 "trackId" to trackId,
                 "trackTitle" to trackTitle,
@@ -229,25 +229,25 @@ internal class SocialCollabRepository(
                 "isPlaying" to isPlaying,
                 "positionMs" to positionMs,
                 "updatedAtMs" to System.currentTimeMillis()
-            ),
-            SetOptions.merge()
+            )
         ).await()
+        Unit
     }
 
     suspend fun sendLiveJamReaction(roomId: String, emoji: String): Result<Unit> = runCatching {
         val myUid = currentUid ?: return@runCatching
-        db.collection("listeningRooms").document(roomId).set(
+        db.collection("listening_rooms").document(roomId).update(
             mapOf(
                 "lastReactionEmoji" to emoji,
                 "lastReactionFrom" to myUid,
                 "reactionAtMs" to System.currentTimeMillis()
-            ),
-            SetOptions.merge()
+            )
         ).await()
+        Unit
     }
 
     fun observeLiveJamRoom(roomId: String): Flow<LiveJamRoom?> = callbackFlow {
-        val reg = db.collection("listeningRooms").document(roomId)
+        val reg = db.collection("listening_rooms").document(roomId)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     android.util.Log.e("SocialCollabRepo", "Observe live jam room failed", error)

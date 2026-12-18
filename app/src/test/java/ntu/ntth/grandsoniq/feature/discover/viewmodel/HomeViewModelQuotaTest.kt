@@ -17,6 +17,7 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.NetworkStatus
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
+import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedArtist
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
@@ -126,5 +127,59 @@ class HomeViewModelQuotaTest {
         advanceUntilIdle()
 
         verify(repository, times(2)).loadUserPersonalizationSignals("u_1")
+    }
+
+    @Test
+    fun `HomeViewModel does not re-query personalization signals when WeeklyMusicDna ticks repeatedly`() = runTest(testDispatcher) {
+        val repository = mock(DiscoverRepository::class.java)
+        val networkMonitor = mock(NetworkMonitor::class.java)
+        val offlineRepository = mock(OfflineRepository::class.java)
+        val authRepository = mock(AuthRepository::class.java)
+        val musicDnaRepository = mock(MusicDnaRepository::class.java)
+        val appLocaleManager = mock(AppLocaleManager::class.java)
+
+        val userFlow = MutableStateFlow<User?>(User(uid = "u_1", displayName = "Giang"))
+        val dnaFlow = MutableStateFlow(WeeklyMusicDna(totalListenedMs = 0L, totalPlays = 1))
+
+        `when`(repository.loadCachedHome()).thenReturn(null)
+        `when`(repository.loadUserPersonalizationSignals("u_1")).thenReturn(UserPersonalizationSnapshot())
+        `when`(networkMonitor.currentStatus()).thenReturn(NetworkStatus(isOnline = false, isWifi = false))
+        `when`(networkMonitor.status).thenReturn(MutableStateFlow(NetworkStatus(isOnline = false, isWifi = false)))
+        `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
+        `when`(authRepository.observeCurrentUser()).thenReturn(userFlow)
+        `when`(musicDnaRepository.observeWeeklyMusicDna(anyLong())).thenReturn(dnaFlow)
+        `when`(appLocaleManager.getString(anyInt())).thenReturn("Offline")
+
+        val vm = HomeViewModel(
+            repository = repository,
+            networkMonitor = networkMonitor,
+            offlineRepository = offlineRepository,
+            authRepository = authRepository,
+            musicDnaRepository = musicDnaRepository,
+            playlistSyncCoordinator = PlaylistSyncCoordinator(),
+            appLocaleManager = appLocaleManager
+        )
+        advanceUntilIdle()
+
+        // Mô phỏng 20 tick DNA liên tiếp (chỉ thay đổi thời lượng nghe).
+        repeat(20) { idx ->
+            dnaFlow.value = WeeklyMusicDna(
+                totalListenedMs = (idx + 1) * 3_000L,
+                totalPlays = 1,
+                topArtists = listOf(
+                    DnaRankedArtist(
+                        artistId = "art_1",
+                        artistName = "Artist 1",
+                        avatarUrl = "",
+                        playCount = 1,
+                        listenedMs = (idx + 1) * 3_000L
+                    )
+                )
+            )
+            advanceUntilIdle()
+        }
+
+        verify(repository, times(1)).loadUserPersonalizationSignals("u_1")
+        assertEquals(60_000L, vm.state.musicDnaSummary?.totalListenedMs)
     }
 }

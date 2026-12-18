@@ -33,9 +33,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
@@ -59,9 +62,19 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class UserSnapshotSyncState(
+    val uid: String,
+    val user: User?,
+    val isFromCache: Boolean,
+    val hasPendingWrites: Boolean,
+    val hasError: Boolean = false,
+    val snapshotAtMs: Long = System.currentTimeMillis()
+)
+
 interface AuthRepository {
     val currentUserUid: String?
     fun observeCurrentUser(): Flow<User?>
+    fun observeUserSnapshotSync(): Flow<UserSnapshotSyncState?> = emptyFlow()
     suspend fun signInWithEmail(email: String, password: String): Result<User>
     suspend fun registerWithEmail(displayName: String, email: String, password: String): Result<User>
     suspend fun signInWithFacebookToken(accessToken: String): Result<User>
@@ -82,6 +95,7 @@ class AuthRepositoryImpl @Inject constructor(
 
     private val repairingUids = ConcurrentHashMap.newKeySet<String>()
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _userSnapshotSync = MutableStateFlow<UserSnapshotSyncState?>(null)
 
     private data class FacebookProfileInfo(
         val fbUserId: String = "",
@@ -102,6 +116,8 @@ class AuthRepositoryImpl @Inject constructor(
         get() = auth.currentUser?.uid
 
     override fun observeCurrentUser(): Flow<User?> = sharedCurrentUserFlow
+
+    override fun observeUserSnapshotSync(): Flow<UserSnapshotSyncState?> = _userSnapshotSync.asStateFlow()
 
     private fun buildCurrentUserFlow(): Flow<User?> = callbackFlow {
         ensureFacebookSdkInitialized()
@@ -143,6 +159,7 @@ class AuthRepositoryImpl @Inject constructor(
                 latestUserDoc = null
                 latestRoles = emptyList()
                 latestPublishers = emptyList()
+                _userSnapshotSync.value = null
                 trySend(null)
             } else {
                 val uid = firebaseUser.uid
@@ -157,8 +174,25 @@ class AuthRepositoryImpl @Inject constructor(
 
                 userDocListener = firestore.collection(COLLECTION_USERS)
                     .document(uid)
-                    .addSnapshotListener { snapshot, _ ->
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) {
+                            _userSnapshotSync.value = UserSnapshotSyncState(
+                                uid = uid,
+                                user = null,
+                                isFromCache = true,
+                                hasPendingWrites = false,
+                                hasError = true
+                            )
+                            return@addSnapshotListener
+                        }
                         val synced = snapshot?.toUserSafe()
+                        _userSnapshotSync.value = UserSnapshotSyncState(
+                            uid = uid,
+                            user = synced,
+                            isFromCache = snapshot?.metadata?.isFromCache ?: true,
+                            hasPendingWrites = snapshot?.metadata?.hasPendingWrites() ?: false,
+                            hasError = false
+                        )
                         if (synced != null) {
                             latestUserDoc = synced
                             emitMergedUser(firebaseUser, initialUser)

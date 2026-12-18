@@ -96,7 +96,7 @@ class FirestoreUserNotificationRepository @Inject constructor(
             }
             .stateIn(
                 scope = repoScope,
-                started = SharingStarted.Eagerly,
+                started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
                 initialValue = if (firebaseAuth.currentUser?.uid.isNullOrBlank()) {
                     NotificationFeedState.Guest
                 } else {
@@ -115,7 +115,7 @@ class FirestoreUserNotificationRepository @Inject constructor(
         }
         .stateIn(
             scope = repoScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
             initialValue = 0
         )
 
@@ -389,7 +389,7 @@ class FirestoreUserNotificationRepository @Inject constructor(
 
     internal companion object {
         private const val BATCH_WRITE_LIMIT = 400
-        private const val MAX_NOTIFICATIONS_LIMIT = 100L
+        private const val MAX_NOTIFICATIONS_LIMIT = 30L
         private const val MAX_CLEANUP_QUERY_LIMIT = 500L
 
         fun sanitizeDedupKey(raw: String): String =

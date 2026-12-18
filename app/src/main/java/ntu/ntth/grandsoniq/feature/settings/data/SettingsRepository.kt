@@ -175,30 +175,85 @@ class SettingsRepositoryImpl @Inject constructor(
             stopRemoteLanguageSync()
             return
         }
+        if (syncedUid == cleanUid && remoteSettingsListener != null) {
+            return
+        }
         appLocaleManager.initializeFromStorage()
         withContext(Dispatchers.IO) {
+            remoteSettingsListener?.remove()
+            syncedUid = cleanUid
             val docRef = firestore.collection(Collections.USER_SETTINGS).document(cleanUid)
-            cloudSyncMutex.withLock {
-                val snapshot = runCatching { docRef.get(Source.DEFAULT).await() }.getOrNull()
-                val remoteCode = snapshot?.getString(UserSettingsFields.LANGUAGE_CODE)
-                    ?: snapshot?.getString("languageCode")
-                val remoteLanguage = AppLanguage.fromCodeOrNull(remoteCode)
+            var initialSyncDone = false
 
-                if (remoteLanguage != null) {
-                    // Tài khoản đã có ngôn ngữ lưu trên Firebase -> ưu tiên đồng bộ về thiết bị này.
-                    if (remoteLanguage != appLocaleManager.currentLanguageValue()) {
-                        appLocaleManager.setLanguage(remoteLanguage)
+            remoteSettingsListener = docRef.addSnapshotListener { snap, _ ->
+                if (snap == null || snap.metadata.hasPendingWrites()) {
+                    return@addSnapshotListener
+                }
+                if (!initialSyncDone) {
+                    if (!snap.exists() && snap.metadata.isFromCache && networkMonitor.currentStatus().isOnline) {
+                        return@addSnapshotListener
                     }
+                    initialSyncDone = true
+                    repoScope.launch {
+                        cloudSyncMutex.withLock {
+                            val remoteCode = snap.getString(UserSettingsFields.LANGUAGE_CODE)
+                                ?: snap.getString("languageCode")
+                            val remoteLanguage = AppLanguage.fromCodeOrNull(remoteCode)
+                            if (remoteLanguage != null && remoteLanguage != appLocaleManager.currentLanguageValue()) {
+                                appLocaleManager.setLanguage(remoteLanguage)
+                            }
+                            val hasCloudAudioOrNotif = snap.exists() && (
+                                snap.contains(UserSettingsFields.AUDIO_QUALITY) ||
+                                    snap.contains(UserSettingsFields.WIFI_ONLY_DOWNLOAD) ||
+                                    snap.contains(UserSettingsFields.DATA_SAVER) ||
+                                    snap.contains(UserSettingsFields.NOTIF_NEW_RELEASES)
+                                )
+                            if (hasCloudAudioOrNotif) {
+                                snap.toUserSettingsSafe()?.let { cloud ->
+                                    userPreferences.applyCloudUserSettings(
+                                        audioQuality = AudioQuality.fromKey(cloud.audioQuality).key,
+                                        wifiOnlyDownload = cloud.wifiOnlyDownload,
+                                        dataSaver = cloud.dataSaver,
+                                        notifAccountSecurity = cloud.notifAccountSecurity,
+                                        notifNewReleases = cloud.notifNewReleases,
+                                        notifPremiumUpdates = cloud.notifPremiumUpdates,
+                                        notifSystemAnnouncements = cloud.notifSystemAnnouncements
+                                    )
+                                }
+                            } else {
+                                runCatching {
+                                    docRef.set(buildCurrentCloudPayload(cleanUid), SetOptions.merge()).await()
+                                }
+                            }
+                            if (remoteLanguage == null && snap.exists() && hasCloudAudioOrNotif) {
+                                val localLanguage = appLocaleManager.currentLanguageValue()
+                                runCatching {
+                                    docRef.set(
+                                        mapOf(
+                                            UserSettingsFields.USER_ID to cleanUid,
+                                            UserSettingsFields.LANGUAGE_CODE to localLanguage.code,
+                                            UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
+                                        ),
+                                        SetOptions.merge()
+                                    ).await()
+                                }
+                            }
+                        }
+                    }
+                    return@addSnapshotListener
                 }
 
-                val hasCloudAudioOrNotif = snapshot?.exists() == true && (
-                    snapshot.contains(UserSettingsFields.AUDIO_QUALITY) ||
-                        snapshot.contains(UserSettingsFields.WIFI_ONLY_DOWNLOAD) ||
-                        snapshot.contains(UserSettingsFields.DATA_SAVER) ||
-                        snapshot.contains(UserSettingsFields.NOTIF_NEW_RELEASES)
-                    )
-                if (hasCloudAudioOrNotif) {
-                    snapshot?.toUserSettingsSafe()?.let { cloud ->
+                if (!snap.exists()) return@addSnapshotListener
+                val code = snap.getString(UserSettingsFields.LANGUAGE_CODE) ?: snap.getString("languageCode")
+                val latestRemote = AppLanguage.fromCodeOrNull(code)
+                if (latestRemote != null && latestRemote != appLocaleManager.currentLanguageValue()) {
+                    appLocaleManager.applyInMemory(latestRemote)
+                    repoScope.launch {
+                        userPreferences.setLanguageCode(latestRemote.code)
+                    }
+                }
+                snap.toUserSettingsSafe()?.let { cloud ->
+                    repoScope.launch {
                         userPreferences.applyCloudUserSettings(
                             audioQuality = AudioQuality.fromKey(cloud.audioQuality).key,
                             wifiOnlyDownload = cloud.wifiOnlyDownload,
@@ -208,56 +263,6 @@ class SettingsRepositoryImpl @Inject constructor(
                             notifPremiumUpdates = cloud.notifPremiumUpdates,
                             notifSystemAnnouncements = cloud.notifSystemAnnouncements
                         )
-                    }
-                } else {
-                    // Doc mới hoặc doc chỉ có language_code -> bổ sung đầy đủ 10 cột user_settings mặc định mà không ghi đè language_code đã có.
-                    runCatching {
-                        docRef.set(buildCurrentCloudPayload(cleanUid), SetOptions.merge()).await()
-                    }
-                }
-
-                if (remoteLanguage == null && snapshot?.exists() == true && hasCloudAudioOrNotif) {
-                    val localLanguage = appLocaleManager.currentLanguageValue()
-                    runCatching {
-                        docRef.set(
-                            mapOf(
-                                UserSettingsFields.USER_ID to cleanUid,
-                                UserSettingsFields.LANGUAGE_CODE to localLanguage.code,
-                                UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
-                            ),
-                            SetOptions.merge()
-                        ).await()
-                    }
-                }
-            }
-
-            if (syncedUid != cleanUid || remoteSettingsListener == null) {
-                remoteSettingsListener?.remove()
-                syncedUid = cleanUid
-                remoteSettingsListener = docRef.addSnapshotListener { snap, _ ->
-                    if (snap == null || !snap.exists() || snap.metadata.hasPendingWrites()) {
-                        return@addSnapshotListener
-                    }
-                    val code = snap.getString(UserSettingsFields.LANGUAGE_CODE) ?: snap.getString("languageCode")
-                    val latestRemote = AppLanguage.fromCodeOrNull(code)
-                    if (latestRemote != null && latestRemote != appLocaleManager.currentLanguageValue()) {
-                        appLocaleManager.applyInMemory(latestRemote)
-                        repoScope.launch {
-                            userPreferences.setLanguageCode(latestRemote.code)
-                        }
-                    }
-                    snap.toUserSettingsSafe()?.let { cloud ->
-                        repoScope.launch {
-                            userPreferences.applyCloudUserSettings(
-                                audioQuality = AudioQuality.fromKey(cloud.audioQuality).key,
-                                wifiOnlyDownload = cloud.wifiOnlyDownload,
-                                dataSaver = cloud.dataSaver,
-                                notifAccountSecurity = cloud.notifAccountSecurity,
-                                notifNewReleases = cloud.notifNewReleases,
-                                notifPremiumUpdates = cloud.notifPremiumUpdates,
-                                notifSystemAnnouncements = cloud.notifSystemAnnouncements
-                            )
-                        }
                     }
                 }
             }

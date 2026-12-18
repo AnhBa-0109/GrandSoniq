@@ -29,6 +29,10 @@ import androidx.glance.layout.width as glanceWidth
 import androidx.glance.text.FontWeight as GlanceFontWeight
 import androidx.glance.text.Text as GlanceText
 import androidx.glance.text.TextStyle as GlanceTextStyle
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -120,6 +124,12 @@ private fun saveCachedFriends(context: Context, friends: List<FriendProfile>, no
     }
 }
 
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface FriendsWidgetEntryPoint {
+    fun socialRepository(): SocialRepository
+}
+
 private class FriendsListeningGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -136,7 +146,15 @@ private class FriendsListeningGlanceWidget : GlanceAppWidget() {
             cachedFriends
         } else {
             val fetched = withTimeoutOrNull(3_000L) {
-                runCatching { SocialRepository().fetchWidgetFriendsSnapshot() }.getOrNull()
+                runCatching {
+                    val repo = runCatching {
+                        EntryPointAccessors.fromApplication(
+                            context.applicationContext,
+                            FriendsWidgetEntryPoint::class.java
+                        ).socialRepository()
+                    }.getOrElse { SocialRepository() }
+                    repo.fetchWidgetFriendsSnapshot()
+                }.getOrNull()
             }
             if (fetched != null) {
                 saveCachedFriends(context, fetched, now)
