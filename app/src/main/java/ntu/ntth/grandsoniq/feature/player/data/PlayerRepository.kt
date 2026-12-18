@@ -195,6 +195,7 @@ class PlayerRepositoryImpl @Inject constructor(
             }
             activeRegistration = firestore.collection(collection)
                 .whereEqualTo(LibraryRelationFields.USER_ID, uid)
+                .limit(MAX_USER_RELATION_LISTENER_LIMIT)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) return@addSnapshotListener
                     val ids = snapshot?.documents
@@ -272,6 +273,10 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun incrementPlayCount(songId: String) {
         if (songId.isBlank() || songId.startsWith("local_")) return
         withContext(Dispatchers.IO) {
+            val uid = activeUid ?: return@withContext
+            if (uid.isBlank()) return@withContext
+            val summary = accessControlManager.currentAccessSummary()
+            if (summary.accountStatus == AccountStatus.LOCKED) return@withContext
             runCatching {
                 firestore.collection(FirestoreCollections.SONGS)
                     .document(songId)
@@ -705,5 +710,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 .take(limit.coerceAtLeast(1))
                 .toList()
         }
+
+        private const val MAX_USER_RELATION_LISTENER_LIMIT = 200L
     }
 }

@@ -47,7 +47,7 @@ import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
-import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
@@ -111,6 +111,7 @@ class LibraryRepository @Inject constructor(
     private val auth: FirebaseAuth,
     private val accessControlManager: AccessControlManager,
     private val catalogCacheStore: CatalogCacheStore,
+    private val catalogHydrator: CatalogHydrator,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager
 ) {
@@ -746,7 +747,7 @@ class LibraryRepository @Inject constructor(
     suspend fun loadArtistProfile(artistId: String): ArtistProfileData = coroutineScope {
         val uid = currentUid()
         val artistDeferred = async {
-            fetchArtistsByIds(listOf(artistId)).firstOrNull()
+            fetchArtistsByIds(listOf(artistId), includeFollowerCount = true).firstOrNull()
         }
         val userDeferred = if (uid.isNotBlank()) {
             async { firestore.collection(COL_USERS).document(uid).get().await().toUserSafe() ?: User(uid = uid) }
@@ -1583,8 +1584,14 @@ class LibraryRepository @Inject constructor(
         uid: String,
         orderField: String
     ): List<String> = runCatching {
+        val queryLimit = if (collection == COL_USER_RECENT_PLAYS) {
+            RECENT_PLAYS_QUERY_LIMIT
+        } else {
+            DEFAULT_RELATION_QUERY_LIMIT
+        }
         firestore.collection(collection)
             .whereEqualTo(FIELD_USER_ID, uid)
+            .limit(queryLimit)
             .get()
             .await()
             .documents
@@ -1602,7 +1609,13 @@ class LibraryRepository @Inject constructor(
                 catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_APPROVED_CATALOG_SONGS, APPROVED_CATALOG_TTL_MS).orEmpty())
                 .filter { it.id.isNotBlank() }
                 .associateBy { it.id }
-        }.getOrDefault(emptyMap())
+                .toMutableMap()
+        }.getOrDefault(mutableMapOf())
+        cleanIds.forEach { id ->
+            if (id !in cachedSongs) {
+                catalogHydrator.cachedApprovedSong(id)?.let { cachedSongs[id] = it }
+            }
+        }
         val missingIds = cleanIds.filterNot { it in cachedSongs }
         val fetchedMap = if (missingIds.isNotEmpty()) {
             val rawMap = fetchByDocumentIds(COL_SONGS, missingIds) { it.toSongSafe() }
@@ -1624,13 +1637,19 @@ class LibraryRepository @Inject constructor(
         return ids.mapNotNull { hydratedMap[it] }
     }
 
-    private suspend fun fetchArtistsByIds(ids: List<String>): List<Artist> = coroutineScope {
+    private suspend fun fetchArtistsByIds(
+        ids: List<String>,
+        includeFollowerCount: Boolean = false
+    ): List<Artist> = coroutineScope {
         val cleanIds = ids.filter { it.isNotBlank() }.distinct()
         if (cleanIds.isEmpty()) return@coroutineScope emptyList()
-        val rawMap = fetchByDocumentIds(COL_ARTISTS, cleanIds) { it.toArtistSafe() }
+        val artistMap = catalogHydrator.fetchArtistsByIds(cleanIds)
+        if (!includeFollowerCount) {
+            return@coroutineScope ids.mapNotNull { artistMap[it] }
+        }
         val countsById = cleanIds.map { artistId ->
             async {
-                val existingCount = rawMap[artistId]?.followerCount ?: 0L
+                val existingCount = artistMap[artistId]?.followerCount ?: 0L
                 val count = if (existingCount > 0L) {
                     existingCount
                 } else {
@@ -1648,69 +1667,16 @@ class LibraryRepository @Inject constructor(
         }.awaitAll().toMap()
 
         ids.mapNotNull { id ->
-            rawMap[id]?.let { artist ->
+            artistMap[id]?.let { artist ->
                 val resolvedCount = countsById[id] ?: artist.followerCount
                 if (resolvedCount != artist.followerCount) artist.copy(followerCount = resolvedCount) else artist
             }
         }
     }
 
-    private suspend fun hydrateSongs(songs: List<Song>): List<Song> = coroutineScope {
-        if (songs.isEmpty()) return@coroutineScope emptyList()
-        val songIds = songs.map { it.id }.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
-        if (songIds.isEmpty()) return@coroutineScope songs
-
-        val chunks = songIds.chunked(WHERE_IN_CHUNK)
-        val songsWithArtists = async { firestore.hydrateSongArtists(songs) }
-        val audioTierDocsDeferred = chunks.map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(COL_SONG_AUDIO_TIERS)
-                        .whereIn(FIELD_SONG_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }
-
-        val audioTierDocs = audioTierDocsDeferred.awaitAll().flatten()
-
-        val audioTiersBySongId = audioTierDocs
-            .groupBy { it.getString(FIELD_SONG_ID).orEmpty() }
-            .mapValues { (_, docs) ->
-                var normal = ""
-                var high = ""
-                var lossless = ""
-                for (doc in docs) {
-                    val url = doc.getString("audio_url").orEmpty().trim()
-                    if (url.isBlank()) continue
-                    when (doc.getString("quality_tier")?.trim()?.lowercase()) {
-                        "normal" -> normal = url
-                        "high" -> high = url
-                        "lossless" -> lossless = url
-                    }
-                }
-                AudioUrls(normal = normal, high = high, lossless = lossless)
-            }
-
-        songsWithArtists.await().map { song ->
-            val tierUrls = audioTiersBySongId[song.id]
-            val mergedUrls = AudioUrls(
-                normal = tierUrls?.normal?.ifBlank { song.audioUrls.normal } ?: song.audioUrls.normal,
-                high = tierUrls?.high?.ifBlank { song.audioUrls.high } ?: song.audioUrls.high,
-                lossless = tierUrls?.lossless?.ifBlank { song.audioUrls.lossless } ?: song.audioUrls.lossless
-            )
-            val fallbackAudioUrl = mergedUrls.high
-                .ifBlank { mergedUrls.normal }
-                .ifBlank { mergedUrls.lossless }
-                .ifBlank { song.audioUrl }
-
-            song.copy(
-                audioUrls = mergedUrls,
-                audioUrl = fallbackAudioUrl
-            )
-        }
+    private suspend fun hydrateSongs(songs: List<Song>): List<Song> {
+        if (songs.isEmpty()) return emptyList()
+        return catalogHydrator.hydrateSongs(songs, includeUnapproved = true)
     }
 
     private suspend fun hydrateAlbums(albums: List<Album>): List<Album> = coroutineScope {
@@ -1720,7 +1686,7 @@ class LibraryRepository @Inject constructor(
 
         val artistsDeferred = async {
             if (artistIds.isNotEmpty()) {
-                fetchByDocumentIds(COL_ARTISTS, artistIds) { it.toArtistSafe() }
+                catalogHydrator.fetchArtistsByIds(artistIds)
             } else {
                 emptyMap()
             }
@@ -1932,6 +1898,9 @@ class LibraryRepository @Inject constructor(
         const val FIELD_CREATED_AT = "created_at"
         const val FIELD_UPDATED_AT = "updated_at"
         const val FIELD_PLAYED_AT = "played_at"
+
+        const val DEFAULT_RELATION_QUERY_LIMIT = 200L
+        const val RECENT_PLAYS_QUERY_LIMIT = 50L
 
         val MODERATION_HIDDEN_STATUSES = setOf("rejected", "removed")
     }

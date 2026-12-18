@@ -420,8 +420,27 @@ service cloud.firestore {
 
     match /user_following_users/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
-      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('follower_uid', request.resource.data.get('user_id', '')) == request.auth.uid;
+      allow delete: if isActiveAccount() &&
+        (resource.data.get('follower_uid', resource.data.get('user_id', '')) == request.auth.uid || isAdmin());
+    }
+
+    // Cảm xúc một chạm giữa bạn bè (`user_reactions/{fromUid}~{toUid}`)
+    match /user_reactions/{reactionId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('fromUid', '') == request.auth.uid ||
+        resource.data.get('toUid', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('fromUid', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('fromUid', '') == request.auth.uid ||
+        resource.data.get('toUid', '') == request.auth.uid ||
+        isAdmin()
+      );
     }
 
     match /user_saved_albums/{docId} {
@@ -442,7 +461,22 @@ service cloud.firestore {
       allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
     }
 
-    // 9. Live Jam (Nhóm D: `listening_rooms`, `room_members`, `room_queue`)
+    // 9. Blend & Live Jam (Nhóm D: `blends`, `listening_rooms`, `room_members`, `room_queue`)
+    match /blends/{pairId} {
+      allow read: if isSignedIn() && (
+        (resource != null && request.auth.uid in resource.data.get('memberIds', [])) ||
+        pairId.matches('^' + request.auth.uid + '_.*') ||
+        pairId.matches('.*_' + request.auth.uid + '$') ||
+        isAdmin()
+      );
+      allow create: if isActiveAccount() &&
+        request.auth.uid in request.resource.data.get('memberIds', []);
+      allow update: if isActiveAccount() &&
+        request.auth.uid in resource.data.get('memberIds', []) &&
+        request.auth.uid in request.resource.data.get('memberIds', []);
+      allow delete: if isAdmin();
+    }
+
     match /listening_rooms/{roomId} {
       allow read: if isSignedIn();
       allow create: if (hasEffectivePremium() || isAdmin()) &&
@@ -450,7 +484,27 @@ service cloud.firestore {
       allow update: if isActiveAccount() && (
         resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
         isAdmin() ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'listenerIds', 'updatedAt', 'updated_at'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+          ['memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at']
+        ) ||
+        (
+          request.auth.uid in resource.data.get('memberIds', []) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'hostId',
+            'memberIds',
+            'trackId',
+            'trackTitle',
+            'trackArtist',
+            'isPlaying',
+            'positionMs',
+            'updatedAtMs',
+            'lastReactionEmoji',
+            'lastReactionFrom',
+            'reactionAtMs',
+            'updatedAt',
+            'updated_at'
+          ])
+        )
       );
       allow delete: if isActiveAccount() &&
         (resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid || isAdmin());

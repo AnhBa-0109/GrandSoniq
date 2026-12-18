@@ -1,9 +1,7 @@
 package ntu.ntth.grandsoniq.feature.auth.data
 
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +27,7 @@ import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.checkOfflinePlayback
 import ntu.ntth.grandsoniq.core.auth.offlinePlaybackDeadline
 import ntu.ntth.grandsoniq.core.database.PremiumCacheRepository
+import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import javax.inject.Inject
@@ -41,7 +40,8 @@ class BillingRepository @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val premiumCache: PremiumCacheRepository,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val authRepository: AuthRepository
 ) {
     private val _premiumAccount = MutableStateFlow<PremiumAccount?>(null)
     internal val premiumAccount = _premiumAccount.asStateFlow()
@@ -57,7 +57,6 @@ class BillingRepository @Inject constructor(
     @Volatile
     private var lastServerVerifiedMs: Long = 0L
     private var observedUid: String? = null
-    private var registration: ListenerRegistration? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
 
@@ -77,40 +76,40 @@ class BillingRepository @Inject constructor(
         auth.addAuthStateListener { session ->
             val uid = session.currentUser?.uid
             if (uid != observedUid) {
-                registration?.remove()
                 observedUid = uid
                 cachedOfflinePlayback = null
                 lastServerVerifiedMs = 0L
                 _premiumAccount.value = null
                 _accessSummary.value = PermissionChecker.summarize(null)
-                registration = uid?.let {
-                    firestore.collection("users").document(it)
-                        .addSnapshotListener { snapshot, error ->
-                            if (uid != auth.currentUser?.uid) return@addSnapshotListener
-                            if (error != null) {
-                                _premiumAccount.value = null
-                                _accessSummary.value = PermissionChecker.summarize(null)
-                            } else if (snapshot != null && !snapshot.metadata.hasPendingWrites()) {
-                                val summary = updatePremiumAccount(uid, snapshot)
-                                val snapshotNow = System.currentTimeMillis()
-                                if (!snapshot.metadata.isFromCache) {
-                                    lastServerVerifiedMs = snapshotNow
-                                }
-                                scope.launch {
-                                    if (uid == auth.currentUser?.uid) {
-                                        premiumCache.saveVerifiedSnapshot(
-                                            uid = uid,
-                                            premiumUntil = summary.offlinePremiumUntil(),
-                                            now = snapshotNow,
-                                            isFromCache = snapshot.metadata.isFromCache,
-                                            hasPendingWrites = snapshot.metadata.hasPendingWrites()
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                }
                 scope.launch { refreshOfflinePlaybackAccess() }
+            }
+        }
+
+        scope.launch {
+            authRepository.observeCurrentUser().collect { }
+        }
+        scope.launch {
+            authRepository.observeUserSnapshotSync().collect { event ->
+                val uid = event?.uid ?: return@collect
+                if (uid != auth.currentUser?.uid) return@collect
+                if (event.hasError) {
+                    _premiumAccount.value = null
+                    _accessSummary.value = PermissionChecker.summarize(null)
+                } else if (!event.hasPendingWrites) {
+                    val summary = updatePremiumAccount(uid, event.user)
+                    if (!event.isFromCache) {
+                        lastServerVerifiedMs = event.snapshotAtMs
+                    }
+                    if (uid == auth.currentUser?.uid) {
+                        premiumCache.saveVerifiedSnapshot(
+                            uid = uid,
+                            premiumUntil = summary.offlinePremiumUntil(),
+                            now = event.snapshotAtMs,
+                            isFromCache = event.isFromCache,
+                            hasPendingWrites = event.hasPendingWrites
+                        )
+                    }
+                }
             }
         }
 
@@ -153,7 +152,7 @@ class BillingRepository @Inject constructor(
                 snapshot.metadata.hasPendingWrites()
             ) return@withLock null
 
-            val summary = updatePremiumAccount(uid, snapshot)
+            val summary = updatePremiumAccount(uid, snapshot.toUserSafe())
             lastServerVerifiedMs = System.currentTimeMillis()
             try {
                 premiumCache.saveVerifiedSnapshot(
@@ -204,8 +203,8 @@ class BillingRepository @Inject constructor(
         scope.launch { refreshOfflinePlaybackAccess() }
     }
 
-    private fun updatePremiumAccount(uid: String, snapshot: DocumentSnapshot): AccountAccessSummary {
-        val summary = PermissionChecker.summarize(snapshot.toUserSafe())
+    private fun updatePremiumAccount(uid: String, user: User?): AccountAccessSummary {
+        val summary = PermissionChecker.summarize(user)
         _accessSummary.value = summary
         _premiumAccount.value = PremiumAccount(uid, summary.hasEffectivePremium)
         return summary

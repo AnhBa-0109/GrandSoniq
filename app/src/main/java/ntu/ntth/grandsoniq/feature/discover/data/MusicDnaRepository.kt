@@ -5,6 +5,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
@@ -15,7 +17,6 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
-import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -24,6 +25,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -103,8 +106,39 @@ class MusicDnaRepository @Inject constructor(
     private val authRepository: AuthRepository,
     private val catalogHydrator: CatalogHydrator
 ) {
+    private data class DnaUserKey(
+        val uid: String = "",
+        val displayName: String = "",
+        val preferredArtistIds: List<String> = emptyList(),
+        val favoriteSongIds: List<String> = emptyList(),
+        val recentSongIds: List<String> = emptyList()
+    )
+
+    private data class DnaEventsBucketKey(
+        val userKey: String,
+        val count: Int,
+        val songIdsHash: Int,
+        val listenedBucket: Long
+    )
+
+    private val unapprovedSongCache = ConcurrentHashMap<String, Song>()
+    private val negativeSongIds = ConcurrentHashMap.newKeySet<String>()
+    private val negativeArtistIds = ConcurrentHashMap.newKeySet<String>()
+    private val lookupCacheUpdatedMs = AtomicLong(0L)
 
     private fun activeUserKey(): String = auth.currentUser?.uid ?: GUEST_KEY
+
+    private fun expireLookupCachesIfNeeded() {
+        val now = System.currentTimeMillis()
+        val prev = lookupCacheUpdatedMs.get()
+        if (prev == 0L || now - prev > LOOKUP_CACHE_TTL_MS) {
+            if (lookupCacheUpdatedMs.compareAndSet(prev, now)) {
+                unapprovedSongCache.clear()
+                negativeSongIds.clear()
+                negativeArtistIds.clear()
+            }
+        }
+    }
 
     suspend fun recordTrackStart(song: Song): Long = withContext(Dispatchers.IO) {
         val cleanId = song.id.trim()
@@ -175,16 +209,43 @@ class MusicDnaRepository @Inject constructor(
         @Suppress("OPT_IN_USAGE")
         return authRepository.observeCurrentUser()
             .catch { emit(null) }
+            .distinctUntilChangedBy { user ->
+                DnaUserKey(
+                    uid = user?.uid.orEmpty(),
+                    displayName = user?.displayName.orEmpty(),
+                    preferredArtistIds = user?.preferredArtistIds.orEmpty(),
+                    favoriteSongIds = user?.favoriteSongIds.orEmpty(),
+                    recentSongIds = user?.recentSongIds.orEmpty()
+                )
+            }
             .flatMapLatest { user ->
                 val userKey = user?.uid ?: auth.currentUser?.uid ?: GUEST_KEY
-                listeningEventDao.observeSince(userKey, sinceMs).map { events ->
-                    buildWeeklyDna(
-                        user = user,
-                        events = events,
-                        nowMs = System.currentTimeMillis()
-                    )
-                }
+                listeningEventDao.observeSince(userKey, sinceMs)
+                    .distinctUntilChanged { oldEvents, newEvents ->
+                        toEventBucketKey(userKey, oldEvents) == toEventBucketKey(userKey, newEvents)
+                    }
+                    .map { events ->
+                        buildWeeklyDna(
+                            user = user,
+                            events = events,
+                            nowMs = System.currentTimeMillis()
+                        )
+                    }
             }
+    }
+
+    private fun toEventBucketKey(
+        userKey: String,
+        events: List<ListeningEventEntity>
+    ): DnaEventsBucketKey {
+        val totalMs = events.sumOf { it.listenedMs.coerceAtLeast(0L) }
+        val songHash = events.fold(0) { acc, ev -> 31 * acc + ev.songId.hashCode() }
+        return DnaEventsBucketKey(
+            userKey = userKey,
+            count = events.size,
+            songIdsHash = songHash,
+            listenedBucket = totalMs / DNA_EMIT_BUCKET_MS
+        )
     }
 
     suspend fun loadWeeklyMusicDna(nowMs: Long = System.currentTimeMillis()): WeeklyMusicDna =
@@ -228,15 +289,22 @@ class MusicDnaRepository @Inject constructor(
     }.getOrNull()
 
     private suspend fun fetchSongsByIds(ids: List<String>): Map<String, Song> {
+        expireLookupCachesIfNeeded()
         val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
         if (cleanIds.isEmpty()) return emptyMap()
 
-        val hydrated = runCatching { catalogHydrator.fetchApprovedSongsByIds(cleanIds) }
+        val cachedApproved = runCatching { catalogHydrator.fetchApprovedSongsByIds(cleanIds) }
             .getOrDefault(emptyList())
             .associateBy { it.id }
             .toMutableMap()
 
-        val missingIds = cleanIds.filter { it !in hydrated }
+        cleanIds.forEach { id ->
+            if (id !in cachedApproved) {
+                unapprovedSongCache[id]?.let { cachedApproved[id] = it }
+            }
+        }
+
+        val missingIds = cleanIds.filter { it !in cachedApproved && it !in negativeSongIds }
         if (missingIds.isNotEmpty()) {
             val rawMissing = mutableListOf<Song>()
             missingIds.chunked(10).forEach { chunk ->
@@ -253,33 +321,39 @@ class MusicDnaRepository @Inject constructor(
             if (rawMissing.isNotEmpty()) {
                 runCatching { catalogHydrator.hydrateSongs(rawMissing, includeUnapproved = true) }
                     .getOrDefault(rawMissing)
-                    .forEach { song -> hydrated[song.id] = song }
+                    .forEach { song ->
+                        cachedApproved[song.id] = song
+                        unapprovedSongCache[song.id] = song
+                    }
+            }
+            missingIds.forEach { id ->
+                if (id !in cachedApproved) negativeSongIds.add(id)
             }
         }
-        return hydrated
+        return cachedApproved
     }
 
     private suspend fun fetchArtistsByIds(ids: List<String>): Map<String, Artist> {
-        if (ids.isEmpty()) return emptyMap()
-        val result = mutableMapOf<String, Artist>()
-        ids.chunked(10).forEach { chunk ->
-            runCatching {
-                firestore.collection("artists")
-                    .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toArtistSafe() }
-                    .forEach { artist -> result[artist.id] = artist }
-            }
+        expireLookupCachesIfNeeded()
+        val queryableIds = ids.map { it.trim() }
+            .filter { it.isNotBlank() && it !in negativeArtistIds }
+            .distinct()
+        if (queryableIds.isEmpty()) return emptyMap()
+
+        val resolved = runCatching { catalogHydrator.fetchArtistsByIds(queryableIds) }
+            .getOrDefault(emptyMap())
+        queryableIds.forEach { id ->
+            if (id !in resolved) negativeArtistIds.add(id)
         }
-        return result
+        return resolved
     }
 
     companion object {
         internal const val GUEST_KEY = "guest"
         internal const val WEEK_WINDOW_MS = 7L * 24L * 60L * 60L * 1_000L
-        private const val MAX_TICK_DELTA_MS = 15_000L
+        private const val MAX_TICK_DELTA_MS = 30_000L
+        private const val LOOKUP_CACHE_TTL_MS = 5L * 60_000L
+        private const val DNA_EMIT_BUCKET_MS = 30_000L
 
         internal fun parseArtistIds(event: ListeningEventEntity): List<String> {
             val fromCsv = event.artistIdsCsv

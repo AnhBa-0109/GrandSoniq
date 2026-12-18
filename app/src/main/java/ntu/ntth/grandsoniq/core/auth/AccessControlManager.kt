@@ -343,7 +343,7 @@ class AccessControlManager @Inject constructor(
     }
 
     private companion object {
-        const val SESSION_FRESH_TTL_MS = 60_000L
+        const val SESSION_FRESH_TTL_MS = 5L * 60_000L
         val NON_ADMIN_PERMISSIONS = setOf(
             AppPermission.BROWSE_CATALOG,
             AppPermission.STREAM_PREVIEW_30S,

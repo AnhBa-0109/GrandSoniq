@@ -49,6 +49,11 @@ class CatalogHydrator @Inject constructor(
     private val hydratedSongCache = ConcurrentHashMap<String, Song>()
     private val metadataCacheUpdatedMs = AtomicLong(0L)
 
+    fun cachedApprovedSong(id: String): Song? {
+        expireStaleCachesIfNeeded()
+        return hydratedSongCache[id.trim()]
+    }
+
     suspend fun hydrateSongs(
         rawSongs: List<Song>,
         includeUnapproved: Boolean = false

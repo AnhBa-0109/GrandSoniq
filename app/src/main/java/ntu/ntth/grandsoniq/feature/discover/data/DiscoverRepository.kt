@@ -6,6 +6,8 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -24,6 +26,7 @@ import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toSongSafe
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,6 +50,13 @@ internal class DiscoverRepository @Inject constructor(
     private val catalogHydrator: CatalogHydrator,
     private val appLocaleManager: AppLocaleManager
 ) {
+    private data class CachedPersonalizationSignals(
+        val fetchedAtMs: Long,
+        val snapshot: UserPersonalizationSnapshot
+    )
+
+    private val personalizationCache = ConcurrentHashMap<String, CachedPersonalizationSignals>()
+    private val personalizationMutexes = ConcurrentHashMap<String, Mutex>()
     suspend fun loadCachedHome(): HomeCatalogSnapshot? =
         cacheStore.readHomeSnapshot()?.let { snapshot ->
             val playableSongs = snapshot.songs.filterPlayableOrEmpty()
@@ -243,14 +253,42 @@ internal class DiscoverRepository @Inject constructor(
         }
     }
 
-    suspend fun loadUserPersonalizationSignals(uid: String): UserPersonalizationSnapshot = coroutineScope {
+    suspend fun loadUserPersonalizationSignals(uid: String): UserPersonalizationSnapshot {
         val cleanUid = uid.trim()
-        if (cleanUid.isBlank()) return@coroutineScope UserPersonalizationSnapshot()
+        if (cleanUid.isBlank()) return UserPersonalizationSnapshot()
 
+        val now = System.currentTimeMillis()
+        personalizationCache[cleanUid]?.let { cached ->
+            if (now - cached.fetchedAtMs < PERSONALIZATION_SIGNALS_TTL_MS) {
+                return cached.snapshot
+            }
+        }
+
+        val uidMutex = personalizationMutexes.getOrPut(cleanUid) { Mutex() }
+        return uidMutex.withLock {
+            val lockedNow = System.currentTimeMillis()
+            personalizationCache[cleanUid]?.let { cached ->
+                if (lockedNow - cached.fetchedAtMs < PERSONALIZATION_SIGNALS_TTL_MS) {
+                    return@withLock cached.snapshot
+                }
+            }
+            fetchUserPersonalizationSignalsFromFirestore(cleanUid).also { fresh ->
+                personalizationCache[cleanUid] = CachedPersonalizationSignals(
+                    fetchedAtMs = System.currentTimeMillis(),
+                    snapshot = fresh
+                )
+            }
+        }
+    }
+
+    private suspend fun fetchUserPersonalizationSignalsFromFirestore(
+        cleanUid: String
+    ): UserPersonalizationSnapshot = coroutineScope {
         val followingDef = async {
             runCatching {
                 firestore.collection(Collections.USER_FOLLOWING_ARTISTS)
                     .whereEqualTo(LibraryRelationFields.USER_ID, cleanUid)
+                    .limit(MAX_PERSONALIZATION_RELATION_LIMIT)
                     .get()
                     .await()
                     .documents
@@ -262,6 +300,7 @@ internal class DiscoverRepository @Inject constructor(
             runCatching {
                 firestore.collection(Collections.USER_FAVORITE_SONGS)
                     .whereEqualTo(LibraryRelationFields.USER_ID, cleanUid)
+                    .limit(MAX_PERSONALIZATION_RELATION_LIMIT)
                     .get()
                     .await()
                     .documents
@@ -273,6 +312,7 @@ internal class DiscoverRepository @Inject constructor(
             runCatching {
                 firestore.collection(Collections.USER_RECENT_PLAYS)
                     .whereEqualTo(LibraryRelationFields.USER_ID, cleanUid)
+                    .limit(MAX_PERSONALIZATION_RECENT_LIMIT)
                     .get()
                     .await()
                     .documents
@@ -293,6 +333,7 @@ internal class DiscoverRepository @Inject constructor(
             runCatching {
                 firestore.collection(Collections.USER_SAVED_ALBUMS)
                     .whereEqualTo(LibraryRelationFields.USER_ID, cleanUid)
+                    .limit(MAX_PERSONALIZATION_RELATION_LIMIT)
                     .get()
                     .await()
                     .documents
@@ -741,5 +782,8 @@ internal class DiscoverRepository @Inject constructor(
     private companion object {
         const val HOME_CACHE_TTL_MS = 15L * 60_000L
         const val DISCOVER_CACHE_TTL_MS = 15L * 60_000L
+        const val PERSONALIZATION_SIGNALS_TTL_MS = 3L * 60_000L
+        const val MAX_PERSONALIZATION_RELATION_LIMIT = 150L
+        const val MAX_PERSONALIZATION_RECENT_LIMIT = 50L
     }
 }

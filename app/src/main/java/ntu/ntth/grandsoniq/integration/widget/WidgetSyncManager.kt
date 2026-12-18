@@ -224,12 +224,18 @@ class WidgetSyncManager @Inject constructor(
                     val now = System.currentTimeMillis()
                     if (song != null && snap.isPlaying) {
                         if (song.id != activeListeningSongId || activeListeningSessionId <= 0L) {
+                            if (activeListeningSessionId > 0L && lastPlayingTickElapsedMs > 0L) {
+                                val prevDelta = (now - lastPlayingTickElapsedMs).coerceIn(0L, 30_000L)
+                                if (prevDelta >= 1_000L) {
+                                    musicDnaRepository.addListeningDuration(activeListeningSessionId, prevDelta)
+                                }
+                            }
                             activeListeningSongId = song.id
                             activeListeningSessionId = musicDnaRepository.recordTrackStart(song)
                             lastPlayingTickElapsedMs = now
                         } else if (lastPlayingTickElapsedMs > 0L) {
                             val delta = (now - lastPlayingTickElapsedMs).coerceAtLeast(0L)
-                            if (delta >= 1_000L) {
+                            if (delta >= LISTENING_FLUSH_INTERVAL_MS) {
                                 musicDnaRepository.addListeningDuration(activeListeningSessionId, delta)
                                 lastPlayingTickElapsedMs = now
                             }
@@ -238,7 +244,7 @@ class WidgetSyncManager @Inject constructor(
                         }
                     } else {
                         if (activeListeningSessionId > 0L && lastPlayingTickElapsedMs > 0L) {
-                            val delta = (now - lastPlayingTickElapsedMs).coerceIn(0L, 15_000L)
+                            val delta = (now - lastPlayingTickElapsedMs).coerceIn(0L, 30_000L)
                             if (delta >= 1_000L) {
                                 musicDnaRepository.addListeningDuration(activeListeningSessionId, delta)
                             }
@@ -439,7 +445,8 @@ class WidgetSyncManager @Inject constructor(
 
     companion object {
         private const val PROGRESS_REFRESH_INTERVAL_MS = 3_000L
+        private const val LISTENING_FLUSH_INTERVAL_MS = 15_000L
         private const val QUICK_ACCESS_REFRESH_TTL_MS = 5L * 60_000L
-        private const val QUICK_ACCESS_FAV_COOLDOWN_MS = 30_000L
+        private const val QUICK_ACCESS_FAV_COOLDOWN_MS = 5L * 60_000L
     }
 }
