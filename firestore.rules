@@ -56,6 +56,7 @@ service cloud.firestore {
       return (claimRoles is list && role in claimRoles) ||
         (exists(rolePath) && get(rolePath).data.get('role_code', get(rolePath).data.get('roleCode', '')) == role) ||
         (hasUserDoc() && (
+          (userDoc().get('admin_roles', []) is list && role in userDoc().get('admin_roles', [])) ||
           (userDoc().get('adminRoles', []) is list && role in userDoc().get('adminRoles', [])) ||
           (userDoc().get('roles', []) is list && role in userDoc().get('roles', []))
         ));
@@ -705,15 +706,15 @@ service cloud.firestore {
     match /user_reactions/{reactionId} {
       allow read: if isSignedIn() && (
         resource == null ||
-        resource.data.get('fromUid', '') == request.auth.uid ||
-        resource.data.get('toUid', '') == request.auth.uid ||
+        resource.data.get('from_uid', resource.data.get('fromUid', '')) == request.auth.uid ||
+        resource.data.get('to_uid', resource.data.get('toUid', '')) == request.auth.uid ||
         isAdmin()
       );
       allow create, update: if isActiveAccount() &&
-        request.resource.data.get('fromUid', '') == request.auth.uid;
+        request.resource.data.get('from_uid', request.resource.data.get('fromUid', '')) == request.auth.uid;
       allow delete: if isActiveAccount() && (
-        resource.data.get('fromUid', '') == request.auth.uid ||
-        resource.data.get('toUid', '') == request.auth.uid ||
+        resource.data.get('from_uid', resource.data.get('fromUid', '')) == request.auth.uid ||
+        resource.data.get('to_uid', resource.data.get('toUid', '')) == request.auth.uid ||
         isAdmin()
       );
     }
@@ -738,17 +739,21 @@ service cloud.firestore {
 
     // 9. Blend & Live Jam (Nhóm D: `blends`, `listening_rooms`, `room_members`, `room_queue`)
     match /blends/{pairId} {
+      function blendHasUser(data) {
+        return request.auth.uid in data.get('member_ids', []) ||
+          request.auth.uid in data.get('memberIds', []);
+      }
+
       allow read: if isSignedIn() && (
-        (resource != null && request.auth.uid in resource.data.get('memberIds', [])) ||
+        (resource != null && blendHasUser(resource.data)) ||
         pairId.matches('^' + request.auth.uid + '_.*') ||
         pairId.matches('.*_' + request.auth.uid + '$') ||
         isAdmin()
       );
-      allow create: if isActiveAccount() &&
-        request.auth.uid in request.resource.data.get('memberIds', []);
+      allow create: if isActiveAccount() && blendHasUser(request.resource.data);
       allow update: if isActiveAccount() &&
-        request.auth.uid in resource.data.get('memberIds', []) &&
-        request.auth.uid in request.resource.data.get('memberIds', []);
+        blendHasUser(resource.data) &&
+        blendHasUser(request.resource.data);
       allow delete: if isAdmin();
     }
 
@@ -758,38 +763,41 @@ service cloud.firestore {
           get(/databases/$(database)/documents/tier_policies/free).data.get('can_create_live_jam', false) == true;
       }
 
+      function isRoomMember(data) {
+        return request.auth.uid in data.get('member_ids', []) ||
+          request.auth.uid in data.get('memberIds', []);
+      }
+
       allow read: if isSignedIn();
       allow create: if (hasEffectivePremium() || (isActiveAccount() && freeCanCreateLiveJam()) || isAdmin()) &&
         request.resource.data.get('host_id', request.resource.data.get('hostId', '')) == request.auth.uid;
       allow update: if isActiveAccount() && (
-        resource.data.get('hostId', resource.data.get('host_id', '')) == request.auth.uid ||
         resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
         isAdmin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-          ['memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at']
+          ['member_ids', 'memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at', 'updated_at_ms']
         ) ||
         (
-          request.auth.uid in resource.data.get('memberIds', []) &&
+          isRoomMember(resource.data) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'hostId',
-            'memberIds',
-            'trackId',
-            'trackTitle',
-            'trackArtist',
-            'isPlaying',
-            'positionMs',
-            'updatedAtMs',
-            'lastReactionEmoji',
-            'lastReactionFrom',
-            'reactionAtMs',
-            'updatedAt',
-            'updated_at'
+            'host_id', 'hostId',
+            'member_ids', 'memberIds',
+            'track_id', 'trackId',
+            'track_title', 'trackTitle',
+            'track_artist', 'trackArtist',
+            'is_playing', 'isPlaying',
+            'position_ms', 'positionMs',
+            'updated_at_ms', 'updatedAtMs',
+            'last_reaction_emoji', 'lastReactionEmoji',
+            'last_reaction_from', 'lastReactionFrom',
+            'reaction_at_ms', 'reactionAtMs',
+            'updatedAt', 'updated_at'
           ])
         )
       );
       allow delete: if isActiveAccount() && (
-        resource.data.get('hostId', resource.data.get('host_id', '')) == request.auth.uid ||
         resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
+        (request.auth.uid in resource.data.get('member_ids', []) && resource.data.get('member_ids', []).size() <= 1) ||
         (request.auth.uid in resource.data.get('memberIds', []) && resource.data.get('memberIds', []).size() <= 1) ||
         isAdmin()
       );

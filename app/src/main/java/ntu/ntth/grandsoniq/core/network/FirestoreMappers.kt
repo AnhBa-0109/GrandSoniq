@@ -144,8 +144,8 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawTier = normalizedTier ?: data.str("listeningTier")
         .ifBlank { data.str("plan") }
         .ifBlank { if (isPremiumFlag) "premium" else "free" }
-    val explicitRoles = data.strList("adminRoles") + data.strList("roles")
-    val singularRole = data.str("adminRole").ifBlank { data.str("role") }
+    val explicitRoles = data.schemaStrList("admin_roles", "adminRoles") + data.strList("roles")
+    val singularRole = data.schemaStr("admin_role", "adminRole").ifBlank { data.str("role") }
     val mergedRoles = (explicitRoles + listOfNotNull(
         singularRole.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !it.equals("user", ignoreCase = true) }
     ))
@@ -184,12 +184,12 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
         adminRoles = mergedRoles.mapNotNull(AdminRole::fromKey).distinct(),
         managedArtistIds = managedArtistIds,
-        favoriteSongIds = data.strList("favoriteSongIds"),
-        recentSongIds = data.strList("recentSongIds"),
-        favoriteArtistIds = data.strList("favoriteArtistIds"),
-        followingArtistIds = data.strList("followingArtistIds"),
-        followingUserIds = data.strList("followingUserIds"),
-        savedAlbumIds = data.strList("savedAlbumIds"),
+        favoriteSongIds = data.schemaStrList("favorite_song_ids", "favoriteSongIds"),
+        recentSongIds = data.schemaStrList("recent_song_ids", "recentSongIds"),
+        favoriteArtistIds = data.schemaStrList("favorite_artist_ids", "favoriteArtistIds"),
+        followingArtistIds = data.schemaStrList("following_artist_ids", "followingArtistIds"),
+        followingUserIds = data.schemaStrList("following_user_ids", "followingUserIds"),
+        savedAlbumIds = data.schemaStrList("saved_album_ids", "savedAlbumIds"),
         settings = mapToUserSettings(rawSettings)
     )
 }

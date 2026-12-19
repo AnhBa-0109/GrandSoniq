@@ -529,7 +529,7 @@ async function main() {
     });
     assert.equal(roleRes.status, 200, JSON.stringify(roleRes.json));
     const updatedUser = (await db.collection("users").doc("uid_normal").get()).data();
-    assert.deepEqual(updatedUser.adminRoles, ["editor"]);
+    assert.deepEqual(updatedUser.admin_roles, ["editor"]);
 
     const lockRes = await callFunction("setAccountRoleAndTier", tokens.admin, {
       targetUid: "uid_normal",

@@ -40,7 +40,9 @@ internal class MusicDnaRepository(
         if (actualPlayedMs < 30_000L) return@runCatching false
 
         val userRef = db.collection("users").document(myUid)
-        val isPrivate = knownPrivateListening ?: (userRef.get().await().getBoolean("isPrivateListening") == true)
+        val userSnap = if (knownPrivateListening == null) userRef.get().await() else null
+        val isPrivate = knownPrivateListening
+            ?: (userSnap?.getBoolean("is_private_listening") ?: (userSnap?.getBoolean("isPrivateListening") == true))
         if (isPrivate) {
             return@runCatching false
         }
@@ -53,10 +55,10 @@ internal class MusicDnaRepository(
             batch.set(
                 userRef,
                 mapOf(
-                    "listenedTrackCount" to FieldValue.increment(1),
-                    "totalViews" to FieldValue.increment(1),
-                    "topArtists" to FieldValue.arrayUnion(artistName),
-                    "recentSongIds" to FieldValue.arrayUnion(songId)
+                    "listened_track_count" to FieldValue.increment(1),
+                    "total_views" to FieldValue.increment(1),
+                    "top_artists" to FieldValue.arrayUnion(artistName),
+                    "recent_song_ids" to FieldValue.arrayUnion(songId)
                 ),
                 SetOptions.merge()
             )

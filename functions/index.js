@@ -220,14 +220,13 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
     ? [...new Set(requestedRoles.map((r) => String(r).toLowerCase()).filter((r) => VALID_ROLES.has(r)))]
     : null;
   if (cleanRoles !== null) {
-    updates.adminRoles = cleanRoles;
+    updates.admin_roles = cleanRoles;
   }
 
   const cleanManagedArtists = Array.isArray(managedArtistIds)
     ? [...new Set(managedArtistIds.map((id) => String(id || "").trim()).filter(Boolean))]
     : null;
   if (cleanManagedArtists !== null) {
-    updates.managedArtistIds = cleanManagedArtists;
     updates.managed_artist_ids = cleanManagedArtists;
   }
 
@@ -638,10 +637,12 @@ exports.createLiveJamRoom = onCall(async (request) => {
   await roomRef.set({
     id: roomRef.id,
     name: roomName,
-    hostId: uid,
-    participantIds: [uid],
-    isActive: true,
-    createdAt: FieldValue.serverTimestamp()
+    host_id: uid,
+    member_ids: [uid],
+    max_members: 6,
+    is_active: true,
+    created_at: FieldValue.serverTimestamp(),
+    updated_at_ms: Date.now()
   });
 
   return { ok: true, roomId: roomRef.id, name: roomName };
@@ -1876,19 +1877,29 @@ exports.requestAccountDeletion = onCall(async (request) => {
     leftCollaborativePlaylistsCount += 1;
   }
 
-  const commentsSnap = await db.collection("comments").where("userId", "==", uid).get();
-  if (!commentsSnap.empty) {
+  const [commentsSnakeSnap, commentsLegacySnap] = await Promise.all([
+    db.collection("comments").where("user_id", "==", uid).get(),
+    db.collection("comments").where("userId", "==", uid).get()
+  ]);
+  const commentRefs = new Map();
+  [...commentsSnakeSnap.docs, ...commentsLegacySnap.docs].forEach((d) => commentRefs.set(d.id, d.ref));
+  if (commentRefs.size > 0) {
     const batch = db.batch();
-    commentsSnap.docs.forEach((doc) => {
-      batch.delete(doc.ref);
+    commentRefs.forEach((ref) => {
+      batch.delete(ref);
       deletedCommentsCount += 1;
     });
     await batch.commit();
   }
 
-  const hostedRoomsSnap = await db.collection("listening_rooms").where("hostId", "==", uid).get();
-  for (const doc of hostedRoomsSnap.docs) {
-    await doc.ref.delete();
+  const [roomsSnakeSnap, roomsLegacySnap] = await Promise.all([
+    db.collection("listening_rooms").where("host_id", "==", uid).get(),
+    db.collection("listening_rooms").where("hostId", "==", uid).get()
+  ]);
+  const roomRefs = new Map();
+  [...roomsSnakeSnap.docs, ...roomsLegacySnap.docs].forEach((d) => roomRefs.set(d.id, d.ref));
+  for (const ref of roomRefs.values()) {
+    await ref.delete();
   }
 
   const reportsSnap = await db.collection("feedback_reports").where("user_id", "==", uid).get();

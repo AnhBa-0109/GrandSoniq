@@ -1563,9 +1563,8 @@ class AdminGovernanceService @Inject constructor(
                         SetOptions.merge()
                     )
                 }
-                val userUpdates = mutableMapOf<String, Any>("adminRoles" to roleKeys)
+                val userUpdates = mutableMapOf<String, Any>("admin_roles" to roleKeys)
                 if (cleanArtistIds != null) {
-                    userUpdates["managedArtistIds"] = cleanArtistIds
                     userUpdates["managed_artist_ids"] = cleanArtistIds
                 }
                 batch.update(firestore.collection("users").document(targetUid), userUpdates)

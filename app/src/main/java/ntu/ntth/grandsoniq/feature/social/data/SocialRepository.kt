@@ -324,8 +324,8 @@ internal class SocialRepository @Inject constructor(
             rawAvatar
         }
         val docFollowerCount = followerCounts[doc.id]?.second
-            ?: ((doc.getLong("followerCount")
-                ?: doc.getLong("follower_count")
+            ?: ((doc.getLong("follower_count")
+                ?: doc.getLong("followerCount")
                 ?: doc.getLong("followersCount")) ?: 0L).toInt().coerceAtLeast(0)
         return FriendProfile(
             id = doc.id,
@@ -333,14 +333,14 @@ internal class SocialRepository @Inject constructor(
             avatarUrl = resolvedAvatar,
             username = doc.getString("username") ?: doc.id,
             followerCount = docFollowerCount,
-            totalViews = doc.getLong("totalViews") ?: 0L,
-            isPrivateListening = doc.getBoolean("isPrivateListening") ?: false,
-            currentSongId = doc.getString("currentSongId"),
-            currentSongTitle = doc.getString("currentSongTitle"),
-            currentSongArtist = doc.getString("currentSongArtist"),
-            currentSongCover = doc.getString("currentSongCover"),
-            recentReactionEmoji = doc.getString("recentReactionEmoji"),
-            listenedTrackCount = (doc.getLong("listenedTrackCount") ?: 0L).toInt()
+            totalViews = doc.getLong("total_views") ?: doc.getLong("totalViews") ?: 0L,
+            isPrivateListening = doc.getBoolean("is_private_listening") ?: doc.getBoolean("isPrivateListening") ?: false,
+            currentSongId = doc.getString("current_song_id") ?: doc.getString("currentSongId"),
+            currentSongTitle = doc.getString("current_song_title") ?: doc.getString("currentSongTitle"),
+            currentSongArtist = doc.getString("current_song_artist") ?: doc.getString("currentSongArtist"),
+            currentSongCover = doc.getString("current_song_cover") ?: doc.getString("currentSongCover"),
+            recentReactionEmoji = doc.getString("recent_reaction_emoji") ?: doc.getString("recentReactionEmoji"),
+            listenedTrackCount = (doc.getLong("listened_track_count") ?: doc.getLong("listenedTrackCount") ?: 0L).toInt()
         )
     }
 
@@ -372,10 +372,10 @@ internal class SocialRepository @Inject constructor(
         val myUid = currentUid ?: return@runCatching
         require(targetUid.isNotBlank() && myUid != targetUid && '~' !in myUid && '~' !in targetUid)
         val reactionData = mapOf(
-            "fromUid" to myUid,
-            "toUid" to targetUid,
+            "from_uid" to myUid,
+            "to_uid" to targetUid,
             "emoji" to emoji,
-            "createdAt" to FieldValue.serverTimestamp()
+            "created_at" to FieldValue.serverTimestamp()
         )
         db.collection("user_reactions")
             .document("$myUid~$targetUid")
@@ -386,12 +386,12 @@ internal class SocialRepository @Inject constructor(
     suspend fun setPrivateListening(enabled: Boolean): Result<Unit> = runCatching {
         val myUid = currentUid ?: return@runCatching
         val updates = mutableMapOf<String, Any?>(
-            "isPrivateListening" to enabled
+            "is_private_listening" to enabled
         )
         if (enabled) {
-            updates["currentSongId"] = null
-            updates["currentSongTitle"] = null
-            updates["currentSongArtist"] = null
+            updates["current_song_id"] = null
+            updates["current_song_title"] = null
+            updates["current_song_artist"] = null
         }
         db.collection("users").document(myUid)
             .set(updates, com.google.firebase.firestore.SetOptions.merge())

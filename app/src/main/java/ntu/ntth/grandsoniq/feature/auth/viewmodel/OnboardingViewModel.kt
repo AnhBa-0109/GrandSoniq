@@ -576,10 +576,15 @@ internal class OnboardingViewModel @Inject constructor(
         (get("email_verified") as? Boolean) ?: (get("emailVerified") == true)
 
     private fun DocumentSnapshot.onboardingIsComplete(): Boolean =
-        getString("onboarding_status") == "completed" || get("profileSetupCompleted") == true
+        getString("onboarding_status") == "completed" ||
+            getBoolean("profile_setup_completed") == true ||
+            get("profileSetupCompleted") == true
 
     private fun DocumentSnapshot.personalDetailsAreComplete(): Boolean =
-        onboardingIsComplete() || get("profileDetailsCompleted") == true || onboardingProgress.getBoolean(id, false)
+        onboardingIsComplete() ||
+            getBoolean("profile_details_completed") == true ||
+            get("profileDetailsCompleted") == true ||
+            onboardingProgress.getBoolean(id, false)
 
     private fun emailError(error: EmailVerificationFailure): String = when (error.code) {
         "INVALID_FORMAT" -> appLocaleManager.getString(R.string.onboarding_err_code_format)

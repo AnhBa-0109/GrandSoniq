@@ -321,17 +321,17 @@ class PlayerRepositoryImpl @Inject constructor(
             }
             val statusUpdates = if (!songId.isNullOrBlank() && !isPrivateListening) {
                 mapOf(
-                    "isPrivateListening" to false,
-                    "currentSongId" to songId,
-                    "currentSongTitle" to songTitle.orEmpty(),
-                    "currentSongArtist" to resolvedArtist
+                    "is_private_listening" to false,
+                    "current_song_id" to songId,
+                    "current_song_title" to songTitle.orEmpty(),
+                    "current_song_artist" to resolvedArtist
                 )
             } else {
                 mapOf(
-                    "isPrivateListening" to isPrivateListening,
-                    "currentSongId" to null,
-                    "currentSongTitle" to null,
-                    "currentSongArtist" to null
+                    "is_private_listening" to isPrivateListening,
+                    "current_song_id" to null,
+                    "current_song_title" to null,
+                    "current_song_artist" to null
                 )
             }
             runCatching {
