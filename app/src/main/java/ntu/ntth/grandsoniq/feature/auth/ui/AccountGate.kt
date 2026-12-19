@@ -108,8 +108,10 @@ internal fun accountStep(
     provider: String,
     emailVerified: Boolean?,
     profileDetailsCompleted: Boolean?,
-    profileSetupCompleted: Boolean?
+    profileSetupCompleted: Boolean?,
+    skipVerification: Boolean = false
 ): AccountStep = when {
+    skipVerification -> AccountStep.Home
     requiresEmailCode(provider) && emailVerified != true -> AccountStep.EmailCode
     profileSetupCompleted == true -> AccountStep.Home
     profileDetailsCompleted == true -> AccountStep.FavoriteArtists
