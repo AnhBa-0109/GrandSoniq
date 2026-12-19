@@ -3,6 +3,35 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Chặn tuyệt đối việc ghi trường camelCase làm lệch định dạng snake_case trên Firestore
+    function bannedCamelCaseKeys() {
+      return [
+        'displayName', 'avatarUrl', 'listeningTier', 'isPremium', 'premiumActivatedAt', 'premiumUntil',
+        'accountStatus', 'isLocked', 'lockReason', 'lockedAt', 'createdAt', 'updatedAt',
+        'emailVerified', 'emailVerifiedAt', 'birthDate', 'adminRoles', 'managedArtistIds',
+        'isPrivateListening', 'currentSongId', 'currentSongTitle', 'currentSongArtist', 'currentSongCover',
+        'listenedTrackCount', 'totalViews', 'topArtists', 'recentSongIds',
+        'favoriteSongIds', 'favoriteArtistIds', 'followingArtistIds', 'followingUserIds',
+        'savedAlbumIds', 'savedPlaylistIds', 'followerCount', 'followingCount',
+        'fcmTokens', 'fcmUpdatedAt', 'notificationSettings',
+        'profileSetupCompleted', 'profileDetailsCompleted', 'recentReactionEmoji',
+        'playCount', 'songIds', 'ownerId', 'ownerUid', 'artistId', 'publisherId',
+        'moderationStatus', 'submittedByUid', 'reviewedBy', 'reviewedAt', 'reviewNote',
+        'roleCode', 'userId', 'grantedBy', 'grantedAt',
+        'imageUrl', 'targetType', 'targetId', 'isActive', 'updatedBy',
+        'hostId', 'memberIds', 'matchPercent', 'blendedSongIds', 'dateKey',
+        'languageCode', 'audioQuality', 'wifiOnlyDownload', 'dataSaver'
+      ];
+    }
+
+    function noCamelCaseOnCreate() {
+      return !request.resource.data.keys().hasAny(bannedCamelCaseKeys());
+    }
+
+    function noCamelCaseOnUpdate() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(bannedCamelCaseKeys());
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -209,11 +238,11 @@ service cloud.firestore {
       ].concat(protectedRoleAndEntityFields());
     }
 
-    // 1. Tài khoản người dùng (`users/{uid}`) - Bắt buộc free, active, chưa nâng quyền khi tự khởi tạo
+    // 1. Tài khoản người dùng (`users/{uid}`) - Bắt buộc free, active, chưa nâng quyền khi tự khởi tạo & chuẩn snake_case
     match /users/{uid} {
       allow read: if isSignedIn();
 
-      allow create: if isSignedIn() && (
+      allow create: if noCamelCaseOnCreate() && isSignedIn() && (
         isAdmin() ||
         (
           request.auth.uid == uid &&
@@ -230,7 +259,7 @@ service cloud.firestore {
         )
       );
 
-      allow update: if isActiveAccount() && (
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         (
           request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedUserFields())
@@ -253,8 +282,10 @@ service cloud.firestore {
         (resource != null && resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid) ||
         isAdmin()
       );
-      allow create, update: if isAdmin() &&
-        request.resource.data.get('role_code', request.resource.data.get('roleCode', '')) in ['publisher', 'editor', 'admin', 'artist'];
+      allow create: if noCamelCaseOnCreate() && isAdmin() &&
+        request.resource.data.get('role_code', '') in ['publisher', 'editor', 'admin', 'artist'];
+      allow update: if noCamelCaseOnUpdate() && isAdmin() &&
+        request.resource.data.get('role_code', '') in ['publisher', 'editor', 'admin', 'artist'];
       allow delete: if isAdmin();
     }
 
@@ -262,7 +293,11 @@ service cloud.firestore {
     match /user_settings/{uid} {
       allow read: if isActiveAccount() &&
         (request.auth.uid == uid || isAdmin());
-      allow create, update: if isActiveAccount() &&
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        (request.auth.uid == uid || isAdmin()) &&
+        request.resource.data.get('user_id', uid) == uid &&
+        request.resource.data.get('language_code', 'vi') in ['vi', 'en'];
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() &&
         (request.auth.uid == uid || isAdmin()) &&
         request.resource.data.get('user_id', uid) == uid &&
         request.resource.data.get('language_code', 'vi') in ['vi', 'en'];
@@ -323,7 +358,9 @@ service cloud.firestore {
     // 6. Chính sách gói dịch vụ (`tier_policies`: `free`, `premium`) & Hạn mức ngày (`user_daily_usage`)
     match /tier_policies/{tierCode} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create: if noCamelCaseOnCreate() && isAdmin();
+      allow update: if noCamelCaseOnUpdate() && isAdmin();
+      allow delete: if isAdmin();
     }
 
     match /user_daily_usage/{usageDocId} {
@@ -390,8 +427,9 @@ service cloud.firestore {
 
     match /artists/{artistId} {
       allow read: if true;
-      allow create, delete: if isEditor();
-      allow update: if isActiveAccount() && (
+      allow create: if noCamelCaseOnCreate() && isEditor();
+      allow delete: if isEditor();
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         hasRoleRaw('admin') ||
         (hasRoleRaw('editor') &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'ownerUid', 'managed_by_uid'])
@@ -413,7 +451,7 @@ service cloud.firestore {
           ownsArtistMediaRaw(resource.data)
         ));
 
-      allow create: if isActiveAccount() && (
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() && (
         isEditorRaw() ||
         (isActivePublisherRepRaw(request.resource.data.get('publisher_id', request.resource.data.get('publisherId', ''))) &&
          request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
@@ -423,7 +461,7 @@ service cloud.firestore {
          request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending'])
       );
 
-      allow update: if isActiveAccount() && (
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         hasRoleRaw('admin') ||
         (hasRoleRaw('editor') &&
           resource.data.get('submitted_by_uid', resource.data.get('submittedByUid', '')) != request.auth.uid &&
@@ -457,7 +495,7 @@ service cloud.firestore {
           ownsArtistMediaRaw(resource.data)
         ));
 
-      allow create: if isActiveAccount() && (
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() && (
         isEditorRaw() ||
         (isActivePublisherRepRaw(request.resource.data.get('publisher_id', request.resource.data.get('publisherId', ''))) &&
          request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
@@ -467,7 +505,11 @@ service cloud.firestore {
          request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending'])
       );
 
-      allow update: if isActiveAccount() && (
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        (resource.data.get('moderation_status', 'approved') == 'approved' &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['play_count']) &&
+         request.resource.data.play_count == resource.data.get('play_count', 0) + 1
+        ) ||
         hasRoleRaw('admin') ||
         (hasRoleRaw('editor') &&
           resource.data.get('submitted_by_uid', resource.data.get('submittedByUid', '')) != request.auth.uid &&
@@ -483,13 +525,6 @@ service cloud.firestore {
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
            'artist_id', 'artistId', 'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount'
          ])
-        ) ||
-        (resource.data.get('moderation_status', 'approved') == 'approved' &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['play_count', 'playCount']) &&
-         (!('play_count' in request.resource.data.diff(resource.data).affectedKeys()) ||
-           request.resource.data.play_count == resource.data.get('play_count', 0) + 1) &&
-         (!('playCount' in request.resource.data.diff(resource.data).affectedKeys()) ||
-           request.resource.data.playCount == resource.data.get('playCount', 0) + 1)
         )
       );
 
@@ -563,11 +598,11 @@ service cloud.firestore {
         isPlaylistMember() ||
         isEditor();
 
-      allow create: if isActiveAccount() &&
-        request.resource.data.get('owner_id', request.resource.data.get('ownerId', '')) == request.auth.uid &&
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        request.resource.data.get('owner_id', '') == request.auth.uid &&
         (request.resource.data.get('category', 'user') == 'user' || isEditor());
 
-      allow update: if isActiveAccount() && (
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         isAdmin() ||
         (isEditor() && (
           resource.data.get('category', 'user') != 'user' ||
@@ -750,8 +785,8 @@ service cloud.firestore {
         pairId.matches('.*_' + request.auth.uid + '$') ||
         isAdmin()
       );
-      allow create: if isActiveAccount() && blendHasUser(request.resource.data);
-      allow update: if isActiveAccount() &&
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() && blendHasUser(request.resource.data);
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() &&
         blendHasUser(resource.data) &&
         blendHasUser(request.resource.data);
       allow delete: if isAdmin();
@@ -769,9 +804,9 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn();
-      allow create: if (hasEffectivePremium() || (isActiveAccount() && freeCanCreateLiveJam()) || isAdmin()) &&
+      allow create: if noCamelCaseOnCreate() && (hasEffectivePremium() || (isActiveAccount() && freeCanCreateLiveJam()) || isAdmin()) &&
         request.resource.data.get('host_id', request.resource.data.get('hostId', '')) == request.auth.uid;
-      allow update: if isActiveAccount() && (
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
         isAdmin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(
@@ -833,10 +868,11 @@ service cloud.firestore {
     match /feedback_reports/{reportId} {
       allow read: if isEditor() ||
         (isSignedIn() && resource.data.get('user_id', '') == request.auth.uid);
-      allow create: if isActiveAccount() &&
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
         request.resource.data.get('user_id', '') == request.auth.uid &&
         request.resource.data.get('status', 'open') == 'open';
-      allow update, delete: if isEditor();
+      allow update: if noCamelCaseOnUpdate() && isEditor();
+      allow delete: if isEditor();
     }
 
     match /data_export_logs/{logId} {
@@ -850,7 +886,9 @@ service cloud.firestore {
       allow read: if resource == null ||
         resource.data.get('is_active', resource.data.get('isActive', true)) == true ||
         isEditor();
-      allow create, update, delete: if isEditor();
+      allow create: if noCamelCaseOnCreate() && isEditor();
+      allow update: if noCamelCaseOnUpdate() && isEditor();
+      allow delete: if isEditor();
     }
 
     match /comments/{commentId} {
@@ -866,7 +904,7 @@ service cloud.firestore {
 
     match /audit_logs/{logId} {
       allow read: if isAdmin();
-      allow create: if isActiveAccount() &&
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
         (isEditorRaw() || hasRoleRaw('artist') || hasRoleRaw('publisher')) &&
         request.resource.data.get('actor_uid', '') == request.auth.uid &&
         request.resource.data.get('action', '') is string &&

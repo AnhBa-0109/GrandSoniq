@@ -393,6 +393,7 @@ internal class SocialRepository @Inject constructor(
             updates["current_song_title"] = null
             updates["current_song_artist"] = null
         }
+        ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard.assertSnakeCasePayload(updates, "users/$myUid")
         db.collection("users").document(myUid)
             .set(updates, com.google.firebase.firestore.SetOptions.merge())
             .await()

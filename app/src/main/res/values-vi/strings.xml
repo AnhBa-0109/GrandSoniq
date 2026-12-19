@@ -601,6 +601,7 @@
     <string name="gov_banner_image_url_label">URL hình ảnh banner</string>
     <string name="gov_banner_active_toggle">Hiển thị banner: %1$s</string>
     <string name="gov_load_publisher_failed">Không tải được dữ liệu Nhà phát hành</string>
+    <string name="db_err_camelcase_not_allowed">Không cho phép chỉnh sửa DB: phát hiện trường lệch định dạng sang camelCase (%1$s). Bắt buộc sử dụng chuẩn snake_case.</string>
     <string name="gov_song_submitted">Đã gửi bài hát chờ Editor/Admin duyệt (%1$s · pending)</string>
     <string name="gov_submit_song_failed">Gửi bài thất bại</string>
     <string name="gov_album_submitted">Đã gửi album chờ kiểm duyệt (%1$s · pending)</string>

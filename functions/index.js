@@ -89,6 +89,44 @@ async function loadRepresentedPublisherIds(uid) {
   return [...new Set(pubSnap.docs.map((d) => d.id).filter(Boolean))];
 }
 
+const SNAKE_CASE_KEY_RE = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/;
+const DYNAMIC_MAP_CONTAINER_KEYS = new Set(["details", "members", "member_roles"]);
+
+function collectCamelCaseKeys(obj, prefix = "", out = []) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return out;
+  for (const [k, v] of Object.entries(obj)) {
+    const full = prefix ? `${prefix}.${k}` : k;
+    if (!SNAKE_CASE_KEY_RE.test(k)) {
+      out.push(full);
+    }
+    if (
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      !(v instanceof Timestamp) &&
+      Object.getPrototypeOf(v) === Object.prototype &&
+      !DYNAMIC_MAP_CONTAINER_KEYS.has(k)
+    ) {
+      collectCamelCaseKeys(v, full, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * Bảo vệ chuẩn `snake_case` ở phía máy chủ: từ chối mọi thao tác ghi DB nếu phát hiện trường `camelCase`.
+ */
+function assertSnakeCaseDocumentKeys(obj, targetPath = "firestore") {
+  const badKeys = [...new Set(collectCamelCaseKeys(obj))];
+  if (badKeys.length > 0) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Không cho phép chỉnh sửa DB tại ${targetPath}: phát hiện trường lệch định dạng sang camelCase (${badKeys.join(", ")}). Bắt buộc dùng chuẩn snake_case.`
+    );
+  }
+  return obj;
+}
+
 async function writeAuditLog({
   actorUid,
   actorEmail = "",
@@ -101,7 +139,7 @@ async function writeAuditLog({
 }) {
   if (!actorUid || !action) return null;
   const logRef = db.collection("audit_logs").doc();
-  await logRef.set({
+  const entry = assertSnakeCaseDocumentKeys({
     id: logRef.id,
     actor_uid: String(actorUid),
     actor_email: String(actorEmail || ""),
@@ -112,7 +150,8 @@ async function writeAuditLog({
     summary: String(summary || action),
     details: details && typeof details === "object" ? details : {},
     created_at: FieldValue.serverTimestamp()
-  });
+  }, `audit_logs/${logRef.id}`);
+  await logRef.set(entry);
   return logRef.id;
 }
 
@@ -256,6 +295,7 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
     }
     targetProfile = snap.data() || {};
     if (Object.keys(updates).length > 0) {
+      assertSnakeCaseDocumentKeys(updates, `users/${targetUid}`);
       tx.update(targetRef, updates);
     }
   });
@@ -634,7 +674,7 @@ exports.createLiveJamRoom = onCall(async (request) => {
 
   const roomName = String(request.data?.name || "Phòng Live Jam").trim().slice(0, 60);
   const roomRef = db.collection("listening_rooms").doc();
-  await roomRef.set({
+  const roomPayload = assertSnakeCaseDocumentKeys({
     id: roomRef.id,
     name: roomName,
     host_id: uid,
@@ -643,7 +683,8 @@ exports.createLiveJamRoom = onCall(async (request) => {
     is_active: true,
     created_at: FieldValue.serverTimestamp(),
     updated_at_ms: Date.now()
-  });
+  }, `listening_rooms/${roomRef.id}`);
+  await roomRef.set(roomPayload);
 
   return { ok: true, roomId: roomRef.id, name: roomName };
 });
@@ -1804,7 +1845,7 @@ exports.requestAccountDeletion = onCall(async (request) => {
   const userSnap = await userRef.get();
   const userData = userSnap.exists ? (userSnap.data() || {}) : {};
   const userEmailForNotice = String(userData.email || request.auth.token?.email || "").trim();
-  const userNameForNotice = String(userData.displayName || "bạn").trim();
+  const userNameForNotice = String(userData.display_name || userData.displayName || "bạn").trim();
   const emailDomain = userEmailForNotice.includes("@")
     ? userEmailForNotice.split("@")[1]
     : "";
@@ -1812,67 +1853,82 @@ exports.requestAccountDeletion = onCall(async (request) => {
   // 1. Xử lý đăng ký đang hoạt động theo chính sách & ẩn danh hóa chứng từ cần lưu giữ theo nghĩa vụ pháp lý
   let cancelledSubscriptionsCount = 0;
   let retainedSubscriptionRecordsCount = 0;
-  const subsSnap = await db.collection("subscriptions").where("userId", "==", uid).get();
-  if (!subsSnap.empty) {
+  const [subsSnakeSnap, subsLegacySnap] = await Promise.all([
+    db.collection("subscriptions").where("user_id", "==", uid).get(),
+    db.collection("subscriptions").where("userId", "==", uid).get()
+  ]);
+  const subsById = new Map();
+  [...subsSnakeSnap.docs, ...subsLegacySnap.docs].forEach((d) => subsById.set(d.id, d));
+  if (subsById.size > 0) {
     const batch = db.batch();
-    subsSnap.docs.forEach((doc) => {
+    subsById.forEach((doc) => {
       const sub = doc.data() || {};
       const isActiveSub = String(sub.status || "").toLowerCase() === "active";
       if (isActiveSub) {
         cancelledSubscriptionsCount += 1;
       }
       retainedSubscriptionRecordsCount += 1;
-      batch.update(doc.ref, {
+      batch.update(doc.ref, assertSnakeCaseDocumentKeys({
         status: isActiveSub ? "cancelled_on_account_deletion" : (sub.status || "archived"),
-        cancelledAt: isActiveSub ? FieldValue.serverTimestamp() : (sub.cancelledAt || null),
-        cancellationReason: isActiveSub ? "account_deleted_by_owner" : (sub.cancellationReason || ""),
-        autoRenew: false,
-        policyNote: isActiveSub
+        cancelled_at: isActiveSub ? FieldValue.serverTimestamp() : (sub.cancelled_at || sub.cancelledAt || null),
+        cancellation_reason: isActiveSub ? "account_deleted_by_owner" : (sub.cancellation_reason || sub.cancellationReason || ""),
+        auto_renew: false,
+        policy_note: isActiveSub
           ? "Đã hủy gia hạn tự động ngay lập tức do chủ tài khoản xóa tài khoản; quyền lợi chấm dứt theo chính sách GrandSoniq."
           : "Lưu giữ phục vụ nghĩa vụ kế toán & pháp lý (đã ẩn danh chủ thể).",
-        userId: anonymizedId,
-        originalUidHash: anonymizedId,
-        legalRetention: true,
-        retainUntil,
-        anonymizedAt: FieldValue.serverTimestamp()
-      });
+        user_id: anonymizedId,
+        original_uid_hash: anonymizedId,
+        legal_retention: true,
+        retain_until: retainUntil,
+        anonymized_at: FieldValue.serverTimestamp()
+      }, `subscriptions/${doc.id}`));
     });
     await batch.commit();
   }
 
   // Ghi nhận hồ sơ lưu giữ theo nghĩa vụ pháp lý (không chứa PII trực tiếp)
   const retentionRef = db.collection("legal_retention_records").doc();
-  await retentionRef.set({
+  await retentionRef.set(assertSnakeCaseDocumentKeys({
     id: retentionRef.id,
-    anonymizedSubjectId: anonymizedId,
-    emailDomain,
-    activeSubscriptionsCancelled: cancelledSubscriptionsCount,
-    retainedSubscriptionRecords: retainedSubscriptionRecordsCount,
-    retentionYears,
-    retentionBasis: "Lưu giữ chứng từ giao dịch tài chính, thuế và giải quyết tranh chấp theo quy định pháp luật.",
-    retainedCollections: ["subscriptions", "payment_orders"],
-    accountDeletedAt: FieldValue.serverTimestamp(),
-    retainUntil
-  });
+    anonymized_subject_id: anonymizedId,
+    email_domain: emailDomain,
+    active_subscriptions_cancelled: cancelledSubscriptionsCount,
+    retained_subscription_records: retainedSubscriptionRecordsCount,
+    retention_years: retentionYears,
+    retention_basis: "Lưu giữ chứng từ giao dịch tài chính, thuế và giải quyết tranh chấp theo quy định pháp luật.",
+    retained_collections: ["subscriptions", "payment_orders"],
+    account_deleted_at: FieldValue.serverTimestamp(),
+    retain_until: retainUntil
+  }, `legal_retention_records/${retentionRef.id}`));
 
   // 2. Xóa & dọn dữ liệu cá nhân trong Firestore
   let deletedPlaylistsCount = 0;
   let leftCollaborativePlaylistsCount = 0;
   let deletedCommentsCount = 0;
 
-  const ownedPlaylistsSnap = await db.collection("playlists").where("ownerId", "==", uid).get();
-  for (const doc of ownedPlaylistsSnap.docs) {
-    await doc.ref.delete();
+  const [ownedSnakeSnap, ownedLegacySnap] = await Promise.all([
+    db.collection("playlists").where("owner_id", "==", uid).get(),
+    db.collection("playlists").where("ownerId", "==", uid).get()
+  ]);
+  const ownedPlaylistRefs = new Map();
+  [...ownedSnakeSnap.docs, ...ownedLegacySnap.docs].forEach((d) => ownedPlaylistRefs.set(d.id, d.ref));
+  for (const ref of ownedPlaylistRefs.values()) {
+    await ref.delete();
     deletedPlaylistsCount += 1;
   }
 
-  const collabPlaylistsSnap = await db.collection("playlists").where("collaboratorIds", "array-contains", uid).get();
-  for (const doc of collabPlaylistsSnap.docs) {
+  const [collabSnakeSnap, collabLegacySnap] = await Promise.all([
+    db.collection("playlists").where("collaborator_ids", "array-contains", uid).get(),
+    db.collection("playlists").where("collaboratorIds", "array-contains", uid).get()
+  ]);
+  const collabById = new Map();
+  [...collabSnakeSnap.docs, ...collabLegacySnap.docs].forEach((d) => collabById.set(d.id, d));
+  for (const doc of collabById.values()) {
     await doc.ref.update({
-      collaboratorIds: FieldValue.arrayRemove(uid),
-      [`memberRoles.${uid}`]: FieldValue.delete(),
-      updatedAt: FieldValue.serverTimestamp(),
-      lastEditedBy: "system_account_deletion"
+      collaborator_ids: FieldValue.arrayRemove(uid),
+      [`member_roles.${uid}`]: FieldValue.delete(),
+      updated_at: FieldValue.serverTimestamp(),
+      last_edited_by: "system_account_deletion"
     });
     leftCollaborativePlaylistsCount += 1;
   }
@@ -1908,7 +1964,7 @@ exports.requestAccountDeletion = onCall(async (request) => {
     reportsSnap.docs.forEach((doc) => {
       batch.update(doc.ref, {
         user_id: anonymizedId,
-        legalRetention: true
+        legal_retention: true
       });
     });
     await batch.commit();

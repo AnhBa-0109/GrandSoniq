@@ -34,6 +34,7 @@ import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toAuditLogSafe
@@ -969,21 +970,23 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
-            firestore.collection(collection).document(targetId).update(
+            val reviewUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "moderation_status" to decision.key,
                     "reviewed_by" to reviewer.uid,
                     "reviewed_at" to Timestamp.now(),
                     "review_note" to reviewNote.trim().ifBlank { null }
-                )
-            ).await()
+                ),
+                "$collection/$targetId"
+            )
+            firestore.collection(collection).document(targetId).update(reviewUpdates).await()
             recordAuditLog(
                 actor = reviewer,
                 action = if (decision == ModerationStatus.REMOVED) "REMOVE_VIOLATING_CONTENT" else "REVIEW_SUBMISSION",
                 targetType = type,
                 targetId = targetId,
                 summary = "Kiểm duyệt $type $targetId -> ${decision.key}",
-                details = mapOf("moderationStatus" to decision.key, "reviewNote" to reviewNote.trim())
+                details = mapOf("moderation_status" to decision.key, "review_note" to reviewNote.trim())
             )
             Unit
         }
@@ -1421,21 +1424,23 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
-            firestore.collection("feedback_reports").document(reportId).update(
+            val reportUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "status" to status.key,
                     "resolution_note" to resolutionNote.trim().ifBlank { null },
                     "handled_by" to actor.uid,
                     "updated_at" to Timestamp.now()
-                )
-            ).await()
+                ),
+                "feedback_reports/$reportId"
+            )
+            firestore.collection("feedback_reports").document(reportId).update(reportUpdates).await()
             recordAuditLog(
                 actor = actor,
                 action = "HANDLE_FEEDBACK_REPORT",
                 targetType = "feedback_report",
                 targetId = reportId,
                 summary = "Xử lý báo cáo $reportId -> ${status.key}",
-                details = mapOf("status" to status.key, "resolutionNote" to resolutionNote.trim())
+                details = mapOf("status" to status.key, "resolution_note" to resolutionNote.trim())
             )
             Unit
         }
@@ -1493,20 +1498,22 @@ class AdminGovernanceService @Inject constructor(
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
-            firestore.collection("users").document(targetUid).update(
+            val lockUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "account_status" to nextStatus,
                     "lock_reason" to if (locked) reason.trim() else null,
                     "locked_at" to if (locked) Timestamp.now() else null
-                )
-            ).await()
+                ),
+                "users/$targetUid"
+            )
+            firestore.collection("users").document(targetUid).update(lockUpdates).await()
             recordAuditLog(
                 actor = actor,
                 action = if (locked) "LOCK_ACCOUNT" else "UNLOCK_ACCOUNT",
                 targetType = "user",
                 targetId = targetUid,
                 summary = "${if (locked) "Khóa" else "Mở khóa"} tài khoản $targetUid",
-                details = mapOf("accountStatus" to nextStatus, "lockReason" to reason.trim())
+                details = mapOf("account_status" to nextStatus, "lock_reason" to reason.trim())
             )
             Unit
         }
@@ -1567,6 +1574,7 @@ class AdminGovernanceService @Inject constructor(
                 if (cleanArtistIds != null) {
                     userUpdates["managed_artist_ids"] = cleanArtistIds
                 }
+                FirestoreSchemaGuard.assertSnakeCasePayload(userUpdates, "users/$targetUid")
                 batch.update(firestore.collection("users").document(targetUid), userUpdates)
                 cleanArtistIds?.forEach { aid ->
                     batch.set(
@@ -1584,7 +1592,7 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Cập nhật vai trò [${roleKeys.joinToString(",")}] cho $targetUid",
                 details = buildMap {
                     put("roles", roleKeys.joinToString(","))
-                    if (cleanArtistIds != null) put("managedArtistIds", cleanArtistIds.joinToString(","))
+                    if (cleanArtistIds != null) put("managed_artist_ids", cleanArtistIds.joinToString(","))
                 }
             )
             Unit
@@ -1771,7 +1779,7 @@ class AdminGovernanceService @Inject constructor(
     ) {
         runCatching {
             val docRef = firestore.collection("audit_logs").document()
-            docRef.set(
+            val payload = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "id" to docRef.id,
                     "actor_uid" to actor.uid,
@@ -1783,8 +1791,10 @@ class AdminGovernanceService @Inject constructor(
                     "summary" to summary,
                     "details" to details,
                     "created_at" to Timestamp.now()
-                )
-            ).await()
+                ),
+                "audit_logs/${docRef.id}"
+            )
+            docRef.set(payload).await()
         }
     }
 

@@ -308,6 +308,26 @@ async function main() {
     assert.equal(adminDelete.status, 403);
   });
 
+  await test("Rules: rejects any client write containing camelCase fields", async () => {
+    const camelUserUpdate = await fsRequest(
+      "PATCH",
+      "users/uid_normal",
+      tokens.normal,
+      toFirestoreDoc({ displayName: "Camel Hack" }),
+      "updateMask.fieldPaths=displayName"
+    );
+    assert.equal(camelUserUpdate.status, 403);
+
+    const camelBannerCreate = await fsRequest(
+      "POST",
+      "home_banners",
+      tokens.editor,
+      toFirestoreDoc({ id: "banner_camel", title: "Camel", isActive: true }),
+      "documentId=banner_camel"
+    );
+    assert.equal(camelBannerCreate.status, 403);
+  });
+
   await test("Rules: artist can update bio/avatar/cover on own artist profile, blocked on name & other artist", async () => {
     const ownOk = await fsRequest(
       "PATCH",

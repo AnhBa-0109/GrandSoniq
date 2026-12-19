@@ -601,6 +601,7 @@
     <string name="gov_banner_image_url_label">Banner Image URL</string>
     <string name="gov_banner_active_toggle">Banner visible: %1$s</string>
     <string name="gov_load_publisher_failed">Unable to load Publisher data</string>
+    <string name="db_err_camelcase_not_allowed">Database modification blocked: camelCase field(s) detected (%1$s). Strict snake_case schema is required.</string>
     <string name="gov_song_submitted">Submitted track for Editor/Admin review (%1$s · pending)</string>
     <string name="gov_submit_song_failed">Failed to submit song</string>
     <string name="gov_album_submitted">Submitted album for review (%1$s · pending)</string>
