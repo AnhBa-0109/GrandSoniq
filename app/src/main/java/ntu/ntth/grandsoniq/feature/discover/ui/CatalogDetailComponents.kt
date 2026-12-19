@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -147,33 +148,42 @@ internal fun Modifier.catalogArtistBannerFade(accent: Color): Modifier = drawWit
 @Stable
 internal class CollapsingHeaderState(
     private val listState: LazyListState,
-    private val stickyHeaderOffsetPx: Float,
-    private val fadeRangePx: Float
+    private val fallbackStickyOffsetPx: Float,
+    private val fadeRangePx: Float,
+    private val heroTitleItemIndex: Int = 0,
+    private val heroPlayItemIndex: Int = 0
 ) {
     private var rootTopY by mutableFloatStateOf(0f)
+    private var measuredStickyBottomY by mutableFloatStateOf(Float.NaN)
     private var heroTitleBottomY by mutableFloatStateOf(Float.MAX_VALUE)
     private var heroPlayBottomY by mutableFloatStateOf(Float.MAX_VALUE)
 
     private val stickyBarBottomY: Float
-        get() = rootTopY + stickyHeaderOffsetPx
+        get() = if (!measuredStickyBottomY.isNaN()) {
+            measuredStickyBottomY
+        } else {
+            rootTopY + fallbackStickyOffsetPx
+        }
 
     val titleProgress: Float by derivedStateOf {
-        if (listState.firstVisibleItemIndex > 0) {
-            1f
-        } else {
-            ((stickyBarBottomY + fadeRangePx * 0.4f - heroTitleBottomY) / fadeRangePx).coerceIn(0f, 1f)
+        when {
+            listState.firstVisibleItemIndex > heroTitleItemIndex -> 1f
+            heroTitleBottomY == Float.MAX_VALUE -> 0f
+            else -> ((stickyBarBottomY + fadeRangePx * 0.35f - heroTitleBottomY) / fadeRangePx).coerceIn(0f, 1f)
         }
     }
 
     val playProgress: Float by derivedStateOf {
-        if (listState.firstVisibleItemIndex > 0) {
-            1f
-        } else {
-            ((stickyBarBottomY + fadeRangePx * 0.4f - heroPlayBottomY) / fadeRangePx).coerceIn(0f, 1f)
+        when {
+            listState.firstVisibleItemIndex > heroPlayItemIndex -> 1f
+            heroPlayBottomY == Float.MAX_VALUE -> 0f
+            else -> ((stickyBarBottomY + fadeRangePx * 0.35f - heroPlayBottomY) / fadeRangePx).coerceIn(0f, 1f)
         }
     }
 
     fun trackRoot(): Modifier = Modifier.onGloballyPositioned { rootTopY = it.positionInRoot().y }
+
+    fun trackStickyBar(): Modifier = Modifier.onGloballyPositioned { measuredStickyBottomY = it.boundsInRoot().bottom }
 
     fun trackHeroTitle(): Modifier = Modifier.onGloballyPositioned { heroTitleBottomY = it.boundsInRoot().bottom }
 
@@ -181,13 +191,23 @@ internal class CollapsingHeaderState(
 }
 
 @Composable
-internal fun rememberCollapsingHeaderState(listState: LazyListState): CollapsingHeaderState {
+internal fun rememberCollapsingHeaderState(
+    listState: LazyListState,
+    heroTitleItemIndex: Int = 0,
+    heroPlayItemIndex: Int = 0
+): CollapsingHeaderState {
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
-    val stickyHeaderOffsetPx = statusBarTopPx + with(density) { 52.dp.toPx() }
+    val fallbackStickyOffsetPx = statusBarTopPx + with(density) { 52.dp.toPx() }
     val fadeRangePx = with(density) { 36.dp.toPx() }
-    return remember(listState, stickyHeaderOffsetPx, fadeRangePx) {
-        CollapsingHeaderState(listState, stickyHeaderOffsetPx, fadeRangePx)
+    return remember(listState, fallbackStickyOffsetPx, fadeRangePx, heroTitleItemIndex, heroPlayItemIndex) {
+        CollapsingHeaderState(
+            listState = listState,
+            fallbackStickyOffsetPx = fallbackStickyOffsetPx,
+            fadeRangePx = fadeRangePx,
+            heroTitleItemIndex = heroTitleItemIndex,
+            heroPlayItemIndex = heroPlayItemIndex
+        )
     }
 }
 
@@ -265,44 +285,43 @@ internal fun CatalogStickyHeader(
     onPlayClick: () -> Unit,
     onTrailingClick: () -> Unit,
     modifier: Modifier = Modifier,
+    headerState: CollapsingHeaderState? = null,
     trailingIcon: ImageVector = GrandSoniqIcons.MoreVert,
     trailingContentDescription: String = ""
 ) {
-    val barProgress = maxOf(titleProgress, playProgress)
-    val topColor = lerp(accent, CatalogDetailDesign.Background, 0.32f).copy(alpha = 0.96f * barProgress)
-    val midColor = lerp(accent, CatalogDetailDesign.Background, 0.62f).copy(alpha = 0.72f * barProgress)
+    val barProgress = maxOf(titleProgress, playProgress).coerceIn(0f, 1f)
+    val topColor = lerp(accent, CatalogDetailDesign.Background, 0.36f).copy(alpha = 0.98f * barProgress)
+    val bottomColor = lerp(accent, CatalogDetailDesign.Background, 0.72f).copy(alpha = 0.95f * barProgress)
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
                     0f to topColor,
-                    0.62f to midColor,
-                    1f to Color.Transparent
+                    1f to bottomColor
                 )
             )
             .statusBarsPadding()
-            .padding(bottom = 18.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(headerState?.trackStickyBar() ?: Modifier)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(modifier = Modifier.graphicsLayer { alpha = barProgress }) {
-                CatalogGlassIconButton(
-                    icon = GrandSoniqIcons.Back,
-                    contentDescription = stringResource(R.string.common_back),
-                    onClick = onBack
-                )
-            }
+            CatalogGlassIconButton(
+                icon = GrandSoniqIcons.Back,
+                contentDescription = stringResource(R.string.common_back),
+                onClick = onBack
+            )
 
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .padding(horizontal = 4.dp)
                     .graphicsLayer {
                         alpha = titleProgress
                         translationY = (1f - titleProgress) * 10f
@@ -312,14 +331,16 @@ internal fun CatalogStickyHeader(
                     verticalBias = 0f
                 )
             ) {
-                Text(
-                    text = title,
-                    color = GrandSoniqTextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (titleProgress > 0.01f) {
+                    Text(
+                        text = title,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (showPlayButton && playProgress > 0.01f) {
@@ -330,9 +351,10 @@ internal fun CatalogStickyHeader(
                         containerColor = GrandSoniqAccent,
                         contentColor = GrandSoniqOnAccent
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .height(34.dp)
+                        .height(36.dp)
+                        .clipToBounds()
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             val width = (placeable.width * playProgress).roundToInt()
@@ -355,19 +377,26 @@ internal fun CatalogStickyHeader(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.common_play),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
 
-            Box(modifier = Modifier.graphicsLayer { alpha = barProgress }) {
-                CatalogGlassIconButton(
-                    icon = trailingIcon,
-                    contentDescription = trailingContentDescription,
-                    onClick = onTrailingClick
-                )
-            }
+            CatalogGlassIconButton(
+                icon = trailingIcon,
+                contentDescription = trailingContentDescription,
+                onClick = onTrailingClick
+            )
+        }
+        if (barProgress > 0.05f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.08f * barProgress))
+            )
         }
     }
 }
