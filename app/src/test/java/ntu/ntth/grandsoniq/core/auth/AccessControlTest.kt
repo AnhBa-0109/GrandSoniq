@@ -338,12 +338,11 @@ class AccessControlTest {
             PermissionChecker.checkCanReviewSubmission(dualRoleUser, "u_dual", "pub_001", ModerationStatus.APPROVED, "", nowMs).isAllowed
         )
 
-        // Editor KHÔNG được cấp Role Admin, khóa tài khoản, quản lý Publisher, chỉnh Tier Policies hay xem Audit Log
+        // Editor KHÔNG được cấp Role Admin, khóa tài khoản, quản lý Publisher hay xem Audit Log
         listOf(
             AppPermission.LOCK_UNLOCK_ACCOUNTS,
             AppPermission.ASSIGN_REVOKE_ROLES,
             AppPermission.MANAGE_PUBLISHERS,
-            AppPermission.CONFIGURE_TIER_QUOTAS,
             AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS,
             AppPermission.MANAGE_USERS_AND_ROLES,
             AppPermission.VIEW_AUDIT_LOGS
@@ -353,14 +352,15 @@ class AccessControlTest {
             assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (denied as PermissionCheckResult.Denied).reason)
         }
 
-        // Editor được toàn quyền biên tập: playlist biên tập, banner trang chủ, gỡ vi phạm, xử lý báo cáo
+        // Editor được toàn quyền biên tập: playlist biên tập, banner trang chủ, gỡ vi phạm, xử lý báo cáo & cấu hình gói Premium
         listOf(
             AppPermission.EDIT_ARTIST_PROFILES,
             AppPermission.REVIEW_SUBMISSIONS,
             AppPermission.MANAGE_EDITORIAL_PLAYLISTS,
             AppPermission.MANAGE_HOME_BANNERS,
             AppPermission.REMOVE_VIOLATING_CONTENT,
-            AppPermission.HANDLE_FEEDBACK_REPORTS
+            AppPermission.HANDLE_FEEDBACK_REPORTS,
+            AppPermission.CONFIGURE_TIER_QUOTAS
         ).forEach { editorPerm ->
             assertTrue("Editor should be allowed for $editorPerm", PermissionChecker.check(editor, editorPerm, config = customConfig, nowMs = nowMs).isAllowed)
         }

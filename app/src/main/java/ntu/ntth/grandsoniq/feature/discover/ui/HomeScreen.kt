@@ -63,6 +63,7 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
@@ -258,6 +259,24 @@ internal fun HomeScreen(
                         )
                     }
                 }
+                if (state.banners.isNotEmpty() && !state.isOfflineEmpty) {
+                    item {
+                        HomeBannerCarousel(
+                            banners = state.banners,
+                            pageWidth = pageWidth,
+                            onBannerClick = { banner ->
+                                val targetId = banner.targetId.trim()
+                                when (banner.targetType.trim().lowercase()) {
+                                    "album" -> if (targetId.isNotBlank()) onAlbumClick(targetId)
+                                    "artist" -> if (targetId.isNotBlank()) onArtistClick(targetId)
+                                    "song" -> state.songs.firstOrNull { it.id == targetId }
+                                        ?.let { song -> onPlaySong?.invoke(song) }
+                                    else -> if (targetId.isNotBlank()) onPlaylistClick(targetId)
+                                }
+                            }
+                        )
+                    }
+                }
                 if (state.hasAnyContent && !state.isOfflineEmpty) {
                     item {
                         WeeklyMusicDnaBanner(
@@ -365,6 +384,95 @@ internal fun HomeScreen(
                 onAlbumClick(albumId)
             }
         )
+    }
+}
+
+@Composable
+private fun HomeBannerCarousel(
+    banners: List<HomeBanner>,
+    pageWidth: Dp,
+    onBannerClick: (HomeBanner) -> Unit
+) {
+    val rowState = rememberLazyListState()
+    val fling = rememberSnapFlingBehavior(lazyListState = rowState)
+    LazyRow(
+        state = rowState,
+        flingBehavior = fling,
+        contentPadding = PaddingValues(horizontal = SidePadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(banners, key = { it.id }) { banner ->
+            Box(
+                modifier = Modifier
+                    .width(pageWidth)
+                    .height(142.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Panel)
+                    .border(1.dp, Divider, RoundedCornerShape(18.dp))
+                    .clickable { onBannerClick(banner) }
+            ) {
+                if (banner.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = banner.imageUrl,
+                        contentDescription = banner.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.78f),
+                                    Color.Black.copy(alpha = 0.35f),
+                                    Color.Black.copy(alpha = 0.12f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Accent)
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_banners_badge),
+                            color = Background,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = banner.title,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (banner.subtitle.isNotBlank()) {
+                            Text(
+                                text = banner.subtitle,
+                                color = Color.White.copy(alpha = 0.86f),
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
@@ -25,6 +26,7 @@ import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
+import ntu.ntth.grandsoniq.core.network.toHomeBannerSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -174,6 +176,20 @@ internal class DiscoverRepository @Inject constructor(
         runCatching { cacheStore.saveHomeSnapshot(snapshot) }
         Result.success(snapshot)
     }
+
+    suspend fun loadActiveHomeBanners(forceRefresh: Boolean = false): List<HomeBanner> =
+        runCatching {
+            val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
+            firestore.collection(Collections.HOME_BANNERS)
+                .whereEqualTo("is_active", true)
+                .limit(15)
+                .get(querySource)
+                .await()
+                .documents
+                .mapNotNull { it.toHomeBannerSafe() }
+                .filter { it.isActive }
+                .sortedByDescending { it.priority }
+        }.getOrDefault(emptyList())
 
     suspend fun readCachedChart(): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART).filterPlayableOrEmpty()

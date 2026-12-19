@@ -582,7 +582,7 @@ object PermissionChecker {
                 targetPublisherId = targetPublisherId
             )
 
-            // Quyền Editor: kiểm duyệt nội dung, biên tập nghệ sĩ/playlist/banner, gỡ vi phạm, xử lý phản hồi
+            // Quyền Editor: kiểm duyệt nội dung, biên tập nghệ sĩ/playlist/banner, gỡ vi phạm, xử lý phản hồi & cấu hình gói
             AppPermission.REVIEW_SUBMISSIONS,
             AppPermission.EDIT_ARTIST_PROFILES,
             AppPermission.MANAGE_EDITORIAL_PLAYLISTS,
@@ -590,15 +590,15 @@ object PermissionChecker {
             AppPermission.EDIT_PLATFORM_CATALOG,
             AppPermission.REMOVE_VIOLATING_CONTENT,
             AppPermission.HANDLE_FEEDBACK_REPORTS,
-            AppPermission.MODERATE_COMMENTS -> checkEditorOrAdminPermission(user, summary, permission)
+            AppPermission.MODERATE_COMMENTS,
+            AppPermission.CONFIGURE_TIER_QUOTAS -> checkEditorOrAdminPermission(user, summary, permission)
 
-            // Quyền Admin: quản trị user, role, tier_policies, audit logs, giao dịch & thuê bao
+            // Quyền Admin: quản trị user, role, audit logs, giao dịch & thuê bao
             AppPermission.MANAGE_USERS_AND_ROLES,
             AppPermission.LOCK_UNLOCK_ACCOUNTS,
             AppPermission.ASSIGN_REVOKE_ROLES,
             AppPermission.MANAGE_PUBLISHERS,
             AppPermission.MANAGE_ARTISTS,
-            AppPermission.CONFIGURE_TIER_QUOTAS,
             AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS,
             AppPermission.VIEW_AUDIT_LOGS -> checkAdminOnlyPermission(user, summary, permission)
         }

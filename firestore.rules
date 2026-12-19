@@ -358,8 +358,8 @@ service cloud.firestore {
     // 6. Chính sách gói dịch vụ (`tier_policies`: `free`, `premium`) & Hạn mức ngày (`user_daily_usage`)
     match /tier_policies/{tierCode} {
       allow read: if true;
-      allow create: if noCamelCaseOnCreate() && isAdmin();
-      allow update: if noCamelCaseOnUpdate() && isAdmin();
+      allow create: if noCamelCaseOnCreate() && isEditor();
+      allow update: if noCamelCaseOnUpdate() && isEditor();
       allow delete: if isAdmin();
     }
 
