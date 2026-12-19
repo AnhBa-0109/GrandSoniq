@@ -524,12 +524,7 @@ internal fun PlaylistDetailContent(
                             .catalogHeroGradient(accent, artist = false)
                             .statusBarsPadding()
                     ) {
-                        CatalogTopBar(
-                            onBack = onBack,
-                            trailingIcon = GrandSoniqIcons.MoreVert,
-                            trailingContentDescription = stringResource(R.string.playlist_options_desc),
-                            onTrailingClick = onOpenMoreMenu
-                        )
+                        Spacer(Modifier.height(52.dp))
 
                     Row(
                         modifier = Modifier
@@ -756,13 +751,7 @@ internal fun PlaylistDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CatalogTopBar(
-                        onBack = onBack,
-                        trailingIcon = GrandSoniqIcons.MoreVert,
-                        trailingContentDescription = stringResource(R.string.playlist_options_desc),
-                        onTrailingClick = onOpenMoreMenu,
-                        modifier = Modifier.statusBarsPadding()
-                    )
+                    Spacer(Modifier.statusBarsPadding().height(52.dp))
 
                     Spacer(Modifier.height(6.dp))
 
@@ -1248,23 +1237,22 @@ internal fun PlaylistDetailContent(
         }
         }
 
-        if (headerState.titleProgress > 0.01f || headerState.playProgress > 0.01f) {
-            CatalogStickyHeader(
-                title = playlist.name,
-                accent = accent,
-                titleProgress = headerState.titleProgress,
-                playProgress = headerState.playProgress,
-                showPlayButton = state.songs.isNotEmpty(),
-                onBack = onBack,
-                onPlayClick = onPlayAll,
-                onTrailingClick = onOpenMoreMenu,
-                trailingIcon = GrandSoniqIcons.MoreVert,
-                trailingContentDescription = stringResource(R.string.playlist_options_desc),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(2f)
-            )
-        }
+        CatalogStickyHeader(
+            title = playlist.name,
+            accent = accent,
+            titleProgress = headerState.titleProgress,
+            playProgress = headerState.playProgress,
+            showPlayButton = state.songs.isNotEmpty(),
+            onBack = onBack,
+            onPlayClick = onPlayAll,
+            onTrailingClick = onOpenMoreMenu,
+            headerState = headerState,
+            trailingIcon = GrandSoniqIcons.MoreVert,
+            trailingContentDescription = stringResource(R.string.playlist_options_desc),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f)
+        )
     }
 }
 

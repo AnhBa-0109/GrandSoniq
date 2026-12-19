@@ -221,29 +221,32 @@ internal fun ArtistDetailContent(
     val context = LocalContext.current
 
     val listState = rememberLazyListState()
-    val headerState = rememberCollapsingHeaderState(listState)
+    val headerState = rememberCollapsingHeaderState(
+        listState = listState,
+        heroTitleItemIndex = 0,
+        heroPlayItemIndex = 1
+    )
 
     CatalogDetailList(
         modifier = modifier.then(headerState.trackRoot()),
         listState = listState,
         overlayContent = {
-            if (headerState.titleProgress > 0.01f || headerState.playProgress > 0.01f) {
-                CatalogStickyHeader(
-                    title = artist.name,
-                    accent = accent,
-                    titleProgress = headerState.titleProgress,
-                    playProgress = headerState.playProgress,
-                    showPlayButton = state.topSongs.isNotEmpty(),
-                    onBack = onBack,
-                    onPlayClick = onPlayAll,
-                    onTrailingClick = onShare,
-                    trailingIcon = GrandSoniqIcons.Share,
-                    trailingContentDescription = stringResource(R.string.artist_share_desc),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .zIndex(2f)
-                )
-            }
+            CatalogStickyHeader(
+                title = artist.name,
+                accent = accent,
+                titleProgress = headerState.titleProgress,
+                playProgress = headerState.playProgress,
+                showPlayButton = state.topSongs.isNotEmpty(),
+                onBack = onBack,
+                onPlayClick = onPlayAll,
+                onTrailingClick = onShare,
+                headerState = headerState,
+                trailingIcon = GrandSoniqIcons.Share,
+                trailingContentDescription = stringResource(R.string.artist_share_desc),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+            )
         }
     ) {
         item {
@@ -259,13 +262,6 @@ internal fun ArtistDetailContent(
                         )
                     }
                     Box(Modifier.matchParentSize().catalogArtistBannerFade(accent))
-                    CatalogTopBar(
-                        onBack = onBack,
-                        trailingIcon = GrandSoniqIcons.Share,
-                        trailingContentDescription = stringResource(R.string.artist_share_desc),
-                        onTrailingClick = onShare,
-                        modifier = Modifier.statusBarsPadding()
-                    )
                 }
 
                 Column(Modifier.fillMaxWidth().padding(top = ArtistBannerHeight - 52.dp)) {

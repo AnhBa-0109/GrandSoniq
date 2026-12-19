@@ -311,29 +311,32 @@ internal fun AlbumDetailContent(
     }
 
     val listState = rememberLazyListState()
-    val headerState = rememberCollapsingHeaderState(listState)
+    val headerState = rememberCollapsingHeaderState(
+        listState = listState,
+        heroTitleItemIndex = 0,
+        heroPlayItemIndex = 0
+    )
 
     CatalogDetailList(
         modifier = modifier.then(headerState.trackRoot()),
         listState = listState,
         overlayContent = {
-            if (headerState.titleProgress > 0.01f || headerState.playProgress > 0.01f) {
-                CatalogStickyHeader(
-                    title = album.title,
-                    accent = accent,
-                    titleProgress = headerState.titleProgress,
-                    playProgress = headerState.playProgress,
-                    showPlayButton = state.songs.isNotEmpty(),
-                    onBack = onBack,
-                    onPlayClick = onPlayAll,
-                    onTrailingClick = { showMenu = true },
-                    trailingIcon = GrandSoniqIcons.MoreVert,
-                    trailingContentDescription = stringResource(R.string.album_menu_desc),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .zIndex(2f)
-                )
-            }
+            CatalogStickyHeader(
+                title = album.title,
+                accent = accent,
+                titleProgress = headerState.titleProgress,
+                playProgress = headerState.playProgress,
+                showPlayButton = state.songs.isNotEmpty(),
+                onBack = onBack,
+                onPlayClick = onPlayAll,
+                onTrailingClick = { showMenu = true },
+                headerState = headerState,
+                trailingIcon = GrandSoniqIcons.MoreVert,
+                trailingContentDescription = stringResource(R.string.album_menu_desc),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+            )
         }
     ) {
         item {
@@ -344,13 +347,7 @@ internal fun AlbumDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CatalogTopBar(
-                        onBack = onBack,
-                        trailingIcon = GrandSoniqIcons.MoreVert,
-                        trailingContentDescription = stringResource(R.string.album_menu_desc),
-                        onTrailingClick = { showMenu = true },
-                        modifier = Modifier.statusBarsPadding()
-                    )
+                    Spacer(Modifier.statusBarsPadding().height(52.dp))
 
                     Box(
                         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
