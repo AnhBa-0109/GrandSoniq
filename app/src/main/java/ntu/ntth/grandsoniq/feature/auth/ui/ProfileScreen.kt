@@ -258,7 +258,7 @@ internal fun ProfileScreenContent(
                 GrandSoniqArtwork(
                     url = user?.avatarUrl.orEmpty(),
                     modifier = Modifier
-                        .size(100.dp)
+                        .size(ProfileAvatarSize)
                         .clip(CircleShape)
                         .border(1.dp, Color(0xFF453B35), CircleShape),
                     shape = CircleShape,

@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -223,21 +226,17 @@ internal fun AlbumDetailContent(
     if (state.isLoading && state.album.id.isBlank() && state.songs.isEmpty()) {
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             CatalogDetailSkeleton(artist = false)
-            IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) {
-                Icon(GrandSoniqIcons.Back, stringResource(R.string.common_back), tint = Color.White)
-            }
+            CatalogTopBar(
+                onBack = onBack,
+                trailingIcon = null,
+                modifier = Modifier.statusBarsPadding()
+            )
         }
         return
     }
     if (state.errorMessage != null) {
-        Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
-            IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
-                Icon(
-                    GrandSoniqIcons.Back,
-                    stringResource(R.string.common_back),
-                    tint = Color.White
-                )
-            }
+        Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background).statusBarsPadding()) {
+            CatalogTopBar(onBack = onBack, trailingIcon = null)
             ErrorStateView(
                 message = state.errorMessage,
                 onRetry = onRetry,
@@ -311,7 +310,32 @@ internal fun AlbumDetailContent(
         }
     }
 
-    CatalogDetailList(modifier) {
+    val listState = rememberLazyListState()
+    val headerState = rememberCollapsingHeaderState(listState)
+
+    CatalogDetailList(
+        modifier = modifier.then(headerState.trackRoot()),
+        listState = listState,
+        overlayContent = {
+            if (headerState.titleProgress > 0.01f || headerState.playProgress > 0.01f) {
+                CatalogStickyHeader(
+                    title = album.title,
+                    accent = accent,
+                    titleProgress = headerState.titleProgress,
+                    playProgress = headerState.playProgress,
+                    showPlayButton = state.songs.isNotEmpty(),
+                    onBack = onBack,
+                    onPlayClick = onPlayAll,
+                    onTrailingClick = { showMenu = true },
+                    trailingIcon = GrandSoniqIcons.MoreVert,
+                    trailingContentDescription = stringResource(R.string.album_menu_desc),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(2f)
+                )
+            }
+        }
+    ) {
         item {
             Box(
                 modifier = Modifier.fillMaxWidth().catalogHeroGradient(accent, artist = false)
@@ -320,30 +344,13 @@ internal fun AlbumDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(64.dp)
-                            .padding(horizontal = 12.dp)
-                            .padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.Back,
-                                contentDescription = stringResource(R.string.common_back),
-                                tint = Color.White
-                            )
-                        }
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.MoreVert,
-                                contentDescription = stringResource(R.string.album_menu_desc),
-                                tint = Color.White
-                            )
-                        }
-                    }
+                    CatalogTopBar(
+                        onBack = onBack,
+                        trailingIcon = GrandSoniqIcons.MoreVert,
+                        trailingContentDescription = stringResource(R.string.album_menu_desc),
+                        onTrailingClick = { showMenu = true },
+                        modifier = Modifier.statusBarsPadding()
+                    )
 
                     Box(
                         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
@@ -379,7 +386,9 @@ internal fun AlbumDetailContent(
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 24.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 24.dp)
+                                .then(headerState.trackHeroTitle())
                         )
 
                     album.publisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
@@ -520,7 +529,12 @@ internal fun AlbumDetailContent(
                                 }
                             }
 
-                            CatalogPlaybackButtons(playbackSnapshot.isShuffle, onToggleShuffle, onPlayAll)
+                            CatalogPlaybackButtons(
+                                isShuffle = playbackSnapshot.isShuffle,
+                                onToggleShuffle = onToggleShuffle,
+                                onPlay = onPlayAll,
+                                modifier = headerState.trackHeroPlay()
+                            )
                         }
                         Spacer(Modifier.height(20.dp))
                     }

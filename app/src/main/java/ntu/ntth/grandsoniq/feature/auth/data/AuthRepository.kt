@@ -80,7 +80,7 @@ interface AuthRepository {
     suspend fun signInWithFacebookToken(accessToken: String): Result<User>
     suspend fun signInWithGoogle(idToken: String): Result<User>
     suspend fun sendPasswordResetEmail(email: String): Result<Unit>
-    suspend fun updateDisplayName(displayName: String): Result<User>
+    suspend fun updateProfile(uid: String, displayName: String?, avatarUrl: String?)
     fun signOut()
 }
 
@@ -393,22 +393,16 @@ class AuthRepositoryImpl @Inject constructor(
             }.recoverCatching { throw mapAuthException(it) }
         }
 
-    override suspend fun updateDisplayName(displayName: String): Result<User> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val cleanName = displayName.trim()
-                require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.auth_missing_display_name) }
-                val firebaseUser = auth.currentUser ?: error(appLocaleManager.getString(R.string.auth_err_not_signed_in))
-                val profileUpdates = UserProfileChangeRequest.Builder()
-                    .setDisplayName(cleanName)
-                    .build()
-                runCatching { firebaseUser.updateProfile(profileUpdates).await() }
-                syncUserDocument(
-                    firebaseUser = firebaseUser,
-                    explicitDisplayName = cleanName
-                )
-            }.recoverCatching { throw mapAuthException(it) }
+    override suspend fun updateProfile(uid: String, displayName: String?, avatarUrl: String?) {
+        check(currentUserUid == uid) { appLocaleManager.getString(R.string.auth_err_not_signed_in) }
+        val fields = buildMap<String, Any> {
+            displayName?.let { put("display_name", it) }
+            avatarUrl?.let { put("avatar_url", it) }
         }
+        if (fields.isNotEmpty()) {
+            firestore.collection(COLLECTION_USERS).document(uid).update(fields).await()
+        }
+    }
 
     override fun signOut() {
         val currentUid = auth.currentUser?.uid.orEmpty()
@@ -688,21 +682,19 @@ class AuthRepositoryImpl @Inject constructor(
         }
         val existingUser = existingSnap?.toUserSafe()
 
-        val resolvedName = explicitDisplayName.ifBlank {
-            existingUser?.displayName?.takeIf { it.isNotBlank() }
-                ?: firebaseUser.displayName.orEmpty().ifBlank {
+        val resolvedName = existingUser?.displayName.orEmpty().ifBlank {
+            explicitDisplayName.ifBlank {
+                firebaseUser.displayName.orEmpty().ifBlank {
                     firebaseUser.email.orEmpty().substringBefore("@").ifBlank { fallbackName }
                 }
+            }
         }
         val resolvedEmail = explicitEmail.ifBlank {
             firebaseUser.email.orEmpty().ifBlank { existingUser?.email.orEmpty() }
         }
         val resolvedAvatar = choosePreferredAvatar(
-            primary = explicitAvatarUrl,
-            fallback = choosePreferredAvatar(
-                primary = firebaseUser.photoUrl?.toString().orEmpty(),
-                fallback = existingUser?.avatarUrl.orEmpty()
-            )
+            primary = existingUser?.avatarUrl.orEmpty(),
+            fallback = choosePreferredAvatar(explicitAvatarUrl, firebaseUser.photoUrl?.toString().orEmpty())
         )
 
         if (existingUser?.accountStatus in setOf("locked", "suspended")) {

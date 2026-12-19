@@ -1,11 +1,15 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +35,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -39,24 +45,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -67,9 +84,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import coil.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import ntu.ntth.grandsoniq.R
@@ -83,6 +105,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 
+internal val ProfileAvatarSize = 100.dp
 internal const val ProfileNameLimit = 100
 private fun profileNameLength(input: String): Int = input.codePointCount(0, input.length)
 
@@ -104,6 +127,10 @@ internal fun ProfileSheetOverlay(sheet: ProfileSheet, viewModel: ProfileViewMode
         ProfileSheet.EDIT -> EditProfileSheet(
             initialName = state.user?.displayName.orEmpty(),
             avatarUrl = state.user?.avatarUrl.orEmpty(),
+            isSaving = state.isSavingProfile,
+            saveError = state.profileSaveError,
+            loadCropPreview = viewModel::loadAvatarCropPreview,
+            onSave = viewModel::saveProfile,
             onDismiss = closeSheet,
             hazeState = hazeState
         )
@@ -133,31 +160,197 @@ internal fun ProfileSheetOverlay(sheet: ProfileSheet, viewModel: ProfileViewMode
 private fun EditProfileSheet(
     initialName: String,
     avatarUrl: String,
+    isSaving: Boolean,
+    saveError: String?,
+    loadCropPreview: suspend (Uri) -> Bitmap?,
+    onSave: (String, Uri?, Rect?) -> Unit,
     onDismiss: () -> Unit,
     hazeState: HazeState
 ) {
     var nameDraft by rememberSaveable { mutableStateOf<String?>(null) }
     var photoDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var acceptedCrop by rememberSaveable { mutableStateOf<Rect?>(null) }
+    var pendingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) photoDraft = uri.toString()
+        if (uri != null) pendingPhoto = uri.toString()
+    }
+    val photo = photoDraft?.let(Uri::parse)
+    val previewSource = pendingPhoto ?: photoDraft
+    val preview by produceState<Pair<String, Bitmap?>?>(null, previewSource) {
+        previewSource?.let { value = it to loadCropPreview(Uri.parse(it)) }
+    }
+    val bitmap = preview?.takeIf { it.first == previewSource }?.second
+    val avatarPreview = remember(bitmap, acceptedCrop, pendingPhoto) {
+        val crop = acceptedCrop
+        if (pendingPhoto == null && bitmap != null && crop != null &&
+            Rect(0, 0, bitmap.width, bitmap.height).contains(crop)
+        ) {
+            Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width(), crop.height())
+        } else null
     }
     val name = nameDraft ?: initialName
     val validName = validProfileName(name)
-    GlassBottomSheet(stringResource(R.string.profile_edit_title), onDismiss, hazeState) {
+    GlassBottomSheet(
+        title = stringResource(R.string.profile_edit_title),
+        onDismiss = onDismiss,
+        hazeState = hazeState,
+        dismissEnabled = !isSaving
+    ) {
         EditProfileFields(
             name = name,
             avatarName = initialName,
-            avatar = photoDraft?.let(Uri::parse) ?: avatarUrl.takeIf { it.isNotBlank() },
+            avatar = avatarPreview ?: avatarUrl.takeIf { it.isNotBlank() },
             onPickPhoto = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onNameChange = { nameDraft = limitProfileName(it) },
             showError = nameDraft != null && validName == null,
-            canSave = validName != null && (validName != initialName.trim() || photoDraft != null),
+            canSave = validName != null && (photo == null || avatarPreview != null) &&
+                (validName != initialName.trim() || acceptedCrop != null),
             onCancel = onDismiss,
-            onSave = {
-                // TODO(luồng xử lý): Lưu tên đã kiểm tra và tải ảnh được chọn khi có luồng xử lý.
-                onDismiss()
+            onSave = { validName?.let { onSave(it, photo, acceptedCrop) } },
+            isSaving = isSaving,
+            saveError = if (photo != null && preview?.first == photoDraft && avatarPreview == null) {
+                stringResource(R.string.cloudinary_err_unreadable)
+            } else saveError
+        )
+    }
+    pendingPhoto?.let { source ->
+        AvatarCropEditor(
+            bitmap = bitmap,
+            loadFailed = preview?.first == source && bitmap == null,
+            onCancel = { pendingPhoto = null },
+            onConfirm = { crop ->
+                photoDraft = source
+                acceptedCrop = crop
+                pendingPhoto = null
             }
         )
+    }
+}
+
+@Composable
+private fun AvatarCropEditor(
+    bitmap: Bitmap?,
+    loadFailed: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: (Rect) -> Unit
+) {
+    Dialog(
+        onDismissRequest = onCancel,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().background(Color(0xFF0E0D14))
+                .safeDrawingPadding().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                stringResource(R.string.profile_avatar_crop_title),
+                color = GrandSoniqTextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold
+            )
+            Text(
+                stringResource(R.string.profile_avatar_crop_hint),
+                color = SheetMuted, fontSize = 14.sp, textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(12.dp))
+            if (bitmap == null) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (loadFailed) {
+                        Text(stringResource(R.string.cloudinary_err_unreadable), color = GrandSoniqError)
+                    } else {
+                        CircularProgressIndicator(color = GrandSoniqAccent)
+                    }
+                }
+                ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.fillMaxWidth())
+            } else {
+                AvatarCropImage(bitmap, onCancel, onConfirm, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvatarCropImage(
+    bitmap: Bitmap,
+    onCancel: () -> Unit,
+    onConfirm: (Rect) -> Unit,
+    modifier: Modifier
+) {
+    var zoom by rememberSaveable { mutableStateOf(1f) }
+    var selection by rememberSaveable { mutableStateOf(0.5f to 0.5f) }
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val controlsHeight = 68.dp
+        val viewportWidth = maxWidth
+        val viewportHeight = (maxHeight - controlsHeight).coerceAtLeast(0.dp)
+        val density = LocalDensity.current
+        val viewport = with(density) { Offset(viewportWidth.toPx(), viewportHeight.toPx()) }
+        val fitScale = minOf(viewport.x / bitmap.width, viewport.y / bitmap.height)
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (fitScale > 0f) {
+                val ringDiameter = with(density) { 300.dp.toPx() }
+                    .coerceAtMost(fitScale * minOf(bitmap.width, bitmap.height))
+                val radius = ringDiameter / 2f
+                val scale = fitScale * zoom
+                val imageSize = Offset(bitmap.width * scale, bitmap.height * scale)
+                val halfX = radius / imageSize.x
+                val halfY = radius / imageSize.y
+                val selected = Offset(
+                    selection.first.coerceIn(halfX, (1f - halfX).coerceAtLeast(halfX)),
+                    selection.second.coerceIn(halfY, (1f - halfY).coerceAtLeast(halfY))
+                )
+                val inImage = Offset(selected.x * imageSize.x, selected.y * imageSize.y)
+                val origin = Offset(
+                    ((viewport.x - imageSize.x) / 2f).coerceIn(
+                        radius - inImage.x, (viewport.x - radius - inImage.x).coerceAtLeast(radius - inImage.x)
+                    ),
+                    ((viewport.y - imageSize.y) / 2f).coerceIn(
+                        radius - inImage.y, (viewport.y - radius - inImage.y).coerceAtLeast(radius - inImage.y)
+                    )
+                )
+                val ring = origin + inImage
+                val transform by rememberUpdatedState<(Offset, Float) -> Unit>({ pan, pinch ->
+                    if (pinch != 1f) {
+                        zoom = (zoom * pinch).coerceIn(1f, 4f)
+                        selection = selected.x to selected.y
+                    } else {
+                        val nextX = (ring.x + pan.x).coerceIn(radius, (viewport.x - radius).coerceAtLeast(radius))
+                        val nextY = (ring.y + pan.y).coerceIn(radius, (viewport.y - radius).coerceAtLeast(radius))
+                        selection = ((nextX - origin.x) / imageSize.x).coerceIn(halfX, (1f - halfX).coerceAtLeast(halfX)) to
+                            ((nextY - origin.y) / imageSize.y).coerceIn(halfY, (1f - halfY).coerceAtLeast(halfY))
+                    }
+                })
+                Canvas(
+                    Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(bitmap) {
+                        detectTransformGestures { _, pan, pinch, _ -> transform(pan, pinch) }
+                    }
+                ) {
+                    drawImage(
+                        image,
+                        dstOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt()),
+                        dstSize = IntSize(imageSize.x.roundToInt().coerceAtLeast(1), imageSize.y.roundToInt().coerceAtLeast(1))
+                    )
+                    val mask = Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(ComposeRect(Offset.Zero, size))
+                        addOval(ComposeRect(ring, radius))
+                    }
+                    drawPath(mask, Color.Black.copy(alpha = 0.58f))
+                    drawCircle(Color.White, radius, ring, style = Stroke(2.dp.toPx()))
+                }
+                val side = (ringDiameter / scale).roundToInt().coerceIn(1, minOf(bitmap.width, bitmap.height))
+                val left = (selected.x * bitmap.width - side / 2f).roundToInt().coerceIn(0, bitmap.width - side)
+                val top = (selected.y * bitmap.height - side / 2f).roundToInt().coerceIn(0, bitmap.height - side)
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(controlsHeight).padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.weight(1f))
+                    ProfileActionButton(stringResource(R.string.common_confirm), {
+                        onConfirm(Rect(left, top, left + side, top + side))
+                    }, Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 
@@ -171,7 +364,9 @@ private fun EditProfileFields(
     showError: Boolean,
     canSave: Boolean,
     onCancel: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    isSaving: Boolean = false,
+    saveError: String? = null
 ) {
     Spacer(Modifier.height(20.dp))
     val photoLabel = stringResource(R.string.profile_edit_photo)
@@ -180,7 +375,7 @@ private fun EditProfileFields(
         .firstOrNull()?.uppercase().orEmpty()
     Box(
         Modifier.size(104.dp)
-            .clickable(role = Role.Button, onClick = onPickPhoto)
+            .clickable(enabled = !isSaving, role = Role.Button, onClick = onPickPhoto)
             .semantics { contentDescription = photoLabel },
         contentAlignment = Alignment.Center
     ) {
@@ -197,7 +392,7 @@ private fun EditProfileFields(
         }
     }
     Spacer(Modifier.height(10.dp))
-    TextButton(onClick = onPickPhoto, modifier = Modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = onPickPhoto, enabled = !isSaving, modifier = Modifier.heightIn(min = 48.dp)) {
         Text(photoLabel, color = GrandSoniqAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(14.dp))
@@ -219,6 +414,7 @@ private fun EditProfileFields(
     BasicTextField(
         value = name,
         onValueChange = onNameChange,
+        enabled = !isSaving,
         modifier = Modifier.fillMaxWidth().clip(shape).background(Color.White.copy(alpha = 0.08f))
             .border(1.5.dp, outline, shape)
             .semantics {
@@ -241,13 +437,23 @@ private fun EditProfileFields(
         modifier = Modifier.fillMaxWidth(), color = if (showError) GrandSoniqError else SheetMuted,
         fontSize = 12.sp, lineHeight = 17.sp
     )
+    if (saveError != null) {
+        Spacer(Modifier.height(6.dp))
+        Text(saveError, modifier = Modifier.fillMaxWidth(), color = GrandSoniqError, fontSize = 13.sp)
+    }
     Spacer(Modifier.height(22.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.weight(1f))
-        val shadow = if (canSave) Modifier.shadow(
+        ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.weight(1f), enabled = !isSaving)
+        val saveEnabled = canSave && !isSaving
+        val shadow = if (saveEnabled) Modifier.shadow(
             7.dp, CircleShape, spotColor = GrandSoniqAccent.copy(alpha = 0.35f)
         ) else Modifier
-        ProfileActionButton(stringResource(R.string.common_save), onSave, Modifier.weight(1.4f).then(shadow), canSave)
+        ProfileActionButton(
+            stringResource(if (isSaving) R.string.profile_edit_saving else R.string.common_save),
+            onSave,
+            Modifier.weight(1.4f).then(shadow),
+            enabled = saveEnabled
+        )
     }
 }
 
@@ -380,9 +586,9 @@ private fun ProfileActionButton(label: String, onClick: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun ProfileOutlineButton(label: String, onClick: () -> Unit, modifier: Modifier) {
+private fun ProfileOutlineButton(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true) {
     OutlinedButton(
-        onClick = onClick, modifier = modifier.heightIn(min = 56.dp), shape = CircleShape,
+        onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 56.dp), shape = CircleShape,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
     ) { Text(label, color = GrandSoniqTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetScaffoldState
@@ -100,12 +101,14 @@ internal fun GlassBottomSheet(
     onDismiss: () -> Unit,
     hazeState: HazeState,
     bottomPadding: Dp = 28.dp,
+    dismissEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
     InWindowBottomSheet(
         onDismiss = onDismiss,
         shape = SheetShape,
+        dismissEnabled = dismissEnabled,
         onShown = { focusRequester.requestFocus() }
     ) { dismissModifier ->
         GlassSheetBody(
@@ -128,14 +131,21 @@ internal fun InWindowBottomSheet(
     shape: Shape,
     scrim: Color = Color.Transparent,
     onShown: () -> Unit = {},
+    dismissEnabled: Boolean = true,
     content: @Composable (Modifier) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val canDismiss by rememberUpdatedState(dismissEnabled)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || canDismiss }
+    )
     val onSheetShown by rememberUpdatedState(onShown)
     val onDismissRequest by rememberUpdatedState(onDismiss)
     val scope = rememberCoroutineScope()
     val close: () -> Unit = {
-        if (sheetState.isVisible) {
+        if (!canDismiss) {
+            Unit
+        } else if (sheetState.isVisible) {
             scope.launch { sheetState.hide() }
         } else {
             onDismissRequest()
@@ -170,13 +180,15 @@ internal fun InWindowBottomSheet(
             sheetContentColor = GrandSoniqTextPrimary,
             sheetShadowElevation = 0.dp,
             sheetDragHandle = null,
-            sheetSwipeEnabled = sheetState.isVisible,
+            sheetSwipeEnabled = sheetState.isVisible && dismissEnabled,
             containerColor = Color.Transparent,
             sheetContent = {
                 content(Modifier.semantics {
-                    dismiss {
-                        close()
-                        true
+                    if (dismissEnabled) {
+                        dismiss {
+                            close()
+                            true
+                        }
                     }
                 })
             }

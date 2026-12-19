@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +32,14 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,15 +78,23 @@ import java.text.Normalizer
 import java.util.regex.Pattern
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
@@ -95,8 +108,11 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.discover.ui.CatalogStickyHeader
+import ntu.ntth.grandsoniq.feature.discover.ui.CatalogTopBar
 import ntu.ntth.grandsoniq.feature.discover.ui.catalogHeroGradient
 import ntu.ntth.grandsoniq.feature.discover.ui.rememberCatalogAccent
+import ntu.ntth.grandsoniq.feature.discover.ui.rememberCollapsingHeaderState
 import ntu.ntth.grandsoniq.feature.player.ui.SongGlassSheet
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuActionItem
 import ntu.ntth.grandsoniq.feature.player.ui.SongMenuRequest
@@ -438,16 +454,12 @@ internal fun PlaylistDetailContent(
     onSaveAsPersonalPlaylist: () -> Unit = {}
 ) {
     if (state.isLoading && state.playlist.id.isBlank() && state.songs.isEmpty()) {
-        DetailScreenSkeleton(isRoundHero = false, modifier = modifier)
+        DetailScreenSkeleton(isRoundHero = false, modifier = modifier.statusBarsPadding())
         return
     }
     if (state.errorMessage != null) {
-        Column(modifier.fillMaxSize()) {
-            PlaylistTopBar(
-                onBack = onBack,
-                showMore = false,
-                onMoreClick = {}
-            )
+        Column(modifier.fillMaxSize().statusBarsPadding()) {
+            CatalogTopBar(onBack = onBack, trailingIcon = null)
             ErrorStateView(
                 message = state.errorMessage,
                 onRetry = onRetry,
@@ -491,23 +503,33 @@ internal fun PlaylistDetailContent(
     }
 
     val showEmptyBuilder = state.canEdit && state.songs.isEmpty()
+    val listState = rememberLazyListState()
+    val headerState = rememberCollapsingHeaderState(listState)
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(headerState.trackRoot())
     ) {
-        if (showEmptyBuilder) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .catalogHeroGradient(accent, artist = false)
-                ) {
-                    PlaylistTopBar(
-                        onBack = onBack,
-                        showMore = true,
-                        onMoreClick = onOpenMoreMenu
-                    )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            if (showEmptyBuilder) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .catalogHeroGradient(accent, artist = false)
+                            .statusBarsPadding()
+                    ) {
+                        CatalogTopBar(
+                            onBack = onBack,
+                            trailingIcon = GrandSoniqIcons.MoreVert,
+                            trailingContentDescription = stringResource(R.string.playlist_options_desc),
+                            onTrailingClick = onOpenMoreMenu
+                        )
 
                     Row(
                         modifier = Modifier
@@ -734,10 +756,12 @@ internal fun PlaylistDetailContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    PlaylistTopBar(
+                    CatalogTopBar(
                         onBack = onBack,
-                        showMore = true,
-                        onMoreClick = onOpenMoreMenu
+                        trailingIcon = GrandSoniqIcons.MoreVert,
+                        trailingContentDescription = stringResource(R.string.playlist_options_desc),
+                        onTrailingClick = onOpenMoreMenu,
+                        modifier = Modifier.statusBarsPadding()
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -760,7 +784,9 @@ internal fun PlaylistDetailContent(
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp)
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .then(headerState.trackHeroTitle())
                     )
 
                     Spacer(Modifier.height(6.dp))
@@ -1069,7 +1095,8 @@ internal fun PlaylistDetailContent(
                             )
                             PrimaryPlayPillButton(
                                 text = stringResource(R.string.common_play),
-                                onClick = onPlayAll
+                                onClick = onPlayAll,
+                                modifier = headerState.trackHeroPlay()
                             )
                         }
                     }
@@ -1218,6 +1245,25 @@ internal fun PlaylistDetailContent(
                 )
             }
         }
+        }
+        }
+
+        if (headerState.titleProgress > 0.01f || headerState.playProgress > 0.01f) {
+            CatalogStickyHeader(
+                title = playlist.name,
+                accent = accent,
+                titleProgress = headerState.titleProgress,
+                playProgress = headerState.playProgress,
+                showPlayButton = state.songs.isNotEmpty(),
+                onBack = onBack,
+                onPlayClick = onPlayAll,
+                onTrailingClick = onOpenMoreMenu,
+                trailingIcon = GrandSoniqIcons.MoreVert,
+                trailingContentDescription = stringResource(R.string.playlist_options_desc),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+            )
         }
     }
 }
@@ -1695,50 +1741,6 @@ private fun AddSongsPickerSheetContentPreview() {
                 onAddSongs = {},
                 onDismiss = {}
             )
-        }
-    }
-}
-
-@Composable
-private fun PlaylistTopBar(
-    onBack: () -> Unit,
-    showMore: Boolean,
-    onMoreClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(GrandSoniqElevated.copy(alpha = 0.72f))
-        ) {
-            Icon(
-                imageVector = GrandSoniqIcons.Back,
-                contentDescription = stringResource(R.string.common_back),
-                tint = GrandSoniqTextPrimary
-            )
-        }
-        if (showMore) {
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(GrandSoniqElevated.copy(alpha = 0.72f))
-            ) {
-                Icon(
-                    imageVector = GrandSoniqIcons.MoreVert,
-                    contentDescription = stringResource(R.string.playlist_options_desc),
-                    tint = GrandSoniqTextPrimary
-                )
-            }
         }
     }
 }

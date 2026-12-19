@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.core.network
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -61,7 +62,8 @@ class CloudinaryImageUploader @Inject constructor(
     suspend fun uploadImage(
         imageUri: Uri,
         folder: String,
-        fileName: String = "image_${System.currentTimeMillis()}.jpg"
+        fileName: String = "image_${System.currentTimeMillis()}.jpg",
+        crop: Rect? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             if (!networkMonitor.currentStatus().isOnline) {
@@ -78,7 +80,7 @@ class CloudinaryImageUploader @Inject constructor(
                 )
             }
 
-            val jpegBytes = prepareCompressedJpeg(imageUri)
+            val jpegBytes = prepareCompressedJpeg(imageUri, crop)
                 ?: return@withContext Result.failure(
                     IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_unreadable))
                 )
@@ -129,9 +131,24 @@ class CloudinaryImageUploader @Inject constructor(
         }
     }
 
-    private fun prepareCompressedJpeg(uri: Uri): ByteArray? {
-        val bitmap = decodeScaledBitmap(uri) ?: return null
+    internal suspend fun loadCropPreview(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            decodeScaledBitmap(uri)
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    private fun prepareCompressedJpeg(uri: Uri, crop: Rect?): ByteArray? {
+        val original = decodeScaledBitmap(uri) ?: return null
+        var bitmap = original
         return try {
+            if (crop != null) {
+                if (crop.isEmpty || !Rect(0, 0, original.width, original.height).contains(crop)) return null
+                bitmap = Bitmap.createBitmap(original, crop.left, crop.top, crop.width(), crop.height())
+            }
             val output = ByteArrayOutputStream()
             var quality = INITIAL_JPEG_QUALITY
             do {
@@ -141,7 +158,8 @@ class CloudinaryImageUploader @Inject constructor(
             } while (output.size() > TARGET_MAX_BYTES && quality >= MIN_JPEG_QUALITY)
             output.toByteArray()
         } finally {
-            bitmap.recycle()
+            if (bitmap !== original) bitmap.recycle()
+            original.recycle()
         }
     }
 

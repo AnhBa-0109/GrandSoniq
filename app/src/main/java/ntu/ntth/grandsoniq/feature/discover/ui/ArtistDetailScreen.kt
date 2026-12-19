@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
@@ -189,18 +192,17 @@ internal fun ArtistDetailContent(
     if (state.isLoading && state.artist.id.isBlank() && state.topSongs.isEmpty()) {
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
             CatalogDetailSkeleton(artist = true)
-            ArtistHeaderButton(
-                GrandSoniqIcons.Back, stringResource(R.string.common_back), onBack,
-                Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 16.dp)
+            CatalogTopBar(
+                onBack = onBack,
+                trailingIcon = null,
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()
             )
         }
         return
     }
     if (state.errorMessage != null) {
-        Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
-            IconButton(onClick = onBack, modifier = Modifier.padding(6.dp)) {
-                Icon(GrandSoniqIcons.Back, stringResource(R.string.common_back), tint = Color.White)
-            }
+        Column(modifier.fillMaxSize().background(CatalogDetailDesign.Background).statusBarsPadding()) {
+            CatalogTopBar(onBack = onBack, trailingIcon = null)
             ErrorStateView(
                 message = state.errorMessage,
                 onRetry = onRetry,
@@ -218,7 +220,32 @@ internal fun ArtistDetailContent(
     val accent = rememberCatalogAccent(coverUrl)
     val context = LocalContext.current
 
-    CatalogDetailList(modifier) {
+    val listState = rememberLazyListState()
+    val headerState = rememberCollapsingHeaderState(listState)
+
+    CatalogDetailList(
+        modifier = modifier.then(headerState.trackRoot()),
+        listState = listState,
+        overlayContent = {
+            if (headerState.titleProgress > 0.01f || headerState.playProgress > 0.01f) {
+                CatalogStickyHeader(
+                    title = artist.name,
+                    accent = accent,
+                    titleProgress = headerState.titleProgress,
+                    playProgress = headerState.playProgress,
+                    showPlayButton = state.topSongs.isNotEmpty(),
+                    onBack = onBack,
+                    onPlayClick = onPlayAll,
+                    onTrailingClick = onShare,
+                    trailingIcon = GrandSoniqIcons.Share,
+                    trailingContentDescription = stringResource(R.string.artist_share_desc),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(2f)
+                )
+            }
+        }
+    ) {
         item {
             Box(Modifier.fillMaxWidth().catalogHeroGradient(accent, artist = true)) {
                 Box(Modifier.fillMaxWidth().height(ArtistBannerHeight)) {
@@ -232,17 +259,13 @@ internal fun ArtistDetailContent(
                         )
                     }
                     Box(Modifier.matchParentSize().catalogArtistBannerFade(accent))
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ArtistHeaderButton(
-                            GrandSoniqIcons.Back, stringResource(R.string.common_back), onBack
-                        )
-                        ArtistHeaderButton(
-                            GrandSoniqIcons.Share, stringResource(R.string.artist_share_desc), onShare
-                        )
-                    }
+                    CatalogTopBar(
+                        onBack = onBack,
+                        trailingIcon = GrandSoniqIcons.Share,
+                        trailingContentDescription = stringResource(R.string.artist_share_desc),
+                        onTrailingClick = onShare,
+                        modifier = Modifier.statusBarsPadding()
+                    )
                 }
 
                 Column(Modifier.fillMaxWidth().padding(top = ArtistBannerHeight - 52.dp)) {
@@ -261,7 +284,9 @@ internal fun ArtistDetailContent(
                                 text = artist.name, color = Color.White,
                                 fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .then(headerState.trackHeroTitle())
                             )
                             if (artist.isVerified) CatalogVerifiedBadge()
                         }
@@ -304,7 +329,12 @@ internal fun ArtistDetailContent(
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                     )
                 }
-                CatalogPlaybackButtons(playbackSnapshot.isShuffle, onToggleShuffle, onPlayAll)
+                CatalogPlaybackButtons(
+                    isShuffle = playbackSnapshot.isShuffle,
+                    onToggleShuffle = onToggleShuffle,
+                    onPlay = onPlayAll,
+                    modifier = headerState.trackHeroPlay()
+                )
             }
         }
 
@@ -377,24 +407,6 @@ internal fun ArtistDetailContent(
             }
         }
     }
-}
-
-@Composable
-private fun ArtistHeaderButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    RoundActionIconButton(
-        icon = icon,
-        contentDescription = description,
-        onClick = onClick,
-        modifier = modifier,
-        containerColor = Color(0xFF140504).copy(alpha = 0.55f),
-        iconTint = Color.White,
-        iconSize = 24.dp
-    )
 }
 
 @Composable
