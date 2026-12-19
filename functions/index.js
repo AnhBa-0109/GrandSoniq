@@ -759,7 +759,8 @@ exports.submitPublisherSong = onCall(async (request) => {
     genreId = "vpop",
     audioUrl = "",
     coverUrl = "",
-    isPremium = false
+    isPremium = false,
+    durationMs = 210000
   } = request.data || {};
 
   if (!publisherId || !title) {
@@ -786,7 +787,7 @@ exports.submitPublisherSong = onCall(async (request) => {
     track_number: 0,
     publisher_id: publisherId,
     cover_url: String(coverUrl).trim() || null,
-    duration_ms: 210000,
+    duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
     lyrics: "",
     is_premium: Boolean(isPremium),
@@ -1101,7 +1102,8 @@ exports.submitArtistSong = onCall(async (request) => {
     audioUrl = "",
     coverUrl = "",
     lyrics = "",
-    isPremium = false
+    isPremium = false,
+    durationMs = 210000
   } = request.data || {};
 
   const cleanTitle = String(title || "").trim();
@@ -1126,7 +1128,7 @@ exports.submitArtistSong = onCall(async (request) => {
     track_number: 0,
     publisher_id: "",
     cover_url: String(coverUrl || "").trim() || null,
-    duration_ms: 210000,
+    duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
     lyrics: String(lyrics || ""),
     is_premium: Boolean(isPremium),
@@ -1175,7 +1177,7 @@ exports.submitArtistSong = onCall(async (request) => {
 exports.updateArtistSong = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { songId, title, genreId, coverUrl, lyrics, audioUrl } = request.data || {};
+  const { songId, title, genreId, coverUrl, lyrics, audioUrl, durationMs } = request.data || {};
   const cleanSongId = String(songId || "").trim();
   if (!cleanSongId) {
     throw new HttpsError("invalid-argument", "Thiếu songId.");
@@ -1208,6 +1210,7 @@ exports.updateArtistSong = onCall(async (request) => {
   if (typeof genreId === "string" && genreId.trim()) updates.genre_id = genreId.trim().toLowerCase();
   if (typeof coverUrl === "string") updates.cover_url = coverUrl.trim() || null;
   if (typeof lyrics === "string") updates.lyrics = lyrics;
+  if (Number(durationMs) > 0) updates.duration_ms = Math.round(Number(durationMs));
 
   await songRef.update(updates);
   const cleanAudio = typeof audioUrl === "string" ? audioUrl.trim() : "";

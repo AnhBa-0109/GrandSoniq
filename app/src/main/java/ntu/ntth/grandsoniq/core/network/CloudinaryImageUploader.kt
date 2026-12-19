@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -35,7 +37,16 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Dịch vụ upload ảnh dùng chung lên Cloudinary qua HTTPS Multipart API (unsigned upload preset),
+ * Kết quả tải tệp âm thanh lên Cloudinary kèm thời lượng thực tế (`durationMs`) trích xuất từ file.
+ */
+data class UploadedAudioMedia(
+    val url: String,
+    val durationMs: Long,
+    val displayName: String
+)
+
+/**
+ * Dịch vụ upload ảnh & file nhạc dùng chung lên Cloudinary qua HTTPS Multipart API (unsigned upload preset),
  * nén & thu nhỏ ảnh an toàn trên thiết bị trước khi gửi.
  */
 @Singleton
@@ -130,6 +141,126 @@ class CloudinaryImageUploader @Inject constructor(
             Result.failure(IllegalStateException(message, error))
         }
     }
+
+    /**
+     * Upload tệp âm thanh (`.mp3`, `.m4a`, `.wav`, `.flac`, ...) lên Cloudinary qua endpoint `/video/upload`
+     * và tự trích xuất thời lượng thực tế (`durationMs`) bằng [MediaMetadataRetriever].
+     */
+    suspend fun uploadAudio(
+        audioUri: Uri,
+        folder: String = AUDIO_TRACKS_FOLDER
+    ): Result<UploadedAudioMedia> = withContext(Dispatchers.IO) {
+        try {
+            if (!networkMonitor.currentStatus().isOnline) {
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_offline))
+                )
+            }
+
+            val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
+            val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
+            if (cloudName.isBlank() || uploadPreset.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_not_configured))
+                )
+            }
+
+            val resolver = context.contentResolver
+            val displayName = resolveDisplayName(audioUri) ?: "track_${System.currentTimeMillis()}.mp3"
+            val mimeType = resolver.getType(audioUri)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
+            val audioBytes = resolver.openInputStream(audioUri)?.use { input ->
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_AUDIO_UPLOAD_BYTES) {
+                        return@withContext Result.failure(
+                            IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_audio_too_large))
+                        )
+                    }
+                    buffer.write(chunk, 0, read)
+                }
+                buffer.toByteArray()
+            } ?: return@withContext Result.failure(
+                IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_audio_unreadable))
+            )
+
+            if (audioBytes.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_audio_unreadable))
+                )
+            }
+
+            val durationMs = extractAudioDurationMs(audioUri)
+            val endpoint = "https://api.cloudinary.com/v1_1/$cloudName/video/upload"
+            val requestBody = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("upload_preset", uploadPreset)
+                .addFormDataPart("folder", folder)
+                .addFormDataPart(
+                    "file",
+                    displayName,
+                    audioBytes.toRequestBody(mimeType.toMediaType())
+                )
+                .build()
+
+            val request = Request.Builder()
+                .url(endpoint)
+                .post(requestBody)
+                .build()
+
+            val (statusCode, responseBody) = executeRequest(request)
+            val urlResult = parseCloudinaryUploadResponse(
+                statusCode = statusCode,
+                body = responseBody,
+                uploadPreset = uploadPreset,
+                invalidResponseMessage = appLocaleManager.getString(R.string.cloudinary_err_invalid_response),
+                presetMissingMessage = appLocaleManager.getString(R.string.cloudinary_err_preset, uploadPreset),
+                failedReasonProvider = { reason -> appLocaleManager.getString(R.string.cloudinary_err_failed_reason, reason) },
+                failedCodeMessage = appLocaleManager.getString(R.string.cloudinary_err_failed_code, statusCode)
+            )
+            urlResult.map { url ->
+                UploadedAudioMedia(url = url, durationMs = durationMs, displayName = displayName)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val onlineNow = networkMonitor.currentStatus().isOnline
+            val message = if (error is IOException || NetworkErrorMapper.isNetworkUnavailable(error)) {
+                NetworkErrorMapper.toFriendlyMessage(error, onlineNow, appLocaleManager)
+            } else {
+                error.localizedMessage ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
+            }
+            Result.failure(IllegalStateException(message, error))
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+
+    private fun extractAudioDurationMs(uri: Uri): Long = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?: DEFAULT_AUDIO_DURATION_MS
+        } finally {
+            retriever.release()
+        }
+    }.getOrDefault(DEFAULT_AUDIO_DURATION_MS)
 
     internal suspend fun loadCropPreview(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         try {
@@ -252,9 +383,12 @@ class CloudinaryImageUploader @Inject constructor(
 
     companion object {
         private const val PLAYLIST_COVERS_FOLDER = "grandsoniq/playlists"
+        private const val AUDIO_TRACKS_FOLDER = "grandsoniq/songs"
         private const val MAX_COVER_DIMENSION_PX = 1280
         private const val TARGET_MAX_BYTES = 1_500_000
         private const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+        private const val MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
+        private const val DEFAULT_AUDIO_DURATION_MS = 210_000L
         private const val INITIAL_JPEG_QUALITY = 88
         private const val MIN_JPEG_QUALITY = 58
 

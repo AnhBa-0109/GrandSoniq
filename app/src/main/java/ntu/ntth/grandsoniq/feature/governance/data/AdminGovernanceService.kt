@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.governance.data
 
+import android.net.Uri
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -19,6 +20,7 @@ import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.AuditLogEntry
@@ -32,9 +34,12 @@ import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard
+import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toAuditLogSafe
@@ -60,13 +65,96 @@ import javax.inject.Singleton
  * - Editor: kiểm duyệt nội dung (`songs`/`albums`), quản lý hồ sơ `artists`, xử lý `feedback_reports`.
  * - Admin: quản lý `users`, cấp/thu hồi `user_roles`, quản lý `publishers`, `artists`, `tier_policies`, `subscriptions` & `payment_orders`.
  */
+data class GovernanceCatalogOptions(
+    val genres: List<Pair<String, String>> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val songs: List<Song> = emptyList(),
+    val playlists: List<Playlist> = emptyList()
+)
+
 @Singleton
 class AdminGovernanceService @Inject constructor(
     private val accessControlManager: AccessControlManager,
     private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val cloudinaryImageUploader: CloudinaryImageUploader
 ) {
+
+    suspend fun uploadImageMedia(
+        imageUri: Uri,
+        folder: String
+    ): Result<String> = cloudinaryImageUploader.uploadImage(imageUri = imageUri, folder = folder)
+
+    suspend fun uploadAudioMedia(
+        audioUri: Uri,
+        folder: String = "grandsoniq/songs"
+    ): Result<UploadedAudioMedia> = cloudinaryImageUploader.uploadAudio(audioUri = audioUri, folder = folder)
+
+    suspend fun loadGovernanceCatalogOptions(): Result<GovernanceCatalogOptions> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val genresDeferred = async {
+                    runCatching {
+                        firestore.collection("genres").limit(40).get().await().documents.mapNotNull { doc ->
+                            val id = (doc.getString("id") ?: doc.id).trim().lowercase()
+                            val name = doc.getString("name")?.trim().orEmpty().ifBlank { id }
+                            id.takeIf { it.isNotBlank() }?.let { it to name }
+                        }
+                    }.getOrDefault(emptyList())
+                }
+                val artistsDeferred = async {
+                    runCatching {
+                        firestore.collection("artists").limit(60).get().await().documents
+                            .mapNotNull { it.toArtistSafe() }
+                            .sortedBy { it.name.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+                val albumsDeferred = async {
+                    runCatching {
+                        firestore.collection("albums").limit(60).get().await().documents
+                            .mapNotNull { it.toAlbumSafe() }
+                            .sortedBy { it.title.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+                val songsDeferred = async {
+                    runCatching {
+                        firestore.collection("songs").limit(80).get().await().documents
+                            .mapNotNull { it.toSongSafe() }
+                            .sortedBy { it.title.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+                val playlistsDeferred = async {
+                    runCatching {
+                        firestore.collection("playlists").limit(40).get().await().documents
+                            .mapNotNull { it.toPlaylistSafe() }
+                            .sortedBy { it.name.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+
+                val loadedGenres = genresDeferred.await().ifEmpty {
+                    listOf(
+                        "vpop" to "V-Pop",
+                        "pop" to "Pop",
+                        "ballad" to "Ballad",
+                        "rap" to "Rap / Hip-Hop",
+                        "rnb" to "R&B",
+                        "indie" to "Indie",
+                        "edm" to "EDM"
+                    )
+                }.distinctBy { it.first }
+
+                GovernanceCatalogOptions(
+                    genres = loadedGenres,
+                    artists = artistsDeferred.await(),
+                    albums = albumsDeferred.await(),
+                    songs = songsDeferred.await(),
+                    playlists = playlistsDeferred.await()
+                )
+            }
+        }
+    }
 
     // region Artist Operations
 
@@ -238,7 +326,8 @@ class AdminGovernanceService @Inject constructor(
         coverUrl: String,
         lyrics: String = "",
         albumId: String = "",
-        isPremium: Boolean = false
+        isPremium: Boolean = false,
+        durationMs: Long = 210_000L
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
@@ -255,6 +344,7 @@ class AdminGovernanceService @Inject constructor(
             }
 
             val cleanGenreId = genreId.trim().lowercase().ifBlank { "vpop" }
+            val cleanDurationMs = durationMs.takeIf { it > 0L } ?: 210_000L
             val payload = JSONObject().apply {
                 put("artistId", cleanArtistId)
                 put("title", title.trim())
@@ -264,6 +354,7 @@ class AdminGovernanceService @Inject constructor(
                 put("coverUrl", coverUrl.trim())
                 put("lyrics", lyrics)
                 put("isPremium", isPremium)
+                put("durationMs", cleanDurationMs)
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("submitArtistSong", payload)) {
                 is CloudCallOutcome.Success -> {
@@ -294,7 +385,7 @@ class AdminGovernanceService @Inject constructor(
                         "track_number" to 0,
                         "publisher_id" to "",
                         "cover_url" to coverUrl.trim().ifBlank { null },
-                        "duration_ms" to 210_000L,
+                        "duration_ms" to cleanDurationMs,
                         "play_count" to 0L,
                         "lyrics" to lyrics,
                         "is_premium" to isPremium,
@@ -336,7 +427,7 @@ class AdminGovernanceService @Inject constructor(
                 targetType = "song",
                 targetId = songId,
                 summary = "Đăng bài hát '${title.trim()}' chờ duyệt",
-                details = mapOf("artistId" to cleanArtistId)
+                details = mapOf("artist_id" to cleanArtistId)
             )
             songId
         }
@@ -348,7 +439,8 @@ class AdminGovernanceService @Inject constructor(
         genreId: String,
         audioUrl: String,
         coverUrl: String,
-        lyrics: String = ""
+        lyrics: String = "",
+        durationMs: Long? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanSongId = songId.trim()
@@ -375,6 +467,7 @@ class AdminGovernanceService @Inject constructor(
                 put("coverUrl", coverUrl.trim())
                 put("lyrics", lyrics)
                 if (audioUrl.isNotBlank()) put("audioUrl", audioUrl.trim())
+                if (durationMs != null && durationMs > 0L) put("durationMs", durationMs)
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updateArtistSong", payload)) {
                 is CloudCallOutcome.Success -> return@runCatching
@@ -393,6 +486,9 @@ class AdminGovernanceService @Inject constructor(
             }
             if (genreId.isNotBlank()) {
                 updates["genre_id"] = genreId.trim().lowercase()
+            }
+            if (durationMs != null && durationMs > 0L) {
+                updates["duration_ms"] = durationMs
             }
             firestore.collection("songs").document(cleanSongId).update(updates).await()
             if (audioUrl.isNotBlank()) {
@@ -479,7 +575,7 @@ class AdminGovernanceService @Inject constructor(
                 targetType = "album",
                 targetId = docRef.id,
                 summary = "Đăng album '${title.trim()}' chờ duyệt",
-                details = mapOf("artistId" to cleanArtistId)
+                details = mapOf("artist_id" to cleanArtistId)
             )
             docRef.id
         }
@@ -600,7 +696,8 @@ class AdminGovernanceService @Inject constructor(
         genreId: String,
         audioUrl: String,
         coverUrl: String,
-        isPremium: Boolean = false
+        isPremium: Boolean = false,
+        durationMs: Long = 210_000L
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
@@ -624,6 +721,7 @@ class AdminGovernanceService @Inject constructor(
             val uid = freshUser.uid
             val cleanGenreId = genreId.trim().lowercase().ifBlank { "vpop" }
             val cleanArtistId = artistId.trim()
+            val cleanDurationMs = durationMs.takeIf { it > 0L } ?: 210_000L
 
             val payload = JSONObject().apply {
                 put("publisherId", publisherId)
@@ -633,6 +731,7 @@ class AdminGovernanceService @Inject constructor(
                 put("audioUrl", audioUrl.trim())
                 put("coverUrl", coverUrl.trim())
                 put("isPremium", isPremium)
+                put("durationMs", cleanDurationMs)
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("submitPublisherSong", payload)) {
                 is CloudCallOutcome.Success -> {
@@ -658,7 +757,7 @@ class AdminGovernanceService @Inject constructor(
                         "track_number" to 0,
                         "publisher_id" to publisherId,
                         "cover_url" to coverUrl.trim().ifBlank { null },
-                        "duration_ms" to 210_000L,
+                        "duration_ms" to cleanDurationMs,
                         "play_count" to 0L,
                         "lyrics" to "",
                         "is_premium" to isPremium,
@@ -1746,9 +1845,9 @@ class AdminGovernanceService @Inject constructor(
                     targetId = "free_premium",
                     summary = "Cập nhật cấu hình tier_policies v$nextVersion",
                     details = mapOf(
-                        "freeDailySkipLimit" to config.freeDailySkipLimit,
-                        "freeDailyAiPlaylistLimit" to config.freeDailyAiPlaylistLimit,
-                        "premiumDailyAiPlaylistLimit" to config.premiumDailyAiPlaylistLimit
+                        "free_daily_skip_limit" to config.freeDailySkipLimit,
+                        "free_daily_ai_playlist_limit" to config.freeDailyAiPlaylistLimit,
+                        "premium_daily_ai_playlist_limit" to config.premiumDailyAiPlaylistLimit
                     )
                 )
             }
