@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.auth
 
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
@@ -337,18 +338,31 @@ class AccessControlTest {
             PermissionChecker.checkCanReviewSubmission(dualRoleUser, "u_dual", "pub_001", ModerationStatus.APPROVED, "", nowMs).isAllowed
         )
 
-        // Editor KHÔNG được cấp Role Admin, khóa tài khoản, quản lý Publisher hay chỉnh Tier Policies
+        // Editor KHÔNG được cấp Role Admin, khóa tài khoản, quản lý Publisher, chỉnh Tier Policies hay xem Audit Log
         listOf(
             AppPermission.LOCK_UNLOCK_ACCOUNTS,
             AppPermission.ASSIGN_REVOKE_ROLES,
             AppPermission.MANAGE_PUBLISHERS,
             AppPermission.CONFIGURE_TIER_QUOTAS,
             AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS,
-            AppPermission.MANAGE_USERS_AND_ROLES
+            AppPermission.MANAGE_USERS_AND_ROLES,
+            AppPermission.VIEW_AUDIT_LOGS
         ).forEach { adminPerm ->
             val denied = PermissionChecker.check(editor, adminPerm, config = customConfig, nowMs = nowMs)
             assertTrue("Editor must be denied for $adminPerm", denied is PermissionCheckResult.Denied)
             assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (denied as PermissionCheckResult.Denied).reason)
+        }
+
+        // Editor được toàn quyền biên tập: playlist biên tập, banner trang chủ, gỡ vi phạm, xử lý báo cáo
+        listOf(
+            AppPermission.EDIT_ARTIST_PROFILES,
+            AppPermission.REVIEW_SUBMISSIONS,
+            AppPermission.MANAGE_EDITORIAL_PLAYLISTS,
+            AppPermission.MANAGE_HOME_BANNERS,
+            AppPermission.REMOVE_VIOLATING_CONTENT,
+            AppPermission.HANDLE_FEEDBACK_REPORTS
+        ).forEach { editorPerm ->
+            assertTrue("Editor should be allowed for $editorPerm", PermissionChecker.check(editor, editorPerm, config = customConfig, nowMs = nowMs).isAllowed)
         }
 
         // Admin hoạt động đầy đủ quyền quản trị
@@ -361,16 +375,72 @@ class AccessControlTest {
         AppPermission.entries.forEach { perm ->
             assertTrue("Admin should be allowed for $perm", PermissionChecker.check(admin, perm, "pub_001", customConfig, nowMs = nowMs).isAllowed)
         }
+
+        // Admin đồng thời giữ role Publisher nhưng chưa gắn Publisher đại diện vẫn thao tác được quyền Publisher
+        val adminAlsoPublisher = User(
+            uid = "u_admin_pub",
+            listeningTier = "premium",
+            adminRoles = listOf(AdminRole.ADMIN, AdminRole.PUBLISHER),
+            representedPublishers = emptyList()
+        )
+        assertTrue(PermissionChecker.check(adminAlsoPublisher, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS, "pub_other", customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(adminAlsoPublisher, AppPermission.MANAGE_PUBLISHER_CONTENT, "pub_other", customConfig, nowMs = nowMs).isAllowed)
     }
 
     @Test
-    fun `AdminRole strictly parses publisher, editor, admin and rejects artist or user`() {
+    fun `AdminRole parses artist, publisher, editor, admin and rejects user`() {
+        assertEquals(AdminRole.ARTIST, AdminRole.fromKey("artist"))
         assertEquals(AdminRole.PUBLISHER, AdminRole.fromKey("publisher"))
         assertEquals(AdminRole.EDITOR, AdminRole.fromKey("editor"))
         assertEquals(AdminRole.ADMIN, AdminRole.fromKey("admin"))
-        assertNull(AdminRole.fromKey("artist"))
+        assertEquals(listOf(AdminRole.ARTIST, AdminRole.EDITOR, AdminRole.ADMIN), AdminRole.governanceRoles)
         assertNull(AdminRole.fromKey("user"))
         assertNull(AdminRole.fromKey(""))
+    }
+
+    @Test
+    fun `artist can manage only own profile, songs, albums, and view own analytics with least privilege`() {
+        val artistUser = User(
+            uid = "u_artist_01",
+            listeningTier = "free",
+            adminRoles = listOf(AdminRole.ARTIST),
+            managedArtistIds = listOf("art_own")
+        )
+        val ownArtist = Artist(id = "art_own", name = "My Artist", ownerUid = "u_artist_01")
+        val otherArtist = Artist(id = "art_other", name = "Other Artist", ownerUid = "u_other")
+
+        // Quyền trên tài nguyên thuộc sở hữu của mình
+        assertTrue(PermissionChecker.check(artistUser, AppPermission.VIEW_OWN_ARTIST_ANALYTICS, targetArtistId = "art_own", config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkArtistCanEditProfile(artistUser, ownArtist, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkArtistCanSubmitOrEditContent(artistUser, "art_own", isEdit = false, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkArtistCanSubmitOrEditContent(artistUser, "art_own", submittedByUid = "u_artist_01", isEdit = true, nowMs = nowMs).isAllowed)
+
+        val ownPendingSong = Song(
+            id = "s_own",
+            title = "Own Pending",
+            artistId = "art_own",
+            submittedByUid = "u_artist_01",
+            moderationStatus = ModerationStatus.PENDING
+        )
+        assertTrue(PermissionChecker.checkCanPlaySong(artistUser, ownPendingSong, customConfig, nowMs).isAllowed)
+
+        // Chặn tuyệt đối thao tác lên nghệ sĩ khác hoặc quyền Editor/Admin
+        assertFalse(PermissionChecker.checkArtistCanEditProfile(artistUser, otherArtist, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkArtistCanSubmitOrEditContent(artistUser, "art_other", isEdit = false, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkArtistCanSubmitOrEditContent(artistUser, "art_other", submittedByUid = "u_other", isEdit = true, nowMs = nowMs).isAllowed)
+        listOf(
+            AppPermission.REVIEW_SUBMISSIONS,
+            AppPermission.MANAGE_EDITORIAL_PLAYLISTS,
+            AppPermission.MANAGE_HOME_BANNERS,
+            AppPermission.REMOVE_VIOLATING_CONTENT,
+            AppPermission.HANDLE_FEEDBACK_REPORTS,
+            AppPermission.ASSIGN_REVOKE_ROLES,
+            AppPermission.LOCK_UNLOCK_ACCOUNTS,
+            AppPermission.CONFIGURE_TIER_QUOTAS,
+            AppPermission.VIEW_AUDIT_LOGS
+        ).forEach { forbidden ->
+            assertFalse("Artist must be denied for $forbidden", PermissionChecker.check(artistUser, forbidden, config = customConfig, nowMs = nowMs).isAllowed)
+        }
     }
 
     @Test

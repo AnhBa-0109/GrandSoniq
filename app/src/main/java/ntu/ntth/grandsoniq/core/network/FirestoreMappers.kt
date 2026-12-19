@@ -7,8 +7,10 @@ import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.Comment
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ListeningRoom
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.PaymentOrderRecord
@@ -132,6 +134,8 @@ fun DocumentSnapshot.toCommentSafe(): Comment? = mapSafely(::mapToComment)
 fun DocumentSnapshot.toListeningRoomSafe(): ListeningRoom? = mapSafely(::mapToListeningRoom)
 fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubscription)
 fun DocumentSnapshot.toPaymentOrderSafe(): PaymentOrderRecord? = mapSafely(::mapToPaymentOrder)
+fun DocumentSnapshot.toHomeBannerSafe(): HomeBanner? = mapSafely(::mapToHomeBanner)
+fun DocumentSnapshot.toAuditLogSafe(): AuditLogEntry? = mapSafely(::mapToAuditLog)
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")
@@ -150,6 +154,15 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         .distinct()
     val rawStatus = data.str("account_status", data.str("accountStatus"))
         .ifBlank { if (data.bool("isLocked") || data.bool("disabled")) "locked" else "active" }
+
+    val singleArtistId = data.schemaStr("artist_id", "artistId")
+    val managedArtistIds = (
+        data.schemaStrList("managed_artist_ids", "managedArtistIds") +
+            listOfNotNull(singleArtistId.takeIf { it.isNotBlank() })
+        )
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
 
     return User(
         uid = data.str("uid", docId),
@@ -170,6 +183,7 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         lockedAt = data.schemaValue("locked_at", "lockedAt").toEpochMillisOrNull(),
         createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
         adminRoles = mergedRoles.mapNotNull(AdminRole::fromKey).distinct(),
+        managedArtistIds = managedArtistIds,
         favoriteSongIds = data.strList("favoriteSongIds"),
         recentSongIds = data.strList("recentSongIds"),
         favoriteArtistIds = data.strList("favoriteArtistIds"),
@@ -288,7 +302,8 @@ internal fun mapToArtist(docId: String, data: Map<String, Any?>): Artist {
         coverUrl = data.schemaStr("cover_url", "coverUrl"),
         bio = data.str("bio"),
         followerCount = data.schemaNumLong("follower_count", "followerCount"),
-        isVerified = data.schemaBool("is_verified", "isVerified")
+        isVerified = data.schemaBool("is_verified", "isVerified"),
+        ownerUid = data.schemaStr("owner_uid", "ownerUid").ifBlank { data.str("managed_by_uid") }
     )
 }
 
@@ -431,5 +446,41 @@ internal fun mapToUserNotification(
         isRead = data.schemaBool("is_read", "isRead"),
         readAtMs = data.schemaValue("read_at", "readAt").toEpochMillisOrNull(),
         createdAtMs = resolvedCreated
+    )
+}
+
+internal fun mapToHomeBanner(docId: String, data: Map<String, Any?>): HomeBanner = HomeBanner(
+    id = data.str("id", docId),
+    title = data.str("title"),
+    subtitle = data.str("subtitle"),
+    imageUrl = data.schemaStr("image_url", "imageUrl"),
+    targetType = data.schemaStr("target_type", "targetType", "playlist"),
+    targetId = data.schemaStr("target_id", "targetId"),
+    priority = data.numLong("priority").toInt(),
+    isActive = data.schemaBool("is_active", "isActive", true),
+    updatedBy = data.schemaStr("updated_by", "updatedBy"),
+    updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
+)
+
+internal fun mapToAuditLog(docId: String, data: Map<String, Any?>): AuditLogEntry {
+    val rawDetails = (data["details"] as? Map<*, *>)?.entries
+        ?.mapNotNull { (k, v) ->
+            val keyStr = k as? String ?: return@mapNotNull null
+            val valStr = v?.toString() ?: return@mapNotNull null
+            keyStr to valStr
+        }
+        ?.toMap()
+        ?: emptyMap()
+    return AuditLogEntry(
+        id = data.str("id", docId),
+        actorUid = data.schemaStr("actor_uid", "actorUid"),
+        actorEmail = data.schemaStr("actor_email", "actorEmail"),
+        actorRoles = data.schemaStrList("actor_roles", "actorRoles"),
+        action = data.str("action"),
+        targetType = data.schemaStr("target_type", "targetType"),
+        targetId = data.schemaStr("target_id", "targetId"),
+        summary = data.str("summary"),
+        details = rawDetails,
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
     )
 }

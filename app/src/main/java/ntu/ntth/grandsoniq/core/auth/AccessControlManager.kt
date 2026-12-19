@@ -111,7 +111,8 @@ class AccessControlManager @Inject constructor(
         permission: AppPermission,
         targetPublisherId: String? = null,
         emitDenialEvent: Boolean = false,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        targetArtistId: String? = null
     ): PermissionCheckResult {
         val result = localizeResult(
             PermissionChecker.check(
@@ -120,7 +121,8 @@ class AccessControlManager @Inject constructor(
                 targetPublisherId = targetPublisherId,
                 config = currentTierConfig(),
                 usage = currentDailyUsage(nowMs),
-                nowMs = nowMs
+                nowMs = nowMs,
+                targetArtistId = targetArtistId
             )
         )
         if (emitDenialEvent && result is PermissionCheckResult.Denied) {
@@ -216,7 +218,8 @@ class AccessControlManager @Inject constructor(
     suspend fun requireFresh(
         permission: AppPermission,
         targetPublisherId: String? = null,
-        emitDenialEvent: Boolean = true
+        emitDenialEvent: Boolean = true,
+        targetArtistId: String? = null
     ): User? {
         val includeAdminMetadata = permission !in NON_ADMIN_PERMISSIONS
         val freshUser = fetchFreshUser(includeAdminMetadata = includeAdminMetadata)
@@ -226,7 +229,8 @@ class AccessControlManager @Inject constructor(
                 permission = permission,
                 targetPublisherId = targetPublisherId,
                 config = currentTierConfig(),
-                usage = currentDailyUsage()
+                usage = currentDailyUsage(),
+                targetArtistId = targetArtistId
             )
         )) {
             PermissionCheckResult.Allowed -> return freshUser
@@ -316,12 +320,25 @@ class AccessControlManager @Inject constructor(
         } else {
             null
         }
+        val ownedArtistsDeferred = if (includeAdminMetadata) {
+            async {
+                runCatching {
+                    firestore.collection("artists")
+                        .whereEqualTo("owner_uid", uid)
+                        .get()
+                        .await()
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
 
         val baseUser = userDeferred.await()?.toUserSafe() ?: _currentUser.value ?: return@coroutineScope null
         val rolesSnap = rolesDeferred?.await()
         val pubsSnap = publishersDeferred?.await()
+        val artistsSnap = ownedArtistsDeferred?.await()
 
-        val resolvedRoles = if (rolesSnap != null) {
+        val resolvedRoles = if (rolesSnap != null && !rolesSnap.isEmpty) {
             rolesSnap.documents.mapNotNull { it.toUserRoleSafe()?.roleCode }.distinct()
         } else {
             baseUser.adminRoles
@@ -331,9 +348,15 @@ class AccessControlManager @Inject constructor(
         } else {
             baseUser.representedPublishers
         }
+        val ownedArtistIds = artistsSnap?.documents?.mapNotNull { it.id.takeIf(String::isNotBlank) }.orEmpty()
+        val resolvedArtistIds = (baseUser.managedArtistIds + ownedArtistIds)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
 
         val hydrated = baseUser.copy(
             adminRoles = resolvedRoles,
+            managedArtistIds = resolvedArtistIds,
             representedPublishers = resolvedPublishers
         )
         _currentUser.value = hydrated
@@ -354,6 +377,7 @@ class AccessControlManager @Inject constructor(
             AppPermission.STREAM_LOSSLESS,
             AppPermission.SKIP_SONG,
             AppPermission.UNLIMITED_SKIPS,
+            AppPermission.REORDER_QUEUE,
             AppPermission.DOWNLOAD_OFFLINE,
             AppPermission.AD_FREE,
             AppPermission.MANAGE_PERSONAL_LIBRARY,

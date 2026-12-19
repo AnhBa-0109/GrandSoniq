@@ -31,8 +31,9 @@ data class User(
     val lockReason: String = "",
     val lockedAt: Long? = null,
     val createdAt: Long = 0L,
-    // Nạp runtime từ `user_roles` & `publishers`
+    // Nạp runtime từ `user_roles`, `publishers` & `artists`
     val adminRoles: List<AdminRole> = emptyList(),
+    val managedArtistIds: List<String> = emptyList(),
     val representedPublishers: List<Publisher> = emptyList(),
     // Cache/tương thích runtime từ `user_favorite_songs`, `user_recent_plays`, `user_following_*`, `user_saved_albums`, `user_settings`
     val favoriteSongIds: List<String> = emptyList(),

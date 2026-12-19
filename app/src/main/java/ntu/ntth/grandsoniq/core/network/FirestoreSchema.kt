@@ -52,7 +52,9 @@ object FirestoreSchema {
         const val TIER_POLICIES = "tier_policies"
         const val USER_DAILY_USAGE = "user_daily_usage"
 
-        // Nhóm F: Góp ý & Nhật ký GDPR
+        // Nhóm F: Góp ý, Banner, Audit Log & Nhật ký GDPR
+        const val HOME_BANNERS = "home_banners"
+        const val AUDIT_LOGS = "audit_logs"
         const val FEEDBACK_REPORTS = "feedback_reports"
         const val DATA_EXPORT_LOGS = "data_export_logs"
     }

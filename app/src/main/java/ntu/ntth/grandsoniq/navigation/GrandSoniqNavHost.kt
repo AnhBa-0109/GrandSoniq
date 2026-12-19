@@ -115,7 +115,7 @@ import ntu.ntth.grandsoniq.feature.discover.ui.HomeScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.MusicDnaStoryRoute
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
-import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceConsoleDialog
+import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceScreen
 import ntu.ntth.grandsoniq.feature.library.ui.LibraryScreen
 import ntu.ntth.grandsoniq.feature.library.ui.PlaylistDetailScreen
 import ntu.ntth.grandsoniq.feature.library.viewmodel.LibraryViewModel
@@ -200,7 +200,6 @@ internal fun GrandSoniqNavHost(
     var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var songForShareSheet by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
-    var showGovernanceConsole by remember { mutableStateOf(false) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
     var lockedSongNotice by remember { mutableStateOf<OfflinePlaybackNotice?>(null) }
 
@@ -212,7 +211,6 @@ internal fun GrandSoniqNavHost(
         if (activePermissionDenial != next) {
             songForPlaylistDialog = null
             songForInfoDialog = null
-            showGovernanceConsole = false
             activePermissionDenial = next
         }
     }
@@ -222,7 +220,6 @@ internal fun GrandSoniqNavHost(
             if (activePermissionDenial != denial) {
                 songForPlaylistDialog = null
                 songForInfoDialog = null
-                showGovernanceConsole = false
                 activePermissionDenial = denial
             }
         }
@@ -239,6 +236,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Auth.route ||
             currentRoute == AppDestination.Settings.route ||
             currentRoute == AppDestination.Widgets.route ||
+            currentRoute == AppDestination.Governance.route ||
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||
@@ -549,6 +547,12 @@ internal fun GrandSoniqNavHost(
                 onWidgetsClick = {
                     coroutineScope.launch { drawerState.close() }
                     navController.navigate(AppDestination.Widgets.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onGovernanceClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    navController.navigate(AppDestination.Governance.route) {
                         launchSingleTop = true
                     }
                 }
@@ -1096,6 +1100,15 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
+                composable(AppDestination.Governance.route) {
+                    GovernanceScreen(
+                        user = sessionUser,
+                        tierConfig = tierConfig,
+                        governanceService = authViewModel.governanceService,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
                 composable(AppDestination.PersonalData.route) {
                     PersonalDataRoute(
                         onBack = { navController.popBackStack() },
@@ -1386,15 +1399,6 @@ internal fun GrandSoniqNavHost(
             allLyricLines = lyricLines,
             initialMode = LyricCardMode.SONG,
             onDismiss = { songForShareSheet = null }
-        )
-    }
-
-    if (showGovernanceConsole) {
-        GovernanceConsoleDialog(
-            user = sessionUser,
-            tierConfig = tierConfig,
-            governanceService = authViewModel.governanceService,
-            onDismiss = { showGovernanceConsole = false }
         )
     }
 

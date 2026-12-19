@@ -125,6 +125,7 @@ class AuthRepositoryImpl @Inject constructor(
         var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
+        var latestArtistIds: List<String> = emptyList()
         var latestPublishers: List<Publisher> = emptyList()
         var currentUid: String? = null
 
@@ -141,10 +142,16 @@ class AuthRepositoryImpl @Inject constructor(
                 primary = base.avatarUrl,
                 fallback = fallbackUser.avatarUrl
             )
+            val effectiveRoles = if (latestRoles.isNotEmpty()) latestRoles else base.adminRoles
+            val effectiveArtists = (base.managedArtistIds + latestArtistIds)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
             trySend(
                 base.copy(
                     avatarUrl = mergedAvatar,
-                    adminRoles = latestRoles,
+                    adminRoles = effectiveRoles,
+                    managedArtistIds = effectiveArtists,
                     representedPublishers = latestPublishers
                 )
             )
@@ -167,6 +174,7 @@ class AuthRepositoryImpl @Inject constructor(
                     currentUid = uid
                     latestUserDoc = null
                     latestRoles = emptyList()
+                    latestArtistIds = emptyList()
                     latestPublishers = emptyList()
                 }
                 val initialUser = firebaseUser.toFallbackUser()
@@ -260,11 +268,25 @@ class AuthRepositoryImpl @Inject constructor(
                                 .mapNotNull { it.toPublisherSafe() }
                         }.getOrDefault(emptyList())
                     }
+                    val ownedArtistsDeferred = async {
+                        runCatching {
+                            firestore.collection("artists")
+                                .whereEqualTo("owner_uid", uid)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.id.takeIf(String::isNotBlank) }
+                        }.getOrDefault(emptyList())
+                    }
                     val fetchedRoles = rolesDeferred.await()
                     val fetchedPubs = publishersDeferred.await()
-                    if (currentUid == uid && (fetchedRoles != latestRoles || fetchedPubs != latestPublishers)) {
+                    val fetchedArtistIds = ownedArtistsDeferred.await()
+                    if (currentUid == uid &&
+                        (fetchedRoles != latestRoles || fetchedPubs != latestPublishers || fetchedArtistIds != latestArtistIds)
+                    ) {
                         latestRoles = fetchedRoles
                         latestPublishers = fetchedPubs
+                        latestArtistIds = fetchedArtistIds
                         emitMergedUser(firebaseUser, initialUser)
                     }
                 }
