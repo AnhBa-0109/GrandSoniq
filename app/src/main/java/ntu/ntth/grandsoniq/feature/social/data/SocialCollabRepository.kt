@@ -10,13 +10,21 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 internal class SocialCollabRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(),
+    private val userNotificationRepository: UserNotificationRepository? = null,
+    private val appLocaleManager: AppLocaleManager? = null
 ) {
     private val currentUid: String? get() = auth.currentUser?.uid
 
@@ -315,6 +323,27 @@ internal class SocialCollabRepository(
             ),
             SetOptions.merge()
         ).await()
+        if (targetUid != myUid) {
+            runCatching {
+                val actorName = resolveActorName(myUid)
+                val playlistTitle = (snap.getString("name") ?: "").trim().ifBlank { "Playlist" }
+                userNotificationRepository?.recordNotification(
+                    uid = targetUid,
+                    request = PushNavigationRequest(
+                        notificationId = "collab_role_${playlistId}_$targetUid",
+                        category = PushNotificationCategory.SOCIAL,
+                        title = appLocaleManager?.getString(R.string.notif_collab_added_title)
+                            ?: "Bạn được mời cộng tác playlist",
+                        body = appLocaleManager?.getString(R.string.notif_collab_added_body, actorName, playlistTitle)
+                            ?: "$actorName đã mời bạn tham gia playlist \"$playlistTitle\".",
+                        playlistId = playlistId,
+                        actorUid = myUid,
+                        targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId, isCollabInvite = true)
+                    ),
+                    source = FirestoreSchema.NotificationSources.SOCIAL
+                )
+            }
+        }
     }
 
     suspend fun addTrackToCollaborativePlaylist(playlistId: String, songId: String): Result<Unit> = runCatching {
@@ -333,6 +362,64 @@ internal class SocialCollabRepository(
             )
         }
         ref.update("song_ids", FieldValue.arrayUnion(songId)).await()
+        if (ownerId.isNotBlank() && ownerId != myUid) {
+            runCatching {
+                val actorName = resolveActorName(myUid)
+                val playlistTitle = (snap.getString("name") ?: "").trim().ifBlank { "Playlist" }
+                val songTitle = runCatching {
+                    db.collection("songs").document(songId).get().await().getString("title")?.trim()
+                }.getOrNull().orEmpty().ifBlank { "Bài hát mới" }
+                userNotificationRepository?.recordNotification(
+                    uid = ownerId,
+                    request = PushNavigationRequest(
+                        notificationId = "collab_track_${playlistId}_${songId}_$myUid",
+                        category = PushNotificationCategory.SOCIAL,
+                        title = appLocaleManager?.getString(R.string.notif_collab_track_title, playlistTitle)
+                            ?: "Playlist \"$playlistTitle\" có bài hát mới",
+                        body = appLocaleManager?.getString(R.string.notif_collab_track_body, actorName, songTitle)
+                            ?: "$actorName vừa thêm \"$songTitle\".",
+                        playlistId = playlistId,
+                        songId = songId,
+                        actorUid = myUid
+                    ),
+                    source = FirestoreSchema.NotificationSources.SOCIAL
+                )
+            }
+        }
+    }
+
+    suspend fun inviteFriendToLiveJam(roomId: String, targetUid: String): Result<Unit> = runCatching {
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
+        require(roomId.isNotBlank() && targetUid.isNotBlank() && targetUid != myUid)
+        val actorName = resolveActorName(myUid)
+        userNotificationRepository?.recordNotification(
+            uid = targetUid,
+            request = PushNavigationRequest(
+                notificationId = "livejam_${roomId}_$myUid",
+                category = PushNotificationCategory.SOCIAL,
+                title = appLocaleManager?.getString(R.string.notif_live_jam_invite_title, actorName)
+                    ?: "$actorName mời bạn tham gia Live Jam",
+                body = appLocaleManager?.getString(R.string.notif_live_jam_invite_body)
+                    ?: "Vào nghe nhạc trực tiếp cùng phòng ngay!",
+                actorUid = myUid,
+                targetRoute = "livejam/$roomId"
+            ),
+            source = FirestoreSchema.NotificationSources.SOCIAL
+        )?.getOrThrow()
+        Unit
+    }
+
+    private suspend fun resolveActorName(uid: String): String {
+        val authName = auth.currentUser?.displayName?.trim().orEmpty()
+        if (authName.isNotEmpty()) return authName
+        val doc = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+        return listOf("display_name", "name", "displayName", "username")
+            .firstNotNullOfOrNull { key -> doc?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            ?.ifBlank { null }
+            ?: (appLocaleManager?.getString(R.string.notif_user_follow_fallback) ?: "Một người dùng")
     }
 }
 

@@ -10,6 +10,7 @@ import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 data class UserNotification(
     val id: String = "",
     val userId: String = "",
+    val actorUid: String = "",
     val dedupKey: String = "",
     val category: PushNotificationCategory = PushNotificationCategory.SYSTEM,
     val title: String = "",
@@ -23,7 +24,8 @@ data class UserNotification(
     val source: String = "system",
     val isRead: Boolean = false,
     val readAtMs: Long? = null,
-    val createdAtMs: Long = 0L
+    val createdAtMs: Long = 0L,
+    val pendingServerWrite: Boolean = false
 ) {
     fun toPushNavigationRequest(seq: Long = System.nanoTime()): PushNavigationRequest =
         PushNavigationRequest(
@@ -36,6 +38,7 @@ data class UserNotification(
             albumId = albumId,
             artistId = artistId,
             playlistId = playlistId,
+            actorUid = actorUid,
             targetRoute = targetRoute,
             isCritical = isCritical
         )

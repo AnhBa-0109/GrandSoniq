@@ -46,6 +46,8 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
+import ntu.ntth.grandsoniq.core.notifications.AppNotificationTriggers
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -88,15 +90,59 @@ interface PlayerRepository {
 }
 
 @Singleton
-class PlayerRepositoryImpl @Inject constructor(
+class PlayerRepositoryImpl private constructor(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
     private val accessControlManager: AccessControlManager,
     private val catalogHydrator: CatalogHydrator,
     private val catalogCacheStore: CatalogCacheStore,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val userNotificationRepository: UserNotificationRepository?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit
 ) : PlayerRepository {
+
+    @Inject
+    constructor(
+        firestore: FirebaseFirestore,
+        auth: FirebaseAuth,
+        accessControlManager: AccessControlManager,
+        catalogHydrator: CatalogHydrator,
+        catalogCacheStore: CatalogCacheStore,
+        playlistSyncCoordinator: PlaylistSyncCoordinator,
+        appLocaleManager: AppLocaleManager,
+        userNotificationRepository: UserNotificationRepository
+    ) : this(
+        firestore = firestore,
+        auth = auth,
+        accessControlManager = accessControlManager,
+        catalogHydrator = catalogHydrator,
+        catalogCacheStore = catalogCacheStore,
+        playlistSyncCoordinator = playlistSyncCoordinator,
+        appLocaleManager = appLocaleManager,
+        userNotificationRepository = userNotificationRepository,
+        internalMarker = Unit
+    )
+
+    internal constructor(
+        firestore: FirebaseFirestore,
+        auth: FirebaseAuth,
+        accessControlManager: AccessControlManager,
+        catalogHydrator: CatalogHydrator,
+        catalogCacheStore: CatalogCacheStore,
+        playlistSyncCoordinator: PlaylistSyncCoordinator,
+        appLocaleManager: AppLocaleManager
+    ) : this(
+        firestore = firestore,
+        auth = auth,
+        accessControlManager = accessControlManager,
+        catalogHydrator = catalogHydrator,
+        catalogCacheStore = catalogCacheStore,
+        playlistSyncCoordinator = playlistSyncCoordinator,
+        appLocaleManager = appLocaleManager,
+        userNotificationRepository = null,
+        internalMarker = Unit
+    )
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -265,6 +311,14 @@ class PlayerRepositoryImpl @Inject constructor(
                             LibraryRelationFields.CREATED_AT to FieldValue.serverTimestamp()
                         )
                     ).await()
+                    AppNotificationTriggers.notifyArtistOwnerOnFollow(
+                        firestore = firestore,
+                        auth = auth,
+                        userNotificationRepository = userNotificationRepository,
+                        appLocaleManager = appLocaleManager,
+                        followerUid = uid,
+                        artistId = artistId
+                    )
                 }
                 !currentlyFollowing
             }

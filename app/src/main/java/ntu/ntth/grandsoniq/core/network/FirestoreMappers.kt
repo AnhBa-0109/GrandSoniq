@@ -432,6 +432,7 @@ internal fun mapToUserNotification(
     return UserNotification(
         id = data.str("id", docId),
         userId = data.schemaStr("user_id", "userId"),
+        actorUid = data.schemaStr("actor_uid", "actorUid"),
         dedupKey = data.schemaStr("dedup_key", "dedupKey"),
         category = PushNotificationCategory.fromWireKey(data.str("type")),
         title = data.str("title"),
@@ -445,7 +446,8 @@ internal fun mapToUserNotification(
         source = data.str("source", "system"),
         isRead = data.schemaBool("is_read", "isRead"),
         readAtMs = data.schemaValue("read_at", "readAt").toEpochMillisOrNull(),
-        createdAtMs = resolvedCreated
+        createdAtMs = resolvedCreated,
+        pendingServerWrite = pendingServerWrite
     )
 }
 

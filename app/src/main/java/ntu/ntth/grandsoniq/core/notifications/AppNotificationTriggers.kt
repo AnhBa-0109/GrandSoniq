@@ -1,0 +1,92 @@
+package ntu.ntth.grandsoniq.core.notifications
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
+import ntu.ntth.grandsoniq.navigation.AppDestination
+
+/**
+ * Helper dùng chung để tạo và gửi thông báo tới `user_notifications` cho các sự kiện trong app
+ * (follow nghệ sĩ, cộng tác playlist, kiểm duyệt, khóa/mở tài khoản, xử lý báo cáo...).
+ */
+internal object AppNotificationTriggers {
+
+    suspend fun resolveDisplayName(
+        firestore: FirebaseFirestore,
+        auth: FirebaseAuth,
+        uid: String,
+        appLocaleManager: AppLocaleManager?
+    ): String {
+        val authName = auth.currentUser?.displayName?.trim().orEmpty()
+        if (authName.isNotEmpty()) return authName
+        val doc = runCatching {
+            firestore.collection(FirestoreSchema.Collections.USERS).document(uid).get().await()
+        }.getOrNull()
+        val resolved = listOf("display_name", "name", "displayName", "username")
+            .firstNotNullOfOrNull { key -> doc?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            .orEmpty()
+        return resolved.ifBlank {
+            appLocaleManager?.getString(R.string.notif_user_follow_fallback) ?: "Một người dùng"
+        }
+    }
+
+    suspend fun notifyArtistOwnerOnFollow(
+        firestore: FirebaseFirestore,
+        auth: FirebaseAuth,
+        userNotificationRepository: UserNotificationRepository?,
+        appLocaleManager: AppLocaleManager?,
+        followerUid: String,
+        artistId: String
+    ) {
+        if (userNotificationRepository == null || followerUid.isBlank() || artistId.isBlank()) return
+        runCatching {
+            val artistSnap = firestore.collection(FirestoreSchema.Collections.ARTISTS)
+                .document(artistId)
+                .get()
+                .await()
+            val ownerUid = (artistSnap.getString("owner_uid") ?: artistSnap.getString("ownerUid"))
+                .orEmpty()
+                .trim()
+            if (ownerUid.isBlank() || ownerUid == followerUid) return@runCatching
+            val artistName = (artistSnap.getString("name") ?: "").trim().ifBlank { artistId }
+            val followerName = resolveDisplayName(firestore, auth, followerUid, appLocaleManager)
+            val title = appLocaleManager?.getString(R.string.notif_artist_follow_title, followerName, artistName)
+                ?: "$followerName đã theo dõi hồ sơ nghệ sĩ $artistName"
+            val body = appLocaleManager?.getString(R.string.notif_artist_follow_body)
+                ?: "Lượt theo dõi nghệ sĩ của bạn vừa tăng thêm."
+            userNotificationRepository.recordNotification(
+                uid = ownerUid,
+                request = PushNavigationRequest(
+                    notificationId = "artist_follow_${artistId}_$followerUid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = title,
+                    body = body,
+                    artistId = artistId,
+                    actorUid = followerUid,
+                    targetRoute = AppDestination.ArtistDetail.createRoute(artistId)
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
+    }
+
+    suspend fun notifySafely(
+        userNotificationRepository: UserNotificationRepository?,
+        targetUid: String,
+        request: PushNavigationRequest,
+        source: String
+    ) {
+        val cleanUid = targetUid.trim()
+        if (userNotificationRepository == null || cleanUid.isEmpty()) return
+        runCatching {
+            userNotificationRepository.recordNotification(
+                uid = cleanUid,
+                request = request,
+                source = source
+            )
+        }
+    }
+}

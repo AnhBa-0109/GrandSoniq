@@ -54,6 +54,11 @@ import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toSubscriptionSafe
 import ntu.ntth.grandsoniq.core.network.toUserRoleSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
+import ntu.ntth.grandsoniq.core.notifications.AppNotificationTriggers
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -81,7 +86,8 @@ class AdminGovernanceService @Inject constructor(
     private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    private val cloudinaryImageUploader: CloudinaryImageUploader
+    private val cloudinaryImageUploader: CloudinaryImageUploader,
+    private val userNotificationRepository: UserNotificationRepository
 ) {
 
     suspend fun uploadImageMedia(
@@ -1207,6 +1213,37 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Kiểm duyệt $type $targetId -> ${decision.key}",
                 details = mapOf("moderation_status" to decision.key, "review_note" to reviewNote.trim())
             )
+            if (submittedByUid.isNotBlank() && submittedByUid != reviewer.uid) {
+                val itemTitle = (docSnap.getString("title") ?: "").trim().ifBlank { targetId }
+                val note = reviewNote.trim()
+                val (title, body) = when (decision) {
+                    ModerationStatus.APPROVED -> appLocaleManager.getString(R.string.notif_submission_approved_title, itemTitle) to
+                        appLocaleManager.getString(R.string.notif_submission_approved_body)
+                    ModerationStatus.REMOVED -> appLocaleManager.getString(R.string.notif_content_removed_title, itemTitle) to
+                        appLocaleManager.getString(R.string.notif_content_removed_body, note.ifBlank { "-" })
+                    else -> appLocaleManager.getString(R.string.notif_submission_rejected_title, itemTitle) to
+                        appLocaleManager.getString(R.string.notif_submission_rejected_body, note.ifBlank { "-" })
+                }
+                AppNotificationTriggers.notifySafely(
+                    userNotificationRepository = userNotificationRepository,
+                    targetUid = submittedByUid,
+                    request = PushNavigationRequest(
+                        notificationId = "review_${type}_${targetId}_${decision.key}",
+                        category = if (decision == ModerationStatus.REMOVED) {
+                            PushNotificationCategory.SECURITY
+                        } else {
+                            PushNotificationCategory.ACCOUNT
+                        },
+                        title = title,
+                        body = body,
+                        songId = if (decision == ModerationStatus.APPROVED && type != "album") targetId else "",
+                        albumId = if (decision == ModerationStatus.APPROVED && type == "album") targetId else "",
+                        actorUid = reviewer.uid,
+                        targetRoute = AppDestination.Governance.route
+                    ),
+                    source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+                )
+            }
             Unit
         }
     }
@@ -1243,6 +1280,9 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
+            val targetSnap = runCatching {
+                firestore.collection(collection).document(cleanId).get().await()
+            }.getOrNull()
             val updates = mutableMapOf<String, Any?>(
                 "moderation_status" to ModerationStatus.REMOVED.key,
                 "review_note" to cleanReason,
@@ -1261,6 +1301,28 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Gỡ nội dung vi phạm ($targetType:$cleanId)",
                 details = mapOf("reason" to cleanReason)
             )
+            val ownerUid = listOf("submitted_by_uid", "submittedByUid", "owner_id", "ownerId", "user_id", "userId")
+                .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                .orEmpty()
+            if (ownerUid.isNotBlank() && ownerUid != actor.uid) {
+                val itemTitle = listOf("title", "name", "content")
+                    .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                    .orEmpty()
+                    .ifBlank { cleanId }
+                AppNotificationTriggers.notifySafely(
+                    userNotificationRepository = userNotificationRepository,
+                    targetUid = ownerUid,
+                    request = PushNavigationRequest(
+                        notificationId = "removed_${collection}_$cleanId",
+                        category = PushNotificationCategory.SECURITY,
+                        title = appLocaleManager.getString(R.string.notif_content_removed_title, itemTitle),
+                        body = appLocaleManager.getString(R.string.notif_content_removed_body, cleanReason),
+                        actorUid = actor.uid,
+                        targetRoute = AppDestination.Profile.route
+                    ),
+                    source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+                )
+            }
             Unit
         }
     }
@@ -1815,6 +1877,9 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
+            val reportSnap = runCatching {
+                firestore.collection("feedback_reports").document(reportId).get().await()
+            }.getOrNull()
             val reportUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "status" to status.key,
@@ -1833,6 +1898,32 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Xử lý báo cáo $reportId -> ${status.key}",
                 details = mapOf("status" to status.key, "resolution_note" to resolutionNote.trim())
             )
+            val reporterUid = (reportSnap?.getString("user_id") ?: reportSnap?.getString("userId"))
+                .orEmpty()
+                .trim()
+            if (reporterUid.isNotBlank() && reporterUid != actor.uid && status != ReportStatus.OPEN) {
+                val reportTitle = reportSnap?.getString("title")?.trim().orEmpty().ifBlank { reportId }
+                val note = resolutionNote.trim()
+                val statusLabel = status.key
+                val body = if (note.isNotEmpty()) {
+                    appLocaleManager.getString(R.string.notif_report_handled_body_note, statusLabel, note)
+                } else {
+                    appLocaleManager.getString(R.string.notif_report_handled_body, statusLabel)
+                }
+                AppNotificationTriggers.notifySafely(
+                    userNotificationRepository = userNotificationRepository,
+                    targetUid = reporterUid,
+                    request = PushNavigationRequest(
+                        notificationId = "report_${reportId}_${status.key}",
+                        category = PushNotificationCategory.ACCOUNT,
+                        title = appLocaleManager.getString(R.string.notif_report_handled_title, reportTitle),
+                        body = body,
+                        actorUid = actor.uid,
+                        targetRoute = AppDestination.Settings.route
+                    ),
+                    source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+                )
+            }
             Unit
         }
     }
@@ -1905,6 +1996,34 @@ class AdminGovernanceService @Inject constructor(
                 targetId = targetUid,
                 summary = "${if (locked) "Khóa" else "Mở khóa"} tài khoản $targetUid",
                 details = mapOf("account_status" to nextStatus, "lock_reason" to reason.trim())
+            )
+            val lockTitle = if (locked) {
+                appLocaleManager.getString(R.string.notif_account_locked_title)
+            } else {
+                appLocaleManager.getString(R.string.notif_account_unlocked_title)
+            }
+            val cleanReason = reason.trim()
+            val lockBody = when {
+                locked && cleanReason.isNotEmpty() ->
+                    appLocaleManager.getString(R.string.notif_account_locked_body_reason, cleanReason)
+                locked ->
+                    appLocaleManager.getString(R.string.notif_account_locked_body)
+                else ->
+                    appLocaleManager.getString(R.string.notif_account_unlocked_body)
+            }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = targetUid,
+                request = PushNavigationRequest(
+                    notificationId = "status_${nextStatus}_${System.currentTimeMillis()}",
+                    category = PushNotificationCategory.SECURITY,
+                    title = lockTitle,
+                    body = lockBody,
+                    actorUid = actor.uid,
+                    targetRoute = AppDestination.Profile.route,
+                    isCritical = true
+                ),
+                source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
             )
             Unit
         }
@@ -1985,6 +2104,32 @@ class AdminGovernanceService @Inject constructor(
                     put("roles", roleKeys.joinToString(","))
                     if (cleanArtistIds != null) put("managed_artist_ids", cleanArtistIds.joinToString(","))
                 }
+            )
+            val rolesBody = if (roles.isEmpty()) {
+                appLocaleManager.getString(R.string.notif_roles_revoked_body)
+            } else {
+                val labels = roles.map { role ->
+                    when (role) {
+                        AdminRole.ARTIST -> appLocaleManager.getString(R.string.role_artist)
+                        AdminRole.PUBLISHER -> appLocaleManager.getString(R.string.role_publisher)
+                        AdminRole.EDITOR -> appLocaleManager.getString(R.string.role_editor)
+                        AdminRole.ADMIN -> appLocaleManager.getString(R.string.role_admin)
+                    }
+                }.sorted().joinToString(", ")
+                appLocaleManager.getString(R.string.notif_roles_updated_body, labels)
+            }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = targetUid,
+                request = PushNavigationRequest(
+                    notificationId = "roles_${targetUid}_${roleKeys.joinToString("_").ifBlank { "none" }}_${System.currentTimeMillis()}",
+                    category = PushNotificationCategory.ACCOUNT,
+                    title = appLocaleManager.getString(R.string.notif_roles_updated_title),
+                    body = rolesBody,
+                    actorUid = actor.uid,
+                    targetRoute = if (roles.isNotEmpty()) AppDestination.Governance.route else AppDestination.Profile.route
+                ),
+                source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
             )
             Unit
         }

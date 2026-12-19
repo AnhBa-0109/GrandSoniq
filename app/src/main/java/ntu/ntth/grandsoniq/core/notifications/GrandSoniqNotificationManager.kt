@@ -14,15 +14,20 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.MainActivity
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -40,9 +45,84 @@ class GrandSoniqNotificationManager @Inject constructor(
 ) {
     private val recentIds = LinkedHashMap<String, Long>()
     private val dedupLock = Any()
+    private val feedObserverStarted = AtomicBoolean(false)
+    private val feedObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _inAppEvents = MutableSharedFlow<PushNavigationRequest>(extraBufferCapacity = 8)
     val inAppEvents: SharedFlow<PushNavigationRequest> = _inAppEvents.asSharedFlow()
+
+    /**
+     * Lắng nghe thông báo mới đổ vào `user_notifications` theo thời gian thực (Follow, Live Jam,
+     * Reaction, kiểm duyệt nội dung...) để hiển thị banner/thông báo hệ thống ngay cả khi
+     * chưa triển khai Cloud Functions FCM.
+     */
+    fun startObservingIncomingFeed() {
+        if (!feedObserverStarted.compareAndSet(false, true)) return
+        feedObserverScope.launch {
+            var observedUid: String? = null
+            var seededForUid = false
+            val knownDocStates = HashMap<String, Pair<Boolean, Long>>()
+            var sessionStartedAtMs = System.currentTimeMillis()
+
+            userNotificationRepository.feedState.collect { state ->
+                val currentUid = firebaseAuth.currentUser?.uid?.trim()
+                if (currentUid != observedUid) {
+                    observedUid = currentUid
+                    seededForUid = false
+                    knownDocStates.clear()
+                    sessionStartedAtMs = System.currentTimeMillis()
+                }
+                if (state !is NotificationFeedState.Success) {
+                    if (state is NotificationFeedState.Guest) {
+                        seededForUid = false
+                        knownDocStates.clear()
+                    }
+                    return@collect
+                }
+                if (!seededForUid) {
+                    state.items.forEach { knownDocStates[it.id] = it.isRead to it.createdAtMs }
+                    seededForUid = true
+                    return@collect
+                }
+                val newlyArrived = state.items.filter { item ->
+                    if (item.isRead || item.pendingServerWrite) return@filter false
+                    val prev = knownDocStates[item.id]
+                    val isNewOrRetriggered = prev == null || prev.first || item.createdAtMs > prev.second
+                    isNewOrRetriggered &&
+                        (item.createdAtMs == 0L || item.createdAtMs >= sessionStartedAtMs - 60_000L)
+                }
+                state.items.forEach { knownDocStates[it.id] = it.isRead to it.createdAtMs }
+                if (newlyArrived.isEmpty()) return@collect
+
+                val prefs = userPreferences.notificationPreferences.first()
+                for (item in newlyArrived) {
+                    if (item.source == FirestoreSchema.NotificationSources.FCM ||
+                        item.source == FirestoreSchema.NotificationSources.RELEASE_MONITOR
+                    ) {
+                        continue
+                    }
+                    val request = item.toPushNavigationRequest()
+                    val localized = NotificationTextLocalizer.localize(appLocaleManager, request)
+                    val localizedReq = request.copy(
+                        title = localized.title,
+                        body = localized.body
+                    )
+                    if (!PushNotificationParser.isCategoryAllowed(localizedReq.category, prefs, localizedReq.isCritical)) {
+                        continue
+                    }
+                    val dedupToken = "${localizedReq.notificationId}_${item.createdAtMs}"
+                    if (isDuplicateNotification(dedupToken)) {
+                        continue
+                    }
+                    if (isAppInForeground()) {
+                        _inAppEvents.tryEmit(localizedReq)
+                    } else {
+                        showSystemNotification(localizedReq)
+                    }
+                }
+            }
+        }
+    }
 
     fun ensureNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -69,6 +149,13 @@ class GrandSoniqNotificationManager @Inject constructor(
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = appLocaleManager.getString(R.string.notif_channel_premium_desc)
+            },
+            NotificationChannel(
+                GrandSoniqNotificationChannels.CHANNEL_SOCIAL,
+                appLocaleManager.getString(R.string.notif_channel_social_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = appLocaleManager.getString(R.string.notif_channel_social_desc)
             },
             NotificationChannel(
                 GrandSoniqNotificationChannels.CHANNEL_SYSTEM,
@@ -143,6 +230,7 @@ class GrandSoniqNotificationManager @Inject constructor(
             if (payload.albumId.isNotBlank()) putExtra(PushNotificationParser.EXTRA_ALBUM_ID, payload.albumId)
             if (payload.artistId.isNotBlank()) putExtra(PushNotificationParser.EXTRA_ARTIST_ID, payload.artistId)
             if (payload.playlistId.isNotBlank()) putExtra(PushNotificationParser.EXTRA_PLAYLIST_ID, payload.playlistId)
+            if (payload.actorUid.isNotBlank()) putExtra(PushNotificationParser.EXTRA_ACTOR_UID, payload.actorUid)
             if (payload.targetRoute.isNotBlank()) putExtra(PushNotificationParser.EXTRA_TARGET_ROUTE, payload.targetRoute)
         }
 
@@ -159,7 +247,8 @@ class GrandSoniqNotificationManager @Inject constructor(
             PushNotificationCategory.SECURITY,
             PushNotificationCategory.PREMIUM -> NotificationCompat.PRIORITY_HIGH
             PushNotificationCategory.NEW_SONG,
-            PushNotificationCategory.NEW_ALBUM -> NotificationCompat.PRIORITY_DEFAULT
+            PushNotificationCategory.NEW_ALBUM,
+            PushNotificationCategory.SOCIAL -> NotificationCompat.PRIORITY_DEFAULT
             PushNotificationCategory.SYSTEM -> NotificationCompat.PRIORITY_LOW
         }
 

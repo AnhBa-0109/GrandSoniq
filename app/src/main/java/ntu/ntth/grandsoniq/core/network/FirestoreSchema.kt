@@ -94,6 +94,7 @@ object FirestoreSchema {
     object UserNotificationFields {
         const val ID = "id"
         const val USER_ID = "user_id"
+        const val ACTOR_UID = "actor_uid"
         const val DEDUP_KEY = "dedup_key"
         const val TYPE = "type"
         const val TITLE = "title"
@@ -114,6 +115,9 @@ object FirestoreSchema {
         const val FCM = "fcm"
         const val RELEASE_MONITOR = "release_monitor"
         const val CLOUD_FUNCTION = "cloud_function"
+        const val SOCIAL = "social"
+        const val GOVERNANCE = "governance"
+        const val BILLING = "billing"
         const val SYSTEM = "system"
     }
 

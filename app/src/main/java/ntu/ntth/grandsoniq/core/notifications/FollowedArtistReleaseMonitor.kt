@@ -79,15 +79,53 @@ class FollowedArtistReleaseMonitor @Inject constructor(
                     if (!session.enabled || session.uid.isBlank() || session.artistIds.isEmpty()) {
                         return@collectLatest
                     }
-                    checkReleasesIfNeeded(session)
+                    checkReleasesIfNeeded(session, forceIfStale = false)
                 }
         }
     }
 
-    private suspend fun checkReleasesIfNeeded(session: MonitorSession) {
+    fun refreshIfNeeded() {
+        scope.launch {
+            val user = authRepository.observeCurrentUser().let { flow ->
+                var latest: ntu.ntth.grandsoniq.core.model.User? = null
+                runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                        flow.collect {
+                            latest = it
+                            throw kotlinx.coroutines.CancellationException("got_user")
+                        }
+                    }
+                }
+                latest
+            } ?: return@launch
+            val prefsEnabled = runCatching {
+                var enabled = true
+                kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                    userPreferences.notificationPreferences.collect {
+                        enabled = it.newReleasesEnabled
+                        throw kotlinx.coroutines.CancellationException("got_pref")
+                    }
+                }
+                enabled
+            }.getOrDefault(true)
+            val artistIds = user.preferredArtistIds.toSet()
+            if (prefsEnabled && user.uid.isNotBlank() && artistIds.isNotEmpty()) {
+                checkReleasesIfNeeded(
+                    MonitorSession(uid = user.uid, artistIds = artistIds, enabled = true),
+                    forceIfStale = true
+                )
+            }
+        }
+    }
+
+    private suspend fun checkReleasesIfNeeded(
+        session: MonitorSession,
+        forceIfStale: Boolean = false
+    ) {
         val now = System.currentTimeMillis()
         val lastCheckedAt = prefs.getLong(lastCheckKey(session.uid), 0L)
-        if (lastCheckedAt > 0L && (now - lastCheckedAt) < RELEASE_CHECK_COOLDOWN_MS) {
+        val minInterval = if (forceIfStale) QUICK_REFRESH_DEBOUNCE_MS else RELEASE_CHECK_COOLDOWN_MS
+        if (lastCheckedAt > 0L && (now - lastCheckedAt) < minInterval) {
             return
         }
         prefs.edit { putLong(lastCheckKey(session.uid), now) }
@@ -217,6 +255,7 @@ class FollowedArtistReleaseMonitor @Inject constructor(
 
     private fun toSongCandidate(doc: DocumentSnapshot): ReleaseCandidate? {
         val song = doc.toSongSafe() ?: return null
+        if (!song.isPubliclyApproved) return null
         val songId = song.id.ifBlank { doc.id }
         val artistIds = song.resolvedArtistIds()
         if (songId.isBlank() || artistIds.isEmpty()) return null
@@ -225,11 +264,12 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         val artistLabel = song.resolvedArtistNames().joinToString(", ")
             .ifBlank { song.artistName.ifBlank { appLocaleManager.getString(R.string.notif_followed_artist_fallback) } }
         val dedupId = "new_song_$songId"
+        val effectiveTs = maxOf(song.createdAt, song.reviewedAt ?: 0L)
 
         return ReleaseCandidate(
             dedupId = dedupId,
             artistIds = artistIds,
-            timestampMs = song.createdAt,
+            timestampMs = effectiveTs,
             payloadData = mapOf(
                 PushNotificationParser.EXTRA_NOTIF_ID to dedupId,
                 PushNotificationParser.EXTRA_NOTIF_TYPE to PushNotificationCategory.NEW_SONG.wireKey,
@@ -244,6 +284,7 @@ class FollowedArtistReleaseMonitor @Inject constructor(
 
     private fun toAlbumCandidate(doc: DocumentSnapshot): ReleaseCandidate? {
         val album = doc.toAlbumSafe() ?: return null
+        if (!album.isPubliclyApproved) return null
         val albumId = album.id.ifBlank { doc.id }
         val artistId = album.artistId.trim()
         if (albumId.isBlank() || artistId.isBlank()) return null
@@ -251,11 +292,12 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         val title = album.title.ifBlank { appLocaleManager.getString(R.string.notif_new_album_fallback_title) }
         val artistLabel = album.artistName.ifBlank { appLocaleManager.getString(R.string.notif_followed_artist_fallback) }
         val dedupId = "new_album_$albumId"
+        val effectiveTs = maxOf(album.releaseDate, album.createdAt, album.reviewedAt ?: 0L)
 
         return ReleaseCandidate(
             dedupId = dedupId,
             artistIds = listOf(artistId),
-            timestampMs = album.releaseDate,
+            timestampMs = effectiveTs,
             payloadData = mapOf(
                 PushNotificationParser.EXTRA_NOTIF_ID to dedupId,
                 PushNotificationParser.EXTRA_NOTIF_TYPE to PushNotificationCategory.NEW_ALBUM.wireKey,
@@ -275,13 +317,14 @@ class FollowedArtistReleaseMonitor @Inject constructor(
 
     private companion object {
         const val PREFS_NAME = "grandsoniq_release_monitor"
-        const val COLLECTION_SONGS = "songs"
-        const val COLLECTION_ALBUMS = "albums"
-        const val FIELD_SONG_CREATED_AT = "createdAt"
-        const val FIELD_ALBUM_RELEASE_DATE = "releaseDate"
+        const val COLLECTION_SONGS = FirestoreSchema.Collections.SONGS
+        const val COLLECTION_ALBUMS = FirestoreSchema.Collections.ALBUMS
+        const val FIELD_SONG_CREATED_AT = FirestoreSchema.SongFields.CREATED_AT
+        const val FIELD_ALBUM_RELEASE_DATE = FirestoreSchema.AlbumFields.RELEASE_DATE
         const val SONGS_QUERY_LIMIT = 25L
         const val ALBUMS_QUERY_LIMIT = 15L
         const val RELEASE_CHECK_COOLDOWN_MS = 30L * 60_000L
+        const val QUICK_REFRESH_DEBOUNCE_MS = 15_000L
         const val MAX_SEEN_IDS = 150
         const val MAX_CATCHUP_NOTIFICATIONS = 3
     }

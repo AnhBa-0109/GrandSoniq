@@ -197,6 +197,7 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
                 }
         }
         widgetSyncManager.startObserving()
+        notificationManager.startObservingIncomingFeed()
         followedArtistReleaseMonitor.startObserving()
     }
 }

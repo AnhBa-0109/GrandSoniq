@@ -48,12 +48,18 @@ import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
+import ntu.ntth.grandsoniq.core.notifications.AppNotificationTriggers
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -113,7 +119,8 @@ class LibraryRepository @Inject constructor(
     private val catalogCacheStore: CatalogCacheStore,
     private val catalogHydrator: CatalogHydrator,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val userNotificationRepository: UserNotificationRepository
 ) {
     private val overviewCacheLock = Any()
     @Volatile private var cachedOverviewUid: String? = null
@@ -1246,6 +1253,25 @@ class LibraryRepository @Inject constructor(
         }
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        if (existing.ownerId.isNotBlank() && existing.ownerId != uid) {
+            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
+            val firstTitle = songsToAdd.firstOrNull()?.title?.trim().orEmpty().ifBlank { "Bài hát mới" }
+            val plName = existing.name.trim().ifBlank { "Playlist" }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = existing.ownerId,
+                request = PushNavigationRequest(
+                    notificationId = "collab_track_${playlistId}_${songsToAdd.first().id}_$uid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = appLocaleManager.getString(R.string.notif_collab_track_title, plName),
+                    body = appLocaleManager.getString(R.string.notif_collab_track_body, actorName, firstTitle),
+                    playlistId = playlistId,
+                    songId = songsToAdd.first().id,
+                    actorUid = uid
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
         return songsToAdd.size
     }
 
@@ -1384,6 +1410,24 @@ class LibraryRepository @Inject constructor(
         batch.commit().await()
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        if (existing.ownerId.isNotBlank() && existing.ownerId != uid) {
+            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
+            val plName = existing.name.trim().ifBlank { "Playlist" }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = existing.ownerId,
+                request = PushNavigationRequest(
+                    notificationId = "collab_joined_${playlistId}_$uid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = appLocaleManager.getString(R.string.notif_collab_added_title),
+                    body = appLocaleManager.getString(R.string.notif_collab_added_body, actorName, plName),
+                    playlistId = playlistId,
+                    actorUid = uid,
+                    targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId)
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
         return true
     }
 
@@ -1433,6 +1477,24 @@ class LibraryRepository @Inject constructor(
         batch.commit().await()
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        if (memberUid.isNotBlank() && memberUid != uid) {
+            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
+            val plName = existing.name.trim().ifBlank { "Playlist" }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = memberUid,
+                request = PushNavigationRequest(
+                    notificationId = "collab_role_${playlistId}_$memberUid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = appLocaleManager.getString(R.string.notif_collab_added_title),
+                    body = appLocaleManager.getString(R.string.notif_collab_added_body, actorName, plName),
+                    playlistId = playlistId,
+                    actorUid = uid,
+                    targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId, isCollabInvite = true)
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
     }
 
     suspend fun removeMember(playlistId: String, memberUid: String) {
@@ -1510,13 +1572,24 @@ class LibraryRepository @Inject constructor(
     suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Boolean {
         accessControlManager.requireSessionFresh(AppPermission.SOCIAL_INTERACT)
         val uid = currentUid()
-        return toggleUserRelationDoc(
+        val nowFollowing = toggleUserRelationDoc(
             collection = COL_USER_FOLLOWING_ARTISTS,
             uid = uid,
             targetField = FIELD_ARTIST_ID,
             targetId = artistId,
             currentlyExists = currentlyFollowing
         )
+        if (nowFollowing) {
+            AppNotificationTriggers.notifyArtistOwnerOnFollow(
+                firestore = firestore,
+                auth = auth,
+                userNotificationRepository = userNotificationRepository,
+                appLocaleManager = appLocaleManager,
+                followerUid = uid,
+                artistId = artistId
+            )
+        }
+        return nowFollowing
     }
 
     private suspend fun toggleUserRelationDoc(

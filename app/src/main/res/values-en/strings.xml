@@ -278,6 +278,8 @@
     <string name="notif_channel_premium_desc">Activation, renewal, and GrandSoniq Premium plan updates</string>
     <string name="notif_channel_system_name">System Announcements</string>
     <string name="notif_channel_system_desc">Feature updates and operational notices from GrandSoniq</string>
+    <string name="notif_channel_social_name">Friends &amp; Social</string>
+    <string name="notif_channel_social_desc">New followers, reactions, Live Jam invites, and collaborative playlists</string>
     <string name="notif_new_song_fallback_title">New track</string>
     <string name="notif_new_album_fallback_title">New album</string>
     <string name="notif_followed_artist_fallback">An artist you follow</string>
@@ -288,6 +290,7 @@
     <string name="notif_default_account">Account notification</string>
     <string name="notif_default_security">GrandSoniq Security Alert</string>
     <string name="notif_default_premium">GrandSoniq Premium</string>
+    <string name="notif_default_social">Social activity</string>
     <string name="notif_default_system">GrandSoniq Notification</string>
     <string name="notif_premium_activated_title">GrandSoniq Premium is now active</string>
     <string name="notif_premium_activated_body_generic">Your account has been upgraded to Premium.</string>
@@ -299,6 +302,32 @@
     <string name="notif_account_locked_body_reason">Your GrandSoniq account has been locked: %1$s</string>
     <string name="notif_account_unlocked_title">Account unlocked</string>
     <string name="notif_account_unlocked_body">Your GrandSoniq account has been reactivated.</string>
+    <string name="notif_user_follow_fallback">Someone</string>
+    <string name="notif_user_follow_title">%1$s started following you</string>
+    <string name="notif_user_follow_body">Tap to view their profile and follow back.</string>
+    <string name="notif_artist_follow_title">%1$s followed artist %2$s</string>
+    <string name="notif_artist_follow_body">Your artist profile just gained a new follower.</string>
+    <string name="notif_reaction_title">%1$s sent you a %2$s reaction</string>
+    <string name="notif_reaction_body">Tap to view your friend\'s profile.</string>
+    <string name="notif_live_jam_invite_title">%1$s invited you to Live Jam</string>
+    <string name="notif_live_jam_invite_body">Join the live listening room together now!</string>
+    <string name="notif_collab_added_title">Playlist collaboration invite</string>
+    <string name="notif_collab_added_body">%1$s invited you to playlist \"%2$s\".</string>
+    <string name="notif_collab_track_title">New track in \"%1$s\"</string>
+    <string name="notif_collab_track_body">%1$s just added \"%2$s\".</string>
+    <string name="notif_submission_approved_title">\"%1$s\" has been approved</string>
+    <string name="notif_submission_approved_body">Your submission is now live on GrandSoniq.</string>
+    <string name="notif_submission_rejected_title">\"%1$s\" was not approved</string>
+    <string name="notif_submission_rejected_body">Reason: %1$s</string>
+    <string name="notif_content_removed_title">\"%1$s\" has been removed</string>
+    <string name="notif_content_removed_body">Reason: %1$s</string>
+    <string name="notif_roles_updated_title">Account roles updated</string>
+    <string name="notif_roles_updated_body">Active roles: %1$s.</string>
+    <string name="notif_roles_revoked_body">Your account has returned to standard listener permissions.</string>
+    <string name="notif_report_handled_title">Report \"%1$s\" has been reviewed</string>
+    <string name="notif_report_handled_body">Status: %1$s</string>
+    <string name="notif_report_handled_body_note">%1$s — %2$s</string>
+    <string name="social_msg_live_jam_invited">Sent Live Jam invitation to %1$s</string>
 
     <!-- Roles & Statuses -->
     <string name="tier_guest">Guest</string>
@@ -525,7 +554,7 @@
     <string name="privacy_err_server_rejected">Server rejected the request (HTTP %1$d)</string>
 
     <!-- Governance & Publishing -->
-    <string name="gov_title">Admin &amp; Publishing Console</string>
+    <string name="gov_title">Console</string>
     <string name="gov_tab_artist">Artist</string>
     <string name="gov_tab_publisher">Publisher</string>
     <string name="gov_tab_editor">Editor</string>
@@ -537,7 +566,7 @@
     <string name="gov_sub_orders">Subscriptions &amp; Feedback</string>
     <string name="gov_sub_audit_logs">Audit Logs</string>
     <string name="gov_load_artist_failed">Unable to load Artist data</string>
-    <string name="gov_no_linked_artist">This account is not linked to any Artist profile (managedArtistIds / artists.owner_uid).</string>
+    <string name="gov_no_linked_artist">This account is not linked to any Artist profile</string>
     <string name="gov_artist_profile_updated">Updated your artist profile</string>
     <string name="gov_artist_avatar_url_label">Avatar URL</string>
     <string name="gov_artist_cover_url_label">Cover URL</string>
@@ -1908,12 +1937,16 @@
     <string name="notifications_type_premium">Premium</string>
     <string name="notifications_type_security">Security</string>
     <string name="notifications_type_account">Account</string>
+    <string name="notifications_type_social">Social</string>
     <string name="notifications_type_system">System</string>
     <string name="notifications_action_play_song">Play song</string>
     <string name="notifications_action_open_album">View album</string>
     <string name="notifications_action_open_artist">View artist</string>
     <string name="notifications_action_open_playlist">Open playlist</string>
     <string name="notifications_action_open_premium">View Premium</string>
+    <string name="notifications_action_open_profile">View profile</string>
+    <string name="notifications_action_open_live_jam">Join Live Jam</string>
+    <string name="notifications_action_open_governance">Open governance</string>
     <string name="notifications_action_open_account">View account</string>
     <string name="notifications_select_mode">Select notifications</string>
     <string name="notifications_select_chip">Select</string>

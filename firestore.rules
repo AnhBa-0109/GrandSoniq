@@ -320,17 +320,45 @@ service cloud.firestore {
          notificationId.matches('^' + request.auth.uid + '__.*'));
 
       allow create: if isActiveAccount() &&
-        request.resource.data.get('user_id', '') == request.auth.uid &&
+        noCamelCaseOnCreate() &&
+        request.resource.data.get('user_id', '') is string &&
+        request.resource.data.get('user_id', '').size() > 0 &&
+        notificationId.matches('^' + request.resource.data.get('user_id', '') + '__.*') &&
         request.resource.data.get('type', 'system') in [
-          'account', 'security', 'new_song', 'new_album', 'premium', 'system'
+          'account', 'security', 'new_song', 'new_album', 'premium', 'social', 'system'
         ] &&
-        request.resource.data.get('is_read', false) is bool;
+        request.resource.data.get('is_read', false) == false && (
+          request.resource.data.get('user_id', '') == request.auth.uid ||
+          isEditor() ||
+          (
+            request.resource.data.get('actor_uid', '') == request.auth.uid &&
+            request.resource.data.get('type', '') in ['social', 'account']
+          )
+        );
 
       allow update: if isActiveAccount() &&
-        resource.data.get('user_id', '') == request.auth.uid &&
-        request.resource.data.get('user_id', '') == request.auth.uid &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at']) &&
-        request.resource.data.get('is_read', false) is bool;
+        noCamelCaseOnUpdate() && (
+          (
+            resource.data.get('user_id', '') == request.auth.uid &&
+            request.resource.data.get('user_id', '') == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at']) &&
+            request.resource.data.get('is_read', false) is bool
+          ) || (
+            resource.data.get('user_id', '') != request.auth.uid &&
+            request.resource.data.get('user_id', '') == resource.data.get('user_id', '') &&
+            request.resource.data.get('type', 'system') in [
+              'account', 'security', 'new_song', 'new_album', 'premium', 'social', 'system'
+            ] &&
+            request.resource.data.get('is_read', false) == false && (
+              isEditor() ||
+              (
+                resource.data.get('actor_uid', '') == request.auth.uid &&
+                request.resource.data.get('actor_uid', '') == request.auth.uid &&
+                request.resource.data.get('type', '') in ['social', 'account']
+              )
+            )
+          )
+        );
 
       allow delete: if isActiveAccount() &&
         resource.data.get('user_id', '') == request.auth.uid;

@@ -7,6 +7,7 @@ const CHANNEL_BY_TYPE = {
   new_song: "grandsoniq_music_releases",
   new_album: "grandsoniq_music_releases",
   premium: "grandsoniq_premium",
+  social: "grandsoniq_social",
   system: "grandsoniq_system"
 };
 
@@ -16,6 +17,7 @@ function isUserSubscribedToType(settingsDoc, type, critical = false) {
   switch (type) {
     case "account":
     case "security":
+    case "social":
       return s.notif_account_security !== false && s.accountSecurity !== false;
     case "new_song":
     case "new_album":

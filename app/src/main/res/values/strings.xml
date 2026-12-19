@@ -285,6 +285,8 @@
     <string name="notif_channel_premium_desc">Kích hoạt, gia hạn và thông tin gói GrandSoniq Premium</string>
     <string name="notif_channel_system_name">Thông báo hệ thống</string>
     <string name="notif_channel_system_desc">Tin tức cập nhật và thông báo vận hành từ GrandSoniq</string>
+    <string name="notif_channel_social_name">Bạn bè &amp; Tương tác</string>
+    <string name="notif_channel_social_desc">Theo dõi mới, biểu cảm, Live Jam và playlist cộng tác</string>
     <string name="notif_new_song_fallback_title">Bài hát mới</string>
     <string name="notif_new_album_fallback_title">Album mới</string>
     <string name="notif_followed_artist_fallback">Nghệ sĩ bạn theo dõi</string>
@@ -295,6 +297,7 @@
     <string name="notif_default_account">Thông báo tài khoản</string>
     <string name="notif_default_security">Cảnh báo bảo mật GrandSoniq</string>
     <string name="notif_default_premium">GrandSoniq Premium</string>
+    <string name="notif_default_social">Hoạt động bạn bè</string>
     <string name="notif_default_system">Thông báo từ GrandSoniq</string>
     <string name="notif_premium_activated_title">GrandSoniq Premium đã được kích hoạt</string>
     <string name="notif_premium_activated_body_generic">Tài khoản của bạn đã được nâng cấp lên gói Premium.</string>
@@ -306,6 +309,32 @@
     <string name="notif_account_locked_body_reason">Tài khoản GrandSoniq của bạn đã bị khóa: %1$s</string>
     <string name="notif_account_unlocked_title">Tài khoản đã được mở khóa</string>
     <string name="notif_account_unlocked_body">Tài khoản GrandSoniq của bạn đã được kích hoạt trở lại.</string>
+    <string name="notif_user_follow_fallback">Một người dùng</string>
+    <string name="notif_user_follow_title">%1$s đã bắt đầu theo dõi bạn</string>
+    <string name="notif_user_follow_body">Chạm để xem hồ sơ và kết nối lại.</string>
+    <string name="notif_artist_follow_title">%1$s đã theo dõi hồ sơ nghệ sĩ %2$s</string>
+    <string name="notif_artist_follow_body">Lượt theo dõi nghệ sĩ của bạn vừa tăng thêm.</string>
+    <string name="notif_reaction_title">%1$s đã gửi biểu cảm %2$s cho bạn</string>
+    <string name="notif_reaction_body">Chạm để xem trang cá nhân của bạn bè.</string>
+    <string name="notif_live_jam_invite_title">%1$s mời bạn tham gia Live Jam</string>
+    <string name="notif_live_jam_invite_body">Vào nghe nhạc trực tiếp cùng phòng ngay!</string>
+    <string name="notif_collab_added_title">Bạn được mời cộng tác playlist</string>
+    <string name="notif_collab_added_body">%1$s đã mời bạn tham gia playlist \"%2$s\".</string>
+    <string name="notif_collab_track_title">Playlist \"%1$s\" có bài hát mới</string>
+    <string name="notif_collab_track_body">%1$s vừa thêm \"%2$s\".</string>
+    <string name="notif_submission_approved_title">Nội dung \"%1$s\" đã được duyệt</string>
+    <string name="notif_submission_approved_body">Nội dung của bạn đã xuất hiện công khai trên GrandSoniq.</string>
+    <string name="notif_submission_rejected_title">Nội dung \"%1$s\" chưa được duyệt</string>
+    <string name="notif_submission_rejected_body">Lý do: %1$s</string>
+    <string name="notif_content_removed_title">Nội dung \"%1$s\" đã bị gỡ</string>
+    <string name="notif_content_removed_body">Lý do: %1$s</string>
+    <string name="notif_roles_updated_title">Vai trò tài khoản đã được cập nhật</string>
+    <string name="notif_roles_updated_body">Quyền quản trị hiện tại: %1$s.</string>
+    <string name="notif_roles_revoked_body">Tài khoản của bạn đã trở về quyền người nghe tiêu chuẩn.</string>
+    <string name="notif_report_handled_title">Báo cáo \"%1$s\" đã được xử lý</string>
+    <string name="notif_report_handled_body">Trạng thái: %1$s</string>
+    <string name="notif_report_handled_body_note">%1$s — %2$s</string>
+    <string name="social_msg_live_jam_invited">Đã gửi lời mời Live Jam cho %1$s</string>
 
     <!-- Phân quyền & Trạng thái nghiệp vụ -->
     <string name="tier_guest">Khách</string>
@@ -532,7 +561,7 @@
     <string name="privacy_err_server_rejected">Máy chủ từ chối thao tác (HTTP %1$d)</string>
 
     <!-- Quản trị & Phát hành -->
-    <string name="gov_title">Bảng điều khiển Quản trị &amp; Phát hành</string>
+    <string name="gov_title">Bảng điều khiển</string>
     <string name="gov_tab_artist">Nghệ sĩ</string>
     <string name="gov_tab_publisher">Nhà phát hành</string>
     <string name="gov_tab_editor">Biên tập viên</string>
@@ -544,7 +573,7 @@
     <string name="gov_sub_orders">Thuê bao &amp; Phản hồi</string>
     <string name="gov_sub_audit_logs">Nhật ký (Audit)</string>
     <string name="gov_load_artist_failed">Không tải được dữ liệu Nghệ sĩ</string>
-    <string name="gov_no_linked_artist">Tài khoản chưa được liên kết hồ sơ nghệ sĩ nào (managedArtistIds / artists.owner_uid).</string>
+    <string name="gov_no_linked_artist">Tài khoản chưa được liên kết hồ sơ nghệ sĩ nào</string>
     <string name="gov_artist_profile_updated">Đã cập nhật hồ sơ nghệ sĩ của bạn</string>
     <string name="gov_artist_avatar_url_label">URL ảnh đại diện</string>
     <string name="gov_artist_cover_url_label">URL ảnh bìa</string>
@@ -1915,12 +1944,16 @@
     <string name="notifications_type_premium">Premium</string>
     <string name="notifications_type_security">Bảo mật</string>
     <string name="notifications_type_account">Tài khoản</string>
+    <string name="notifications_type_social">Cộng đồng</string>
     <string name="notifications_type_system">Hệ thống</string>
     <string name="notifications_action_play_song">Nghe bài hát</string>
     <string name="notifications_action_open_album">Xem album</string>
     <string name="notifications_action_open_artist">Xem nghệ sĩ</string>
     <string name="notifications_action_open_playlist">Mở playlist</string>
     <string name="notifications_action_open_premium">Xem gói Premium</string>
+    <string name="notifications_action_open_profile">Xem hồ sơ</string>
+    <string name="notifications_action_open_live_jam">Vào Live Jam</string>
+    <string name="notifications_action_open_governance">Mở quản trị</string>
     <string name="notifications_action_open_account">Xem tài khoản</string>
     <string name="notifications_select_mode">Chọn nhiều thông báo</string>
     <string name="notifications_select_chip">Chọn</string>

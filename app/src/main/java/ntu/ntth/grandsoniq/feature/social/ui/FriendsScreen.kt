@@ -129,7 +129,9 @@ internal fun FriendsScreen(
     onPlayRecentSong: (Song, List<Song>) -> Unit = { _, _ -> },
     profileUid: String? = null,
     onProfileBack: () -> Unit = {},
-    onOpenFollowList: (String, String, Boolean) -> Unit = { _, _, _ -> }
+    onOpenFollowList: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    pendingLiveJamRoomId: String? = null,
+    onPendingLiveJamHandled: () -> Unit = {}
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
@@ -152,6 +154,14 @@ internal fun FriendsScreen(
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(pendingLiveJamRoomId) {
+        val roomId = pendingLiveJamRoomId?.trim().orEmpty()
+        if (roomId.isNotEmpty()) {
+            viewModel.joinLiveJamByCode(roomId, context)
+            onPendingLiveJamHandled()
         }
     }
 
@@ -355,7 +365,10 @@ internal fun FriendsScreen(
         LiveJamPanel(
             session = session,
             friends = friendList,
-            onInviteFriend = { share() },
+            onInviteFriend = { personId ->
+                val targetName = friendList.firstOrNull { it.id == personId }?.name.orEmpty()
+                viewModel.inviteFriendToLiveJam(personId, targetName, context)
+            },
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
             onLeave = viewModel::leaveLiveJam

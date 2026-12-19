@@ -247,6 +247,7 @@ class MainActivity : ComponentActivity() {
             intent?.removeExtra(PushNotificationParser.EXTRA_ALBUM_ID)
             intent?.removeExtra(PushNotificationParser.EXTRA_ARTIST_ID)
             intent?.removeExtra(PushNotificationParser.EXTRA_PLAYLIST_ID)
+            intent?.removeExtra(PushNotificationParser.EXTRA_ACTOR_UID)
             intent?.removeExtra(PushNotificationParser.EXTRA_TARGET_ROUTE)
             pushRequestSeq += 1L
             pushNavigationRequest = parsedPush

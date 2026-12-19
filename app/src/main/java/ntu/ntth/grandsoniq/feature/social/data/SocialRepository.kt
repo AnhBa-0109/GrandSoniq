@@ -24,10 +24,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections.USER_FOLLOWING_USERS
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.CREATED_AT
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.FOLLOWER_UID
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.TARGET_UID
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,13 +83,33 @@ internal const val DEFAULT_MEMBER_AVATAR_URI = "file:///android_asset/social/mem
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
-internal class SocialRepository @Inject constructor(
+internal class SocialRepository private constructor(
     private val auth: FirebaseAuth,
-    private val db: FirebaseFirestore
+    private val db: FirebaseFirestore,
+    private val userNotificationRepository: UserNotificationRepository?,
+    private val appLocaleManager: AppLocaleManager?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit
 ) {
+    @Inject
+    constructor(
+        auth: FirebaseAuth,
+        db: FirebaseFirestore,
+        userNotificationRepository: UserNotificationRepository,
+        appLocaleManager: AppLocaleManager
+    ) : this(
+        auth = auth,
+        db = db,
+        userNotificationRepository = userNotificationRepository,
+        appLocaleManager = appLocaleManager,
+        internalMarker = Unit
+    )
+
     constructor() : this(
         auth = FirebaseAuth.getInstance(),
-        db = FirebaseFirestore.getInstance()
+        db = FirebaseFirestore.getInstance(),
+        userNotificationRepository = null,
+        appLocaleManager = null,
+        internalMarker = Unit
     )
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -348,9 +375,11 @@ internal class SocialRepository @Inject constructor(
         val myUid = checkNotNull(currentUid)
         require(targetUid.isNotBlank() && myUid != targetUid && '~' !in myUid && '~' !in targetUid)
         val relation = db.collection(USER_FOLLOWING_USERS).document("$myUid~$targetUid")
+        var didFollow = false
         db.runTransaction { transaction ->
             val exists = transaction.get(relation).exists()
             if (following && !exists) {
+                didFollow = true
                 transaction.set(
                     relation,
                     mapOf(
@@ -366,6 +395,20 @@ internal class SocialRepository @Inject constructor(
         followerCounts.remove(targetUid)
         followingCounts.remove(myUid)
         followRevision.update { it + 1 }
+        if (following && didFollow) {
+            runCatching {
+                val actorName = resolveCurrentUserDisplayName(myUid)
+                userNotificationRepository?.recordNotification(
+                    uid = targetUid,
+                    request = buildFollowNotification(
+                        followerUid = myUid,
+                        followerName = actorName,
+                        appLocaleManager = appLocaleManager
+                    ),
+                    source = FirestoreSchema.NotificationSources.SOCIAL
+                )
+            }
+        }
     }
 
     suspend fun sendOneTapReaction(targetUid: String, emoji: String): Result<Unit> = runCatching {
@@ -381,6 +424,31 @@ internal class SocialRepository @Inject constructor(
             .document("$myUid~$targetUid")
             .set(reactionData, com.google.firebase.firestore.SetOptions.merge())
             .await()
+        runCatching {
+            val actorName = resolveCurrentUserDisplayName(myUid)
+            userNotificationRepository?.recordNotification(
+                uid = targetUid,
+                request = buildReactionNotification(
+                    senderUid = myUid,
+                    senderName = actorName,
+                    emoji = emoji,
+                    appLocaleManager = appLocaleManager
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
+    }
+
+    private suspend fun resolveCurrentUserDisplayName(uid: String): String {
+        val authName = auth.currentUser?.displayName?.trim().orEmpty()
+        if (authName.isNotEmpty()) return authName
+        val doc = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+        val profileName = listOf("display_name", "name", "displayName", "username")
+            .firstNotNullOfOrNull { key -> doc?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            .orEmpty()
+        return profileName.ifBlank {
+            appLocaleManager?.getString(R.string.notif_user_follow_fallback) ?: "Một người dùng"
+        }
     }
 
     suspend fun setPrivateListening(enabled: Boolean): Result<Unit> = runCatching {
@@ -399,10 +467,55 @@ internal class SocialRepository @Inject constructor(
             .await()
     }
 
-    private companion object {
+    internal companion object {
         const val PEOPLE_FETCH_LIMIT = 50L
         const val PEOPLE_CACHE_TTL_MS = 120_000L
         const val PROFILE_COUNT_TTL_MS = 120_000L
+
+        fun buildFollowNotification(
+            followerUid: String,
+            followerName: String,
+            appLocaleManager: AppLocaleManager? = null
+        ): PushNavigationRequest {
+            val safeName = followerName.ifBlank {
+                appLocaleManager?.getString(R.string.notif_user_follow_fallback) ?: "Một người dùng"
+            }
+            val title = appLocaleManager?.getString(R.string.notif_user_follow_title, safeName)
+                ?: "$safeName đã bắt đầu theo dõi bạn"
+            val body = appLocaleManager?.getString(R.string.notif_user_follow_body)
+                ?: "Chạm để xem hồ sơ và kết nối lại."
+            return PushNavigationRequest(
+                notificationId = "follow_$followerUid",
+                category = PushNotificationCategory.SOCIAL,
+                title = title,
+                body = body,
+                actorUid = followerUid,
+                targetRoute = AppDestination.UserProfile.createRoute(followerUid)
+            )
+        }
+
+        fun buildReactionNotification(
+            senderUid: String,
+            senderName: String,
+            emoji: String,
+            appLocaleManager: AppLocaleManager? = null
+        ): PushNavigationRequest {
+            val safeName = senderName.ifBlank {
+                appLocaleManager?.getString(R.string.notif_user_follow_fallback) ?: "Một người dùng"
+            }
+            val title = appLocaleManager?.getString(R.string.notif_reaction_title, safeName, emoji)
+                ?: "$safeName đã gửi biểu cảm $emoji cho bạn"
+            val body = appLocaleManager?.getString(R.string.notif_reaction_body)
+                ?: "Chạm để xem trang cá nhân của bạn bè."
+            return PushNavigationRequest(
+                notificationId = "reaction_$senderUid",
+                category = PushNotificationCategory.SOCIAL,
+                title = title,
+                body = body,
+                actorUid = senderUid,
+                targetRoute = AppDestination.UserProfile.createRoute(senderUid)
+            )
+        }
     }
 
 }
