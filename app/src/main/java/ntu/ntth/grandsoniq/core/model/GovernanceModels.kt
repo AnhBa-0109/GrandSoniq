@@ -119,6 +119,33 @@ data class FeedbackReport(
 )
 
 /**
+ * Thông tin bài hát thu gọn đi kèm trong album chờ kiểm duyệt.
+ */
+data class SubmissionTrackPreview(
+    val id: String = "",
+    val title: String = "",
+    val artistName: String = "",
+    val coverUrl: String = "",
+    val audioUrl: String = "",
+    val durationMs: Long = 0L
+)
+
+/**
+ * Bộ 3 URL tệp âm thanh theo mức chất lượng (`normal`, `high`, `lossless`) khi đăng tải bài hát.
+ */
+data class AudioTierUploadInput(
+    val normalUrl: String = "",
+    val highUrl: String = "",
+    val losslessUrl: String = ""
+) {
+    val hasAnyUrl: Boolean
+        get() = normalUrl.isNotBlank() || highUrl.isNotBlank() || losslessUrl.isNotBlank()
+
+    fun primaryFallbackUrl(): String =
+        highUrl.trim().ifBlank { normalUrl.trim().ifBlank { losslessUrl.trim() } }
+}
+
+/**
  * Bài hát hoặc Album trong quy trình gửi & kiểm duyệt nội dung của Publisher -> Editor/Admin.
  */
 data class CatalogSubmission(
@@ -129,6 +156,14 @@ data class CatalogSubmission(
     val publisherName: String = "",
     val artistId: String = "",
     val artistName: String = "",
+    val coverUrl: String = "",
+    val audioUrl: String = "",
+    val audioUrls: AudioUrls = AudioUrls(),
+    val lyrics: String = "",
+    val durationMs: Long = 0L,
+    val genreId: String = "",
+    val songIds: List<String> = emptyList(),
+    val albumTracks: List<SubmissionTrackPreview> = emptyList(),
     val submittedByUid: String = "",
     val moderationStatus: ModerationStatus = ModerationStatus.PENDING,
     val reviewedBy: String = "",

@@ -537,20 +537,33 @@ class LibraryRepository @Inject constructor(
         return memberUids.map { memberUid ->
             val fetched = userMap[memberUid] ?: if (memberUid == currentUid) currentUser else null
             val role = PlaylistPermissionChecker.resolveRole(playlist, memberUid)
+            val appName = runCatching { appLocaleManager.getString(R.string.app_name) }.getOrDefault("GrandSoniq")
             val fallbackName = when (role) {
                 PlaylistRole.OWNER -> playlist.ownerName.ifBlank {
                     appLocaleManager.getString(R.string.playlist_role_owner)
                 }
                 else -> appLocaleManager.getString(R.string.playlist_member_fallback, memberUid.take(6))
             }
-            val avatarUrl = fetched?.avatarUrl.orEmpty()
-                .ifBlank {
-                    if (memberUid == currentUid) auth.currentUser?.photoUrl?.toString().orEmpty() else ""
-                }
+            val isSystemPlaylistOwner = role == PlaylistRole.OWNER && !playlist.isPersonalUserPlaylist
+            val resolvedMemberName = if (isSystemPlaylistOwner) {
+                appName
+            } else {
+                fetched?.displayName?.takeIf {
+                    it.isNotBlank() && !CatalogHydrator.isLegacyOrDemoPublisherName(it)
+                } ?: fallbackName
+            }
+            val avatarUrl = if (isSystemPlaylistOwner) {
+                ""
+            } else {
+                fetched?.avatarUrl.orEmpty()
+                    .ifBlank {
+                        if (memberUid == currentUid) auth.currentUser?.photoUrl?.toString().orEmpty() else ""
+                    }
+            }
             PlaylistMember(
                 uid = memberUid,
-                displayName = fetched?.displayName?.takeIf { it.isNotBlank() } ?: fallbackName,
-                email = fetched?.email.orEmpty(),
+                displayName = resolvedMemberName,
+                email = if (isSystemPlaylistOwner) "" else fetched?.email.orEmpty(),
                 avatarUrl = avatarUrl,
                 role = role
             )
@@ -1164,8 +1177,7 @@ class LibraryRepository @Inject constructor(
             .await()
             .documents
             .mapNotNull { doc ->
-                val status = doc.getString("moderation_status").orEmpty().lowercase()
-                if (status in MODERATION_HIDDEN_STATUSES) null else doc.toSongSafe()
+                doc.toSongSafe()?.takeIf { it.isPubliclyApproved }
             }
         val hydrated = hydrateSongs(rawSongs)
         if (hydrated.isNotEmpty()) {
@@ -1673,14 +1685,17 @@ class LibraryRepository @Inject constructor(
             .distinct()
     }.getOrDefault(emptyList())
 
-    suspend fun fetchSongsByIds(ids: List<String>): List<Song> {
+    suspend fun fetchSongsByIds(
+        ids: List<String>,
+        includeUnapproved: Boolean = false
+    ): List<Song> {
         val cleanIds = ids.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
         if (cleanIds.isEmpty()) return emptyList()
         val cachedSongs = runCatching {
             (catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_HOME_SONGS, APPROVED_CATALOG_TTL_MS).orEmpty() +
                 catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_DISCOVER_CHART, APPROVED_CATALOG_TTL_MS).orEmpty() +
                 catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_APPROVED_CATALOG_SONGS, APPROVED_CATALOG_TTL_MS).orEmpty())
-                .filter { it.id.isNotBlank() }
+                .filter { it.id.isNotBlank() && (includeUnapproved || it.isPubliclyApproved) }
                 .associateBy { it.id }
                 .toMutableMap()
         }.getOrDefault(mutableMapOf())
@@ -1693,7 +1708,7 @@ class LibraryRepository @Inject constructor(
         val fetchedMap = if (missingIds.isNotEmpty()) {
             val rawMap = fetchByDocumentIds(COL_SONGS, missingIds) { it.toSongSafe() }
             val orderedRaw = missingIds.mapNotNull { rawMap[it] }
-            hydrateSongs(orderedRaw).associateBy { it.id }
+            hydrateSongs(orderedRaw, includeUnapproved = includeUnapproved).associateBy { it.id }
         } else {
             emptyMap()
         }
@@ -1747,19 +1762,30 @@ class LibraryRepository @Inject constructor(
         }
     }
 
-    private suspend fun hydrateSongs(songs: List<Song>): List<Song> {
+    private suspend fun hydrateSongs(
+        songs: List<Song>,
+        includeUnapproved: Boolean = false
+    ): List<Song> {
         if (songs.isEmpty()) return emptyList()
-        return catalogHydrator.hydrateSongs(songs, includeUnapproved = true)
+        return catalogHydrator.hydrateSongs(songs, includeUnapproved = includeUnapproved)
     }
 
     private suspend fun hydrateAlbums(albums: List<Album>): List<Album> = coroutineScope {
         if (albums.isEmpty()) return@coroutineScope emptyList()
         val artistIds = albums.mapNotNull { it.artistId.takeIf(String::isNotBlank) }.distinct()
+        val publisherIds = albums.mapNotNull { it.publisherId.trim().takeIf(String::isNotBlank) }.distinct()
         val albumIds = albums.mapNotNull { it.id.takeIf(String::isNotBlank) }.distinct()
 
         val artistsDeferred = async {
             if (artistIds.isNotEmpty()) {
                 catalogHydrator.fetchArtistsByIds(artistIds)
+            } else {
+                emptyMap()
+            }
+        }
+        val publishersDeferred = async {
+            if (publisherIds.isNotEmpty()) {
+                catalogHydrator.fetchPublishersByIds(publisherIds)
             } else {
                 emptyMap()
             }
@@ -1788,17 +1814,26 @@ class LibraryRepository @Inject constructor(
         }
 
         val artistMap = artistsDeferred.await()
+        val publisherMap = publishersDeferred.await()
         val songIdsMap = songsByAlbumDeferred.await()
 
         val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
+        val appName = appLocaleManager.getString(R.string.app_name)
         albums.map { album ->
             val resolvedArtistName = album.artistName.ifBlank {
                 artistMap[album.artistId]?.name.orEmpty()
             }.ifBlank { fallbackArtist }
             val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            val resolvedPublisher = CatalogHydrator.resolveAlbumPublisher(
+                publisherId = album.publisherId,
+                existing = album.publisher,
+                fetched = publisherMap[album.publisherId.trim()],
+                appName = appName
+            )
             album.copy(
                 artistName = resolvedArtistName,
-                songIds = resolvedSongIds
+                songIds = resolvedSongIds,
+                publisher = resolvedPublisher
             )
         }
     }
@@ -1866,12 +1901,15 @@ class LibraryRepository @Inject constructor(
         val songsMap = playlistSongsDeferred.await()
         val membersMap = playlistMembersDeferred.await()
 
+        val appName = appLocaleManager.getString(R.string.app_name)
         playlists.map { playlist ->
             val merged = playlist.withMergedMemberRoles(membersMap[playlist.id].orEmpty())
             val resolvedSongIds = songsMap[playlist.id]?.takeIf { it.isNotEmpty() } ?: merged.songIds
-            val resolvedOwnerName = merged.ownerName.ifBlank {
-                ownersMap[merged.ownerId]?.displayName.orEmpty()
-            }.ifBlank { "GrandSoniq" }
+            val resolvedOwnerName = CatalogHydrator.resolvePlaylistDisplayOwnerName(
+                playlist = merged,
+                fetchedOwnerDisplayName = ownersMap[merged.ownerId]?.displayName.orEmpty(),
+                appName = appName
+            )
 
             merged.copy(
                 ownerName = resolvedOwnerName,

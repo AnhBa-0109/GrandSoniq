@@ -32,7 +32,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_artist_premium_01",
       email: "artist.premium@grandsoniq.demo",
-      displayName: "Demo Nghệ sĩ + Premium",
+      displayName: "GrandSoniq",
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 30 * ONE_DAY_MS),
@@ -44,7 +44,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_editor_free_01",
       email: "editor@grandsoniq.demo",
-      displayName: "Demo Biên tập viên (Free)",
+      displayName: "Biên tập viên GrandSoniq",
       listeningTier: "free",
       isPremium: false,
       premiumUntil: null,
@@ -56,7 +56,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_admin_01",
       email: "admin@grandsoniq.demo",
-      displayName: "Demo Quản trị viên",
+      displayName: "Quản trị viên GrandSoniq",
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 365 * ONE_DAY_MS),
@@ -245,6 +245,18 @@ async function main() {
     { merge: true }
   );
   console.log("✓ tier_policies/{free,premium} đã đồng bộ cấu hình hạn mức snake_case lên Firestore.");
+
+  await db.collection("publishers").doc("pub_grandsoniq").set(
+    {
+      id: "pub_grandsoniq",
+      name: "GrandSoniq",
+      representative_uid: "demo_artist_premium_01",
+      is_verified: true,
+      status: "active",
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
 
   await db.collection("home_banners").doc("banner_demo_01").set(
     {

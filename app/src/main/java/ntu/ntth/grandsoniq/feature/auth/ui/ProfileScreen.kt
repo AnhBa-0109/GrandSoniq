@@ -69,6 +69,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
@@ -210,6 +211,7 @@ internal fun ProfileScreenContent(
     onOpenFollowing: () -> Unit = {}
 ) {
     val user = state.user
+    val accessSummary = remember(user) { PermissionChecker.summarize(user) }
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
         ?: stringResource(R.string.settings_account_fallback)
     val followerCount = state.followerCount
@@ -290,6 +292,24 @@ internal fun ProfileScreenContent(
                         }
                         Box(Modifier.clickable(onClick = onOpenFollowing)) {
                             ProfileFollowCount(count = totalFollowingCount.toLong(), label = stringResource(R.string.profile_following_label))
+                        }
+                    }
+                    if (accessSummary.adminRoles.isNotEmpty() || accessSummary.representedPublishers.isNotEmpty()) {
+                        val roleBadgeText = buildList {
+                            accessSummary.adminRoles.forEach { add(stringResource(it.displayNameRes)) }
+                            accessSummary.representedPublishers.forEach { pub ->
+                                add(pub.name)
+                            }
+                        }.distinct().joinToString(" · ")
+                        if (roleBadgeText.isNotBlank()) {
+                            Text(
+                                text = roleBadgeText,
+                                color = GrandSoniqAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

@@ -122,6 +122,7 @@ class AuthRepositoryImpl @Inject constructor(
     private fun buildCurrentUserFlow(): Flow<User?> = callbackFlow {
         ensureFacebookSdkInitialized()
         var userDocListener: ListenerRegistration? = null
+        var publishersListener: ListenerRegistration? = null
         var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
@@ -132,6 +133,8 @@ class AuthRepositoryImpl @Inject constructor(
         fun detachFirestoreListeners() {
             userDocListener?.remove()
             userDocListener = null
+            publishersListener?.remove()
+            publishersListener = null
             metadataLoadJob?.cancel()
             metadataLoadJob = null
         }
@@ -245,7 +248,20 @@ class AuthRepositoryImpl @Inject constructor(
                         }
                     }
 
-                // Tải một lần theo phiên đăng nhập thay vì mở thêm 2 snapshot listener thường trực cho mọi màn hình.
+                publishersListener = firestore.collection(COLLECTION_PUBLISHERS)
+                    .whereEqualTo("representative_uid", uid)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null || currentUid != uid) return@addSnapshotListener
+                        val syncedPubs = snapshot?.documents
+                            ?.mapNotNull { it.toPublisherSafe() }
+                            .orEmpty()
+                        if (syncedPubs != latestPublishers) {
+                            latestPublishers = syncedPubs
+                            emitMergedUser(firebaseUser, initialUser)
+                        }
+                    }
+
+                // Tải một lần theo phiên đăng nhập cho user_roles & owned artists.
                 metadataLoadJob = launch {
                     val rolesDeferred = async {
                         runCatching {

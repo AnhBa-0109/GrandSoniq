@@ -7,7 +7,8 @@ const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestor
 const { getStorage } = require("firebase-admin/storage");
 const {
   buildSecurityAlertEmail,
-  buildPremiumEmail
+  buildPremiumEmail,
+  buildModerationDecisionEmail
 } = require("./emailTemplates");
 const { sendTransactionalEmail } = require("./mailer");
 const { sendPushToUser } = require("./notifications");
@@ -746,7 +747,92 @@ exports.updatePublisherProfile = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Không có thông tin hợp lệ để cập nhật.");
   }
 
-  await db.collection("publishers").doc(publisherId).update(updates);
+  const pubRef = db.collection("publishers").doc(publisherId);
+  const pubSnap = await pubRef.get();
+  if (!pubSnap.exists) {
+    throw new HttpsError("not-found", "Không tìm thấy Nhà phát hành.");
+  }
+  const pubData = pubSnap.data() || {};
+  const oldName = String(pubData.name || "").trim();
+  const repUid = String(pubData.representative_uid || pubData.representativeUid || "").trim();
+
+  const now = FieldValue.serverTimestamp();
+  await pubRef.update(updates);
+
+  const cleanName = updates.name || oldName;
+  if (updates.name || Object.prototype.hasOwnProperty.call(updates, "logo_url")) {
+    const linkedByPubSnap = await db.collection("artists").where("publisher_id", "==", publisherId).get();
+    const linkedArtists = [...linkedByPubSnap.docs];
+    if (linkedArtists.length === 0 && oldName && repUid) {
+      const ownedSnap = await db.collection("artists").where("owner_uid", "==", repUid).get();
+      const matched = ownedSnap.docs.find((d) =>
+        normalizeDuplicateKey((d.data() || {}).name) === normalizeDuplicateKey(oldName)
+      );
+      if (matched) linkedArtists.push(matched);
+    }
+    const linkedArtistIds = new Set(linkedArtists.map((d) => d.id));
+    const oldAutoBio = oldName ? `Nghệ sĩ thuộc đơn vị phát hành ${oldName}` : "";
+    for (const artistDoc of linkedArtists) {
+      const aData = artistDoc.data() || {};
+      const artistUpdates = { publisher_id: publisherId, updated_at: now };
+      if (cleanName) {
+        artistUpdates.name = cleanName;
+        artistUpdates.name_lowercase = cleanName.toLowerCase();
+        if (!aData.bio || aData.bio === oldAutoBio) {
+          artistUpdates.bio = `Nghệ sĩ thuộc đơn vị phát hành ${cleanName}`;
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(updates, "logo_url")) {
+        artistUpdates.avatar_url = updates.logo_url;
+      }
+      await artistDoc.ref.update(artistUpdates);
+    }
+
+    if (cleanName && linkedArtistIds.size > 0) {
+      const [pubSongsSnap, pubAlbumsSnap] = await Promise.all([
+        db.collection("songs").where("publisher_id", "==", publisherId).get(),
+        db.collection("albums").where("publisher_id", "==", publisherId).get()
+      ]);
+      for (const sDoc of pubSongsSnap.docs) {
+        const sData = sDoc.data() || {};
+        const aIds = Array.isArray(sData.artist_ids) ? sData.artist_ids : [];
+        if (linkedArtistIds.has(String(sData.artist_id || "")) && aIds.length <= 1) {
+          await sDoc.ref.update({
+            artist_name: cleanName,
+            updated_at: now
+          });
+        }
+      }
+      for (const alDoc of pubAlbumsSnap.docs) {
+        const alData = alDoc.data() || {};
+        if (linkedArtistIds.has(String(alData.artist_id || ""))) {
+          await alDoc.ref.update({
+            artist_name: cleanName,
+            updated_at: now
+          });
+        }
+      }
+    }
+
+    if (updates.name && repUid) {
+      const repSnap = await db.collection("users").doc(repUid).get();
+      if (repSnap.exists) {
+        const repData = repSnap.data() || {};
+        const oldRepName = String(repData.display_name || repData.displayName || "").trim();
+        if (
+          repUid === uid ||
+          !oldRepName ||
+          (oldName && normalizeDuplicateKey(oldRepName) === normalizeDuplicateKey(oldName))
+        ) {
+          await repSnap.ref.update({
+            display_name: updates.name,
+            updated_at: now
+          });
+        }
+      }
+    }
+  }
+
   await writeAuditLog({
     actorUid: uid,
     actorEmail: caller.email || "",
@@ -759,7 +845,68 @@ exports.updatePublisherProfile = onCall(async (request) => {
   return { ok: true, publisherId };
 });
 
-async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtistId = "", customArtistName = "", fallbackCoverUrl = "") {
+function normalizeDuplicateKey(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+async function assertNoDuplicateSong(title, targetArtistIds = [], targetArtistName = "") {
+  const cleanTitle = String(title || "").trim();
+  const normalizedTitle = normalizeDuplicateKey(cleanTitle);
+  if (!normalizedTitle) return;
+
+  const cleanIds = Array.from(new Set(
+    (Array.isArray(targetArtistIds) ? targetArtistIds : [])
+      .map((id) => String(id || "").trim())
+      .filter(Boolean)
+  ));
+  const primaryId = cleanIds[0] || "";
+  const normalizedArtistName = normalizeDuplicateKey(targetArtistName);
+
+  const [byTitleSnap, byArtistSnap] = await Promise.all([
+    db.collection("songs").where("title_lowercase", "==", cleanTitle.toLowerCase()).limit(30).get(),
+    primaryId
+      ? db.collection("songs").where("artist_id", "==", primaryId).limit(100).get()
+      : Promise.resolve({ docs: [] })
+  ]);
+
+  const seen = new Set();
+  const candidates = [];
+  for (const doc of [...byTitleSnap.docs, ...(byArtistSnap.docs || [])]) {
+    if (!seen.has(doc.id)) {
+      seen.add(doc.id);
+      candidates.push(doc);
+    }
+  }
+
+  const targetIdSet = new Set(cleanIds);
+  for (const doc of candidates) {
+    const data = doc.data() || {};
+    const status = String(data.moderation_status || "approved").toLowerCase();
+    if (status === "rejected" || status === "removed") continue;
+    if (normalizeDuplicateKey(data.title) !== normalizedTitle) continue;
+
+    const existingIds = Array.isArray(data.artist_ids) && data.artist_ids.length > 0
+      ? data.artist_ids.map((id) => String(id || "").trim()).filter(Boolean)
+      : (data.artist_id ? [String(data.artist_id).trim()] : []);
+    const existingSet = new Set(existingIds);
+    const sameArtistById = targetIdSet.size > 0 &&
+      existingSet.size === targetIdSet.size &&
+      [...targetIdSet].every((id) => existingSet.has(id));
+    const sameArtistByName = normalizedArtistName &&
+      data.artist_name &&
+      normalizeDuplicateKey(data.artist_name) === normalizedArtistName;
+
+    if (sameArtistById || sameArtistByName) {
+      const displayArtist = String(targetArtistName || data.artist_name || "").trim() || "-";
+      throw new HttpsError(
+        "already-exists",
+        `Bài hát '${cleanTitle}' của nghệ sĩ '${displayArtist}' đã tồn tại hoặc đang chờ duyệt. Bạn vẫn có thể đăng trùng tên nếu chọn nghệ sĩ khác.`
+      );
+    }
+  }
+}
+
+async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtistId = "", customArtistName = "", fallbackCoverUrl = "", createIfMissing = true) {
   const cleanId = String(preferredArtistId || "").trim();
   if (cleanId) {
     const snap = await db.collection("artists").doc(cleanId).get();
@@ -779,6 +926,9 @@ async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtist
   if (!byName.empty) {
     const doc = byName.docs[0];
     return { id: doc.id, ...(doc.data() || {}) };
+  }
+  if (!createIfMissing) {
+    return null;
   }
   const artistRef = db.collection("artists").doc();
   const now = FieldValue.serverTimestamp();
@@ -816,13 +966,26 @@ exports.submitPublisherSong = onCall(async (request) => {
     title,
     genreId = "vpop",
     audioUrl = "",
+    normalAudioUrl = "",
+    highAudioUrl = "",
+    losslessAudioUrl = "",
     coverUrl = "",
+    lyrics = "",
     isPremium = false,
     durationMs = 210000
   } = request.data || {};
 
+  const resolvedTiers = resolveAudioTierUploadFields({
+    audioUrl,
+    normalAudioUrl,
+    highAudioUrl,
+    losslessAudioUrl
+  });
   if (!publisherId || !title) {
-    throw new HttpsError("invalid-argument", "Thiếu publisherId hoặc title.");
+    throw new HttpsError("invalid-argument", "Thiếu publisherId hoặc tên bài hát.");
+  }
+  if (!resolvedTiers.hasAny) {
+    throw new HttpsError("invalid-argument", "Vui lòng chọn và tải lên tệp âm thanh trước khi gửi bài hát.");
   }
 
   const isAdmin = hasRole(caller, "admin");
@@ -831,21 +994,43 @@ exports.submitPublisherSong = onCall(async (request) => {
   }
   const publisherSnap = await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
 
-  const docRef = db.collection("songs").doc();
-  const songId = docRef.id;
   const cleanTitle = String(title).trim();
   const explicitArtistIds = Array.from(new Set(
     [String(artistId || "").trim(), ...(Array.isArray(artistIds) ? artistIds.map((id) => String(id || "").trim()) : [])]
       .filter(Boolean)
   ));
-  let resolvedArtist = null;
+  let preMatchedArtist = null;
   if (explicitArtistIds.length === 0 || String(customArtistName || "").trim()) {
+    preMatchedArtist = await ensureArtistForPublisher(
+      publisherSnap,
+      uid,
+      String(customArtistName || "").trim() ? "" : (explicitArtistIds[0] || ""),
+      customArtistName,
+      coverUrl,
+      false
+    );
+  }
+  const preArtistIds = Array.from(new Set([
+    ...(preMatchedArtist?.id ? [preMatchedArtist.id] : []),
+    ...explicitArtistIds
+  ].filter(Boolean)));
+  const preArtistDocs = await Promise.all(preArtistIds.map((id) => db.collection("artists").doc(id).get()));
+  const preArtistName = preArtistIds.length > 0
+    ? preArtistDocs.map((snap) => (snap.exists ? String((snap.data() || {}).name || "").trim() : "")).filter(Boolean).join(", ")
+    : (String(customArtistName || "").trim() || String((publisherSnap.data() || {}).name || "").trim());
+  await assertNoDuplicateSong(cleanTitle, preArtistIds, preArtistName);
+
+  const docRef = db.collection("songs").doc();
+  const songId = docRef.id;
+  let resolvedArtist = preMatchedArtist;
+  if (!resolvedArtist && (explicitArtistIds.length === 0 || String(customArtistName || "").trim())) {
     resolvedArtist = await ensureArtistForPublisher(
       publisherSnap,
       uid,
       String(customArtistName || "").trim() ? "" : (explicitArtistIds[0] || ""),
       customArtistName,
-      coverUrl
+      coverUrl,
+      true
     );
   }
   const normalizedArtistIds = Array.from(new Set([
@@ -874,7 +1059,7 @@ exports.submitPublisherSong = onCall(async (request) => {
     cover_url: String(coverUrl).trim() || null,
     duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
-    lyrics: "",
+    lyrics: String(lyrics || ""),
     is_premium: Boolean(isPremium),
     moderation_status: "pending",
     submitted_by_uid: uid,
@@ -891,13 +1076,12 @@ exports.submitPublisherSong = onCall(async (request) => {
       position: idx + 1
     });
   });
-  if (audioUrl) {
-    const cleanAudio = String(audioUrl).trim();
+  if (resolvedTiers.hasAny) {
     batch.set(db.collection("song_audio_tiers").doc(songId), {
       song_id: songId,
-      normal_url: cleanAudio,
-      high_url: cleanAudio,
-      lossless_url: null,
+      normal_url: resolvedTiers.normalUrl || null,
+      high_url: resolvedTiers.highUrl || null,
+      lossless_url: resolvedTiers.losslessUrl || null,
       updated_at: now
     });
   }
@@ -996,6 +1180,165 @@ exports.submitPublisherAlbum = onCall(async (request) => {
   return { ok: true, albumId: docRef.id, moderation_status: "pending" };
 });
 
+async function notifyModerationOutcome({
+  targetType = "song",
+  targetId = "",
+  targetData = {},
+  decision = "rejected",
+  reason = "",
+  actorUid = ""
+}) {
+  const itemTitle = String(targetData.title || targetData.name || targetData.content || targetId).trim();
+  const cleanReason = String(reason || "").trim();
+  const submittedByUid = String(
+    targetData.submitted_by_uid ||
+    targetData.submittedByUid ||
+    targetData.owner_id ||
+    targetData.ownerId ||
+    targetData.user_id ||
+    targetData.userId ||
+    ""
+  ).trim();
+  const publisherId = String(targetData.publisher_id || targetData.publisherId || "").trim();
+  const artistId = String(targetData.artist_id || targetData.artistId || "").trim();
+
+  const recipientUids = new Set();
+  if (submittedByUid && submittedByUid !== actorUid) {
+    recipientUids.add(submittedByUid);
+  }
+
+  let publisherName = "";
+  const extraEmailTargets = [];
+  if (publisherId) {
+    const pubSnap = await db.collection("publishers").doc(publisherId).get();
+    if (pubSnap.exists) {
+      const pubData = pubSnap.data() || {};
+      publisherName = String(pubData.name || "").trim();
+      const repUid = String(pubData.representative_uid || pubData.representativeUid || "").trim();
+      if (repUid && repUid !== actorUid) {
+        recipientUids.add(repUid);
+      }
+      const pubContactEmail = String(pubData.contact_email || pubData.email || "").trim();
+      if (pubContactEmail && pubContactEmail.includes("@")) {
+        extraEmailTargets.push({
+          email: pubContactEmail,
+          displayName: publisherName || "Publisher"
+        });
+      }
+    }
+  } else if (artistId) {
+    const artistSnap = await db.collection("artists").doc(artistId).get();
+    if (artistSnap.exists) {
+      const ownerUid = String((artistSnap.data() || {}).owner_uid || "").trim();
+      if (ownerUid && ownerUid !== actorUid) {
+        recipientUids.add(ownerUid);
+      }
+    }
+  }
+
+  const emailRecipients = new Map();
+  extraEmailTargets.forEach((item) => {
+    emailRecipients.set(item.email.toLowerCase(), item);
+  });
+
+  const isApproved = decision === "approved";
+  const isRemoved = decision === "removed";
+  const typeLabelVi = targetType === "album"
+    ? "Album"
+    : (targetType === "playlist" ? "Playlist" : (targetType === "comment" ? "Bình luận" : "Bài hát"));
+  const typeLabelEn = targetType === "album"
+    ? "Album"
+    : (targetType === "playlist" ? "Playlist" : (targetType === "comment" ? "Comment" : "Song"));
+  const notifTitleVi = isApproved
+    ? `${typeLabelVi} "${itemTitle}" đã được duyệt`
+    : (isRemoved
+      ? `${typeLabelVi} "${itemTitle}" đã bị gỡ`
+      : `${typeLabelVi} "${itemTitle}" không được duyệt`);
+  const notifBodyVi = isApproved
+    ? "Nội dung của bạn đã được phát hành công khai trên GrandSoniq."
+    : `Lý do: ${cleanReason || "-"}`;
+
+  for (const recipientUid of recipientUids) {
+    await sendPushToUser(
+      recipientUid,
+      {
+        type: isRemoved ? "security" : "account",
+        title: notifTitleVi,
+        body: notifBodyVi,
+        songId: isApproved && targetType === "song" ? targetId : "",
+        albumId: isApproved && targetType === "album" ? targetId : "",
+        localize: (lang) => {
+          if (lang !== "en") {
+            return { title: notifTitleVi, body: notifBodyVi };
+          }
+          if (isApproved) {
+            return {
+              title: `${typeLabelEn} "${itemTitle}" approved`,
+              body: "Your release is now live on GrandSoniq."
+            };
+          }
+          if (isRemoved) {
+            return {
+              title: `${typeLabelEn} "${itemTitle}" removed`,
+              body: `Reason: ${cleanReason || "-"}`
+            };
+          }
+          return {
+            title: `${typeLabelEn} "${itemTitle}" was rejected`,
+            body: `Reason: ${cleanReason || "-"}`
+          };
+        }
+      },
+      { dedupKey: `review_${targetType}_${targetId}_${decision}`, critical: isRemoved }
+    );
+
+    if (decision === "rejected" || decision === "removed") {
+      const userSnap = await db.collection("users").doc(recipientUid).get();
+      const userData = userSnap.exists ? (userSnap.data() || {}) : {};
+      let email = String(userData.email || "").trim();
+      let displayName = String(userData.display_name || userData.displayName || publisherName || "bạn").trim();
+      if (!email) {
+        try {
+          const authRecord = await auth.getUser(recipientUid);
+          email = String(authRecord.email || "").trim();
+          if (!displayName || displayName === "bạn") {
+            displayName = String(authRecord.displayName || publisherName || "bạn").trim();
+          }
+        } catch (_) {
+          // Ignore missing auth user in emulator/partial test fixtures
+        }
+      }
+      if (email && email.includes("@")) {
+        emailRecipients.set(email.toLowerCase(), { email, displayName });
+      }
+    }
+  }
+
+  const emailResults = [];
+  if (decision === "rejected" || decision === "removed") {
+    for (const recipient of emailRecipients.values()) {
+      const result = await sendTransactionalEmail({
+        to: recipient.email,
+        category: "moderation",
+        template: buildModerationDecisionEmail({
+          displayName: recipient.displayName,
+          itemType: targetType,
+          itemTitle,
+          publisherName,
+          decision,
+          reason: cleanReason
+        })
+      });
+      emailResults.push({ to: recipient.email, ...result });
+    }
+  }
+  return {
+    emailAttempted: emailResults.length,
+    emailSent: emailResults.filter((r) => r.sent).length,
+    emailResults
+  };
+}
+
 /**
  * 10. Editor hoặc Admin duyệt / từ chối / gỡ vi phạm bài hát hoặc album.
  * - Ngăn tự phê duyệt nội dung của chính mình hoặc Artist/Publisher mình đại diện.
@@ -1063,7 +1406,22 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     details: { moderationStatus, reviewNote: cleanNote }
   });
 
-  return { ok: true, targetId, moderation_status: moderationStatus };
+  const notifyResult = await notifyModerationOutcome({
+    targetType,
+    targetId,
+    targetData,
+    decision: moderationStatus,
+    reason: cleanNote,
+    actorUid: uid
+  });
+
+  return {
+    ok: true,
+    targetId,
+    moderation_status: moderationStatus,
+    emailSent: notifyResult.emailSent,
+    emailAttempted: notifyResult.emailAttempted
+  };
 });
 
 /**
@@ -1209,6 +1567,27 @@ exports.updateOwnArtistProfile = onCall(async (request) => {
   return { ok: true, artistId: cleanArtistId };
 });
 
+function resolveAudioTierUploadFields({
+  audioUrl = "",
+  normalAudioUrl = "",
+  highAudioUrl = "",
+  losslessAudioUrl = ""
+} = {}) {
+  const cleanLegacy = String(audioUrl || "").trim();
+  const cleanHighInput = String(highAudioUrl || "").trim();
+  const cleanLossless = String(losslessAudioUrl || "").trim();
+  const cleanNormalInput = String(normalAudioUrl || "").trim();
+  const normalUrl = cleanNormalInput || ((!cleanHighInput && !cleanLossless) ? cleanLegacy : "");
+  const highUrl = cleanHighInput || cleanLegacy;
+  const losslessUrl = cleanLossless;
+  return {
+    normalUrl,
+    highUrl,
+    losslessUrl,
+    hasAny: Boolean(normalUrl || highUrl || losslessUrl)
+  };
+}
+
 /**
  * 17. Artist đăng bài hát mới thuộc quyền sở hữu (bắt buộc moderation_status = "pending").
  */
@@ -1222,11 +1601,20 @@ exports.submitArtistSong = onCall(async (request) => {
     genreId = "vpop",
     albumId = "",
     audioUrl = "",
+    normalAudioUrl = "",
+    highAudioUrl = "",
+    losslessAudioUrl = "",
     coverUrl = "",
     lyrics = "",
     isPremium = false,
     durationMs = 210000
   } = request.data || {};
+  const resolvedTiers = resolveAudioTierUploadFields({
+    audioUrl,
+    normalAudioUrl,
+    highAudioUrl,
+    losslessAudioUrl
+  });
 
   const cleanTitle = String(title || "").trim();
   if (!cleanTitle) {
@@ -1244,6 +1632,10 @@ exports.submitArtistSong = onCall(async (request) => {
     .map((snap) => (snap.exists ? String((snap.data() || {}).name || "").trim() : ""))
     .filter(Boolean);
   const joinedArtistNames = [String(artistData.name || "").trim(), ...extraNames].filter(Boolean).join(", ");
+  if (!resolvedTiers.hasAny) {
+    throw new HttpsError("invalid-argument", "Vui lòng chọn và tải lên tệp âm thanh trước khi gửi bài hát.");
+  }
+  await assertNoDuplicateSong(cleanTitle, normalizedArtistIds, joinedArtistNames);
 
   const docRef = db.collection("songs").doc();
   const songId = docRef.id;
@@ -1281,13 +1673,12 @@ exports.submitArtistSong = onCall(async (request) => {
       position: idx + 1
     });
   });
-  const cleanAudio = String(audioUrl || "").trim();
-  if (cleanAudio) {
+  if (resolvedTiers.hasAny) {
     batch.set(db.collection("song_audio_tiers").doc(songId), {
       song_id: songId,
-      normal_url: cleanAudio,
-      high_url: cleanAudio,
-      lossless_url: null,
+      normal_url: resolvedTiers.normalUrl || null,
+      high_url: resolvedTiers.highUrl || null,
+      lossless_url: resolvedTiers.losslessUrl || null,
       updated_at: now
     });
   }
@@ -1312,7 +1703,25 @@ exports.submitArtistSong = onCall(async (request) => {
 exports.updateArtistSong = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { songId, title, genreId, coverUrl, lyrics, audioUrl, durationMs, artistIds } = request.data || {};
+  const {
+    songId,
+    title,
+    genreId,
+    coverUrl,
+    lyrics,
+    audioUrl,
+    normalAudioUrl = "",
+    highAudioUrl = "",
+    losslessAudioUrl = "",
+    durationMs,
+    artistIds
+  } = request.data || {};
+  const resolvedTiers = resolveAudioTierUploadFields({
+    audioUrl,
+    normalAudioUrl,
+    highAudioUrl,
+    losslessAudioUrl
+  });
   const cleanSongId = String(songId || "").trim();
   if (!cleanSongId) {
     throw new HttpsError("invalid-argument", "Thiếu songId.");
@@ -1376,14 +1785,15 @@ exports.updateArtistSong = onCall(async (request) => {
     }
   }
   batch.update(songRef, updates);
-  const cleanAudio = typeof audioUrl === "string" ? audioUrl.trim() : "";
-  if (cleanAudio) {
-    batch.set(db.collection("song_audio_tiers").doc(cleanSongId), {
+  if (resolvedTiers.hasAny) {
+    const tierPayload = {
       song_id: cleanSongId,
-      normal_url: cleanAudio,
-      high_url: cleanAudio,
       updated_at: FieldValue.serverTimestamp()
-    }, { merge: true });
+    };
+    if (resolvedTiers.normalUrl) tierPayload.normal_url = resolvedTiers.normalUrl;
+    if (resolvedTiers.highUrl) tierPayload.high_url = resolvedTiers.highUrl;
+    if (resolvedTiers.losslessUrl) tierPayload.lossless_url = resolvedTiers.losslessUrl;
+    batch.set(db.collection("song_audio_tiers").doc(cleanSongId), tierPayload, { merge: true });
   }
   await batch.commit();
 
@@ -1677,6 +2087,7 @@ exports.upsertEditorialPlaylist = onCall(async (request) => {
     description: String(description || "").trim() || null,
     cover_url: resolvedCoverUrl || null,
     category: "editorial",
+    owner_name: "GrandSoniq",
     is_public: Boolean(isPublic),
     is_collaborative: false,
     last_edited_by: uid,
@@ -1887,7 +2298,24 @@ exports.removeViolatingContent = onCall(async (request) => {
     summary: `Gỡ ${targetType} ${cleanId} do vi phạm`,
     details: { reason: cleanReason }
   });
-  return { ok: true, targetType, targetId: cleanId, moderation_status: "removed" };
+
+  const notifyResult = await notifyModerationOutcome({
+    targetType,
+    targetId: cleanId,
+    targetData: snap.data() || {},
+    decision: "removed",
+    reason: cleanReason,
+    actorUid: uid
+  });
+
+  return {
+    ok: true,
+    targetType,
+    targetId: cleanId,
+    moderation_status: "removed",
+    emailSent: notifyResult.emailSent,
+    emailAttempted: notifyResult.emailAttempted
+  };
 });
 
 function hashUidForRetention(uid) {

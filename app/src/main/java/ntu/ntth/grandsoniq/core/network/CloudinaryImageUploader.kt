@@ -262,6 +262,45 @@ class CloudinaryImageUploader @Inject constructor(
         }
     }.getOrDefault(DEFAULT_AUDIO_DURATION_MS)
 
+    internal suspend fun readLyricsFile(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val resolver = context.contentResolver
+            val bytes = resolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_LYRICS_BYTES) {
+                        return@withContext Result.failure(
+                            IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_lyrics_unreadable))
+                        )
+                    }
+                    buffer.write(chunk, 0, read)
+                }
+                buffer.toByteArray()
+            } ?: return@withContext Result.failure(
+                IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_lyrics_unreadable))
+            )
+
+            val raw = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").trim()
+            if (raw.isBlank() || raw.contains('\u0000')) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_lyrics_unreadable))
+                )
+            }
+            Result.success(raw)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            Result.failure(
+                IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_lyrics_unreadable))
+            )
+        }
+    }
+
     internal suspend fun loadCropPreview(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         try {
             decodeScaledBitmap(uri)
@@ -388,6 +427,7 @@ class CloudinaryImageUploader @Inject constructor(
         private const val TARGET_MAX_BYTES = 1_500_000
         private const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
         private const val MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
+        private const val MAX_LYRICS_BYTES = 512 * 1024
         private const val DEFAULT_AUDIO_DURATION_MS = 210_000L
         private const val INITIAL_JPEG_QUALITY = 88
         private const val MIN_JPEG_QUALITY = 58

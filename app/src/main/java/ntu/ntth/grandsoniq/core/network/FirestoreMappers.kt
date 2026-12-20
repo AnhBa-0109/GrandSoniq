@@ -273,24 +273,38 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
     )
 }
 
-internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist = Playlist(
-    id = data.str("id", docId),
-    name = data.str("name"),
-    description = data.str("description"),
-    ownerId = data.schemaStr("owner_id", "ownerId"),
-    ownerName = data.schemaStr("owner_name", "ownerName"),
-    coverUrl = data.schemaStr("cover_url", "coverUrl"),
-    category = data.str("category", "user"),
-    songIds = data.schemaStrList("song_ids", "songIds"),
-    isPublic = data.schemaBool("is_public", "isPublic", true),
-    isCollaborative = data.schemaBool("is_collaborative", "isCollaborative", false),
-    collaboratorIds = data.schemaStrList("collaborator_ids", "collaboratorIds"),
-    memberRoles = data.schemaStrMap("member_roles", "memberRoles"),
-    version = data.numLong("version", 0L),
-    updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis(),
-    lastEditedBy = data.schemaStr("last_edited_by", "lastEditedBy"),
-    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
-)
+internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist {
+    val ownerId = data.schemaStr("owner_id", "ownerId")
+    val isPublic = data.schemaBool("is_public", "isPublic", true)
+    val rawCategory = data.str("category").trim()
+    val isSystemOwner = ownerId.equals("demo_admin_01", ignoreCase = true) ||
+        ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
+        ownerId.equals("system", ignoreCase = true) ||
+        ownerId.isBlank()
+    val resolvedCategory = when {
+        rawCategory.isNotBlank() -> rawCategory
+        isPublic && isSystemOwner -> "curated"
+        else -> "user"
+    }
+    return Playlist(
+        id = data.str("id", docId),
+        name = data.str("name"),
+        description = data.str("description"),
+        ownerId = ownerId,
+        ownerName = data.schemaStr("owner_name", "ownerName"),
+        coverUrl = data.schemaStr("cover_url", "coverUrl"),
+        category = resolvedCategory,
+        songIds = data.schemaStrList("song_ids", "songIds"),
+        isPublic = isPublic,
+        isCollaborative = data.schemaBool("is_collaborative", "isCollaborative", false),
+        collaboratorIds = data.schemaStrList("collaborator_ids", "collaboratorIds"),
+        memberRoles = data.schemaStrMap("member_roles", "memberRoles"),
+        version = data.numLong("version", 0L),
+        updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis(),
+        lastEditedBy = data.schemaStr("last_edited_by", "lastEditedBy"),
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
+    )
+}
 
 internal fun mapToArtist(docId: String, data: Map<String, Any?>): Artist {
     val name = data.str("name")
