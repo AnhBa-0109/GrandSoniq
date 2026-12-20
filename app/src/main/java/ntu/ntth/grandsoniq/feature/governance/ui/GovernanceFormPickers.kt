@@ -109,9 +109,6 @@ internal fun ArtistAutocompleteField(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (selectedArtist.isVerified) {
-                    Icon(GrandSoniqIcons.Verified, contentDescription = null, tint = GrandSoniqAccent, modifier = Modifier.size(14.dp))
-                }
                 StatusBadge(label = stringResource(R.string.gov_artist_role_primary), isPositive = true)
             }
         }
@@ -188,19 +185,14 @@ internal fun ArtistAutocompleteField(
                                 fallbackIcon = GrandSoniqIcons.Person
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = art.name,
-                                        color = GrandSoniqTextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (art.isVerified) {
-                                        Icon(GrandSoniqIcons.Verified, contentDescription = null, tint = GrandSoniqAccent, modifier = Modifier.size(13.dp))
-                                    }
-                                }
+                                Text(
+                                    text = art.name,
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 if (art.bio.isNotBlank()) {
                                     Text(
                                         text = art.bio,
@@ -390,19 +382,14 @@ internal fun ParticipatingArtistsPicker(
                             fallbackIcon = GrandSoniqIcons.Person
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = art.name,
-                                    color = GrandSoniqTextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (art.isVerified) {
-                                    Icon(GrandSoniqIcons.Verified, contentDescription = null, tint = GrandSoniqAccent, modifier = Modifier.size(13.dp))
-                                }
-                            }
+                            Text(
+                                text = art.name,
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             StatusBadge(
                                 label = stringResource(if (isPrimary) R.string.gov_artist_role_primary else R.string.gov_artist_role_featured),
                                 isPositive = isPrimary

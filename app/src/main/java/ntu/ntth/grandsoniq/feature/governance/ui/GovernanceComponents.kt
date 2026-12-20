@@ -157,19 +157,14 @@ internal fun ArtistProfilePreviewCard(
                 fallbackIcon = GrandSoniqIcons.Person
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = name.ifBlank { stringResource(R.string.gov_artist_new_name) },
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (isVerified) {
-                        Icon(GrandSoniqIcons.Verified, contentDescription = null, tint = GrandSoniqAccent, modifier = Modifier.size(14.dp))
-                    }
-                }
+                Text(
+                    text = name.ifBlank { stringResource(R.string.gov_artist_new_name) },
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = bio.ifBlank { stringResource(R.string.gov_artist_bio) },
                     color = GrandSoniqTextMuted,

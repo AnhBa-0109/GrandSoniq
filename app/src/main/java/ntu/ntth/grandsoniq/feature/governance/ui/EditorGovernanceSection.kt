@@ -782,12 +782,7 @@ internal fun EditorGovernanceSection(
                                         fallbackIcon = GrandSoniqIcons.Person
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(art.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GrandSoniqTextPrimary)
-                                            if (art.isVerified) {
-                                                Icon(GrandSoniqIcons.Verified, contentDescription = null, tint = GrandSoniqAccent, modifier = Modifier.size(14.dp))
-                                            }
-                                        }
+                                        Text(art.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GrandSoniqTextPrimary)
                                         Text(
                                             art.bio.ifBlank { stringResource(R.string.gov_artist_bio) },
                                             fontSize = 11.sp,

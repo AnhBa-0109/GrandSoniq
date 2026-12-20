@@ -84,6 +84,10 @@ class AccessControlManager @Inject constructor(
 
     fun currentTierConfig(): TierQuotaConfig = tierConfigAndQuotaRepository.currentConfig()
 
+    fun refreshTierPolicies() = tierConfigAndQuotaRepository.refreshPoliciesNow()
+
+    fun applyTierConfigUpdate(updated: TierQuotaConfig) = tierConfigAndQuotaRepository.applyLocalPolicyUpdate(updated)
+
     fun currentDailyUsage(nowMs: Long = System.currentTimeMillis()): DailyQuotaUsage =
         tierConfigAndQuotaRepository.currentUsage(nowMs)
 

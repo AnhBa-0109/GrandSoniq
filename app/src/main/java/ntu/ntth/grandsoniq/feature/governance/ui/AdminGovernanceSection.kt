@@ -308,7 +308,7 @@ internal fun AdminGovernanceSection(
                                     fallbackIcon = GrandSoniqIcons.Album
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${pub.name} ${if (pub.isVerified) "✓" else ""}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
+                                    Text(pub.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
                                     Text(
                                         "${repDisplay.ifBlank { pub.name }} · ${stringResource(pub.status.displayNameRes)}",
                                         fontSize = 11.sp,

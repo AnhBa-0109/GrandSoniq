@@ -225,22 +225,12 @@ internal fun ArtistGovernanceSection(
                     fallbackIcon = GrandSoniqIcons.Person
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = selectedArtist.artistName,
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (selectedArtist.isVerified) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.Verified,
-                                contentDescription = null,
-                                tint = GrandSoniqAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        text = selectedArtist.artistName,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text(
                         text = bioInput.ifBlank { stringResource(R.string.gov_artist_bio) },
                         color = GrandSoniqTextMuted,

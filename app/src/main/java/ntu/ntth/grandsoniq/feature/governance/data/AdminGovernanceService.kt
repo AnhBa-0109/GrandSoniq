@@ -2837,19 +2837,29 @@ class AdminGovernanceService @Inject constructor(
         runCatching {
             accessControlManager.requireFresh(AppPermission.CONFIGURE_TIER_QUOTAS)
             val nextVersion = config.version + 1L
+            val appliedConfig = config.copy(
+                guestPreviewSeconds = config.freePreviewSeconds,
+                version = nextVersion,
+                isFromServer = true
+            )
             val payload = JSONObject().apply {
-                put("freePreviewSeconds", config.freePreviewSeconds)
-                put("freeDailySkipLimit", config.freeDailySkipLimit)
-                put("freeDailyAiPlaylistLimit", config.freeDailyAiPlaylistLimit)
-                put("premiumDailyAiPlaylistLimit", config.premiumDailyAiPlaylistLimit)
-                put("freeCanUseMusicDna", config.freeCanUseMusicDna)
-                put("freeCanCreateLiveJam", config.freeCanCreateLiveJam)
-                put("freeCanJoinLiveJam", config.freeCanJoinLiveJam)
-                put("freeCanMultiDeviceSync", config.freeCanMultiDeviceSync)
+                put("guestPreviewSeconds", appliedConfig.guestPreviewSeconds)
+                put("freePreviewSeconds", appliedConfig.freePreviewSeconds)
+                put("freeDailySkipLimit", appliedConfig.freeDailySkipLimit)
+                put("freeDailyAiPlaylistLimit", appliedConfig.freeDailyAiPlaylistLimit)
+                put("premiumDailyAiPlaylistLimit", appliedConfig.premiumDailyAiPlaylistLimit)
+                put("freeCanUseMusicDna", appliedConfig.freeCanUseMusicDna)
+                put("freeCanCreateLiveJam", appliedConfig.freeCanCreateLiveJam)
+                put("freeCanJoinLiveJam", appliedConfig.freeCanJoinLiveJam)
+                put("freeCanMultiDeviceSync", appliedConfig.freeCanMultiDeviceSync)
                 put("version", nextVersion)
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updateTierQuotaConfig", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> {
+                    accessControlManager.applyTierConfigUpdate(appliedConfig)
+                    accessControlManager.refreshTierPolicies()
+                    return@runCatching
+                }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
@@ -2859,16 +2869,16 @@ class AdminGovernanceService @Inject constructor(
                     firestore.collection("tier_policies").document("free"),
                     mapOf(
                         "tier_code" to "free",
-                        "preview_seconds" to config.freePreviewSeconds,
-                        "daily_skip_limit" to config.freeDailySkipLimit,
-                        "daily_ai_playlist_limit" to config.freeDailyAiPlaylistLimit,
-                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in config.freeAllowedQualities),
-                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in config.freeAllowedQualities),
-                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in config.freeAllowedQualities),
-                        "can_create_live_jam" to config.freeCanCreateLiveJam,
-                        "can_join_live_jam" to config.freeCanJoinLiveJam,
-                        "can_use_music_dna" to config.freeCanUseMusicDna,
-                        "can_multi_device_sync" to config.freeCanMultiDeviceSync,
+                        "preview_seconds" to appliedConfig.freePreviewSeconds,
+                        "daily_skip_limit" to appliedConfig.freeDailySkipLimit,
+                        "daily_ai_playlist_limit" to appliedConfig.freeDailyAiPlaylistLimit,
+                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in appliedConfig.freeAllowedQualities),
+                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in appliedConfig.freeAllowedQualities),
+                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in appliedConfig.freeAllowedQualities),
+                        "can_create_live_jam" to appliedConfig.freeCanCreateLiveJam,
+                        "can_join_live_jam" to appliedConfig.freeCanJoinLiveJam,
+                        "can_use_music_dna" to appliedConfig.freeCanUseMusicDna,
+                        "can_multi_device_sync" to appliedConfig.freeCanMultiDeviceSync,
                         "version" to nextVersion
                     ),
                     SetOptions.merge()
@@ -2877,20 +2887,21 @@ class AdminGovernanceService @Inject constructor(
                     firestore.collection("tier_policies").document("premium"),
                     mapOf(
                         "tier_code" to "premium",
-                        "preview_seconds" to config.premiumPreviewSeconds,
-                        "daily_ai_playlist_limit" to config.premiumDailyAiPlaylistLimit,
-                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in config.premiumAllowedQualities),
-                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in config.premiumAllowedQualities),
-                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in config.premiumAllowedQualities),
-                        "can_create_live_jam" to config.premiumCanCreateLiveJam,
-                        "can_join_live_jam" to config.premiumCanJoinLiveJam,
-                        "can_use_music_dna" to config.premiumCanUseMusicDna,
-                        "can_multi_device_sync" to config.premiumCanMultiDeviceSync,
+                        "preview_seconds" to appliedConfig.premiumPreviewSeconds,
+                        "daily_ai_playlist_limit" to appliedConfig.premiumDailyAiPlaylistLimit,
+                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in appliedConfig.premiumAllowedQualities),
+                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in appliedConfig.premiumAllowedQualities),
+                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in appliedConfig.premiumAllowedQualities),
+                        "can_create_live_jam" to appliedConfig.premiumCanCreateLiveJam,
+                        "can_join_live_jam" to appliedConfig.premiumCanJoinLiveJam,
+                        "can_use_music_dna" to appliedConfig.premiumCanUseMusicDna,
+                        "can_multi_device_sync" to appliedConfig.premiumCanMultiDeviceSync,
                         "version" to nextVersion
                     ),
                     SetOptions.merge()
                 )
             }.await()
+            accessControlManager.applyTierConfigUpdate(appliedConfig)
             val actor = accessControlManager.currentUser.value
             if (actor != null) {
                 recordAuditLog(
