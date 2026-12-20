@@ -60,17 +60,24 @@ service cloud.firestore {
         ));
     }
 
+    function isRoleExemptFromPremium() {
+      return hasRoleRaw('admin') || hasRoleRaw('editor') || hasRoleRaw('publisher');
+    }
+
     function hasEffectivePremium() {
       let tier = hasUserDoc() ? userDoc().get('listening_tier', userDoc().get('listeningTier', 'free')) : 'free';
       let isPremFlag = hasUserDoc() ? userDoc().get('isPremium', false) : false;
       let expiry = hasUserDoc() ? userDoc().get('premium_until', userDoc().get('premiumUntil', null)) : null;
-      return isActiveAccount() &&
-        (tier == 'premium' || isPremFlag == true) &&
-        (
-          expiry == null ||
-          (expiry is timestamp && expiry > request.time) ||
-          (expiry is int && expiry > request.time.toMillis())
-        );
+      return isActiveAccount() && (
+        isRoleExemptFromPremium() || (
+          (tier == 'premium' || isPremFlag == true) &&
+          (
+            expiry == null ||
+            (expiry is timestamp && expiry > request.time) ||
+            (expiry is int && expiry > request.time.toMillis())
+          )
+        )
+      );
     }
 
     // Kiểm tra Role từ collection `user_roles/{uid}__{role}`, Custom Claims hoặc `users/{uid}` (đã khóa chống tự ghi).
@@ -455,11 +462,19 @@ service cloud.firestore {
 
     match /artists/{artistId} {
       allow read: if true;
-      allow create: if noCamelCaseOnCreate() && isEditor();
+      allow create: if noCamelCaseOnCreate() && (
+        isEditor() ||
+        (hasRoleRaw('publisher') && isActiveAccount() &&
+         request.resource.data.get('owner_uid', '') == request.auth.uid)
+      );
       allow delete: if isEditor();
       allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         hasRoleRaw('admin') ||
         (hasRoleRaw('editor') &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'ownerUid', 'managed_by_uid'])
+        ) ||
+        (hasRoleRaw('publisher') &&
+          resource.data.get('owner_uid', '') == request.auth.uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'ownerUid', 'managed_by_uid'])
         ) ||
         (ownsArtistProfileRaw(artistId) &&

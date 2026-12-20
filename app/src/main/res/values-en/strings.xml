@@ -246,6 +246,7 @@
     <!-- Core UI & Notifications & Network -->
     <string name="drawer_guest_name">Guest (Not signed in)</string>
     <string name="drawer_account_locked">Account locked</string>
+    <string name="drawer_role_exempt_tier">Role privilege</string>
     <string name="drawer_premium_expired_tier">Premium (Expired → Free)</string>
     <string name="drawer_tier_format">%1$s Plan</string>
     <string name="network_reconnected">Back online</string>
@@ -448,8 +449,12 @@
 
     <!-- Role Access Dialog -->
     <string name="role_access_title">Roles &amp; Tier Quotas</string>
+    <string name="role_access_tier_exempt">No Premium needed · Role privilege</string>
     <string name="role_access_tier_expired">Tier: Premium (Expired → Free)</string>
     <string name="role_access_tier_format">Tier: %1$s</string>
+    <string name="premium_role_exempt_title">No Premium upgrade required</string>
+    <string name="premium_role_exempt_desc">Publisher, Editor, and Admin accounts include full access without needing a Premium subscription or renewal.</string>
+    <string name="gov_user_role_exempt_tier">No Premium needed</string>
     <string name="role_access_default_role">Role: Listener (Default)</string>
     <string name="role_access_role_format">Role: %1$s</string>
     <string name="role_access_publisher_format">Publisher: %1$s (%2$s)</string>
@@ -713,6 +718,13 @@
     <string name="gov_pub_suspended_notice">This Publisher is currently suspended — submitting new content is disabled.</string>
     <string name="gov_pub_name_label">Publisher name</string>
     <string name="gov_pub_update_btn">Update Publisher info</string>
+    <string name="gov_pub_rename_toggle">Rename</string>
+    <string name="gov_pub_auto_artist_bio">Artist published by %1$s</string>
+    <string name="gov_pub_auto_artist_badge">Artist page</string>
+    <string name="gov_pub_open_artist_page">Open page</string>
+    <string name="gov_pub_create_artist_page">Create page</string>
+    <string name="gov_pub_create_artist_option">Create new artist \"%1$s\"</string>
+    <string name="gov_pub_artist_created_msg">Created artist page \'%1$s\'</string>
     <string name="gov_pub_submit_header">Submit new song / album for review</string>
     <string name="gov_song_title_label">New song title</string>
     <string name="gov_artist_id_label">Artist ID (song_artists)</string>

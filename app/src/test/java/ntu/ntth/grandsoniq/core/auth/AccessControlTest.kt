@@ -235,40 +235,42 @@ class AccessControlTest {
     }
 
     @Test
-    fun `expired premium automatically downgrades listening permissions and quotas to free while keeping editor role separated`() {
-        val expiredEditor = User(
-            uid = "u_expired_editor",
+    fun `expired premium downgrades normal listener to free while publisher, editor, and admin never require premium`() {
+        val expiredUser = User(
+            uid = "u_expired_user",
             listeningTier = "premium",
             isPremium = true,
-            premiumUntil = nowMs - 1_000L,
-            adminRoles = listOf(AdminRole.EDITOR)
+            premiumUntil = nowMs - 1_000L
         )
         val today = DailyQuotaUsage.currentUtcDateKey(nowMs)
         val freeExhaustedUsage = DailyQuotaUsage(dateKey = today, skipsUsed = 6, aiPlaylistsUsed = 2)
 
-        assertTrue(PermissionChecker.isPremiumExpired(expiredEditor, nowMs))
-        assertEquals(ListeningTier.FREE, PermissionChecker.resolveEffectiveTier(expiredEditor, nowMs))
+        val expiredSummary = PermissionChecker.summarize(expiredUser, nowMs)
+        assertTrue(expiredSummary.isPremiumExpired)
+        assertFalse(expiredSummary.isPremiumRoleExempt)
+        assertTrue(expiredSummary.requiresPremiumUpgrade)
+        assertEquals(ListeningTier.FREE, expiredSummary.effectiveTier)
 
-        assertFalse(PermissionChecker.checkAudioQuality(expiredEditor, AudioQuality.HIGH, customConfig, nowMs).isAllowed)
-        assertFalse(PermissionChecker.checkAudioQuality(expiredEditor, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
-        assertFalse(PermissionChecker.check(expiredEditor, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkAudioQuality(expiredUser, AudioQuality.HIGH, customConfig, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkAudioQuality(expiredUser, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(expiredUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
 
-        val download = PermissionChecker.check(expiredEditor, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs)
+        val download = PermissionChecker.check(expiredUser, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs)
         assertTrue(download is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (download as PermissionCheckResult.Denied).reason)
 
-        val reorderExpired = PermissionChecker.check(expiredEditor, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs)
+        val reorderExpired = PermissionChecker.check(expiredUser, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs)
         assertTrue(reorderExpired is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (reorderExpired as PermissionCheckResult.Denied).reason)
 
         val skipAfterDowngrade = PermissionChecker.check(
-            expiredEditor, AppPermission.SKIP_SONG, config = customConfig, usage = freeExhaustedUsage, nowMs = nowMs
+            expiredUser, AppPermission.SKIP_SONG, config = customConfig, usage = freeExhaustedUsage, nowMs = nowMs
         )
         assertTrue(skipAfterDowngrade is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.DAILY_QUOTA_EXCEEDED, (skipAfterDowngrade as PermissionCheckResult.Denied).reason)
 
         val premiumSongPlay = PermissionChecker.checkCanPlaySong(
-            expiredEditor,
+            expiredUser,
             Song(id = "s_vip", title = "VIP", isPremium = true, moderationStatus = ModerationStatus.APPROVED),
             customConfig,
             nowMs
@@ -276,8 +278,51 @@ class AccessControlTest {
         assertTrue(premiumSongPlay is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (premiumSongPlay as PermissionCheckResult.Denied).reason)
 
-        // Role Editor vẫn hoạt động tách biệt hoàn toàn với gói nghe
-        assertTrue(PermissionChecker.check(expiredEditor, AppPermission.EDIT_PLATFORM_CATALOG, config = customConfig, nowMs = nowMs).isAllowed)
+        // Publisher, Editor, Admin không cần nâng cấp Premium dù listeningTier = free hoặc premiumUntil đã qua
+        listOf(
+            User(
+                uid = "u_free_pub",
+                listeningTier = "free",
+                adminRoles = listOf(AdminRole.PUBLISHER),
+                representedPublishers = listOf(activePublisher("pub_001", "u_free_pub"))
+            ),
+            User(
+                uid = "u_free_editor",
+                listeningTier = "free",
+                premiumUntil = nowMs - 1_000L,
+                adminRoles = listOf(AdminRole.EDITOR)
+            ),
+            User(
+                uid = "u_free_admin",
+                listeningTier = "free",
+                adminRoles = listOf(AdminRole.ADMIN)
+            )
+        ).forEach { staffUser ->
+            val staffSummary = PermissionChecker.summarize(staffUser, nowMs)
+            assertFalse(staffSummary.isPremiumExpired)
+            assertTrue(staffSummary.isPremiumRoleExempt)
+            assertTrue(staffSummary.hasEffectivePremium)
+            assertFalse(staffSummary.requiresPremiumUpgrade)
+            assertEquals(ListeningTier.PREMIUM, staffSummary.effectiveTier)
+
+            assertTrue(PermissionChecker.checkAudioQuality(staffUser, AudioQuality.HIGH, customConfig, nowMs).isAllowed)
+            assertTrue(PermissionChecker.checkAudioQuality(staffUser, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
+            assertTrue(PermissionChecker.check(staffUser, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs).isAllowed)
+            assertTrue(PermissionChecker.check(staffUser, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs).isAllowed)
+            assertTrue(PermissionChecker.check(staffUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+            assertTrue(PermissionChecker.check(staffUser, AppPermission.SKIP_SONG, config = customConfig, usage = freeExhaustedUsage, nowMs = nowMs).isAllowed)
+            assertTrue(
+                PermissionChecker.checkCanPlaySong(
+                    staffUser,
+                    Song(id = "s_vip", title = "VIP", isPremium = true, moderationStatus = ModerationStatus.APPROVED),
+                    customConfig,
+                    nowMs
+                ).isAllowed
+            )
+        }
+
+        val editor = User(uid = "u_free_editor_cat", listeningTier = "free", adminRoles = listOf(AdminRole.EDITOR))
+        assertTrue(PermissionChecker.check(editor, AppPermission.EDIT_PLATFORM_CATALOG, config = customConfig, nowMs = nowMs).isAllowed)
     }
 
     @Test

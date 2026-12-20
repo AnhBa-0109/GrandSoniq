@@ -142,6 +142,7 @@ fun RoleAccessDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val tierLabel = when {
+                        summary.isPremiumRoleExempt -> stringResource(R.string.role_access_tier_exempt)
                         summary.isPremiumExpired -> stringResource(R.string.role_access_tier_expired)
                         else -> stringResource(R.string.role_access_tier_format, stringResource(summary.effectiveTier.displayNameRes))
                     }

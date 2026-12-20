@@ -227,5 +227,9 @@ class BillingRepository @Inject constructor(
     }
 }
 
-internal fun AccountAccessSummary.offlinePremiumUntil(): Long? =
-    premiumUntil?.takeIf { accountStatus == AccountStatus.ACTIVE && rawTier == ListeningTier.PREMIUM }
+internal fun AccountAccessSummary.offlinePremiumUntil(): Long? = when {
+    accountStatus != AccountStatus.ACTIVE -> null
+    isPremiumRoleExempt -> Long.MAX_VALUE
+    rawTier == ListeningTier.PREMIUM -> premiumUntil
+    else -> null
+}

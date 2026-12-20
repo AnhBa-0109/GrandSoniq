@@ -47,6 +47,9 @@ enum class AdminRole(
     EDITOR("editor", "Biên tập viên", R.string.role_editor),
     ADMIN("admin", "Quản trị viên", R.string.role_admin);
 
+    val isExemptFromPremium: Boolean
+        get() = this == PUBLISHER || this == EDITOR || this == ADMIN
+
     companion object {
         fun fromKey(raw: String?): AdminRole? = when (raw?.trim()?.lowercase()) {
             "artist" -> ARTIST
@@ -276,8 +279,10 @@ data class AccountAccessSummary(
     val isGuest: Boolean get() = effectiveTier == ListeningTier.GUEST
     val isFree: Boolean get() = effectiveTier == ListeningTier.FREE
     val isLocked: Boolean get() = accountStatus == AccountStatus.LOCKED
+    val isPremiumRoleExempt: Boolean get() = adminRoles.any { it.isExemptFromPremium }
     val hasEffectivePremium: Boolean get() = !isLocked && effectiveTier == ListeningTier.PREMIUM
     val hasElevatedRoles: Boolean get() = adminRoles.isNotEmpty()
+    val requiresPremiumUpgrade: Boolean get() = !isGuest && !isLocked && !isPremiumRoleExempt && !hasEffectivePremium
 }
 
 /**
@@ -285,6 +290,9 @@ data class AccountAccessSummary(
  * Không viết điều kiện phân quyền rải rác trong UI; mọi tầng UI / ViewModel / Repository đều gọi qua đây.
  */
 object PermissionChecker {
+
+    fun isRoleExemptFromPremium(user: User?): Boolean =
+        user != null && user.adminRoles.any { it.isExemptFromPremium }
 
     fun resolveRawTier(user: User?): ListeningTier {
         if (user == null) return ListeningTier.GUEST
@@ -297,7 +305,7 @@ object PermissionChecker {
     }
 
     fun isPremiumExpired(user: User?, nowMs: Long = System.currentTimeMillis()): Boolean {
-        if (user == null) return false
+        if (user == null || isRoleExemptFromPremium(user)) return false
         val rawTier = resolveRawTier(user)
         if (rawTier != ListeningTier.PREMIUM) return false
         val expiry = user.premiumUntil ?: return false
@@ -306,6 +314,7 @@ object PermissionChecker {
 
     fun resolveEffectiveTier(user: User?, nowMs: Long = System.currentTimeMillis()): ListeningTier {
         if (user == null) return ListeningTier.GUEST
+        if (isRoleExemptFromPremium(user)) return ListeningTier.PREMIUM
         val rawTier = resolveRawTier(user)
         return when {
             rawTier == ListeningTier.PREMIUM && isPremiumExpired(user, nowMs) -> ListeningTier.FREE

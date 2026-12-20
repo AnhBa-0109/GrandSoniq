@@ -40,10 +40,16 @@ exports.cleanupDeletedArtistFollows = onDocumentDeleted(
 
 const VALID_TIERS = new Set(["free", "premium"]);
 const VALID_ROLES = new Set(["artist", "publisher", "editor", "admin"]);
+const PREMIUM_EXEMPT_ROLES = new Set(["publisher", "editor", "admin"]);
 const VALID_STATUSES = new Set(["active", "locked"]);
 
-function resolveEffectiveTier(userData, nowMs = Date.now()) {
+function isRoleExemptFromPremium(roles = []) {
+  return Array.isArray(roles) && roles.some((r) => PREMIUM_EXEMPT_ROLES.has(String(r).toLowerCase().trim()));
+}
+
+function resolveEffectiveTier(userData, nowMs = Date.now(), roles = []) {
   if (!userData) return "free";
+  if (isRoleExemptFromPremium(roles)) return "premium";
   const rawTier = String(
     userData.listening_tier || userData.listeningTier || (userData.isPremium ? "premium" : "free")
   ).toLowerCase();
@@ -441,7 +447,13 @@ exports.setAccountRoleAndTier = onCall(async (request) => {
  */
 exports.verifyAndActivatePremium = onCall(async (request) => {
   const uid = assertAuthenticated(request);
-  await loadActiveCaller(uid);
+  const caller = await loadActiveCaller(uid);
+  if (isRoleExemptFromPremium(caller.roles)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Chỉ tài khoản User thông thường mới cần nâng cấp Premium; Publisher, Editor và Admin được miễn ràng buộc Premium."
+    );
+  }
 
   const { planType = "monthly", purchaseToken = "", provider = "google_play" } = request.data || {};
   if (!purchaseToken || String(purchaseToken).trim().length < 6) {
@@ -572,8 +584,9 @@ async function loadTierQuotaConfig() {
   };
 }
 
-async function autoDowngradeIfPremiumExpired(uid, userData) {
+async function autoDowngradeIfPremiumExpired(uid, userData, roles = []) {
   if (!userData) return { effectiveTier: "free", downgraded: false };
+  if (isRoleExemptFromPremium(roles)) return { effectiveTier: "premium", downgraded: false };
   const rawTier = String(
     userData.listening_tier || userData.listeningTier || (userData.isPremium ? "premium" : "free")
   ).toLowerCase();
@@ -596,7 +609,7 @@ async function autoDowngradeIfPremiumExpired(uid, userData) {
 exports.checkAndDowngradeExpiredPremium = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const userData = await loadActiveCaller(uid);
-  const res = await autoDowngradeIfPremiumExpired(uid, userData);
+  const res = await autoDowngradeIfPremiumExpired(uid, userData, userData.roles);
   return { uid, ...res };
 });
 
@@ -606,7 +619,7 @@ exports.checkAndDowngradeExpiredPremium = onCall(async (request) => {
 exports.consumeDailyQuota = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const userData = await loadActiveCaller(uid);
-  const { effectiveTier, downgraded } = await autoDowngradeIfPremiumExpired(uid, userData);
+  const { effectiveTier, downgraded } = await autoDowngradeIfPremiumExpired(uid, userData, userData.roles);
 
   const quotaType = String(request.data?.quotaType || "").trim();
   if (quotaType !== "skip" && quotaType !== "ai_playlist") {
@@ -746,6 +759,49 @@ exports.updatePublisherProfile = onCall(async (request) => {
   return { ok: true, publisherId };
 });
 
+async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtistId = "", customArtistName = "", fallbackCoverUrl = "") {
+  const cleanId = String(preferredArtistId || "").trim();
+  if (cleanId) {
+    const snap = await db.collection("artists").doc(cleanId).get();
+    if (snap.exists) return { id: snap.id, ...(snap.data() || {}) };
+  }
+  const pubData = publisherSnap.data() || {};
+  const targetName = String(customArtistName || "").trim() || String(pubData.name || "").trim() || "GrandSoniq Artist";
+  const isPublisherIdentity = !String(customArtistName || "").trim();
+  if (isPublisherIdentity) {
+    const byPub = await db.collection("artists").where("publisher_id", "==", publisherSnap.id).limit(1).get();
+    if (!byPub.empty) {
+      const doc = byPub.docs[0];
+      return { id: doc.id, ...(doc.data() || {}) };
+    }
+  }
+  const byName = await db.collection("artists").where("name_lowercase", "==", targetName.toLowerCase()).limit(1).get();
+  if (!byName.empty) {
+    const doc = byName.docs[0];
+    return { id: doc.id, ...(doc.data() || {}) };
+  }
+  const artistRef = db.collection("artists").doc();
+  const now = FieldValue.serverTimestamp();
+  const avatarUrl = String(pubData.logo_url || pubData.logoUrl || "").trim() || String(fallbackCoverUrl || "").trim();
+  const coverUrl = String(fallbackCoverUrl || "").trim() || String(pubData.logo_url || pubData.logoUrl || "").trim();
+  const artistDoc = {
+    id: artistRef.id,
+    name: targetName,
+    name_lowercase: targetName.toLowerCase(),
+    bio: isPublisherIdentity ? `Nghệ sĩ thuộc đơn vị phát hành ${targetName}` : "",
+    avatar_url: avatarUrl || null,
+    cover_url: coverUrl || null,
+    is_verified: Boolean(isPublisherIdentity && pubData.is_verified),
+    follower_count: 0,
+    owner_uid: String(pubData.representative_uid || actorUid || "").trim(),
+    publisher_id: publisherSnap.id,
+    created_at: now,
+    updated_at: now
+  };
+  await artistRef.set(artistDoc);
+  return artistDoc;
+}
+
 /**
  * 9. Publisher gửi bài hát mới lên chờ Editor/Admin duyệt (`moderation_status = "pending"`).
  */
@@ -756,6 +812,7 @@ exports.submitPublisherSong = onCall(async (request) => {
     publisherId,
     artistId = "",
     artistIds = [],
+    customArtistName = "",
     title,
     genreId = "vpop",
     audioUrl = "",
@@ -772,15 +829,29 @@ exports.submitPublisherSong = onCall(async (request) => {
   if (!isAdmin && !hasRole(caller, "publisher")) {
     throw new HttpsError("permission-denied", "Chỉ tài khoản có Role publisher mới được gửi bài hát.");
   }
-  await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
+  const publisherSnap = await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
 
   const docRef = db.collection("songs").doc();
   const songId = docRef.id;
   const cleanTitle = String(title).trim();
-  const normalizedArtistIds = Array.from(new Set(
+  const explicitArtistIds = Array.from(new Set(
     [String(artistId || "").trim(), ...(Array.isArray(artistIds) ? artistIds.map((id) => String(id || "").trim()) : [])]
       .filter(Boolean)
   ));
+  let resolvedArtist = null;
+  if (explicitArtistIds.length === 0 || String(customArtistName || "").trim()) {
+    resolvedArtist = await ensureArtistForPublisher(
+      publisherSnap,
+      uid,
+      String(customArtistName || "").trim() ? "" : (explicitArtistIds[0] || ""),
+      customArtistName,
+      coverUrl
+    );
+  }
+  const normalizedArtistIds = Array.from(new Set([
+    ...(resolvedArtist?.id ? [resolvedArtist.id] : []),
+    ...explicitArtistIds
+  ].filter(Boolean)));
   const primaryArtistId = normalizedArtistIds[0] || "";
   const artistDocs = await Promise.all(normalizedArtistIds.map((id) => db.collection("artists").doc(id).get()));
   const artistNames = artistDocs
@@ -850,7 +921,7 @@ exports.submitPublisherSong = onCall(async (request) => {
 exports.submitPublisherAlbum = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { publisherId, artistId = "", title, coverUrl = "", songIds = [] } = request.data || {};
+  const { publisherId, artistId = "", customArtistName = "", title, coverUrl = "", songIds = [] } = request.data || {};
   if (!publisherId || !title) {
     throw new HttpsError("invalid-argument", "Thiếu publisherId hoặc title.");
   }
@@ -858,7 +929,7 @@ exports.submitPublisherAlbum = onCall(async (request) => {
   if (!isAdmin && !hasRole(caller, "publisher")) {
     throw new HttpsError("permission-denied", "Chỉ tài khoản có Role publisher mới được gửi album.");
   }
-  await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
+  const publisherSnap = await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
 
   const cleanTitle = String(title).trim();
   const cleanSongIds = Array.isArray(songIds)
@@ -867,15 +938,19 @@ exports.submitPublisherAlbum = onCall(async (request) => {
   const songSnaps = await Promise.all(cleanSongIds.map((sid) => db.collection("songs").doc(sid).get()));
   const songs = songSnaps.filter((s) => s.exists).map((s) => ({ id: s.id, data: s.data() || {} }));
 
-  const effectiveArtistId = String(artistId || "").trim() ||
+  const explicitArtistId = String(artistId || "").trim() ||
     String((songs.find((s) => s.data.artist_id)?.data.artist_id) || "").trim();
   const resolvedCover = String(coverUrl || "").trim() ||
     String((songs.find((s) => s.data.cover_url)?.data.cover_url) || "").trim();
-  let artistName = "";
-  if (effectiveArtistId) {
-    const artistSnap = await db.collection("artists").doc(effectiveArtistId).get();
-    artistName = artistSnap.exists ? String((artistSnap.data() || {}).name || "").trim() : "";
-  }
+  const resolvedArtist = await ensureArtistForPublisher(
+    publisherSnap,
+    uid,
+    String(customArtistName || "").trim() ? "" : explicitArtistId,
+    customArtistName,
+    resolvedCover
+  );
+  const effectiveArtistId = resolvedArtist.id || explicitArtistId;
+  const artistName = String(resolvedArtist.name || "").trim();
 
   const docRef = db.collection("albums").doc();
   const now = FieldValue.serverTimestamp();

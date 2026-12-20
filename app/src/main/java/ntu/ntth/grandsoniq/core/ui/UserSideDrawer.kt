@@ -65,6 +65,7 @@ internal fun UserSideDrawerSheet(
         add(
             when {
                 summary.isLocked -> stringResource(R.string.drawer_account_locked)
+                summary.isPremiumRoleExempt -> stringResource(R.string.drawer_role_exempt_tier)
                 summary.isPremiumExpired -> stringResource(R.string.drawer_premium_expired_tier)
                 else -> stringResource(R.string.drawer_tier_format, stringResource(summary.effectiveTier.displayNameRes))
             }
@@ -177,12 +178,14 @@ internal fun UserSideDrawerSheet(
                     subtitle = rolesSubtitle
                 )
             }
-            DrawerAction(
-                GrandSoniqIcons.Premium,
-                stringResource(if (user?.isPremium == true) R.string.premium_already_active else R.string.premium_upgrade),
-                onUpgradeClick,
-                GrandSoniqAccent
-            )
+            if (!summary.isPremiumRoleExempt) {
+                DrawerAction(
+                    GrandSoniqIcons.Premium,
+                    stringResource(if (summary.hasEffectivePremium) R.string.premium_already_active else R.string.premium_upgrade),
+                    onUpgradeClick,
+                    GrandSoniqAccent
+                )
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.governance.data
 import ntu.ntth.grandsoniq.core.model.Artist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,5 +53,13 @@ class ArtistSearchMatcherTest {
             excludeIds = setOf("art_st", "art_mt")
         )
         assertFalse(result.any { it.id == "art_st" || it.id == "art_mt" })
+    }
+
+    @Test
+    fun `findExactMatch matches accent-insensitive and collapsed spaces`() {
+        assertEquals("art_st", ArtistSearchMatcher.findExactMatch("  son   tung m-tp ", sampleArtists)?.id)
+        assertEquals("art_dv", ArtistSearchMatcher.findExactMatch("Den Vau", sampleArtists)?.id)
+        assertNull(ArtistSearchMatcher.findExactMatch("Son Tung", sampleArtists))
+        assertNull(ArtistSearchMatcher.findExactMatch("   ", sampleArtists))
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -94,8 +95,11 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
+import ntu.ntth.grandsoniq.core.ui.FeedbackType
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import ntu.ntth.grandsoniq.feature.governance.data.ArtistSearchMatcher
@@ -149,7 +153,8 @@ fun GovernanceScreen(
     tierConfig: TierQuotaConfig,
     governanceService: AdminGovernanceService,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenArtistProfile: (String) -> Unit = {}
 ) {
     val resources by rememberUpdatedState(LocalResources.current)
     val summary = remember(user) { PermissionChecker.summarize(user) }
@@ -184,7 +189,17 @@ fun GovernanceScreen(
     var selectedTab by remember(user?.uid, initialTab) { mutableStateOf(initialTab) }
     var isBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(statusMessage) {
+        val current = statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showFeedback(
+            message = current.second,
+            type = if (current.first) FeedbackType.SUCCESS else FeedbackType.ERROR
+        )
+        statusMessage = null
+    }
 
     var catalogOptions by remember { mutableStateOf(GovernanceCatalogOptions()) }
     var artistSummaries by remember { mutableStateOf<List<ArtistAnalyticsSummary>>(emptyList()) }
@@ -272,13 +287,14 @@ fun GovernanceScreen(
         isBusy = false
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(GrandSoniqBackground)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        Column(modifier = Modifier.fillMaxSize()) {
         // Top App Bar theo template SettingsScreen / WidgetManagerScreen
         Row(
             modifier = Modifier
@@ -363,37 +379,6 @@ fun GovernanceScreen(
                 summary.adminRoles.forEach { role ->
                     StatusBadge(label = stringResource(role.displayNameRes), isPositive = true)
                 }
-            }
-        }
-
-        statusMessage?.let { (ok, msg) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (ok) GrandSoniqAccent.copy(alpha = 0.14f) else GrandSoniqError.copy(alpha = 0.14f))
-                    .border(
-                        1.dp,
-                        if (ok) GrandSoniqAccent.copy(alpha = 0.45f) else GrandSoniqError.copy(alpha = 0.45f),
-                        RoundedCornerShape(12.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = if (ok) GrandSoniqIcons.CheckCircle else GrandSoniqIcons.Error,
-                    contentDescription = null,
-                    tint = if (ok) GrandSoniqAccent else GrandSoniqError,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = msg,
-                    color = if (ok) GrandSoniqAccent else GrandSoniqError,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
 
@@ -545,7 +530,20 @@ fun GovernanceScreen(
                                     .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                                 isBusy = false
                             }
-                        }
+                        },
+                        onEnsurePublisherArtist = { pubId, customName, fallbackCover ->
+                            governanceService.ensurePublisherArtistProfile(
+                                publisherId = pubId,
+                                customArtistName = customName,
+                                fallbackCoverUrl = fallbackCover
+                            ).onSuccess { created ->
+                                statusMessage = true to resources.getString(R.string.gov_pub_artist_created_msg, created.name)
+                                refreshNonce++
+                            }.onFailure {
+                                statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed))
+                            }
+                        },
+                        onOpenArtistProfile = onOpenArtistProfile
                     )
 
                     GovernanceTab.EDITOR -> EditorGovernanceSection(
@@ -807,6 +805,14 @@ fun GovernanceScreen(
             }
             item { Spacer(Modifier.height(16.dp)) }
         }
+        }
+        GrandSoniqSnackbarHost(
+            hostState = snackbarHostState,
+            showIcon = true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        )
     }
 }
 
@@ -1066,9 +1072,6 @@ private fun ArtistGovernanceSection(
                     }
                 )
             }
-            if (editingSongId == null) {
-                AutoIdNoticeBanner()
-            }
 
             if (songMode) {
                 val previewSongArtistLabel = remember(selectedArtist.artistName, featuredArtistIds, catalogOptions.artists) {
@@ -1156,8 +1159,7 @@ private fun ArtistGovernanceSection(
                     audioUrl = audioUrl,
                     audioDisplayName = audioDisplayName,
                     durationMs = audioDurationMs,
-                    isUploading = isUploadingMedia,
-                    isOptional = editingSongId != null
+                    isUploading = isUploadingMedia
                 )
                 GovernanceField(
                     value = songLyrics,
@@ -1262,9 +1264,6 @@ private fun ArtistGovernanceSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                }
-                if (itemCoverUrl.isBlank() && albumSongIds.isNotEmpty()) {
-                    Text(stringResource(R.string.gov_auto_cover_from_song_notice), fontSize = 11.sp, color = GrandSoniqTextMuted)
                 }
                 if (isUploadingMedia) {
                     Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
@@ -1373,7 +1372,11 @@ private fun PublisherGovernanceSection(
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
     onSubmitSong: (publisherId: String, artistId: String, title: String, genreId: String, audioUrl: String, coverUrl: String, durationMs: Long, participatingArtistIds: List<String>) -> Unit,
     onSubmitAlbum: (publisherId: String, artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit,
-    onUpdatePublisherName: (publisherId: String, newName: String) -> Unit
+    onUpdatePublisherName: (publisherId: String, newName: String) -> Unit,
+    onEnsurePublisherArtist: suspend (publisherId: String, customArtistName: String, fallbackCoverUrl: String) -> Result<Artist> = { _, _, _ ->
+        Result.failure(UnsupportedOperationException())
+    },
+    onOpenArtistProfile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1389,16 +1392,31 @@ private fun PublisherGovernanceSection(
 
     val selectedPub = summaries.first()
     var pubNameInput by remember(selectedPub.publisherId) { mutableStateOf(selectedPub.publisherName) }
+    var showRenameField by remember(selectedPub.publisherId) { mutableStateOf(false) }
+    var createdArtists by remember(selectedPub.publisherId) { mutableStateOf<List<Artist>>(emptyList()) }
     var songMode by remember { mutableStateOf(true) }
     var songTitle by remember { mutableStateOf("") }
     var albumTitle by remember { mutableStateOf("") }
 
-    val artistOptions = catalogOptions.artists
-    var songArtistIds by remember(artistOptions) {
-        mutableStateOf(listOfNotNull(artistOptions.firstOrNull()?.id))
+    val artistOptions = remember(catalogOptions.artists, createdArtists) {
+        (catalogOptions.artists + createdArtists).distinctBy { it.id }
     }
-    var albumArtistId by remember(artistOptions) {
-        mutableStateOf(artistOptions.firstOrNull()?.id.orEmpty())
+    val publisherArtist = remember(selectedPub.publisherName, user?.uid, artistOptions) {
+        ArtistSearchMatcher.findExactMatch(selectedPub.publisherName, artistOptions)
+            ?: user?.uid?.takeIf { it.isNotBlank() }?.let { uid ->
+                artistOptions.firstOrNull { it.ownerUid == uid }
+            }
+    }
+    var songArtistIds by remember(selectedPub.publisherId) { mutableStateOf<List<String>>(emptyList()) }
+    var albumArtistId by remember(selectedPub.publisherId) { mutableStateOf("") }
+    LaunchedEffect(publisherArtist?.id) {
+        val pubArtId = publisherArtist?.id ?: return@LaunchedEffect
+        if (songArtistIds.isEmpty()) {
+            songArtistIds = listOf(pubArtId)
+        }
+        if (albumArtistId.isBlank()) {
+            albumArtistId = pubArtId
+        }
     }
     var albumSongIds by remember(selectedPub.publisherId) { mutableStateOf<List<String>>(emptyList()) }
     val genreOptions = remember(catalogOptions.genres) {
@@ -1434,11 +1452,25 @@ private fun PublisherGovernanceSection(
         }
     }
 
-    val songArtistsDisplay = remember(songArtistIds, artistOptions) {
+    val handleCreateArtistFromQuery: (String, (Artist) -> Unit) -> Unit = { typedName, onCreated ->
+        scope.launch {
+            onEnsurePublisherArtist(selectedPub.publisherId, typedName, coverUrl).onSuccess { created ->
+                createdArtists = (createdArtists + created).distinctBy { it.id }
+                onCreated(created)
+            }
+        }
+    }
+
+    val songArtistsDisplay = remember(songArtistIds, artistOptions, selectedPub.publisherName) {
         songArtistIds.mapNotNull { aid -> artistOptions.firstOrNull { it.id == aid }?.name }
             .joinToString(", ")
+            .ifBlank { selectedPub.publisherName }
     }
-    val albumArtistName = artistOptions.firstOrNull { it.id == albumArtistId }?.name.orEmpty()
+    val albumArtistName = remember(albumArtistId, artistOptions, selectedPub.publisherName) {
+        artistOptions.firstOrNull { it.id == albumArtistId }?.name
+            ?.ifBlank { selectedPub.publisherName }
+            ?: selectedPub.publisherName
+    }
     val selectedGenreName = genreOptions.firstOrNull { it.first == selectedGenreId }?.second ?: selectedGenreId
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1452,13 +1484,31 @@ private fun PublisherGovernanceSection(
                     text = pubNameInput.ifBlank { selectedPub.publisherName },
                     color = GrandSoniqTextPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                StatusBadge(
-                    label = stringResource(selectedPub.status.displayNameRes),
-                    isPositive = selectedPub.status == PublisherStatus.ACTIVE,
-                    isError = selectedPub.status != PublisherStatus.ACTIVE
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = { showRenameField = !showRenameField },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_pub_rename_toggle),
+                            fontSize = 11.sp,
+                            color = GrandSoniqAccent
+                        )
+                    }
+                    StatusBadge(
+                        label = stringResource(selectedPub.status.displayNameRes),
+                        isPositive = selectedPub.status == PublisherStatus.ACTIVE,
+                        isError = selectedPub.status != PublisherStatus.ACTIVE
+                    )
+                }
             }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -1471,26 +1521,93 @@ private fun PublisherGovernanceSection(
                 GovernanceKpiTile(stringResource(R.string.gov_kpi_pending), selectedPub.pendingSongs.toString(), Modifier.weight(1f))
                 GovernanceKpiTile(stringResource(R.string.gov_kpi_albums), selectedPub.totalAlbums.toString(), Modifier.weight(1f))
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GrandSoniqBackground)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = publisherArtist?.avatarUrl.orEmpty(),
+                    modifier = Modifier.size(34.dp),
+                    shape = CircleShape,
+                    fallbackIcon = GrandSoniqIcons.Person
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = publisherArtist?.name ?: selectedPub.publisherName,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.gov_pub_auto_artist_badge),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+                if (publisherArtist != null) {
+                    TextButton(
+                        onClick = { onOpenArtistProfile(publisherArtist.id) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_pub_open_artist_page),
+                            color = GrandSoniqAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            handleCreateArtistFromQuery("") { created ->
+                                if (songArtistIds.isEmpty()) songArtistIds = listOf(created.id)
+                                if (albumArtistId.isBlank()) albumArtistId = created.id
+                            }
+                        },
+                        enabled = selectedPub.status == PublisherStatus.ACTIVE,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_pub_create_artist_page),
+                            color = GrandSoniqAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             if (selectedPub.status != PublisherStatus.ACTIVE) {
                 RoleGateNotice(stringResource(R.string.gov_pub_suspended_notice))
             }
-            GovernanceField(
-                value = pubNameInput,
-                onValueChange = { pubNameInput = it },
-                label = stringResource(R.string.gov_pub_name_label)
-            )
-            OutlinedButton(
-                onClick = { onUpdatePublisherName(selectedPub.publisherId, pubNameInput) },
-                enabled = selectedPub.status == PublisherStatus.ACTIVE && pubNameInput.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.gov_pub_update_btn), fontSize = 12.sp, color = GrandSoniqTextPrimary)
+            if (showRenameField) {
+                GovernanceField(
+                    value = pubNameInput,
+                    onValueChange = { pubNameInput = it },
+                    label = stringResource(R.string.gov_pub_name_label)
+                )
+                OutlinedButton(
+                    onClick = {
+                        onUpdatePublisherName(selectedPub.publisherId, pubNameInput)
+                        showRenameField = false
+                    },
+                    enabled = selectedPub.status == PublisherStatus.ACTIVE && pubNameInput.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.gov_pub_update_btn), fontSize = 12.sp, color = GrandSoniqTextPrimary)
+                }
             }
         }
 
         GovernanceSectionCard(title = stringResource(R.string.gov_pub_submit_header)) {
-            AutoIdNoticeBanner()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GovernanceChip(
                     label = stringResource(R.string.gov_artist_song_tab),
@@ -1524,7 +1641,12 @@ private fun PublisherGovernanceSection(
                     allArtists = artistOptions,
                     selectedArtistIds = songArtistIds,
                     allowReorderPrimary = true,
-                    onSelectedArtistIdsChange = { songArtistIds = it }
+                    onSelectedArtistIdsChange = { songArtistIds = it },
+                    onCreateArtistFromQuery = { typedName ->
+                        handleCreateArtistFromQuery(typedName) { created ->
+                            songArtistIds = (songArtistIds + created.id).distinct()
+                        }
+                    }
                 )
                 PickerLabelText(stringResource(R.string.gov_genre_picker_label))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1558,15 +1680,13 @@ private fun PublisherGovernanceSection(
                     audioUrl = audioUrl,
                     audioDisplayName = audioDisplayName,
                     durationMs = audioDurationMs,
-                    isUploading = isUploadingMedia,
-                    isOptional = false
+                    isUploading = isUploadingMedia
                 )
                 PrimaryActionButton(
                     text = stringResource(R.string.gov_submit_song_btn),
                     enabled = selectedPub.status == PublisherStatus.ACTIVE &&
                         songTitle.isNotBlank() &&
                         audioUrl.isNotBlank() &&
-                        (songArtistIds.isNotEmpty() || artistOptions.isEmpty()) &&
                         !isUploadingMedia,
                     onClick = {
                         onSubmitSong(
@@ -1620,7 +1740,12 @@ private fun PublisherGovernanceSection(
                     label = stringResource(R.string.gov_artist_picker_label),
                     selectedArtistId = albumArtistId,
                     clearQueryOnPick = true,
-                    onSelectArtist = { art -> albumArtistId = art.id }
+                    onSelectArtist = { art -> albumArtistId = art.id },
+                    onCreateArtistFromQuery = { typedName ->
+                        handleCreateArtistFromQuery(typedName) { created ->
+                            albumArtistId = created.id
+                        }
+                    }
                 )
                 OutlinedButton(
                     onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -1629,9 +1754,6 @@ private fun PublisherGovernanceSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                }
-                if (coverUrl.isBlank() && albumSongIds.isNotEmpty()) {
-                    Text(stringResource(R.string.gov_auto_cover_from_song_notice), fontSize = 11.sp, color = GrandSoniqTextMuted)
                 }
                 if (isUploadingMedia) {
                     Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
@@ -1916,7 +2038,6 @@ private fun EditorGovernanceSection(
                     }
 
                     if (!artistManageTab) {
-                        AutoIdNoticeBanner()
                         ArtistProfilePreviewCard(
                             name = artistName,
                             bio = artistBio,
@@ -2115,9 +2236,6 @@ private fun EditorGovernanceSection(
                 }
 
                 GovernanceSectionCard(title = stringResource(R.string.gov_editorial_header, editorialPlaylists.size)) {
-                    if (editingPlaylistId == null) {
-                        AutoIdNoticeBanner()
-                    }
                     EditorialPlaylistPreviewCard(
                         name = editorialName,
                         description = editorialDesc,
@@ -2141,9 +2259,6 @@ private fun EditorGovernanceSection(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                    }
-                    if (editorialCoverUrl.isBlank() && selectedSongIds.isNotEmpty()) {
-                        Text(stringResource(R.string.gov_auto_cover_from_song_notice), fontSize = 11.sp, color = GrandSoniqTextMuted)
                     }
                     SongMultiPickerBlock(
                         label = stringResource(R.string.gov_song_picker_label, selectedSongIds.size),
@@ -2232,9 +2347,6 @@ private fun EditorGovernanceSection(
                 val selectedTargetName = targetCandidates.firstOrNull { it.first == bannerTargetId }?.second.orEmpty()
 
                 GovernanceSectionCard(title = stringResource(R.string.gov_banners_header, homeBanners.size)) {
-                    if (editingBannerId == null) {
-                        AutoIdNoticeBanner()
-                    }
                     HomeBannerPreviewCard(
                         title = bannerTitle,
                         subtitle = bannerSubtitle,
@@ -2561,8 +2673,13 @@ private fun AdminGovernanceSection(
                                             fontWeight = FontWeight.Bold,
                                             color = GrandSoniqTextPrimary
                                         )
+                                        val tierText = if (target.adminRoles.any { it.isExemptFromPremium }) {
+                                            stringResource(R.string.gov_user_role_exempt_tier)
+                                        } else {
+                                            target.listeningTier
+                                        }
                                         Text(
-                                            "${target.email} · ${target.listeningTier}",
+                                            "${target.email} · $tierText",
                                             fontSize = 11.sp,
                                             color = GrandSoniqTextMuted
                                         )
@@ -2620,7 +2737,6 @@ private fun AdminGovernanceSection(
                     .orEmpty()
 
                 GovernanceSectionCard(title = stringResource(R.string.gov_pubs_header, publishers.size)) {
-                    AutoIdNoticeBanner()
                     GovernanceItemCard {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2826,7 +2942,8 @@ private fun ArtistAutocompleteField(
     selectedArtistId: String? = null,
     excludeIds: Set<String> = emptySet(),
     clearQueryOnPick: Boolean = false,
-    onSelectArtist: (Artist) -> Unit
+    onSelectArtist: (Artist) -> Unit,
+    onCreateArtistFromQuery: ((String) -> Unit)? = null
 ) {
     var query by remember { mutableStateOf("") }
     var expandedWhenEmpty by remember { mutableStateOf(false) }
@@ -2916,6 +3033,10 @@ private fun ArtistAutocompleteField(
             modifier = Modifier.fillMaxWidth()
         )
 
+        val trimmedQuery = query.trim()
+        val canCreateCustom = onCreateArtistFromQuery != null &&
+            trimmedQuery.length >= 2 &&
+            ArtistSearchMatcher.findExactMatch(trimmedQuery, artists) == null
         val shouldShowList = query.isNotBlank() || expandedWhenEmpty
         if (shouldShowList) {
             Column(
@@ -2925,7 +3046,7 @@ private fun ArtistAutocompleteField(
                     .background(GrandSoniqBackground)
                     .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
             ) {
-                if (suggestions.isEmpty()) {
+                if (suggestions.isEmpty() && !canCreateCustom) {
                     Text(
                         text = stringResource(R.string.gov_artist_no_match),
                         color = GrandSoniqTextMuted,
@@ -2985,6 +3106,36 @@ private fun ArtistAutocompleteField(
                             )
                         }
                     }
+                    if (canCreateCustom) {
+                        if (suggestions.isNotEmpty()) HorizontalDivider(color = GrandSoniqDivider)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onCreateArtistFromQuery.invoke(trimmedQuery)
+                                    query = ""
+                                    expandedWhenEmpty = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.AddCircle,
+                                contentDescription = null,
+                                tint = GrandSoniqAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.gov_pub_create_artist_option, trimmedQuery),
+                                color = GrandSoniqAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2998,7 +3149,8 @@ private fun ParticipatingArtistsPicker(
     selectedArtistIds: List<String>,
     lockedPrimaryArtist: Artist? = null,
     allowReorderPrimary: Boolean = true,
-    onSelectedArtistIdsChange: (List<String>) -> Unit
+    onSelectedArtistIdsChange: (List<String>) -> Unit,
+    onCreateArtistFromQuery: ((String) -> Unit)? = null
 ) {
     val selectedExtraArtists = remember(selectedArtistIds, allArtists, lockedPrimaryArtist?.id) {
         selectedArtistIds
@@ -3101,7 +3253,8 @@ private fun ParticipatingArtistsPicker(
             clearQueryOnPick = true,
             onSelectArtist = { picked ->
                 onSelectedArtistIdsChange((selectedArtistIds + picked.id).distinct())
-            }
+            },
+            onCreateArtistFromQuery = onCreateArtistFromQuery
         )
     }
 }
@@ -3321,33 +3474,6 @@ private fun TierPoliciesEditorCard(
 }
 
 @Composable
-private fun AutoIdNoticeBanner() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(GrandSoniqAccent.copy(alpha = 0.1f))
-            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(
-            imageVector = GrandSoniqIcons.CheckCircle,
-            contentDescription = null,
-            tint = GrandSoniqAccent,
-            modifier = Modifier.size(14.dp)
-        )
-        Text(
-            text = stringResource(R.string.gov_auto_id_notice),
-            color = GrandSoniqAccent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
 private fun PickerLabelText(text: String) {
     Text(
         text = text,
@@ -3362,8 +3488,7 @@ private fun AudioUploadStatusText(
     audioUrl: String,
     audioDisplayName: String,
     durationMs: Long,
-    isUploading: Boolean,
-    isOptional: Boolean
+    isUploading: Boolean
 ) {
     when {
         isUploading -> {
@@ -3377,9 +3502,6 @@ private fun AudioUploadStatusText(
                 color = GrandSoniqAccent,
                 fontWeight = FontWeight.Medium
             )
-        }
-        !isOptional -> {
-            Text(stringResource(R.string.gov_audio_required_hint), fontSize = 11.sp, color = GrandSoniqTextMuted)
         }
     }
 }

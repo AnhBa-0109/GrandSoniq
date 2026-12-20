@@ -166,15 +166,17 @@ internal fun PremiumManagementContent(
             containerColor = Color.Transparent,
             topBar = { PremiumManagementTopBar(onBack) },
             bottomBar = {
-                PremiumManagementActions(
-                    active = term.isActive,
-                    payment = payment,
-                    signedIn = signedIn,
-                    isOnline = isOnline,
-                    onSignIn = onSignIn,
-                    onCreatePayment = onCreatePayment,
-                    onCheckPayment = onCheckPayment
-                )
+                if (!summary.isPremiumRoleExempt) {
+                    PremiumManagementActions(
+                        active = term.isActive,
+                        payment = payment,
+                        signedIn = signedIn,
+                        isOnline = isOnline,
+                        onSignIn = onSignIn,
+                        onCreatePayment = onCreatePayment,
+                        onCheckPayment = onCheckPayment
+                    )
+                }
             }
         ) { padding ->
             LazyColumn(
@@ -184,19 +186,25 @@ internal fun PremiumManagementContent(
             ) {
                 item {
                     Column {
-                        PremiumStatusHero(term, expiryDate)
-                        Text(
-                            text = if (term.isActive) {
-                                stringResource(R.string.premium_management_note, expiryDate)
-                            } else {
-                                stringResource(R.string.premium_management_expired_note)
-                            },
-                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp),
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
-                        )
-                        RenewalDateCard(term.isActive, newExpiryDate, Modifier.padding(top = 16.dp))
+                        if (summary.isPremiumRoleExempt) {
+                            HistoryNotice(
+                                message = "${stringResource(R.string.premium_role_exempt_title)} — ${stringResource(R.string.premium_role_exempt_desc)}"
+                            )
+                        } else {
+                            PremiumStatusHero(term, expiryDate)
+                            Text(
+                                text = if (term.isActive) {
+                                    stringResource(R.string.premium_management_note, expiryDate)
+                                } else {
+                                    stringResource(R.string.premium_management_expired_note)
+                                },
+                                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                            RenewalDateCard(term.isActive, newExpiryDate, Modifier.padding(top = 16.dp))
+                        }
                         Text(
                             text = stringResource(R.string.premium_management_history),
                             modifier = Modifier.padding(top = 24.dp, bottom = 2.dp).semantics { heading() },

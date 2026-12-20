@@ -575,7 +575,7 @@ internal fun GrandSoniqNavHost(
                 onUpgradeClick = {
                     coroutineScope.launch { drawerState.close() }
                     navController.navigate(
-                        if (sessionUser?.isPremium == true) AppDestination.PremiumManagement.route
+                        if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
                         else AppDestination.Premium.route
                     ) { launchSingleTop = true }
                 },
@@ -1148,7 +1148,10 @@ internal fun GrandSoniqNavHost(
                         user = sessionUser,
                         tierConfig = tierConfig,
                         governanceService = authViewModel.governanceService,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onOpenArtistProfile = { artistId ->
+                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        }
                     )
                 }
 

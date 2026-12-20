@@ -11,6 +11,14 @@ import kotlin.math.min
  */
 object ArtistSearchMatcher {
 
+    fun findExactMatch(name: String, artists: List<Artist>): Artist? {
+        val clean = name.normalizeForMatching().collapseSpaces()
+        if (clean.isBlank()) return null
+        return artists.firstOrNull { artist ->
+            artist.id.isNotBlank() && artist.name.normalizeForMatching().collapseSpaces() == clean
+        }
+    }
+
     fun suggestArtists(
         query: String,
         artists: List<Artist>,

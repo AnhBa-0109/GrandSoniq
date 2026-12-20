@@ -253,6 +253,7 @@
     <!-- Core UI & Thông báo & Mạng -->
     <string name="drawer_guest_name">Khách (Chưa đăng nhập)</string>
     <string name="drawer_account_locked">Tài khoản bị khóa</string>
+    <string name="drawer_role_exempt_tier">Đặc quyền vai trò</string>
     <string name="drawer_premium_expired_tier">Premium (Hết hạn → Miễn phí)</string>
     <string name="drawer_tier_format">Gói %1$s</string>
     <string name="network_reconnected">Đã kết nối lại Internet</string>
@@ -455,8 +456,12 @@
 
     <!-- Role Access Dialog -->
     <string name="role_access_title">Phân quyền &amp; Hạn mức gói nghe</string>
+    <string name="role_access_tier_exempt">Không cần Premium · Đặc quyền vai trò</string>
     <string name="role_access_tier_expired">Gói: Premium (Hết hạn → Free)</string>
     <string name="role_access_tier_format">Gói: %1$s</string>
+    <string name="premium_role_exempt_title">Không cần nâng cấp Premium</string>
+    <string name="premium_role_exempt_desc">Tài khoản Publisher, Editor và Admin được sử dụng đầy đủ tính năng mà không cần đăng ký hoặc gia hạn gói Premium.</string>
+    <string name="gov_user_role_exempt_tier">Không cần Premium</string>
     <string name="role_access_default_role">Vai trò: Người nghe (Mặc định)</string>
     <string name="role_access_role_format">Vai trò: %1$s</string>
     <string name="role_access_publisher_format">Nhà phát hành: %1$s (%2$s)</string>
@@ -720,6 +725,13 @@
     <string name="gov_pub_suspended_notice">Đơn vị phát hành đang bị tạm đình chỉ (suspended) — không được gửi nội dung mới.</string>
     <string name="gov_pub_name_label">Tên đơn vị phát hành</string>
     <string name="gov_pub_update_btn">Cập nhật thông tin Nhà phát hành</string>
+    <string name="gov_pub_rename_toggle">Đổi tên</string>
+    <string name="gov_pub_auto_artist_bio">Nghệ sĩ thuộc nhà phát hành %1$s</string>
+    <string name="gov_pub_auto_artist_badge">Trang nghệ sĩ</string>
+    <string name="gov_pub_open_artist_page">Mở trang</string>
+    <string name="gov_pub_create_artist_page">Tạo trang</string>
+    <string name="gov_pub_create_artist_option">Tạo nghệ sĩ mới \"%1$s\"</string>
+    <string name="gov_pub_artist_created_msg">Đã tạo trang nghệ sĩ \'%1$s\'</string>
     <string name="gov_pub_submit_header">Gửi bài hát / album mới lên kiểm duyệt</string>
     <string name="gov_song_title_label">Tên bài hát mới</string>
     <string name="gov_artist_id_label">Artist ID (song_artists)</string>
