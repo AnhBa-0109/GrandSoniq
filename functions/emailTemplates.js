@@ -271,10 +271,74 @@ function buildPremiumEmail({
   };
 }
 
+function buildModerationDecisionEmail({
+  displayName = "bạn",
+  itemType = "song",
+  itemTitle = "",
+  publisherName = "",
+  decision = "rejected",
+  reason = "",
+  manageUrl = DEFAULT_APP_URL
+}) {
+  const isRemoved = decision === "removed";
+  const typeLabel = itemType === "album"
+    ? "Album"
+    : (itemType === "playlist" ? "Playlist" : (itemType === "comment" ? "Bình luận" : "Bài hát"));
+  const cleanTitle = String(itemTitle || "").trim() || typeLabel;
+  const cleanReason = String(reason || "").trim() || "Chưa đạt chuẩn phát hành của GrandSoniq.";
+  const badgeLabel = isRemoved ? "Gỡ vi phạm" : "Kiểm duyệt nội dung";
+  const heading = isRemoved
+    ? `${typeLabel} "${cleanTitle}" đã bị gỡ khỏi hệ thống`
+    : `${typeLabel} "${cleanTitle}" chưa được phê duyệt`;
+  const statusText = isRemoved ? "Đã gỡ vi phạm" : "Từ chối duyệt";
+  const alertColor = "#FF6B6B";
+
+  const rows = [
+    `<tr><td style="padding:5px 0;font-size:13px;color:${BRAND_MUTED};">Nội dung</td><td align="right" style="padding:5px 0;font-size:13px;font-weight:bold;color:${BRAND_TEXT};">${escapeHtml(typeLabel)}: ${escapeHtml(cleanTitle)}</td></tr>`,
+    publisherName
+      ? `<tr><td style="padding:5px 0;font-size:13px;color:${BRAND_MUTED};">Đơn vị phát hành</td><td align="right" style="padding:5px 0;font-size:13px;font-weight:bold;color:${BRAND_TEXT};">${escapeHtml(publisherName)}</td></tr>`
+      : "",
+    `<tr><td style="padding:5px 0;font-size:13px;color:${BRAND_MUTED};">Trạng thái</td><td align="right" style="padding:5px 0;font-size:13px;font-weight:bold;color:${alertColor};">${statusText}</td></tr>`
+  ].join("");
+
+  const highlightBoxHtml = `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0;">
+      <tr>
+        <td bgcolor="${BRAND_ELEVATED}" style="padding:14px 16px;border-radius:12px;border:1px solid ${BRAND_BORDER};border-left:4px solid ${alertColor};">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:10px;">${rows}</table>
+          <p style="margin:0 0 4px 0;font-family:Arial,sans-serif;font-size:12px;font-weight:bold;color:${BRAND_MUTED};">Lý do kiểm duyệt</p>
+          <p style="margin:0;font-family:Arial,sans-serif;font-size:14px;line-height:22px;color:${BRAND_TEXT};">${escapeHtml(cleanReason)}</p>
+        </td>
+      </tr>
+    </table>`;
+
+  return {
+    subject: `[GrandSoniq] ${heading}`,
+    text: `Xin chào ${displayName}, ${heading}.${publisherName ? ` Đơn vị phát hành: ${publisherName}.` : ""} Lý do: ${cleanReason}`,
+    html: renderEmailShell({
+      preheader: `${heading} — Lý do: ${cleanReason}`,
+      badgeLabel,
+      heading,
+      greetingName: displayName,
+      bodyParagraphs: [
+        isRemoved
+          ? `Đội ngũ kiểm duyệt GrandSoniq vừa gỡ nội dung "${cleanTitle}" khỏi hệ thống do vi phạm chính sách phát hành.`
+          : `Đội ngũ kiểm duyệt GrandSoniq rất tiếc chưa thể phê duyệt nội dung "${cleanTitle}" ở thời điểm hiện tại.`,
+        "Vui lòng xem lý do chi tiết bên dưới để chỉnh sửa lại nội dung hoặc thông tin phát hành trước khi gửi duyệt lại."
+      ],
+      highlightBoxHtml,
+      ctaLabel: "Mở GrandSoniq",
+      ctaUrl: manageUrl,
+      footnote: "Nếu cần hỗ trợ thêm về bản quyền hoặc tiêu chuẩn phát hành, vui lòng liên hệ qua mục Hỗ trợ trong ứng dụng."
+    })
+  };
+}
+
 module.exports = {
   buildVerificationEmail,
   buildWelcomeEmail,
   buildPasswordResetEmail,
   buildSecurityAlertEmail,
-  buildPremiumEmail
+  buildPremiumEmail,
+  buildModerationDecisionEmail
 };

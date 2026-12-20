@@ -53,6 +53,71 @@ internal object NotificationTextLocalizer {
         RegexOption.IGNORE_CASE
     )
 
+    private val userFollowTitleRegex = Regex(
+        """^(.+?)\s+(?:đã bắt đầu theo dõi bạn|started following you)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val artistFollowTitleRegex = Regex(
+        """^(.+?)\s+(?:đã theo dõi hồ sơ nghệ sĩ|followed artist)\s+(.+?)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val reactionTitleRegex = Regex(
+        """^(.+?)\s+(?:đã gửi biểu cảm|sent you a)\s+(.+?)(?:\s+(?:cho bạn|reaction))?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val liveJamInviteTitleRegex = Regex(
+        """^(.+?)\s+(?:mời bạn tham gia Live Jam|invited you to Live Jam)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val collabAddedBodyRegex = Regex(
+        """^(.+?)\s+(?:đã mời bạn tham gia playlist|invited you to playlist)\s+"([^"]+)"[.!]?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val collabTrackTitleRegex = Regex(
+        """^(?:Playlist\s+"([^"]+)"\s+có bài hát mới|New track in playlist\s+"([^"]+)")$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val collabTrackBodyRegex = Regex(
+        """^(.+?)\s+(?:vừa thêm|just added)\s+"([^"]+)"[.!]?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val submissionApprovedTitleRegex = Regex(
+        """^(?:Nội dung\s+"([^"]+)"\s+đã được duyệt|"([^"]+)"\s+has been approved)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val submissionRejectedTitleRegex = Regex(
+        """^(?:Nội dung\s+"([^"]+)"\s+chưa được duyệt|"([^"]+)"\s+was not approved)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val contentRemovedTitleRegex = Regex(
+        """^(?:Nội dung\s+"([^"]+)"\s+đã bị gỡ|"([^"]+)"\s+has been removed)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val reasonBodyRegex = Regex(
+        """^(?:Lý do|Reason):\s*(.+?)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val rolesUpdatedBodyRegex = Regex(
+        """^(?:Quyền quản trị hiện tại|Active roles):\s*(.+?)\.?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val reportHandledTitleRegex = Regex(
+        """^(?:Báo cáo\s+"([^"]+)"\s+đã được xử lý|Report\s+"([^"]+)"\s+has been reviewed)$""",
+        RegexOption.IGNORE_CASE
+    )
+
     fun localize(context: Context, item: UserNotification): LocalizedNotificationText =
         localize(
             category = item.category,
@@ -184,16 +249,118 @@ internal object NotificationTextLocalizer {
             }
 
             PushNotificationCategory.ACCOUNT -> {
-                val resolvedTitle = if (
+                val approvedMatch = submissionApprovedTitleRegex.matchEntire(titleTrimmed)
+                val rejectedMatch = submissionRejectedTitleRegex.matchEntire(titleTrimmed)
+                val removedMatch = contentRemovedTitleRegex.matchEntire(titleTrimmed)
+                val reportMatch = reportHandledTitleRegex.matchEntire(titleTrimmed)
+                val resolvedTitle = when {
+                    approvedMatch != null -> {
+                        val contentName = approvedMatch.groupValues[1].ifBlank { approvedMatch.groupValues[2] }
+                        stringProvider(R.string.notif_submission_approved_title, arrayOf(contentName))
+                    }
+                    rejectedMatch != null -> {
+                        val contentName = rejectedMatch.groupValues[1].ifBlank { rejectedMatch.groupValues[2] }
+                        stringProvider(R.string.notif_submission_rejected_title, arrayOf(contentName))
+                    }
+                    removedMatch != null -> {
+                        val contentName = removedMatch.groupValues[1].ifBlank { removedMatch.groupValues[2] }
+                        stringProvider(R.string.notif_content_removed_title, arrayOf(contentName))
+                    }
+                    titleTrimmed.equals("Vai trò tài khoản đã được cập nhật", ignoreCase = true) ||
+                        titleTrimmed.equals("Account roles updated", ignoreCase = true) ->
+                        stringProvider(R.string.notif_roles_updated_title, emptyArray())
+                    reportMatch != null -> {
+                        val reportTitle = reportMatch.groupValues[1].ifBlank { reportMatch.groupValues[2] }
+                        stringProvider(R.string.notif_report_handled_title, arrayOf(reportTitle))
+                    }
                     titleTrimmed.isBlank() ||
-                    titleTrimmed.equals("Thông báo tài khoản", ignoreCase = true) ||
-                    titleTrimmed.equals("Account notification", ignoreCase = true)
-                ) {
-                    stringProvider(R.string.notif_default_account, emptyArray())
-                } else {
-                    titleTrimmed
+                        titleTrimmed.equals("Thông báo tài khoản", ignoreCase = true) ||
+                        titleTrimmed.equals("Account notification", ignoreCase = true) ->
+                        stringProvider(R.string.notif_default_account, emptyArray())
+                    else -> titleTrimmed
                 }
-                LocalizedNotificationText(resolvedTitle, bodyTrimmed)
+                val reasonMatch = reasonBodyRegex.matchEntire(bodyTrimmed)
+                val rolesMatch = rolesUpdatedBodyRegex.matchEntire(bodyTrimmed)
+                val resolvedBody = when {
+                    bodyTrimmed.equals("Nội dung của bạn đã xuất hiện công khai trên GrandSoniq.", ignoreCase = true) ||
+                        bodyTrimmed.equals("Your submission is now live on GrandSoniq.", ignoreCase = true) ->
+                        stringProvider(R.string.notif_submission_approved_body, emptyArray())
+                    reasonMatch != null && removedMatch != null ->
+                        stringProvider(R.string.notif_content_removed_body, arrayOf(reasonMatch.groupValues[1].trim()))
+                    reasonMatch != null ->
+                        stringProvider(R.string.notif_submission_rejected_body, arrayOf(reasonMatch.groupValues[1].trim()))
+                    rolesMatch != null ->
+                        stringProvider(R.string.notif_roles_updated_body, arrayOf(rolesMatch.groupValues[1].trim()))
+                    bodyTrimmed.equals("Tài khoản của bạn đã trở về quyền người nghe tiêu chuẩn.", ignoreCase = true) ||
+                        bodyTrimmed.equals("Your account has returned to standard listener permissions.", ignoreCase = true) ->
+                        stringProvider(R.string.notif_roles_revoked_body, emptyArray())
+                    else -> bodyTrimmed
+                }
+                LocalizedNotificationText(resolvedTitle, resolvedBody)
+            }
+
+            PushNotificationCategory.SOCIAL -> {
+                val followMatch = userFollowTitleRegex.matchEntire(titleTrimmed)
+                val artistFollowMatch = artistFollowTitleRegex.matchEntire(titleTrimmed)
+                val reactionMatch = reactionTitleRegex.matchEntire(titleTrimmed)
+                val liveJamMatch = liveJamInviteTitleRegex.matchEntire(titleTrimmed)
+                val collabTrackTitle = collabTrackTitleRegex.matchEntire(titleTrimmed)
+                val resolvedTitle = when {
+                    followMatch != null ->
+                        stringProvider(R.string.notif_user_follow_title, arrayOf(followMatch.groupValues[1].trim()))
+                    artistFollowMatch != null ->
+                        stringProvider(
+                            R.string.notif_artist_follow_title,
+                            arrayOf(artistFollowMatch.groupValues[1].trim(), artistFollowMatch.groupValues[2].trim())
+                        )
+                    reactionMatch != null ->
+                        stringProvider(
+                            R.string.notif_reaction_title,
+                            arrayOf(reactionMatch.groupValues[1].trim(), reactionMatch.groupValues[2].trim())
+                        )
+                    liveJamMatch != null ->
+                        stringProvider(R.string.notif_live_jam_invite_title, arrayOf(liveJamMatch.groupValues[1].trim()))
+                    collabTrackTitle != null -> {
+                        val plName = collabTrackTitle.groupValues[1].ifBlank { collabTrackTitle.groupValues[2] }.trim()
+                        stringProvider(R.string.notif_collab_track_title, arrayOf(plName))
+                    }
+                    titleTrimmed.equals("Bạn được mời cộng tác playlist", ignoreCase = true) ||
+                        titleTrimmed.equals("Playlist collaboration invite", ignoreCase = true) ->
+                        stringProvider(R.string.notif_collab_added_title, emptyArray())
+                    titleTrimmed.isBlank() ||
+                        titleTrimmed.equals("Hoạt động bạn bè", ignoreCase = true) ||
+                        titleTrimmed.equals("Social activity", ignoreCase = true) ->
+                        stringProvider(R.string.notif_default_social, emptyArray())
+                    else -> titleTrimmed
+                }
+                val collabAddedBody = collabAddedBodyRegex.matchEntire(bodyTrimmed)
+                val collabTrackBody = collabTrackBodyRegex.matchEntire(bodyTrimmed)
+                val resolvedBody = when {
+                    bodyTrimmed.equals("Chạm để xem hồ sơ và kết nối lại.", ignoreCase = true) ||
+                        bodyTrimmed.equals("Tap to view their profile and follow back.", ignoreCase = true) ->
+                        stringProvider(R.string.notif_user_follow_body, emptyArray())
+                    bodyTrimmed.equals("Lượt theo dõi nghệ sĩ của bạn vừa tăng thêm.", ignoreCase = true) ||
+                        bodyTrimmed.equals("Your artist profile just gained a new follower.", ignoreCase = true) ->
+                        stringProvider(R.string.notif_artist_follow_body, emptyArray())
+                    bodyTrimmed.equals("Chạm để xem trang cá nhân của bạn bè.", ignoreCase = true) ||
+                        bodyTrimmed.equals("Tap to view your friend's profile.", ignoreCase = true) ->
+                        stringProvider(R.string.notif_reaction_body, emptyArray())
+                    bodyTrimmed.equals("Vào nghe nhạc trực tiếp cùng phòng ngay!", ignoreCase = true) ||
+                        bodyTrimmed.equals("Join the live listening room together now!", ignoreCase = true) ->
+                        stringProvider(R.string.notif_live_jam_invite_body, emptyArray())
+                    collabAddedBody != null ->
+                        stringProvider(
+                            R.string.notif_collab_added_body,
+                            arrayOf(collabAddedBody.groupValues[1].trim(), collabAddedBody.groupValues[2].trim())
+                        )
+                    collabTrackBody != null ->
+                        stringProvider(
+                            R.string.notif_collab_track_body,
+                            arrayOf(collabTrackBody.groupValues[1].trim(), collabTrackBody.groupValues[2].trim())
+                        )
+                    else -> bodyTrimmed
+                }
+                LocalizedNotificationText(resolvedTitle, resolvedBody)
             }
 
             PushNotificationCategory.SYSTEM -> {

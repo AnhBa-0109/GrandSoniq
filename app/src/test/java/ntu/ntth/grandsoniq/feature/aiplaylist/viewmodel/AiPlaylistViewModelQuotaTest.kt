@@ -78,7 +78,8 @@ class AiPlaylistViewModelQuotaTest {
                 org.mockito.ArgumentMatchers.eq(AppPermission.GENERATE_AI_PLAYLIST) ?: AppPermission.GENERATE_AI_PLAYLIST,
                 org.mockito.ArgumentMatchers.isNull(),
                 anyBoolean(),
-                anyLong()
+                anyLong(),
+                org.mockito.ArgumentMatchers.isNull()
             )
         ).thenReturn(expectedDenial)
 
@@ -147,7 +148,8 @@ class AiPlaylistViewModelQuotaTest {
                 org.mockito.ArgumentMatchers.eq(AppPermission.GENERATE_AI_PLAYLIST) ?: AppPermission.GENERATE_AI_PLAYLIST,
                 org.mockito.ArgumentMatchers.isNull(),
                 anyBoolean(),
-                anyLong()
+                anyLong(),
+                org.mockito.ArgumentMatchers.isNull()
             )
         ).thenReturn(PermissionCheckResult.Allowed)
 

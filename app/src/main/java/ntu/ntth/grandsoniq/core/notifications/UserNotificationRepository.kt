@@ -168,46 +168,40 @@ class FirestoreUserNotificationRepository @Inject constructor(
         runCatching {
             val cleanUid = uid.trim()
             require(cleanUid.isNotEmpty()) { "Missing uid" }
+            val currentUid = firebaseAuth.currentUser?.uid?.trim().orEmpty()
+            val isCrossUser = currentUid.isNotEmpty() && cleanUid != currentUid
             val cleanDedup = sanitizeDedupKey(
                 request.notificationId.ifBlank {
                     buildFallbackDedupKey(request)
                 }
             )
             val docId = buildNotificationDocId(cleanUid, cleanDedup)
-            val alreadyInFeed = when (val state = feedState.value) {
-                is NotificationFeedState.Success -> state.items.any { it.id == docId }
-                is NotificationFeedState.Error -> state.cachedItems.any { it.id == docId }
-                else -> false
-            }
-            if (alreadyInFeed) {
-                return@runCatching
-            }
             val docRef = firestore.collection(Collections.USER_NOTIFICATIONS).document(docId)
 
-            val existing = runCatching { docRef.get().await() }.getOrNull()
-            if (existing?.exists() == true) {
-                return@runCatching
+            if (!isCrossUser) {
+                val alreadyInFeed = when (val state = feedState.value) {
+                    is NotificationFeedState.Success -> state.items.any { it.id == docId }
+                    is NotificationFeedState.Error -> state.cachedItems.any { it.id == docId }
+                    else -> false
+                }
+                if (alreadyInFeed) {
+                    return@runCatching
+                }
+                val existing = runCatching { docRef.get().await() }.getOrNull()
+                if (existing?.exists() == true) {
+                    return@runCatching
+                }
             }
 
-            val payload = hashMapOf<String, Any?>(
-                UserNotificationFields.ID to docId,
-                UserNotificationFields.USER_ID to cleanUid,
-                UserNotificationFields.DEDUP_KEY to cleanDedup,
-                UserNotificationFields.TYPE to request.category.wireKey,
-                UserNotificationFields.TITLE to request.title.ifBlank {
-                    PushNotificationParser.defaultTitleFor(request.category)
-                },
-                UserNotificationFields.BODY to request.body,
-                UserNotificationFields.SONG_ID to request.songId,
-                UserNotificationFields.ALBUM_ID to request.albumId,
-                UserNotificationFields.ARTIST_ID to request.artistId,
-                UserNotificationFields.PLAYLIST_ID to request.playlistId,
-                UserNotificationFields.TARGET_ROUTE to request.targetRoute,
-                UserNotificationFields.IS_CRITICAL to request.isCritical,
-                UserNotificationFields.SOURCE to source,
-                UserNotificationFields.IS_READ to false,
-                UserNotificationFields.READ_AT to null,
-                UserNotificationFields.CREATED_AT to FieldValue.serverTimestamp()
+            val resolvedActorUid = request.actorUid.trim().ifBlank { currentUid }
+            val payload = buildNotificationPayload(
+                docId = docId,
+                targetUid = cleanUid,
+                cleanDedup = cleanDedup,
+                request = request,
+                source = source,
+                actorUid = resolvedActorUid,
+                createdAtValue = FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
             Unit
@@ -389,8 +383,38 @@ class FirestoreUserNotificationRepository @Inject constructor(
 
     internal companion object {
         private const val BATCH_WRITE_LIMIT = 400
-        private const val MAX_NOTIFICATIONS_LIMIT = 30L
+        private const val MAX_NOTIFICATIONS_LIMIT = 100L
         private const val MAX_CLEANUP_QUERY_LIMIT = 500L
+
+        fun buildNotificationPayload(
+            docId: String,
+            targetUid: String,
+            cleanDedup: String,
+            request: PushNavigationRequest,
+            source: String,
+            actorUid: String,
+            createdAtValue: Any
+        ): Map<String, Any?> = hashMapOf(
+            UserNotificationFields.ID to docId,
+            UserNotificationFields.USER_ID to targetUid,
+            UserNotificationFields.ACTOR_UID to actorUid,
+            UserNotificationFields.DEDUP_KEY to cleanDedup,
+            UserNotificationFields.TYPE to request.category.wireKey,
+            UserNotificationFields.TITLE to request.title.ifBlank {
+                PushNotificationParser.defaultTitleFor(request.category)
+            },
+            UserNotificationFields.BODY to request.body,
+            UserNotificationFields.SONG_ID to request.songId,
+            UserNotificationFields.ALBUM_ID to request.albumId,
+            UserNotificationFields.ARTIST_ID to request.artistId,
+            UserNotificationFields.PLAYLIST_ID to request.playlistId,
+            UserNotificationFields.TARGET_ROUTE to request.targetRoute,
+            UserNotificationFields.IS_CRITICAL to request.isCritical,
+            UserNotificationFields.SOURCE to source,
+            UserNotificationFields.IS_READ to false,
+            UserNotificationFields.READ_AT to null,
+            UserNotificationFields.CREATED_AT to createdAtValue
+        )
 
         fun sanitizeDedupKey(raw: String): String =
             raw.trim()

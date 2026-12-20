@@ -10,6 +10,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentError
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrderStatus
@@ -50,10 +56,38 @@ internal data class PaymentHistoryState(
 internal class CheckoutLaunch(val uid: String, val url: String)
 
 @HiltViewModel
-class SubscriptionViewModel @Inject constructor(
+class SubscriptionViewModel private constructor(
     private val billing: BillingRepository,
-    private val payments: PaymentRepository
+    private val payments: PaymentRepository,
+    private val userNotificationRepository: UserNotificationRepository?,
+    private val appLocaleManager: AppLocaleManager?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        billing: BillingRepository,
+        payments: PaymentRepository,
+        userNotificationRepository: UserNotificationRepository,
+        appLocaleManager: AppLocaleManager
+    ) : this(
+        billing = billing,
+        payments = payments,
+        userNotificationRepository = userNotificationRepository,
+        appLocaleManager = appLocaleManager,
+        internalMarker = Unit
+    )
+
+    internal constructor(
+        billing: BillingRepository,
+        payments: PaymentRepository
+    ) : this(
+        billing = billing,
+        payments = payments,
+        userNotificationRepository = null,
+        appLocaleManager = null,
+        internalMarker = Unit
+    )
     internal val premiumAccount = billing.premiumAccount
     internal val accessSummary = billing.accessSummary
     private val _payment = MutableStateFlow(SubscriptionPaymentState())
@@ -118,10 +152,26 @@ class SubscriptionViewModel @Inject constructor(
                     PaymentOrderStatus.PAID -> {
                         if (billing.refreshPremiumFlag(uid)) {
                             payments.clearPendingOrder(uid)
+                            val premiumUntil = billing.accessSummary.value.premiumUntil
+                            runCatching {
+                                userNotificationRepository?.recordNotification(
+                                    uid = uid,
+                                    request = PushNavigationRequest(
+                                        notificationId = "premium_order_${order.orderId}",
+                                        category = PushNotificationCategory.PREMIUM,
+                                        title = appLocaleManager?.getString(R.string.notif_premium_activated_title)
+                                            ?: "GrandSoniq Premium đã được kích hoạt",
+                                        body = appLocaleManager?.getString(R.string.notif_premium_activated_body_generic)
+                                            ?: "Tài khoản của bạn đã được nâng cấp lên gói Premium.",
+                                        targetRoute = "premium_management"
+                                    ),
+                                    source = FirestoreSchema.NotificationSources.BILLING
+                                )
+                            }
                             SubscriptionPaymentState(
                                 uid,
                                 activatedByPayment = true,
-                                activatedUntilMs = billing.accessSummary.value.premiumUntil
+                                activatedUntilMs = premiumUntil
                             )
                         } else {
                             checking.copy(step = PaymentStep.SYNCING, canRetryOrder = false)

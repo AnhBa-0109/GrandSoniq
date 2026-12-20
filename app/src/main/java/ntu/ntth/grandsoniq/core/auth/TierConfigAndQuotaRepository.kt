@@ -6,7 +6,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,12 +51,14 @@ class TierConfigAndQuotaRepository @Inject constructor(
     private val _dailyUsage = MutableStateFlow(DailyQuotaUsage())
     val dailyUsage: StateFlow<DailyQuotaUsage> = _dailyUsage.asStateFlow()
 
+    private var policyListener: ListenerRegistration? = null
     private var usageListener: ListenerRegistration? = null
     private var observedUid: String? = null
     private var observedDateKey: String? = null
 
     init {
-        refreshPoliciesIfStale()
+        attachPoliciesListener()
+        refreshPoliciesIfStale(force = true)
         auth.addAuthStateListener { firebaseAuth ->
             val uid = firebaseAuth.currentUser?.uid
             val todayKey = DailyQuotaUsage.currentUtcDateKey()
@@ -66,6 +70,20 @@ class TierConfigAndQuotaRepository @Inject constructor(
     }
 
     fun currentConfig(): TierQuotaConfig = _config.value
+
+    fun refreshPoliciesNow() {
+        refreshPoliciesIfStale(force = true)
+    }
+
+    fun applyLocalPolicyUpdate(updated: TierQuotaConfig) {
+        val clean = updated.copy(
+            guestPreviewSeconds = updated.freePreviewSeconds.coerceIn(5, 180),
+            freePreviewSeconds = updated.freePreviewSeconds.coerceIn(5, 180),
+            isFromServer = true
+        )
+        _config.value = clean
+        cacheConfigLocally(clean)
+    }
 
     fun currentUsage(nowMs: Long = System.currentTimeMillis()): DailyQuotaUsage {
         val todayKey = DailyQuotaUsage.currentUtcDateKey(nowMs)
@@ -314,6 +332,15 @@ class TierConfigAndQuotaRepository @Inject constructor(
         }
     }
 
+    private fun attachPoliciesListener() {
+        policyListener?.remove()
+        policyListener = firestore.collection(COLLECTION_TIER_POLICIES)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || snapshot.isEmpty) return@addSnapshotListener
+                applyPolicySnapshot(snapshot)
+            }
+    }
+
     private fun refreshPoliciesIfStale(force: Boolean = false) {
         val lastFetchedAt = prefs.getLong(KEY_CONFIG_FETCHED_AT, 0L)
         val hasCached = prefs.contains(KEY_CACHED_CONFIG)
@@ -322,21 +349,31 @@ class TierConfigAndQuotaRepository @Inject constructor(
         }
         scope.launch {
             val snapshot = runCatching {
-                firestore.collection(COLLECTION_TIER_POLICIES).get().await()
-            }.getOrNull() ?: return@launch
-            if (snapshot.isEmpty) return@launch
-            val freePolicy = snapshot.documents
-                .firstOrNull { it.id == "free" || it.getString("tier_code") == "free" }
-                ?.data
-                .orEmpty()
-            val premiumPolicy = snapshot.documents
-                .firstOrNull { it.id == "premium" || it.getString("tier_code") == "premium" }
-                ?.data
-                .orEmpty()
-            val parsed = parseTierPolicies(freePolicy, premiumPolicy, isFromServer = true)
-            _config.value = parsed
-            cacheConfigLocally(parsed)
+                firestore.collection(COLLECTION_TIER_POLICIES)
+                    .get(if (force) Source.SERVER else Source.DEFAULT)
+                    .await()
+            }.getOrElse {
+                runCatching {
+                    firestore.collection(COLLECTION_TIER_POLICIES).get().await()
+                }.getOrNull()
+            } ?: return@launch
+            applyPolicySnapshot(snapshot)
         }
+    }
+
+    private fun applyPolicySnapshot(snapshot: QuerySnapshot) {
+        if (snapshot.isEmpty) return
+        val freePolicy = snapshot.documents
+            .firstOrNull { it.id == "free" || it.getString("tier_code") == "free" }
+            ?.data
+            .orEmpty()
+        val premiumPolicy = snapshot.documents
+            .firstOrNull { it.id == "premium" || it.getString("tier_code") == "premium" }
+            ?.data
+            .orEmpty()
+        val parsed = parseTierPolicies(freePolicy, premiumPolicy, isFromServer = true)
+        _config.value = parsed
+        cacheConfigLocally(parsed)
     }
 
     private fun attachUsageListener(uid: String?, dateKey: String) {
@@ -386,7 +423,9 @@ class TierConfigAndQuotaRepository @Inject constructor(
         isFromServer: Boolean
     ): TierQuotaConfig {
         fun Map<String, Any?>.numInt(key: String, default: Int): Int =
-            (this[key] as? Number)?.toInt() ?: default
+            (this[key] as? Number)?.toInt()
+                ?: (this[key] as? String)?.trim()?.toIntOrNull()
+                ?: default
 
         fun Map<String, Any?>.boolFlag(key: String, default: Boolean): Boolean =
             (this[key] as? Boolean) ?: default

@@ -122,15 +122,19 @@ class AuthRepositoryImpl @Inject constructor(
     private fun buildCurrentUserFlow(): Flow<User?> = callbackFlow {
         ensureFacebookSdkInitialized()
         var userDocListener: ListenerRegistration? = null
+        var publishersListener: ListenerRegistration? = null
         var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
+        var latestArtistIds: List<String> = emptyList()
         var latestPublishers: List<Publisher> = emptyList()
         var currentUid: String? = null
 
         fun detachFirestoreListeners() {
             userDocListener?.remove()
             userDocListener = null
+            publishersListener?.remove()
+            publishersListener = null
             metadataLoadJob?.cancel()
             metadataLoadJob = null
         }
@@ -141,10 +145,16 @@ class AuthRepositoryImpl @Inject constructor(
                 primary = base.avatarUrl,
                 fallback = fallbackUser.avatarUrl
             )
+            val effectiveRoles = if (latestRoles.isNotEmpty()) latestRoles else base.adminRoles
+            val effectiveArtists = (base.managedArtistIds + latestArtistIds)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
             trySend(
                 base.copy(
                     avatarUrl = mergedAvatar,
-                    adminRoles = latestRoles,
+                    adminRoles = effectiveRoles,
+                    managedArtistIds = effectiveArtists,
                     representedPublishers = latestPublishers
                 )
             )
@@ -167,6 +177,7 @@ class AuthRepositoryImpl @Inject constructor(
                     currentUid = uid
                     latestUserDoc = null
                     latestRoles = emptyList()
+                    latestArtistIds = emptyList()
                     latestPublishers = emptyList()
                 }
                 val initialUser = firebaseUser.toFallbackUser()
@@ -237,7 +248,20 @@ class AuthRepositoryImpl @Inject constructor(
                         }
                     }
 
-                // Tải một lần theo phiên đăng nhập thay vì mở thêm 2 snapshot listener thường trực cho mọi màn hình.
+                publishersListener = firestore.collection(COLLECTION_PUBLISHERS)
+                    .whereEqualTo("representative_uid", uid)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null || currentUid != uid) return@addSnapshotListener
+                        val syncedPubs = snapshot?.documents
+                            ?.mapNotNull { it.toPublisherSafe() }
+                            .orEmpty()
+                        if (syncedPubs != latestPublishers) {
+                            latestPublishers = syncedPubs
+                            emitMergedUser(firebaseUser, initialUser)
+                        }
+                    }
+
+                // Tải một lần theo phiên đăng nhập cho user_roles & owned artists.
                 metadataLoadJob = launch {
                     val rolesDeferred = async {
                         runCatching {
@@ -260,11 +284,25 @@ class AuthRepositoryImpl @Inject constructor(
                                 .mapNotNull { it.toPublisherSafe() }
                         }.getOrDefault(emptyList())
                     }
+                    val ownedArtistsDeferred = async {
+                        runCatching {
+                            firestore.collection("artists")
+                                .whereEqualTo("owner_uid", uid)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.id.takeIf(String::isNotBlank) }
+                        }.getOrDefault(emptyList())
+                    }
                     val fetchedRoles = rolesDeferred.await()
                     val fetchedPubs = publishersDeferred.await()
-                    if (currentUid == uid && (fetchedRoles != latestRoles || fetchedPubs != latestPublishers)) {
+                    val fetchedArtistIds = ownedArtistsDeferred.await()
+                    if (currentUid == uid &&
+                        (fetchedRoles != latestRoles || fetchedPubs != latestPublishers || fetchedArtistIds != latestArtistIds)
+                    ) {
                         latestRoles = fetchedRoles
                         latestPublishers = fetchedPubs
+                        latestArtistIds = fetchedArtistIds
                         emitMergedUser(firebaseUser, initialUser)
                     }
                 }

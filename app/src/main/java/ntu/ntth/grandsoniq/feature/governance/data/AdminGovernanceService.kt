@@ -1,13 +1,18 @@
 package ntu.ntth.grandsoniq.feature.governance.data
 
+import android.net.Uri
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -19,26 +24,48 @@ import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
+import ntu.ntth.grandsoniq.core.model.AudioTierUploadInput
+import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.PaymentOrderRecord
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SubmissionTrackPreview
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
+import ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard
+import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.core.network.toAuditLogSafe
 import ntu.ntth.grandsoniq.core.network.toFeedbackReportSafe
+import ntu.ntth.grandsoniq.core.network.toHomeBannerSafe
 import ntu.ntth.grandsoniq.core.network.toPaymentOrderSafe
+import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toPublisherSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toSubscriptionSafe
 import ntu.ntth.grandsoniq.core.network.toUserRoleSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
+import ntu.ntth.grandsoniq.core.notifications.AppNotificationTriggers
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -52,13 +79,685 @@ import javax.inject.Singleton
  * - Editor: kiểm duyệt nội dung (`songs`/`albums`), quản lý hồ sơ `artists`, xử lý `feedback_reports`.
  * - Admin: quản lý `users`, cấp/thu hồi `user_roles`, quản lý `publishers`, `artists`, `tier_policies`, `subscriptions` & `payment_orders`.
  */
+data class GovernanceCatalogOptions(
+    val genres: List<Pair<String, String>> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val songs: List<Song> = emptyList(),
+    val playlists: List<Playlist> = emptyList()
+)
+
 @Singleton
 class AdminGovernanceService @Inject constructor(
     private val accessControlManager: AccessControlManager,
     private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
-    private val firestore: FirebaseFirestore
+    private val firestore: FirebaseFirestore,
+    private val cloudinaryImageUploader: CloudinaryImageUploader,
+    private val userNotificationRepository: UserNotificationRepository
 ) {
+
+    suspend fun uploadImageMedia(
+        imageUri: Uri,
+        folder: String
+    ): Result<String> = cloudinaryImageUploader.uploadImage(imageUri = imageUri, folder = folder)
+
+    suspend fun uploadAudioMedia(
+        audioUri: Uri,
+        folder: String = "grandsoniq/songs"
+    ): Result<UploadedAudioMedia> = cloudinaryImageUploader.uploadAudio(audioUri = audioUri, folder = folder)
+
+    suspend fun readLyricsMedia(
+        lyricsUri: Uri
+    ): Result<String> = cloudinaryImageUploader.readLyricsFile(uri = lyricsUri)
+
+    suspend fun loadGovernanceCatalogOptions(): Result<GovernanceCatalogOptions> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val genresDeferred = async {
+                    runCatching {
+                        firestore.collection("genres").limit(40).get().await().documents.mapNotNull { doc ->
+                            val id = (doc.getString("id") ?: doc.id).trim().lowercase()
+                            val name = doc.getString("name")?.trim().orEmpty().ifBlank { id }
+                            id.takeIf { it.isNotBlank() }?.let { it to name }
+                        }
+                    }.getOrDefault(emptyList())
+                }
+                val artistsDeferred = async {
+                    runCatching {
+                        firestore.collection("artists").limit(150).get().await().documents
+                            .mapNotNull { it.toArtistSafe() }
+                            .sortedBy { it.name.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+                val albumsDeferred = async {
+                    runCatching {
+                        firestore.collection("albums").limit(60).get().await().documents
+                            .mapNotNull { it.toAlbumSafe() }
+                            .sortedBy { it.title.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+                val songsDeferred = async {
+                    runCatching {
+                        val rawSongs = firestore.collection("songs").limit(80).get().await().documents
+                            .mapNotNull { it.toSongSafe() }
+                        val audioUrlsById = fetchAudioUrlsBySongIds(rawSongs.map { it.id })
+                        firestore.hydrateSongArtists(rawSongs)
+                            .map { song ->
+                                val fetchedTiers = audioUrlsById[song.id]
+                                if (fetchedTiers != null) {
+                                    song.copy(
+                                        audioUrls = AudioUrls(
+                                            normal = fetchedTiers.normal.ifBlank { song.audioUrls.normal },
+                                            high = fetchedTiers.high.ifBlank { song.audioUrls.high },
+                                            lossless = fetchedTiers.lossless.ifBlank { song.audioUrls.lossless }
+                                        )
+                                    )
+                                } else song
+                            }
+                            .sortedBy { it.title.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+                val playlistsDeferred = async {
+                    runCatching {
+                        firestore.collection("playlists").limit(40).get().await().documents
+                            .mapNotNull { it.toPlaylistSafe() }
+                            .sortedBy { it.name.lowercase() }
+                    }.getOrDefault(emptyList())
+                }
+
+                val loadedGenres = genresDeferred.await().ifEmpty {
+                    listOf(
+                        "vpop" to "V-Pop",
+                        "pop" to "Pop",
+                        "ballad" to "Ballad",
+                        "rap" to "Rap / Hip-Hop",
+                        "rnb" to "R&B",
+                        "indie" to "Indie",
+                        "edm" to "EDM"
+                    )
+                }.distinctBy { it.first }
+
+                GovernanceCatalogOptions(
+                    genres = loadedGenres,
+                    artists = artistsDeferred.await(),
+                    albums = albumsDeferred.await(),
+                    songs = songsDeferred.await(),
+                    playlists = playlistsDeferred.await()
+                )
+            }
+        }
+    }
+
+    // region Artist Operations
+
+    suspend fun loadMyArtistOverview(): Result<Pair<List<ArtistAnalyticsSummary>, List<CatalogSubmission>>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_ARTIST_ANALYTICS)
+                    ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+                val isAdmin = PermissionChecker.hasAdminRole(user, AdminRole.ADMIN)
+                val artistDocs = if (isAdmin && user.managedArtistIds.isEmpty()) {
+                    firestore.collection("artists").limit(20).get().await().documents
+                        .mapNotNull { it.toArtistSafe() }
+                } else {
+                    val byOwner = firestore.collection("artists")
+                        .whereEqualTo("owner_uid", user.uid)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toArtistSafe() }
+                    val extraIds = user.managedArtistIds.filter { id -> byOwner.none { it.id == id } }.take(10)
+                    val byManaged = if (extraIds.isNotEmpty()) {
+                        firestore.collection("artists")
+                            .whereIn("id", extraIds)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toArtistSafe() }
+                    } else {
+                        emptyList()
+                    }
+                    (byOwner + byManaged).distinctBy { it.id }
+                }
+                if (artistDocs.isEmpty()) {
+                    return@runCatching emptyList<ArtistAnalyticsSummary>() to emptyList()
+                }
+
+                val artistIds = artistDocs.map { it.id }.take(10)
+                val songDocs = firestore.collection("songs")
+                    .whereIn("artist_id", artistIds)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toSongSafe() }
+                val albumDocs = firestore.collection("albums")
+                    .whereIn("artist_id", artistIds)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toAlbumSafe() }
+
+                val artistNames = artistDocs.associate { it.id to it.name }
+                val summaries = artistDocs.map { art ->
+                    val artSongs = songDocs.filter { it.artistId == art.id || art.id in it.artistIds }
+                    val artAlbums = albumDocs.filter { it.artistId == art.id }
+                    ArtistAnalyticsSummary(
+                        artistId = art.id,
+                        artistName = art.name,
+                        avatarUrl = art.avatarUrl,
+                        coverUrl = art.coverUrl,
+                        bio = art.bio,
+                        isVerified = art.isVerified,
+                        totalSongs = artSongs.size,
+                        approvedSongs = artSongs.count { it.moderationStatus == ModerationStatus.APPROVED },
+                        pendingSongs = artSongs.count { it.moderationStatus == ModerationStatus.PENDING },
+                        rejectedSongs = artSongs.count { it.moderationStatus == ModerationStatus.REJECTED },
+                        removedSongs = artSongs.count { it.moderationStatus == ModerationStatus.REMOVED },
+                        totalAlbums = artAlbums.size,
+                        totalSongPlays = artSongs.sumOf { it.playCount },
+                        topSongs = artSongs.sortedByDescending { it.playCount }.take(5)
+                    )
+                }
+
+                val submissions = (songDocs.map { s ->
+                    CatalogSubmission(
+                        id = s.id,
+                        type = "song",
+                        title = s.title,
+                        publisherId = s.publisherId,
+                        publisherName = artistNames[s.artistId].orEmpty(),
+                        artistId = s.artistId,
+                        artistName = s.artistName.ifBlank { artistNames[s.artistId].orEmpty() },
+                        submittedByUid = s.submittedByUid,
+                        moderationStatus = s.moderationStatus,
+                        reviewedBy = s.reviewedBy,
+                        reviewedAt = s.reviewedAt,
+                        reviewNote = s.reviewNote,
+                        playCount = s.playCount,
+                        createdAt = s.createdAt
+                    )
+                } + albumDocs.map { a ->
+                    CatalogSubmission(
+                        id = a.id,
+                        type = "album",
+                        title = a.title,
+                        publisherId = a.publisherId,
+                        publisherName = artistNames[a.artistId].orEmpty(),
+                        artistId = a.artistId,
+                        artistName = a.artistName.ifBlank { artistNames[a.artistId].orEmpty() },
+                        submittedByUid = a.submittedByUid,
+                        moderationStatus = a.moderationStatus,
+                        reviewedBy = a.reviewedBy,
+                        reviewedAt = a.reviewedAt,
+                        reviewNote = a.reviewNote,
+                        playCount = 0L,
+                        createdAt = a.createdAt
+                    )
+                }).sortedByDescending { it.createdAt }
+
+                summaries to submissions
+            }
+        }
+
+    suspend fun updateOwnArtistProfile(
+        artistId: String,
+        bio: String,
+        avatarUrl: String,
+        coverUrl: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(artistId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_artist_id_required) }
+            val freshUser = accessControlManager.requireFresh(
+                permission = AppPermission.MANAGE_OWN_ARTIST_PROFILE,
+                targetArtistId = artistId.trim()
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val artistSnap = firestore.collection("artists").document(artistId.trim()).get().await()
+            val artist = artistSnap.toArtistSafe()
+            when (val check = PermissionChecker.checkArtistCanEditProfile(freshUser, artist)) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied -> throw PermissionDeniedException(check)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+
+            val payload = JSONObject().apply {
+                put("artistId", artistId.trim())
+                put("bio", bio.trim())
+                put("avatarUrl", avatarUrl.trim())
+                put("coverUrl", coverUrl.trim())
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("updateOwnArtistProfile", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            firestore.collection("artists").document(artistId.trim()).update(
+                mapOf(
+                    "bio" to bio.trim(),
+                    "avatar_url" to avatarUrl.trim().ifBlank { null },
+                    "cover_url" to coverUrl.trim().ifBlank { null },
+                    "updated_at" to Timestamp.now()
+                )
+            ).await()
+            recordAuditLog(
+                actor = freshUser,
+                action = "UPDATE_OWN_ARTIST_PROFILE",
+                targetType = "artist",
+                targetId = artistId.trim(),
+                summary = "Cập nhật hồ sơ nghệ sĩ ${artistId.trim()}"
+            )
+            Unit
+        }
+    }
+
+    suspend fun submitArtistSong(
+        artistId: String,
+        title: String,
+        genreId: String,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String = "",
+        albumId: String = "",
+        isPremium: Boolean = false,
+        durationMs: Long = 210_000L,
+        participatingArtistIds: List<String> = emptyList(),
+        audioTiers: AudioTierUploadInput = AudioTierUploadInput()
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
+            val cleanArtistId = artistId.trim()
+            require(cleanArtistId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_artist_id_required) }
+            val resolvedTiers = resolveAudioTierUploadInput(audioUrl, audioTiers)
+            require(resolvedTiers.hasAnyUrl) { appLocaleManager.getString(R.string.gov_err_missing_audio_file) }
+            val freshUser = accessControlManager.requireFresh(
+                permission = AppPermission.SUBMIT_ARTIST_CONTENT,
+                targetArtistId = cleanArtistId
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            when (val check = PermissionChecker.checkArtistCanSubmitOrEditContent(freshUser, cleanArtistId)) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied -> throw PermissionDeniedException(check)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+
+            val cleanGenreId = genreId.trim().lowercase().ifBlank { "vpop" }
+            val cleanDurationMs = durationMs.takeIf { it > 0L } ?: 210_000L
+            val allArtistIds = (listOf(cleanArtistId) + participatingArtistIds.map { it.trim() }.filter { it.isNotBlank() }).distinct()
+            val payload = JSONObject().apply {
+                put("artistId", cleanArtistId)
+                put("artistIds", JSONArray(allArtistIds))
+                put("title", title.trim())
+                put("genreId", cleanGenreId)
+                put("albumId", albumId.trim())
+                put("audioUrl", resolvedTiers.primaryFallbackUrl())
+                if (resolvedTiers.normalUrl.isNotBlank()) put("normalAudioUrl", resolvedTiers.normalUrl)
+                if (resolvedTiers.highUrl.isNotBlank()) put("highAudioUrl", resolvedTiers.highUrl)
+                if (resolvedTiers.losslessUrl.isNotBlank()) put("losslessAudioUrl", resolvedTiers.losslessUrl)
+                put("coverUrl", coverUrl.trim())
+                put("lyrics", lyrics)
+                put("isPremium", isPremium)
+                put("durationMs", cleanDurationMs)
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("submitArtistSong", payload)) {
+                is CloudCallOutcome.Success -> {
+                    val id = res.data.optString("songId")
+                    if (id.isNotBlank()) return@runCatching id
+                }
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val namesById = resolveArtistNamesByIds(allArtistIds)
+            val artistName = allArtistIds.mapNotNull { namesById[it]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            assertNoDuplicateSong(
+                title = title.trim(),
+                targetArtistIds = allArtistIds,
+                targetArtistName = artistName
+            )
+            val docRef = firestore.collection("songs").document()
+            val songId = docRef.id
+            val now = Timestamp.now()
+            firestore.runBatch { batch ->
+                batch.set(
+                    docRef,
+                    hashMapOf(
+                        "id" to songId,
+                        "title" to title.trim(),
+                        "title_lowercase" to title.trim().lowercase(),
+                        "artist_id" to cleanArtistId,
+                        "artist_ids" to allArtistIds,
+                        "artist_name" to artistName,
+                        "genre_id" to cleanGenreId,
+                        "album_id" to albumId.trim().ifBlank { null },
+                        "track_number" to 0,
+                        "publisher_id" to "",
+                        "cover_url" to coverUrl.trim().ifBlank { null },
+                        "duration_ms" to cleanDurationMs,
+                        "play_count" to 0L,
+                        "lyrics" to lyrics,
+                        "is_premium" to isPremium,
+                        "moderation_status" to ModerationStatus.PENDING.key,
+                        "submitted_by_uid" to freshUser.uid,
+                        "reviewed_by" to null,
+                        "reviewed_at" to null,
+                        "review_note" to null,
+                        "created_at" to now,
+                        "updated_at" to now
+                    )
+                )
+                allArtistIds.forEachIndexed { idx, aid ->
+                    batch.set(
+                        firestore.collection("song_artists").document("${songId}__${aid}"),
+                        mapOf(
+                            "song_id" to songId,
+                            "artist_id" to aid,
+                            "role" to if (idx == 0) "primary" else "featured",
+                            "position" to idx + 1
+                        )
+                    )
+                }
+                if (resolvedTiers.hasAnyUrl) {
+                    batch.set(
+                        firestore.collection("song_audio_tiers").document(songId),
+                        mapOf(
+                            "song_id" to songId,
+                            "normal_url" to resolvedTiers.normalUrl.ifBlank { null },
+                            "high_url" to resolvedTiers.highUrl.ifBlank { null },
+                            "lossless_url" to resolvedTiers.losslessUrl.ifBlank { null },
+                            "updated_at" to now
+                        )
+                    )
+                }
+            }.await()
+            recordAuditLog(
+                actor = freshUser,
+                action = "SUBMIT_ARTIST_SONG",
+                targetType = "song",
+                targetId = songId,
+                summary = "Đăng bài hát '${title.trim()}' chờ duyệt",
+                details = mapOf("artist_id" to cleanArtistId, "artist_ids" to allArtistIds.joinToString(","))
+            )
+            songId
+        }
+    }
+
+    suspend fun updateArtistSong(
+        songId: String,
+        title: String,
+        genreId: String,
+        audioUrl: String,
+        coverUrl: String,
+        lyrics: String = "",
+        durationMs: Long? = null,
+        participatingArtistIds: List<String>? = null,
+        audioTiers: AudioTierUploadInput = AudioTierUploadInput()
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanSongId = songId.trim()
+            require(cleanSongId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_song_id_required) }
+            val freshUser = accessControlManager.requireFresh(AppPermission.MANAGE_OWN_ARTIST_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val songSnap = firestore.collection("songs").document(cleanSongId).get().await()
+            val song = songSnap.toSongSafe() ?: error(appLocaleManager.getString(R.string.gov_err_submission_not_found))
+            when (val check = PermissionChecker.checkArtistCanSubmitOrEditContent(
+                user = freshUser,
+                artistId = song.artistId,
+                submittedByUid = song.submittedByUid,
+                isEdit = true
+            )) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied -> throw PermissionDeniedException(check)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+
+            val allArtistIds = participatingArtistIds?.let { extras ->
+                (listOfNotNull(song.artistId.takeIf { it.isNotBlank() }) +
+                    extras.map { it.trim() }.filter { it.isNotBlank() }).distinct()
+            }
+            val resolvedTiers = resolveAudioTierUploadInput(audioUrl, audioTiers)
+
+            val payload = JSONObject().apply {
+                put("songId", cleanSongId)
+                if (title.isNotBlank()) put("title", title.trim())
+                if (genreId.isNotBlank()) put("genreId", genreId.trim().lowercase())
+                put("coverUrl", coverUrl.trim())
+                put("lyrics", lyrics)
+                if (resolvedTiers.primaryFallbackUrl().isNotBlank()) put("audioUrl", resolvedTiers.primaryFallbackUrl())
+                if (resolvedTiers.normalUrl.isNotBlank()) put("normalAudioUrl", resolvedTiers.normalUrl)
+                if (resolvedTiers.highUrl.isNotBlank()) put("highAudioUrl", resolvedTiers.highUrl)
+                if (resolvedTiers.losslessUrl.isNotBlank()) put("losslessAudioUrl", resolvedTiers.losslessUrl)
+                if (durationMs != null && durationMs > 0L) put("durationMs", durationMs)
+                if (allArtistIds != null) put("artistIds", JSONArray(allArtistIds))
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("updateArtistSong", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val now = Timestamp.now()
+            val updates = mutableMapOf<String, Any?>(
+                "cover_url" to coverUrl.trim().ifBlank { null },
+                "lyrics" to lyrics,
+                "updated_at" to now
+            )
+            if (title.isNotBlank()) {
+                updates["title"] = title.trim()
+                updates["title_lowercase"] = title.trim().lowercase()
+            }
+            if (genreId.isNotBlank()) {
+                updates["genre_id"] = genreId.trim().lowercase()
+            }
+            if (durationMs != null && durationMs > 0L) {
+                updates["duration_ms"] = durationMs
+            }
+            if (allArtistIds != null && allArtistIds.isNotEmpty()) {
+                val namesById = resolveArtistNamesByIds(allArtistIds)
+                val joinedNames = allArtistIds.mapNotNull { namesById[it]?.takeIf(String::isNotBlank) }.joinToString(", ")
+                updates["artist_ids"] = allArtistIds
+                if (joinedNames.isNotBlank()) {
+                    updates["artist_name"] = joinedNames
+                }
+            }
+            val oldArtistLinks = if (allArtistIds != null) {
+                firestore.collection("song_artists").whereEqualTo("song_id", cleanSongId).get().await().documents
+            } else {
+                emptyList()
+            }
+            firestore.runBatch { batch ->
+                batch.update(firestore.collection("songs").document(cleanSongId), updates)
+                if (allArtistIds != null) {
+                    oldArtistLinks.forEach { link ->
+                        if (link.getString("artist_id") !in allArtistIds) {
+                            batch.delete(link.reference)
+                        }
+                    }
+                    allArtistIds.forEachIndexed { idx, aid ->
+                        batch.set(
+                            firestore.collection("song_artists").document("${cleanSongId}__${aid}"),
+                            mapOf(
+                                "song_id" to cleanSongId,
+                                "artist_id" to aid,
+                                "role" to if (idx == 0) "primary" else "featured",
+                                "position" to idx + 1
+                            ),
+                            SetOptions.merge()
+                        )
+                    }
+                }
+                if (resolvedTiers.hasAnyUrl) {
+                    val tierMap = mutableMapOf<String, Any?>(
+                        "song_id" to cleanSongId,
+                        "updated_at" to now
+                    )
+                    if (resolvedTiers.normalUrl.isNotBlank()) tierMap["normal_url"] = resolvedTiers.normalUrl
+                    if (resolvedTiers.highUrl.isNotBlank()) tierMap["high_url"] = resolvedTiers.highUrl
+                    if (resolvedTiers.losslessUrl.isNotBlank()) tierMap["lossless_url"] = resolvedTiers.losslessUrl
+                    batch.set(
+                        firestore.collection("song_audio_tiers").document(cleanSongId),
+                        tierMap,
+                        SetOptions.merge()
+                    )
+                }
+            }.await()
+            recordAuditLog(
+                actor = freshUser,
+                action = "UPDATE_ARTIST_SONG",
+                targetType = "song",
+                targetId = cleanSongId,
+                summary = "Cập nhật bài hát '${title.trim().ifBlank { song.title }}'"
+            )
+            Unit
+        }
+    }
+
+    suspend fun submitArtistAlbum(
+        artistId: String,
+        title: String,
+        coverUrl: String,
+        songIds: List<String> = emptyList()
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_album_title) }
+            val cleanArtistId = artistId.trim()
+            require(cleanArtistId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_artist_id_required) }
+            val freshUser = accessControlManager.requireFresh(
+                permission = AppPermission.SUBMIT_ARTIST_CONTENT,
+                targetArtistId = cleanArtistId
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            when (val check = PermissionChecker.checkArtistCanSubmitOrEditContent(freshUser, cleanArtistId)) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied -> throw PermissionDeniedException(check)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+
+            val cleanSongIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val selectedSongs = resolveSongsByIds(cleanSongIds)
+            val resolvedCoverUrl = coverUrl.trim()
+                .ifBlank { selectedSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() }
+
+            val payload = JSONObject().apply {
+                put("artistId", cleanArtistId)
+                put("title", title.trim())
+                put("coverUrl", resolvedCoverUrl)
+                put("songIds", JSONArray(cleanSongIds))
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("submitArtistAlbum", payload)) {
+                is CloudCallOutcome.Success -> {
+                    val id = res.data.optString("albumId")
+                    if (id.isNotBlank()) return@runCatching id
+                }
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val artistName = firestore.collection("artists").document(cleanArtistId).get().await()
+                .toArtistSafe()?.name.orEmpty()
+            val isAdmin = PermissionChecker.hasAdminRole(freshUser, AdminRole.ADMIN)
+            val docRef = firestore.collection("albums").document()
+            val now = Timestamp.now()
+            firestore.runBatch { batch ->
+                batch.set(
+                    docRef,
+                    hashMapOf(
+                        "id" to docRef.id,
+                        "title" to title.trim(),
+                        "title_lowercase" to title.trim().lowercase(),
+                        "artist_id" to cleanArtistId,
+                        "artist_name" to artistName,
+                        "publisher_id" to "",
+                        "cover_url" to resolvedCoverUrl.ifBlank { null },
+                        "song_ids" to cleanSongIds,
+                        "release_date" to now,
+                        "moderation_status" to ModerationStatus.PENDING.key,
+                        "submitted_by_uid" to freshUser.uid,
+                        "reviewed_by" to null,
+                        "reviewed_at" to null,
+                        "review_note" to null,
+                        "created_at" to now,
+                        "updated_at" to now
+                    )
+                )
+                selectedSongs.forEachIndexed { idx, song ->
+                    if (isAdmin || song.artistId == cleanArtistId || song.submittedByUid == freshUser.uid) {
+                        batch.update(
+                            firestore.collection("songs").document(song.id),
+                            mapOf(
+                                "album_id" to docRef.id,
+                                "track_number" to idx + 1,
+                                "updated_at" to now
+                            )
+                        )
+                    }
+                }
+            }.await()
+            recordAuditLog(
+                actor = freshUser,
+                action = "SUBMIT_ARTIST_ALBUM",
+                targetType = "album",
+                targetId = docRef.id,
+                summary = "Đăng album '${title.trim()}' chờ duyệt",
+                details = mapOf("artist_id" to cleanArtistId, "song_count" to cleanSongIds.size)
+            )
+            docRef.id
+        }
+    }
+
+    suspend fun updateArtistAlbum(
+        albumId: String,
+        title: String,
+        coverUrl: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanAlbumId = albumId.trim()
+            require(cleanAlbumId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_album_id_required) }
+            val freshUser = accessControlManager.requireFresh(AppPermission.MANAGE_OWN_ARTIST_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val albumSnap = firestore.collection("albums").document(cleanAlbumId).get().await()
+            val album = albumSnap.toAlbumSafe() ?: error(appLocaleManager.getString(R.string.gov_err_submission_not_found))
+            when (val check = PermissionChecker.checkArtistCanSubmitOrEditContent(
+                user = freshUser,
+                artistId = album.artistId,
+                submittedByUid = album.submittedByUid,
+                isEdit = true
+            )) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied -> throw PermissionDeniedException(check)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+
+            val payload = JSONObject().apply {
+                put("albumId", cleanAlbumId)
+                if (title.isNotBlank()) put("title", title.trim())
+                put("coverUrl", coverUrl.trim())
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("updateArtistAlbum", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val updates = mutableMapOf<String, Any?>(
+                "cover_url" to coverUrl.trim().ifBlank { null },
+                "updated_at" to Timestamp.now()
+            )
+            if (title.isNotBlank()) {
+                updates["title"] = title.trim()
+                updates["title_lowercase"] = title.trim().lowercase()
+            }
+            firestore.collection("albums").document(cleanAlbumId).update(updates).await()
+            recordAuditLog(
+                actor = freshUser,
+                action = "UPDATE_ARTIST_ALBUM",
+                targetType = "album",
+                targetId = cleanAlbumId,
+                summary = "Cập nhật album '${title.trim().ifBlank { album.title }}'"
+            )
+            Unit
+        }
+    }
+
+    // endregion
 
     // region Publisher Operations
 
@@ -85,31 +784,406 @@ class AdminGovernanceService @Inject constructor(
         logoUrl: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val cleanName = name.trim()
             require(publisherId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_pub_id) }
-            require(name.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_pub_name) }
-            accessControlManager.requireFresh(
+            require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_pub_name) }
+            val actor = accessControlManager.requireFresh(
                 permission = AppPermission.MANAGE_OWN_PUBLISHER_PROFILE,
                 targetPublisherId = publisherId
-            )
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val existingPublisher = firestore.collection("publishers")
+                .document(publisherId)
+                .get()
+                .await()
+                .toPublisherSafe()
+            val oldName = existingPublisher?.name.orEmpty().trim()
+            val repUid = existingPublisher?.representativeUid.orEmpty().trim()
 
             val payload = JSONObject().apply {
                 put("publisherId", publisherId)
-                put("name", name.trim())
+                put("name", cleanName)
                 if (!logoUrl.isNullOrBlank()) put("logoUrl", logoUrl.trim())
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updatePublisherProfile", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> {
+                    if (repUid == auth.currentUser?.uid) {
+                        syncFirebaseAuthDisplayName(cleanName)
+                    }
+                    accessControlManager.fetchFreshUser(includeAdminMetadata = true)
+                    return@runCatching
+                }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
-            val updates = mutableMapOf<String, Any?>("name" to name.trim())
+            val now = Timestamp.now()
+            val updates = mutableMapOf<String, Any?>("name" to cleanName)
             if (logoUrl != null) {
                 updates["logo_url"] = logoUrl.trim().ifBlank { null }
             }
             firestore.collection("publishers").document(publisherId).update(updates).await()
+
+            val linkedArtists = buildList {
+                val byPublisher = runCatching {
+                    firestore.collection("artists")
+                        .whereEqualTo("publisher_id", publisherId)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toArtistSafe() }
+                }.getOrDefault(emptyList())
+                addAll(byPublisher)
+                if (byPublisher.isEmpty() && oldName.isNotBlank() && repUid.isNotBlank()) {
+                    val byOwner = runCatching {
+                        firestore.collection("artists")
+                            .whereEqualTo("owner_uid", repUid)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toArtistSafe() }
+                    }.getOrDefault(emptyList())
+                    ArtistSearchMatcher.findExactMatch(oldName, byOwner)?.let(::add)
+                }
+            }.distinctBy { it.id }
+
+            val linkedArtistIds = linkedArtists.map { it.id }.toSet()
+            val oldAutoBio = if (oldName.isNotBlank()) {
+                appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, oldName)
+            } else {
+                ""
+            }
+            linkedArtists.forEach { artist ->
+                val artistUpdates = mutableMapOf<String, Any?>(
+                    "name" to cleanName,
+                    "name_lowercase" to cleanName.lowercase(),
+                    "publisher_id" to publisherId,
+                    "updated_at" to now
+                )
+                if (artist.bio.isBlank() || (oldAutoBio.isNotBlank() && artist.bio == oldAutoBio)) {
+                    artistUpdates["bio"] = appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, cleanName)
+                }
+                if (logoUrl != null) {
+                    val cleanLogo = logoUrl.trim().ifBlank { null }
+                    artistUpdates["avatar_url"] = cleanLogo
+                }
+                runCatching {
+                    firestore.collection("artists")
+                        .document(artist.id)
+                        .update(FirestoreSchemaGuard.assertSnakeCasePayload(artistUpdates, "artists/${artist.id}"))
+                        .await()
+                }
+            }
+
+            if (linkedArtistIds.isNotEmpty()) {
+                val pubSongs = runCatching {
+                    firestore.collection("songs")
+                        .whereEqualTo("publisher_id", publisherId)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toSongSafe() }
+                }.getOrDefault(emptyList())
+                pubSongs.filter { it.artistId in linkedArtistIds && it.resolvedArtistIds().size <= 1 }
+                    .forEach { song ->
+                        runCatching {
+                            firestore.collection("songs")
+                                .document(song.id)
+                                .update(mapOf("artist_name" to cleanName, "updated_at" to now))
+                                .await()
+                        }
+                    }
+
+                val pubAlbums = runCatching {
+                    firestore.collection("albums")
+                        .whereEqualTo("publisher_id", publisherId)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toAlbumSafe() }
+                }.getOrDefault(emptyList())
+                pubAlbums.filter { it.artistId in linkedArtistIds }
+                    .forEach { album ->
+                        runCatching {
+                            firestore.collection("albums")
+                                .document(album.id)
+                                .update(mapOf("artist_name" to cleanName, "updated_at" to now))
+                                .await()
+                        }
+                    }
+            }
+
+            if (repUid.isNotBlank()) {
+                val repDoc = runCatching {
+                    firestore.collection("users").document(repUid).get().await().toUserSafe()
+                }.getOrNull()
+                val oldRepName = repDoc?.displayName.orEmpty().trim()
+                val shouldSyncUserDisplay = repUid == actor.uid ||
+                    oldRepName.isBlank() ||
+                    (oldName.isNotBlank() && normalizeDuplicateKey(oldRepName) == normalizeDuplicateKey(oldName))
+                if (shouldSyncUserDisplay) {
+                    runCatching {
+                        firestore.collection("users")
+                            .document(repUid)
+                            .update(
+                                FirestoreSchemaGuard.assertSnakeCasePayload(
+                                    mapOf("display_name" to cleanName, "updated_at" to now),
+                                    "users/$repUid"
+                                )
+                            )
+                            .await()
+                    }
+                    if (repUid == auth.currentUser?.uid) {
+                        syncFirebaseAuthDisplayName(cleanName)
+                    }
+                }
+            }
+
+            recordAuditLog(
+                actor = actor,
+                action = "UPDATE_PUBLISHER_PROFILE",
+                targetType = "publisher",
+                targetId = publisherId,
+                summary = "Đổi tên Nhà phát hành '$oldName' -> '$cleanName'"
+            )
+            accessControlManager.fetchFreshUser(includeAdminMetadata = true)
             Unit
         }
+    }
+
+    private suspend fun syncFirebaseAuthDisplayName(displayName: String) {
+        val current = auth.currentUser ?: return
+        runCatching {
+            val req = UserProfileChangeRequest.Builder()
+                .setDisplayName(displayName)
+                .build()
+            current.updateProfile(req).await()
+        }
+    }
+
+    private fun normalizeDuplicateKey(value: String): String =
+        normalizeSongDuplicateKey(value)
+
+    private suspend fun findExistingArtistForPublisher(
+        publisher: Publisher,
+        preferredArtistId: String,
+        preferredArtistName: String = ""
+    ): Artist? {
+        val cleanId = preferredArtistId.trim()
+        if (cleanId.isNotBlank()) {
+            val existingById = firestore.collection("artists").document(cleanId).get().await().toArtistSafe()
+            if (existingById != null) return existingById
+        }
+        val targetName = preferredArtistName.trim().ifBlank { publisher.name.trim() }
+            .ifBlank { "GrandSoniq Artist" }
+        val isPublisherIdentityArtist = preferredArtistName.isBlank()
+        if (isPublisherIdentityArtist) {
+            val byPublisher = runCatching {
+                firestore.collection("artists")
+                    .whereEqualTo("publisher_id", publisher.id)
+                    .limit(1)
+                    .get()
+                    .await()
+                    .documents
+                    .firstNotNullOfOrNull { it.toArtistSafe() }
+            }.getOrNull()
+            if (byPublisher != null) return byPublisher
+        }
+        val exactByLower = runCatching {
+            firestore.collection("artists")
+                .whereEqualTo("name_lowercase", targetName.lowercase())
+                .limit(1)
+                .get()
+                .await()
+                .documents
+                .firstNotNullOfOrNull { it.toArtistSafe() }
+        }.getOrNull()
+        if (exactByLower != null) return exactByLower
+
+        val recentArtists = runCatching {
+            firestore.collection("artists").limit(150).get().await().documents.mapNotNull { it.toArtistSafe() }
+        }.getOrDefault(emptyList())
+        return ArtistSearchMatcher.findExactMatch(targetName, recentArtists)
+    }
+
+    /**
+     * Chỉ chặn trùng bài hát khi trùng CẢ tên bài hát VÀ nghệ sĩ (còn trùng tên bài nhưng khác nghệ sĩ vẫn cho phép).
+     */
+    private suspend fun assertNoDuplicateSong(
+        title: String,
+        targetArtistIds: List<String>,
+        targetArtistName: String
+    ) {
+        val cleanTitle = title.trim()
+        val normalizedTitle = normalizeDuplicateKey(cleanTitle)
+        if (normalizedTitle.isBlank()) return
+
+        val cleanTargetIds = targetArtistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val primaryTargetId = cleanTargetIds.firstOrNull().orEmpty()
+
+        val byTitleDocs = runCatching {
+            firestore.collection("songs")
+                .whereEqualTo("title_lowercase", cleanTitle.lowercase())
+                .limit(30)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+        }.getOrDefault(emptyList())
+
+        val byArtistDocs = if (primaryTargetId.isNotBlank()) {
+            runCatching {
+                firestore.collection("songs")
+                    .whereEqualTo("artist_id", primaryTargetId)
+                    .limit(100)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toSongSafe() }
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        val candidates = (byTitleDocs + byArtistDocs).distinctBy { it.id }
+        val duplicate = candidates.firstOrNull { existing ->
+            isDuplicateSongMatch(
+                existing = existing,
+                title = cleanTitle,
+                targetArtistIds = cleanTargetIds,
+                targetArtistName = targetArtistName
+            )
+        }
+
+        if (duplicate != null) {
+            val displayArtist = targetArtistName.ifBlank { duplicate.artistName }.ifBlank { "-" }
+            throw IllegalStateException(
+                appLocaleManager.getString(
+                    R.string.gov_err_duplicate_song_artist,
+                    cleanTitle,
+                    displayArtist
+                )
+            )
+        }
+    }
+
+    suspend fun ensurePublisherArtistProfile(
+        publisherId: String,
+        customArtistName: String = "",
+        fallbackCoverUrl: String = ""
+    ): Result<Artist> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanPubId = publisherId.trim()
+            require(cleanPubId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_select_pub) }
+            val freshUser = accessControlManager.requireFresh(
+                permission = AppPermission.SUBMIT_PUBLISHER_CONTENT,
+                targetPublisherId = cleanPubId
+            ) ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val publisher = firestore.collection("publishers")
+                .document(cleanPubId)
+                .get()
+                .await()
+                .toPublisherSafe()
+            when (val submitCheck = PermissionChecker.checkPublisherCanSubmitContent(freshUser, publisher)) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied ->
+                    throw PermissionDeniedException(submitCheck)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+            resolveOrCreateArtistForPublisher(
+                publisher = requireNotNull(publisher),
+                actorUid = freshUser.uid,
+                preferredArtistId = "",
+                preferredArtistName = customArtistName,
+                fallbackCoverUrl = fallbackCoverUrl
+            )
+        }
+    }
+
+    private suspend fun resolveOrCreateArtistForPublisher(
+        publisher: Publisher,
+        actorUid: String,
+        preferredArtistId: String,
+        preferredArtistName: String = "",
+        fallbackCoverUrl: String = ""
+    ): Artist {
+        val cleanId = preferredArtistId.trim()
+        if (cleanId.isNotBlank()) {
+            val existingById = firestore.collection("artists").document(cleanId).get().await().toArtistSafe()
+            if (existingById != null) return existingById
+        }
+
+        val targetName = preferredArtistName.trim().ifBlank { publisher.name.trim() }
+            .ifBlank { "GrandSoniq Artist" }
+        val isPublisherIdentityArtist = preferredArtistName.isBlank()
+
+        if (isPublisherIdentityArtist) {
+            val byPublisher = runCatching {
+                firestore.collection("artists")
+                    .whereEqualTo("publisher_id", publisher.id)
+                    .limit(1)
+                    .get()
+                    .await()
+                    .documents
+                    .firstNotNullOfOrNull { it.toArtistSafe() }
+            }.getOrNull()
+            if (byPublisher != null) return byPublisher
+        }
+
+        val exactByLower = runCatching {
+            firestore.collection("artists")
+                .whereEqualTo("name_lowercase", targetName.lowercase())
+                .limit(1)
+                .get()
+                .await()
+                .documents
+                .firstNotNullOfOrNull { it.toArtistSafe() }
+        }.getOrNull()
+        if (exactByLower != null) return exactByLower
+
+        val recentArtists = runCatching {
+            firestore.collection("artists").limit(150).get().await().documents.mapNotNull { it.toArtistSafe() }
+        }.getOrDefault(emptyList())
+        ArtistSearchMatcher.findExactMatch(targetName, recentArtists)?.let { return it }
+
+        val docRef = firestore.collection("artists").document()
+        val now = Timestamp.now()
+        val avatarUrl = publisher.logoUrl.trim().ifBlank { fallbackCoverUrl.trim() }
+        val coverUrl = fallbackCoverUrl.trim().ifBlank { publisher.logoUrl.trim() }
+        val ownerUid = publisher.representativeUid.trim().ifBlank { actorUid }
+        val bio = if (isPublisherIdentityArtist) {
+            appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, targetName)
+        } else {
+            ""
+        }
+        val payload = FirestoreSchemaGuard.assertSnakeCasePayload(
+            hashMapOf<String, Any?>(
+                "id" to docRef.id,
+                "name" to targetName,
+                "name_lowercase" to targetName.lowercase(),
+                "bio" to bio,
+                "avatar_url" to avatarUrl.ifBlank { null },
+                "cover_url" to coverUrl.ifBlank { null },
+                "is_verified" to (isPublisherIdentityArtist && publisher.isVerified),
+                "follower_count" to 0L,
+                "owner_uid" to ownerUid,
+                "publisher_id" to publisher.id,
+                "created_at" to now,
+                "updated_at" to now
+            ),
+            "artists/${docRef.id}"
+        )
+        docRef.set(payload).await()
+        return Artist(
+            id = docRef.id,
+            name = targetName,
+            nameLowercase = targetName.lowercase(),
+            avatarUrl = avatarUrl,
+            coverUrl = coverUrl,
+            bio = bio,
+            followerCount = 0L,
+            isVerified = isPublisherIdentityArtist && publisher.isVerified,
+            ownerUid = ownerUid
+        )
     }
 
     suspend fun submitSongForReview(
@@ -119,11 +1193,18 @@ class AdminGovernanceService @Inject constructor(
         genreId: String,
         audioUrl: String,
         coverUrl: String,
-        isPremium: Boolean = false
+        isPremium: Boolean = false,
+        durationMs: Long = 210_000L,
+        participatingArtistIds: List<String> = emptyList(),
+        customArtistName: String = "",
+        lyrics: String = "",
+        audioTiers: AudioTierUploadInput = AudioTierUploadInput()
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
             require(publisherId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_select_pub) }
+            val resolvedTiers = resolveAudioTierUploadInput(audioUrl, audioTiers)
+            require(resolvedTiers.hasAnyUrl) { appLocaleManager.getString(R.string.gov_err_missing_audio_file) }
 
             val freshUser = accessControlManager.requireFresh(
                 permission = AppPermission.SUBMIT_PUBLISHER_CONTENT,
@@ -142,16 +1223,26 @@ class AdminGovernanceService @Inject constructor(
 
             val uid = freshUser.uid
             val cleanGenreId = genreId.trim().lowercase().ifBlank { "vpop" }
-            val cleanArtistId = artistId.trim()
+            val explicitArtistIds = (listOf(artistId.trim()) + participatingArtistIds.map { it.trim() })
+                .filter { it.isNotBlank() }
+                .distinct()
+            val cleanDurationMs = durationMs.takeIf { it > 0L } ?: 210_000L
 
             val payload = JSONObject().apply {
                 put("publisherId", publisherId)
-                put("artistId", cleanArtistId)
+                put("artistId", explicitArtistIds.firstOrNull().orEmpty())
+                put("artistIds", JSONArray(explicitArtistIds))
+                put("customArtistName", customArtistName.trim())
                 put("title", title.trim())
                 put("genreId", cleanGenreId)
-                put("audioUrl", audioUrl.trim())
+                put("audioUrl", resolvedTiers.primaryFallbackUrl())
+                if (resolvedTiers.normalUrl.isNotBlank()) put("normalAudioUrl", resolvedTiers.normalUrl)
+                if (resolvedTiers.highUrl.isNotBlank()) put("highAudioUrl", resolvedTiers.highUrl)
+                if (resolvedTiers.losslessUrl.isNotBlank()) put("losslessAudioUrl", resolvedTiers.losslessUrl)
                 put("coverUrl", coverUrl.trim())
+                put("lyrics", lyrics)
                 put("isPremium", isPremium)
+                put("durationMs", cleanDurationMs)
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("submitPublisherSong", payload)) {
                 is CloudCallOutcome.Success -> {
@@ -162,58 +1253,122 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
+            val pub = requireNotNull(publisher)
+            val preResolvedArtist = if (explicitArtistIds.isEmpty() || customArtistName.isNotBlank()) {
+                findExistingArtistForPublisher(
+                    publisher = pub,
+                    preferredArtistId = if (customArtistName.isBlank()) explicitArtistIds.firstOrNull().orEmpty() else "",
+                    preferredArtistName = customArtistName
+                )
+            } else {
+                null
+            }
+            val candidateArtistIds = buildList {
+                preResolvedArtist?.id?.takeIf { it.isNotBlank() }?.let(::add)
+                addAll(explicitArtistIds)
+            }.distinct()
+            val preNamesById = resolveArtistNamesByIds(candidateArtistIds)
+            val candidateArtistName = if (candidateArtistIds.isNotEmpty()) {
+                candidateArtistIds.mapNotNull { aid ->
+                    preNamesById[aid]?.takeIf(String::isNotBlank)
+                        ?: preResolvedArtist?.takeIf { it.id == aid }?.name
+                }.joinToString(", ")
+            } else {
+                customArtistName.trim().ifBlank { pub.name.trim() }
+            }
+            assertNoDuplicateSong(
+                title = title.trim(),
+                targetArtistIds = candidateArtistIds,
+                targetArtistName = candidateArtistName
+            )
+
+            val resolvedPrimaryArtist = preResolvedArtist ?: if (explicitArtistIds.isEmpty() || customArtistName.isNotBlank()) {
+                resolveOrCreateArtistForPublisher(
+                    publisher = pub,
+                    actorUid = uid,
+                    preferredArtistId = if (customArtistName.isBlank()) explicitArtistIds.firstOrNull().orEmpty() else "",
+                    preferredArtistName = customArtistName,
+                    fallbackCoverUrl = coverUrl
+                )
+            } else {
+                null
+            }
+            val allArtistIds = buildList {
+                resolvedPrimaryArtist?.id?.takeIf { it.isNotBlank() }?.let(::add)
+                addAll(explicitArtistIds)
+            }.distinct()
+            val primaryArtistId = allArtistIds.firstOrNull().orEmpty()
+
+            val namesById = resolveArtistNamesByIds(allArtistIds)
+            val artistName = allArtistIds.mapNotNull { aid ->
+                namesById[aid]?.takeIf(String::isNotBlank)
+                    ?: resolvedPrimaryArtist?.takeIf { it.id == aid }?.name
+            }.joinToString(", ")
             val docRef = firestore.collection("songs").document()
             val songId = docRef.id
             val now = Timestamp.now()
 
-            firestore.runBatch { batch ->
-                batch.set(
-                    docRef,
-                    hashMapOf(
-                        "id" to songId,
-                        "title" to title.trim(),
-                        "genre_id" to cleanGenreId,
-                        "album_id" to null,
-                        "track_number" to 0,
-                        "publisher_id" to publisherId,
-                        "cover_url" to coverUrl.trim().ifBlank { null },
-                        "duration_ms" to 210_000L,
-                        "play_count" to 0L,
-                        "lyrics" to "",
-                        "is_premium" to isPremium,
-                        "moderation_status" to ModerationStatus.PENDING.key,
-                        "submitted_by_uid" to uid,
-                        "reviewed_by" to null,
-                        "reviewed_at" to null,
-                        "review_note" to null,
-                        "created_at" to now
-                    )
-                )
-                if (cleanArtistId.isNotBlank()) {
+            try {
+                firestore.runBatch { batch ->
                     batch.set(
-                        firestore.collection("song_artists").document("${songId}__${cleanArtistId}"),
-                        mapOf(
-                            "song_id" to songId,
-                            "artist_id" to cleanArtistId,
-                            "role" to "main",
-                            "position" to 1
+                        docRef,
+                        hashMapOf(
+                            "id" to songId,
+                            "title" to title.trim(),
+                            "title_lowercase" to title.trim().lowercase(),
+                            "artist_id" to primaryArtistId,
+                            "artist_ids" to allArtistIds,
+                            "artist_name" to artistName,
+                            "genre_id" to cleanGenreId,
+                            "album_id" to null,
+                            "track_number" to 0,
+                            "publisher_id" to publisherId,
+                            "cover_url" to coverUrl.trim().ifBlank { null },
+                            "duration_ms" to cleanDurationMs,
+                            "play_count" to 0L,
+                            "lyrics" to lyrics,
+                            "is_premium" to isPremium,
+                            "moderation_status" to ModerationStatus.PENDING.key,
+                            "submitted_by_uid" to uid,
+                            "reviewed_by" to null,
+                            "reviewed_at" to null,
+                            "review_note" to null,
+                            "created_at" to now
                         )
                     )
-                }
-                val cleanAudio = audioUrl.trim()
-                if (cleanAudio.isNotBlank()) {
-                    batch.set(
-                        firestore.collection("song_audio_tiers").document(songId),
-                        mapOf(
-                            "song_id" to songId,
-                            "normal_url" to cleanAudio,
-                            "high_url" to cleanAudio,
-                            "lossless_url" to null,
-                            "updated_at" to now
+                    allArtistIds.forEachIndexed { idx, aid ->
+                        batch.set(
+                            firestore.collection("song_artists").document("${songId}__${aid}"),
+                            mapOf(
+                                "song_id" to songId,
+                                "artist_id" to aid,
+                                "role" to if (idx == 0) "main" else "featured",
+                                "position" to idx + 1
+                            )
                         )
+                    }
+                    if (resolvedTiers.hasAnyUrl) {
+                        batch.set(
+                            firestore.collection("song_audio_tiers").document(songId),
+                            mapOf(
+                                "song_id" to songId,
+                                "normal_url" to resolvedTiers.normalUrl.ifBlank { null },
+                                "high_url" to resolvedTiers.highUrl.ifBlank { null },
+                                "lossless_url" to resolvedTiers.losslessUrl.ifBlank { null },
+                                "updated_at" to now
+                            )
+                        )
+                    }
+                }.await()
+            } catch (error: FirebaseFirestoreException) {
+                if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    throw IllegalStateException(
+                        appLocaleManager.getString(R.string.gov_err_permission_submit_song),
+                        error
                     )
                 }
-            }.await()
+                throw error
+            }
             songId
         }
     }
@@ -222,7 +1377,9 @@ class AdminGovernanceService @Inject constructor(
         publisherId: String,
         artistId: String,
         title: String,
-        coverUrl: String
+        coverUrl: String,
+        songIds: List<String> = emptyList(),
+        customArtistName: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_album_title) }
@@ -243,12 +1400,20 @@ class AdminGovernanceService @Inject constructor(
                 ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
             }
 
-            val cleanArtistId = artistId.trim()
+            val cleanSongIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val selectedSongs = resolveSongsByIds(cleanSongIds)
+            val explicitArtistId = artistId.trim()
+                .ifBlank { selectedSongs.firstOrNull { it.artistId.isNotBlank() }?.artistId.orEmpty() }
+            val resolvedCoverUrl = coverUrl.trim()
+                .ifBlank { selectedSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() }
+
             val payload = JSONObject().apply {
                 put("publisherId", publisherId)
-                put("artistId", cleanArtistId)
+                put("artistId", explicitArtistId)
+                put("customArtistName", customArtistName.trim())
                 put("title", title.trim())
-                put("coverUrl", coverUrl.trim())
+                put("coverUrl", resolvedCoverUrl)
+                put("songIds", JSONArray(cleanSongIds))
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("submitPublisherAlbum", payload)) {
                 is CloudCallOutcome.Success -> {
@@ -259,24 +1424,54 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
+            val resolvedArtist = resolveOrCreateArtistForPublisher(
+                publisher = requireNotNull(publisher),
+                actorUid = freshUser.uid,
+                preferredArtistId = if (customArtistName.isBlank()) explicitArtistId else "",
+                preferredArtistName = customArtistName,
+                fallbackCoverUrl = resolvedCoverUrl
+            )
+            val cleanArtistId = resolvedArtist.id
+            val artistName = resolvedArtist.name
+                .ifBlank { selectedSongs.firstOrNull { it.artistName.isNotBlank() }?.artistName.orEmpty() }
+            val isAdmin = PermissionChecker.hasAdminRole(freshUser, AdminRole.ADMIN)
             val docRef = firestore.collection("albums").document()
             val now = Timestamp.now()
-            docRef.set(
-                hashMapOf(
-                    "id" to docRef.id,
-                    "title" to title.trim(),
-                    "artist_id" to cleanArtistId.ifBlank { null },
-                    "publisher_id" to publisherId,
-                    "cover_url" to coverUrl.trim().ifBlank { null },
-                    "release_date" to now,
-                    "moderation_status" to ModerationStatus.PENDING.key,
-                    "submitted_by_uid" to freshUser.uid,
-                    "reviewed_by" to null,
-                    "reviewed_at" to null,
-                    "review_note" to null,
-                    "created_at" to now
+            firestore.runBatch { batch ->
+                batch.set(
+                    docRef,
+                    hashMapOf(
+                        "id" to docRef.id,
+                        "title" to title.trim(),
+                        "title_lowercase" to title.trim().lowercase(),
+                        "artist_id" to cleanArtistId.ifBlank { null },
+                        "artist_name" to artistName,
+                        "publisher_id" to publisherId,
+                        "cover_url" to resolvedCoverUrl.ifBlank { null },
+                        "song_ids" to cleanSongIds,
+                        "release_date" to now,
+                        "moderation_status" to ModerationStatus.PENDING.key,
+                        "submitted_by_uid" to freshUser.uid,
+                        "reviewed_by" to null,
+                        "reviewed_at" to null,
+                        "review_note" to null,
+                        "created_at" to now,
+                        "updated_at" to now
+                    )
                 )
-            ).await()
+                selectedSongs.forEachIndexed { idx, song ->
+                    if (isAdmin || song.publisherId == publisherId) {
+                        batch.update(
+                            firestore.collection("songs").document(song.id),
+                            mapOf(
+                                "album_id" to docRef.id,
+                                "track_number" to idx + 1,
+                                "updated_at" to now
+                            )
+                        )
+                    }
+                }
+            }.await()
             docRef.id
         }
     }
@@ -384,56 +1579,98 @@ class AdminGovernanceService @Inject constructor(
                 .associateBy { it.id }
 
             val pendingValues = listOf("pending", "pending_review", "rejected")
-            val pendingSongs = firestore.collection("songs")
+            val pendingSongDocs = firestore.collection("songs")
                 .whereIn("moderation_status", pendingValues)
                 .limit(40)
                 .get()
                 .await()
                 .documents
                 .mapNotNull { it.toSongSafe() }
-                .map { s ->
-                    CatalogSubmission(
-                        id = s.id,
-                        type = "song",
-                        title = s.title,
-                        publisherId = s.publisherId,
-                        publisherName = publishers[s.publisherId]?.name ?: s.publisherId,
-                        artistId = s.artistId,
-                        artistName = s.artistName,
-                        submittedByUid = s.submittedByUid,
-                        moderationStatus = s.moderationStatus,
-                        reviewedBy = s.reviewedBy,
-                        reviewedAt = s.reviewedAt,
-                        reviewNote = s.reviewNote,
-                        playCount = s.playCount,
-                        createdAt = s.createdAt
-                    )
-                }
 
-            val pendingAlbums = firestore.collection("albums")
+            val pendingAlbumDocs = firestore.collection("albums")
                 .whereIn("moderation_status", pendingValues)
                 .limit(20)
                 .get()
                 .await()
                 .documents
                 .mapNotNull { it.toAlbumSafe() }
-                .map { a ->
-                    CatalogSubmission(
-                        id = a.id,
-                        type = "album",
-                        title = a.title,
-                        publisherId = a.publisherId,
-                        publisherName = publishers[a.publisherId]?.name ?: a.publisherId,
-                        artistId = a.artistId,
-                        artistName = a.artistName,
-                        submittedByUid = a.submittedByUid,
-                        moderationStatus = a.moderationStatus,
-                        reviewedBy = a.reviewedBy,
-                        reviewedAt = a.reviewedAt,
-                        reviewNote = a.reviewNote,
-                        createdAt = a.createdAt
-                    )
+
+            val albumSongIds = pendingAlbumDocs.flatMap { it.songIds }.filter { it.isNotBlank() }.distinct()
+            val albumSongsList = resolveSongsByIds(albumSongIds)
+            val allAudioSongIds = (pendingSongDocs.map { it.id } + albumSongsList.map { it.id }).distinct()
+            val audioUrlsBySongId = fetchAudioUrlsBySongIds(allAudioSongIds)
+            val albumSongsById = albumSongsList.associateBy { it.id }
+
+            val pendingSongs = pendingSongDocs.map { s ->
+                val tierUrls = audioUrlsBySongId[s.id] ?: s.audioUrls
+                val mergedTiers = AudioUrls(
+                    normal = tierUrls.normal.ifBlank { s.audioUrls.normal },
+                    high = tierUrls.high.ifBlank { s.audioUrls.high },
+                    lossless = tierUrls.lossless.ifBlank { s.audioUrls.lossless }
+                )
+                val resolvedAudio = mergedTiers.high.ifBlank {
+                    mergedTiers.normal.ifBlank { mergedTiers.lossless.ifBlank { s.audioUrl } }
                 }
+                CatalogSubmission(
+                    id = s.id,
+                    type = "song",
+                    title = s.title,
+                    publisherId = s.publisherId,
+                    publisherName = publishers[s.publisherId]?.name ?: s.publisherId,
+                    artistId = s.artistId,
+                    artistName = s.artistName,
+                    coverUrl = s.coverUrl,
+                    audioUrl = resolvedAudio,
+                    audioUrls = mergedTiers,
+                    lyrics = s.lyrics,
+                    durationMs = s.duration,
+                    genreId = s.genreID,
+                    submittedByUid = s.submittedByUid,
+                    moderationStatus = s.moderationStatus,
+                    reviewedBy = s.reviewedBy,
+                    reviewedAt = s.reviewedAt,
+                    reviewNote = s.reviewNote,
+                    playCount = s.playCount,
+                    createdAt = s.createdAt
+                )
+            }
+
+            val pendingAlbums = pendingAlbumDocs.map { a ->
+                val tracks = a.songIds.mapNotNull { sid ->
+                    albumSongsById[sid]?.let { track ->
+                        val tierUrls = audioUrlsBySongId[track.id] ?: track.audioUrls
+                        val trackAudio = tierUrls.high.ifBlank {
+                            tierUrls.normal.ifBlank { tierUrls.lossless.ifBlank { track.audioUrl } }
+                        }
+                        SubmissionTrackPreview(
+                            id = track.id,
+                            title = track.title,
+                            artistName = track.artistName,
+                            coverUrl = track.coverUrl,
+                            audioUrl = trackAudio,
+                            durationMs = track.duration
+                        )
+                    }
+                }
+                CatalogSubmission(
+                    id = a.id,
+                    type = "album",
+                    title = a.title,
+                    publisherId = a.publisherId,
+                    publisherName = publishers[a.publisherId]?.name ?: a.publisherId,
+                    artistId = a.artistId,
+                    artistName = a.artistName,
+                    coverUrl = a.coverUrl,
+                    songIds = a.songIds,
+                    albumTracks = tracks,
+                    submittedByUid = a.submittedByUid,
+                    moderationStatus = a.moderationStatus,
+                    reviewedBy = a.reviewedBy,
+                    reviewedAt = a.reviewedAt,
+                    reviewNote = a.reviewNote,
+                    createdAt = a.createdAt
+                )
+            }
 
             (pendingSongs + pendingAlbums).sortedWith(
                 compareBy<CatalogSubmission> {
@@ -461,12 +1698,16 @@ class AdminGovernanceService @Inject constructor(
             val publisherId = docSnap.getString("publisher_id")
                 ?: docSnap.getString("publisherId").orEmpty()
 
+            val artistId = docSnap.getString("artist_id")
+                ?: docSnap.getString("artistId").orEmpty()
+
             when (val check = PermissionChecker.checkCanReviewSubmission(
                 reviewer = reviewer,
                 submittedByUid = submittedByUid,
                 targetPublisherId = publisherId,
                 nextStatus = decision,
-                reviewNote = reviewNote
+                reviewNote = reviewNote,
+                targetArtistId = artistId
             )) {
                 is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied ->
                     throw PermissionDeniedException(check)
@@ -485,16 +1726,173 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
-            firestore.collection(collection).document(targetId).update(
+            val reviewUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "moderation_status" to decision.key,
                     "reviewed_by" to reviewer.uid,
                     "reviewed_at" to Timestamp.now(),
                     "review_note" to reviewNote.trim().ifBlank { null }
-                )
-            ).await()
+                ),
+                "$collection/$targetId"
+            )
+            firestore.collection(collection).document(targetId).update(reviewUpdates).await()
+            recordAuditLog(
+                actor = reviewer,
+                action = if (decision == ModerationStatus.REMOVED) "REMOVE_VIOLATING_CONTENT" else "REVIEW_SUBMISSION",
+                targetType = type,
+                targetId = targetId,
+                summary = "Kiểm duyệt $type $targetId -> ${decision.key}",
+                details = mapOf("moderation_status" to decision.key, "review_note" to reviewNote.trim())
+            )
+            val recipientUids = resolveModerationNotifyUids(
+                submittedByUid = submittedByUid,
+                publisherId = publisherId,
+                actorUid = reviewer.uid
+            )
+            if (recipientUids.isNotEmpty()) {
+                val itemTitle = (docSnap.getString("title") ?: "").trim().ifBlank { targetId }
+                val note = reviewNote.trim()
+                val (title, body) = when (decision) {
+                    ModerationStatus.APPROVED -> appLocaleManager.getString(R.string.notif_submission_approved_title, itemTitle) to
+                        appLocaleManager.getString(R.string.notif_submission_approved_body)
+                    ModerationStatus.REMOVED -> appLocaleManager.getString(R.string.notif_content_removed_title, itemTitle) to
+                        appLocaleManager.getString(R.string.notif_content_removed_body, note.ifBlank { "-" })
+                    else -> appLocaleManager.getString(R.string.notif_submission_rejected_title, itemTitle) to
+                        appLocaleManager.getString(R.string.notif_submission_rejected_body, note.ifBlank { "-" })
+                }
+                recipientUids.forEach { targetUid ->
+                    AppNotificationTriggers.notifySafely(
+                        userNotificationRepository = userNotificationRepository,
+                        targetUid = targetUid,
+                        request = PushNavigationRequest(
+                            notificationId = "review_${type}_${targetId}_${decision.key}",
+                            category = if (decision == ModerationStatus.REMOVED) {
+                                PushNotificationCategory.SECURITY
+                            } else {
+                                PushNotificationCategory.ACCOUNT
+                            },
+                            title = title,
+                            body = body,
+                            songId = if (decision == ModerationStatus.APPROVED && type != "album") targetId else "",
+                            albumId = if (decision == ModerationStatus.APPROVED && type == "album") targetId else "",
+                            actorUid = reviewer.uid,
+                            targetRoute = AppDestination.Governance.route
+                        ),
+                        source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+                    )
+                }
+            }
             Unit
         }
+    }
+
+    suspend fun removeViolatingContent(
+        targetType: String,
+        targetId: String,
+        reason: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val actor = accessControlManager.requireFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val cleanId = targetId.trim()
+            val cleanReason = reason.trim()
+            require(cleanId.isNotBlank() && cleanReason.isNotBlank()) {
+                appLocaleManager.getString(R.string.denial_msg_review_reject_note)
+            }
+            val collection = when (targetType.trim().lowercase()) {
+                "song" -> "songs"
+                "album" -> "albums"
+                "playlist" -> "playlists"
+                "comment" -> "comments"
+                else -> error(appLocaleManager.getString(R.string.gov_err_submission_not_found))
+            }
+
+            val payload = JSONObject().apply {
+                put("targetType", targetType.trim().lowercase())
+                put("targetId", cleanId)
+                put("reason", cleanReason)
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("removeViolatingContent", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val targetSnap = runCatching {
+                firestore.collection(collection).document(cleanId).get().await()
+            }.getOrNull()
+            val updates = mutableMapOf<String, Any?>(
+                "moderation_status" to ModerationStatus.REMOVED.key,
+                "review_note" to cleanReason,
+                "reviewed_by" to actor.uid,
+                "reviewed_at" to Timestamp.now()
+            )
+            if (collection == "playlists") {
+                updates["is_public"] = false
+            }
+            firestore.collection(collection).document(cleanId).update(updates).await()
+            recordAuditLog(
+                actor = actor,
+                action = "REMOVE_VIOLATING_CONTENT",
+                targetType = targetType.trim().lowercase(),
+                targetId = cleanId,
+                summary = "Gỡ nội dung vi phạm ($targetType:$cleanId)",
+                details = mapOf("reason" to cleanReason)
+            )
+            val ownerUid = listOf("submitted_by_uid", "submittedByUid", "owner_id", "ownerId", "user_id", "userId")
+                .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                .orEmpty()
+            val publisherId = listOf("publisher_id", "publisherId")
+                .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                .orEmpty()
+            val recipientUids = resolveModerationNotifyUids(
+                submittedByUid = ownerUid,
+                publisherId = publisherId,
+                actorUid = actor.uid
+            )
+            if (recipientUids.isNotEmpty()) {
+                val itemTitle = listOf("title", "name", "content")
+                    .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                    .orEmpty()
+                    .ifBlank { cleanId }
+                recipientUids.forEach { targetUid ->
+                    AppNotificationTriggers.notifySafely(
+                        userNotificationRepository = userNotificationRepository,
+                        targetUid = targetUid,
+                        request = PushNavigationRequest(
+                            notificationId = "removed_${collection}_$cleanId",
+                            category = PushNotificationCategory.SECURITY,
+                            title = appLocaleManager.getString(R.string.notif_content_removed_title, itemTitle),
+                            body = appLocaleManager.getString(R.string.notif_content_removed_body, cleanReason),
+                            actorUid = actor.uid,
+                            targetRoute = AppDestination.Profile.route
+                        ),
+                        source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+                    )
+                }
+            }
+            Unit
+        }
+    }
+
+    private suspend fun resolveModerationNotifyUids(
+        submittedByUid: String,
+        publisherId: String,
+        actorUid: String
+    ): List<String> {
+        val result = linkedSetOf<String>()
+        submittedByUid.trim().takeIf { it.isNotBlank() && it != actorUid }?.let(result::add)
+        val cleanPubId = publisherId.trim()
+        if (cleanPubId.isNotBlank()) {
+            val repUid = runCatching {
+                firestore.collection("publishers").document(cleanPubId).get().await()
+                    .toPublisherSafe()?.representativeUid.orEmpty().trim()
+            }.getOrDefault("")
+            if (repUid.isNotBlank() && repUid != actorUid) {
+                result.add(repUid)
+            }
+        }
+        return result.toList()
     }
 
     suspend fun loadArtists(): Result<List<Artist>> = withContext(Dispatchers.IO) {
@@ -520,7 +1918,26 @@ class AdminGovernanceService @Inject constructor(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(name.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_artist_name) }
-            accessControlManager.requireFresh(AppPermission.EDIT_ARTIST_PROFILES)
+            val actor = accessControlManager.requireFresh(AppPermission.EDIT_ARTIST_PROFILES)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val payload = JSONObject().apply {
+                put("artistId", artistId.orEmpty().trim())
+                put("name", name.trim())
+                put("bio", bio.trim())
+                put("avatarUrl", avatarUrl.trim())
+                put("coverUrl", coverUrl.trim())
+                put("isVerified", isVerified)
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("upsertArtistProfile", payload)) {
+                is CloudCallOutcome.Success -> {
+                    val id = res.data.optString("artistId")
+                    if (id.isNotBlank()) return@runCatching id
+                }
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
             val docRef = if (artistId.isNullOrBlank()) {
                 firestore.collection("artists").document()
             } else {
@@ -531,6 +1948,7 @@ class AdminGovernanceService @Inject constructor(
                 mapOf(
                     "id" to docRef.id,
                     "name" to name.trim(),
+                    "name_lowercase" to name.trim().lowercase(),
                     "bio" to bio.trim(),
                     "avatar_url" to avatarUrl.trim().ifBlank { null },
                     "cover_url" to coverUrl.trim().ifBlank { null },
@@ -539,7 +1957,475 @@ class AdminGovernanceService @Inject constructor(
                 ),
                 SetOptions.merge()
             ).await()
+            recordAuditLog(
+                actor = actor,
+                action = "UPSERT_ARTIST_PROFILE",
+                targetType = "artist",
+                targetId = docRef.id,
+                summary = "Lưu hồ sơ nghệ sĩ '${name.trim()}'"
+            )
             docRef.id
+        }
+    }
+
+    suspend fun deleteArtist(artistId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanId = artistId.trim()
+            require(cleanId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_artist_id_required) }
+            val actor = accessControlManager.requireFresh(AppPermission.EDIT_ARTIST_PROFILES)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val payload = JSONObject().put("artistId", cleanId)
+            when (val res = callCloudFunctionOrCheckNotDeployed("deleteArtistProfile", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val existingName = firestore.collection("artists").document(cleanId).get().await()
+                .toArtistSafe()?.name.orEmpty()
+            firestore.collection("artists").document(cleanId).delete().await()
+            recordAuditLog(
+                actor = actor,
+                action = "DELETE_ARTIST_PROFILE",
+                targetType = "artist",
+                targetId = cleanId,
+                summary = "Xóa hồ sơ nghệ sĩ '${existingName.ifBlank { cleanId }}'"
+            )
+            Unit
+        }
+    }
+
+    /**
+     * Editor / Admin cập nhật danh sách nghệ sĩ tham gia (`artist_id`, `artist_ids`, `artist_name` & `song_artists`)
+     * cho một bài hát theo thứ tự: vị trí đầu tiên là nghệ sĩ chính, các nghệ sĩ sau là tham gia (feat.).
+     */
+    suspend fun updateSongParticipatingArtists(
+        songId: String,
+        artistIds: List<String>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanSongId = songId.trim()
+            require(cleanSongId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_song_id_required) }
+            val cleanArtistIds = artistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            require(cleanArtistIds.isNotEmpty()) { appLocaleManager.getString(R.string.gov_err_artist_list_required) }
+
+            val actor = accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val payload = JSONObject().apply {
+                put("songId", cleanSongId)
+                put("artistIds", JSONArray(cleanArtistIds))
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("updateSongParticipatingArtists", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val songSnap = firestore.collection("songs").document(cleanSongId).get().await()
+            val song = songSnap.toSongSafe() ?: error(appLocaleManager.getString(R.string.gov_err_submission_not_found))
+            val isAdmin = PermissionChecker.hasAdminRole(actor, AdminRole.ADMIN)
+            if (!isAdmin && song.submittedByUid == actor.uid) {
+                when (val check = PermissionChecker.checkCanReviewSubmission(
+                    reviewer = actor,
+                    submittedByUid = song.submittedByUid,
+                    targetPublisherId = song.publisherId,
+                    nextStatus = ModerationStatus.APPROVED,
+                    reviewNote = "",
+                    targetArtistId = song.artistId
+                )) {
+                    is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied ->
+                        throw PermissionDeniedException(check)
+                    ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+                }
+            }
+
+            val namesById = resolveArtistNamesByIds(cleanArtistIds)
+            val joinedNames = cleanArtistIds.mapNotNull { namesById[it]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            val oldLinks = firestore.collection("song_artists")
+                .whereEqualTo("song_id", cleanSongId)
+                .get()
+                .await()
+                .documents
+            val now = Timestamp.now()
+
+            val songUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
+                mapOf(
+                    "artist_id" to cleanArtistIds.first(),
+                    "artist_ids" to cleanArtistIds,
+                    "artist_name" to joinedNames,
+                    "updated_at" to now
+                ),
+                "songs/$cleanSongId"
+            )
+
+            firestore.runBatch { batch ->
+                batch.update(firestore.collection("songs").document(cleanSongId), songUpdates)
+                oldLinks.forEach { link ->
+                    if (link.getString("artist_id") !in cleanArtistIds) {
+                        batch.delete(link.reference)
+                    }
+                }
+                cleanArtistIds.forEachIndexed { idx, aid ->
+                    batch.set(
+                        firestore.collection("song_artists").document("${cleanSongId}__${aid}"),
+                        mapOf(
+                            "song_id" to cleanSongId,
+                            "artist_id" to aid,
+                            "role" to if (idx == 0) "primary" else "featured",
+                            "position" to idx + 1
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+            }.await()
+
+            recordAuditLog(
+                actor = actor,
+                action = "UPDATE_SONG_PARTICIPATING_ARTISTS",
+                targetType = "song",
+                targetId = cleanSongId,
+                summary = "Cập nhật nghệ sĩ tham gia '${song.title}' -> $joinedNames",
+                details = mapOf("artist_ids" to cleanArtistIds.joinToString(","))
+            )
+            Unit
+        }
+    }
+
+    private fun resolveAudioTierUploadInput(
+        legacyAudioUrl: String,
+        tiers: AudioTierUploadInput
+    ): AudioTierUploadInput {
+        val cleanLegacy = legacyAudioUrl.trim()
+        val normal = tiers.normalUrl.trim().ifBlank {
+            if (tiers.highUrl.isBlank() && tiers.losslessUrl.isBlank()) cleanLegacy else ""
+        }
+        val high = tiers.highUrl.trim().ifBlank { cleanLegacy }
+        val lossless = tiers.losslessUrl.trim()
+        return AudioTierUploadInput(
+            normalUrl = normal,
+            highUrl = high,
+            losslessUrl = lossless
+        )
+    }
+
+    private suspend fun fetchAudioUrlsBySongIds(songIds: List<String>): Map<String, AudioUrls> =
+        withContext(Dispatchers.IO) {
+            val cleanIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (cleanIds.isEmpty()) return@withContext emptyMap()
+            val docs = coroutineScope {
+                cleanIds.chunked(10).flatMap { chunk ->
+                    listOf(
+                        async {
+                            runCatching {
+                                firestore.collection("song_audio_tiers")
+                                    .whereIn("song_id", chunk)
+                                    .get()
+                                    .await()
+                                    .documents
+                            }.getOrDefault(emptyList())
+                        },
+                        async {
+                            runCatching {
+                                firestore.collection("song_audio_tiers")
+                                    .whereIn(FieldPath.documentId(), chunk)
+                                    .get()
+                                    .await()
+                                    .documents
+                            }.getOrDefault(emptyList())
+                        }
+                    )
+                }.awaitAll().flatten().distinctBy { it.id }
+            }
+            CatalogHydrator.extractAudioUrlsBySong(docs.map { it.id to it.data.orEmpty() })
+        }
+
+    private suspend fun resolveSongsByIds(songIds: List<String>): List<Song> =
+        withContext(Dispatchers.IO) {
+            val ids = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (ids.isEmpty()) return@withContext emptyList()
+            val byId = coroutineScope {
+                ids.chunked(10).map { chunk ->
+                    async {
+                        runCatching {
+                            firestore.collection("songs")
+                                .whereIn(FieldPath.documentId(), chunk)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toSongSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                }.flatMap { it.await() }.associateBy { it.id }
+            }
+            ids.mapNotNull { byId[it] }
+        }
+
+    private suspend fun resolveArtistNamesByIds(artistIds: List<String>): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            val ids = artistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (ids.isEmpty()) return@withContext emptyMap()
+            coroutineScope {
+                ids.chunked(10).map { chunk ->
+                    async {
+                        runCatching {
+                            firestore.collection("artists")
+                                .whereIn(FieldPath.documentId(), chunk)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toArtistSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                }.flatMap { it.await() }.associate { it.id to it.name }
+            }
+        }
+
+    suspend fun loadEditorialPlaylists(): Result<List<Playlist>> = withContext(Dispatchers.IO) {
+        runCatching {
+            accessControlManager.requireFresh(AppPermission.MANAGE_EDITORIAL_PLAYLISTS)
+            firestore.collection("playlists")
+                .whereEqualTo("category", "editorial")
+                .limit(30)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toPlaylistSafe() }
+                .sortedByDescending { it.updatedAt }
+        }
+    }
+
+    suspend fun upsertEditorialPlaylist(
+        playlistId: String?,
+        name: String,
+        description: String,
+        coverUrl: String,
+        isPublic: Boolean,
+        songIds: List<String>
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanName = name.trim()
+            require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_playlist_name_required) }
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_EDITORIAL_PLAYLISTS)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val cleanSongIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val resolvedCoverUrl = coverUrl.trim().ifBlank {
+                resolveSongsByIds(cleanSongIds)
+                    .firstOrNull { it.coverUrl.isNotBlank() }
+                    ?.coverUrl
+                    .orEmpty()
+            }
+            val cleanId = playlistId?.trim().orEmpty()
+            val payload = JSONObject().apply {
+                put("playlistId", cleanId)
+                put("name", cleanName)
+                put("description", description.trim())
+                put("coverUrl", resolvedCoverUrl)
+                put("isPublic", isPublic)
+                put("songIds", JSONArray(cleanSongIds))
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("upsertEditorialPlaylist", payload)) {
+                is CloudCallOutcome.Success -> {
+                    val id = res.data.optString("playlistId")
+                    if (id.isNotBlank()) return@runCatching id
+                }
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val docRef = if (cleanId.isBlank()) {
+                firestore.collection("playlists").document()
+            } else {
+                firestore.collection("playlists").document(cleanId)
+            }
+            val now = Timestamp.now()
+            val appName = appLocaleManager.getString(R.string.app_name).ifBlank { "GrandSoniq" }
+            val data = mutableMapOf<String, Any?>(
+                "id" to docRef.id,
+                "name" to cleanName,
+                "description" to description.trim().ifBlank { null },
+                "cover_url" to resolvedCoverUrl.ifBlank { null },
+                "category" to "editorial",
+                "owner_name" to appName,
+                "is_public" to isPublic,
+                "is_collaborative" to false,
+                "last_edited_by" to actor.uid,
+                "updated_at" to now
+            )
+            if (cleanId.isBlank()) {
+                data["owner_id"] = actor.uid
+                data["created_at"] = now
+            }
+            val oldLinks = if (cleanId.isNotBlank()) {
+                firestore.collection("playlist_songs").whereEqualTo("playlist_id", cleanId).get().await().documents
+            } else {
+                emptyList()
+            }
+            firestore.runBatch { batch ->
+                batch.set(docRef, data, SetOptions.merge())
+                oldLinks.forEach { link ->
+                    if (link.getString("song_id") !in cleanSongIds) {
+                        batch.delete(link.reference)
+                    }
+                }
+                cleanSongIds.forEachIndexed { idx, sid ->
+                    batch.set(
+                        firestore.collection("playlist_songs").document("${docRef.id}__${sid}"),
+                        mapOf(
+                            "playlist_id" to docRef.id,
+                            "song_id" to sid,
+                            "position" to idx + 1,
+                            "added_by" to actor.uid,
+                            "added_at" to now
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+            }.await()
+            recordAuditLog(
+                actor = actor,
+                action = "UPSERT_EDITORIAL_PLAYLIST",
+                targetType = "playlist",
+                targetId = docRef.id,
+                summary = "Lưu playlist biên tập '$cleanName' (${cleanSongIds.size} bài)"
+            )
+            docRef.id
+        }
+    }
+
+    suspend fun deleteEditorialPlaylist(playlistId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanId = playlistId.trim()
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_EDITORIAL_PLAYLISTS)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val payload = JSONObject().put("playlistId", cleanId)
+            when (val res = callCloudFunctionOrCheckNotDeployed("deleteEditorialPlaylist", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            firestore.collection("playlists").document(cleanId).delete().await()
+            val links = firestore.collection("playlist_songs").whereEqualTo("playlist_id", cleanId).get().await().documents
+            if (links.isNotEmpty()) {
+                firestore.runBatch { batch -> links.forEach { batch.delete(it.reference) } }.await()
+            }
+            recordAuditLog(
+                actor = actor,
+                action = "DELETE_EDITORIAL_PLAYLIST",
+                targetType = "playlist",
+                targetId = cleanId,
+                summary = "Xóa playlist biên tập $cleanId"
+            )
+            Unit
+        }
+    }
+
+    suspend fun loadHomeBanners(): Result<List<HomeBanner>> = withContext(Dispatchers.IO) {
+        runCatching {
+            accessControlManager.requireFresh(AppPermission.MANAGE_HOME_BANNERS)
+            firestore.collection("home_banners")
+                .limit(30)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toHomeBannerSafe() }
+                .sortedByDescending { it.priority }
+        }
+    }
+
+    suspend fun upsertHomeBanner(
+        bannerId: String?,
+        title: String,
+        subtitle: String,
+        imageUrl: String,
+        targetType: String,
+        targetId: String,
+        priority: Int,
+        isActive: Boolean
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanTitle = title.trim()
+            require(cleanTitle.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_banner_title_required) }
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_HOME_BANNERS)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val cleanId = bannerId?.trim().orEmpty()
+            val payload = JSONObject().apply {
+                put("bannerId", cleanId)
+                put("title", cleanTitle)
+                put("subtitle", subtitle.trim())
+                put("imageUrl", imageUrl.trim())
+                put("targetType", targetType.trim().lowercase().ifBlank { "playlist" })
+                put("targetId", targetId.trim())
+                put("priority", priority)
+                put("isActive", isActive)
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("upsertHomeBanner", payload)) {
+                is CloudCallOutcome.Success -> {
+                    val id = res.data.optString("bannerId")
+                    if (id.isNotBlank()) return@runCatching id
+                }
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val docRef = if (cleanId.isBlank()) {
+                firestore.collection("home_banners").document()
+            } else {
+                firestore.collection("home_banners").document(cleanId)
+            }
+            docRef.set(
+                mapOf(
+                    "id" to docRef.id,
+                    "title" to cleanTitle,
+                    "subtitle" to subtitle.trim(),
+                    "image_url" to imageUrl.trim(),
+                    "target_type" to targetType.trim().lowercase().ifBlank { "playlist" },
+                    "target_id" to targetId.trim(),
+                    "priority" to priority,
+                    "is_active" to isActive,
+                    "updated_by" to actor.uid,
+                    "updated_at" to Timestamp.now()
+                ),
+                SetOptions.merge()
+            ).await()
+            recordAuditLog(
+                actor = actor,
+                action = "UPSERT_HOME_BANNER",
+                targetType = "home_banner",
+                targetId = docRef.id,
+                summary = "Lưu banner trang chủ '$cleanTitle'"
+            )
+            docRef.id
+        }
+    }
+
+    suspend fun deleteHomeBanner(bannerId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanId = bannerId.trim()
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_HOME_BANNERS)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+
+            val payload = JSONObject().put("bannerId", cleanId)
+            when (val res = callCloudFunctionOrCheckNotDeployed("deleteHomeBanner", payload)) {
+                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            firestore.collection("home_banners").document(cleanId).delete().await()
+            recordAuditLog(
+                actor = actor,
+                action = "DELETE_HOME_BANNER",
+                targetType = "home_banner",
+                targetId = cleanId,
+                summary = "Xóa banner trang chủ $cleanId"
+            )
+            Unit
         }
     }
 
@@ -609,14 +2495,53 @@ class AdminGovernanceService @Inject constructor(
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
-            firestore.collection("feedback_reports").document(reportId).update(
+            val reportSnap = runCatching {
+                firestore.collection("feedback_reports").document(reportId).get().await()
+            }.getOrNull()
+            val reportUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "status" to status.key,
                     "resolution_note" to resolutionNote.trim().ifBlank { null },
                     "handled_by" to actor.uid,
                     "updated_at" to Timestamp.now()
+                ),
+                "feedback_reports/$reportId"
+            )
+            firestore.collection("feedback_reports").document(reportId).update(reportUpdates).await()
+            recordAuditLog(
+                actor = actor,
+                action = "HANDLE_FEEDBACK_REPORT",
+                targetType = "feedback_report",
+                targetId = reportId,
+                summary = "Xử lý báo cáo $reportId -> ${status.key}",
+                details = mapOf("status" to status.key, "resolution_note" to resolutionNote.trim())
+            )
+            val reporterUid = (reportSnap?.getString("user_id") ?: reportSnap?.getString("userId"))
+                .orEmpty()
+                .trim()
+            if (reporterUid.isNotBlank() && reporterUid != actor.uid && status != ReportStatus.OPEN) {
+                val reportTitle = reportSnap?.getString("title")?.trim().orEmpty().ifBlank { reportId }
+                val note = resolutionNote.trim()
+                val statusLabel = status.key
+                val body = if (note.isNotEmpty()) {
+                    appLocaleManager.getString(R.string.notif_report_handled_body_note, statusLabel, note)
+                } else {
+                    appLocaleManager.getString(R.string.notif_report_handled_body, statusLabel)
+                }
+                AppNotificationTriggers.notifySafely(
+                    userNotificationRepository = userNotificationRepository,
+                    targetUid = reporterUid,
+                    request = PushNavigationRequest(
+                        notificationId = "report_${reportId}_${status.key}",
+                        category = PushNotificationCategory.ACCOUNT,
+                        title = appLocaleManager.getString(R.string.notif_report_handled_title, reportTitle),
+                        body = body,
+                        actorUid = actor.uid,
+                        targetRoute = AppDestination.Settings.route
+                    ),
+                    source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
                 )
-            ).await()
+            }
             Unit
         }
     }
@@ -673,30 +2598,73 @@ class AdminGovernanceService @Inject constructor(
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
-            firestore.collection("users").document(targetUid).update(
+            val lockUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "account_status" to nextStatus,
                     "lock_reason" to if (locked) reason.trim() else null,
                     "locked_at" to if (locked) Timestamp.now() else null
-                )
-            ).await()
+                ),
+                "users/$targetUid"
+            )
+            firestore.collection("users").document(targetUid).update(lockUpdates).await()
+            recordAuditLog(
+                actor = actor,
+                action = if (locked) "LOCK_ACCOUNT" else "UNLOCK_ACCOUNT",
+                targetType = "user",
+                targetId = targetUid,
+                summary = "${if (locked) "Khóa" else "Mở khóa"} tài khoản $targetUid",
+                details = mapOf("account_status" to nextStatus, "lock_reason" to reason.trim())
+            )
+            val lockTitle = if (locked) {
+                appLocaleManager.getString(R.string.notif_account_locked_title)
+            } else {
+                appLocaleManager.getString(R.string.notif_account_unlocked_title)
+            }
+            val cleanReason = reason.trim()
+            val lockBody = when {
+                locked && cleanReason.isNotEmpty() ->
+                    appLocaleManager.getString(R.string.notif_account_locked_body_reason, cleanReason)
+                locked ->
+                    appLocaleManager.getString(R.string.notif_account_locked_body)
+                else ->
+                    appLocaleManager.getString(R.string.notif_account_unlocked_body)
+            }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = targetUid,
+                request = PushNavigationRequest(
+                    notificationId = "status_${nextStatus}_${System.currentTimeMillis()}",
+                    category = PushNotificationCategory.SECURITY,
+                    title = lockTitle,
+                    body = lockBody,
+                    actorUid = actor.uid,
+                    targetRoute = AppDestination.Profile.route,
+                    isCritical = true
+                ),
+                source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+            )
             Unit
         }
     }
 
     suspend fun updateUserRoles(
         targetUid: String,
-        roles: Set<AdminRole>
+        roles: Set<AdminRole>,
+        managedArtistIds: List<String>? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val actor = accessControlManager.requireFresh(AppPermission.ASSIGN_REVOKE_ROLES)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             require(targetUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_uid) }
             val roleKeys = roles.map { it.key }.sorted()
+            val cleanArtistIds = managedArtistIds?.map { it.trim() }?.filter { it.isNotBlank() }?.distinct()
 
             val payload = JSONObject().apply {
                 put("targetUid", targetUid)
                 put("roles", JSONArray(roleKeys))
+                if (cleanArtistIds != null) {
+                    put("managedArtistIds", JSONArray(cleanArtistIds))
+                }
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("setAccountRoleAndTier", payload)) {
                 is CloudCallOutcome.Success -> return@runCatching
@@ -730,7 +2698,57 @@ class AdminGovernanceService @Inject constructor(
                         SetOptions.merge()
                     )
                 }
+                val userUpdates = mutableMapOf<String, Any>("admin_roles" to roleKeys)
+                if (cleanArtistIds != null) {
+                    userUpdates["managed_artist_ids"] = cleanArtistIds
+                }
+                FirestoreSchemaGuard.assertSnakeCasePayload(userUpdates, "users/$targetUid")
+                batch.update(firestore.collection("users").document(targetUid), userUpdates)
+                cleanArtistIds?.forEach { aid ->
+                    batch.set(
+                        firestore.collection("artists").document(aid),
+                        mapOf("owner_uid" to targetUid),
+                        SetOptions.merge()
+                    )
+                }
             }.await()
+            recordAuditLog(
+                actor = actor,
+                action = "ASSIGN_REVOKE_ROLES",
+                targetType = "user",
+                targetId = targetUid,
+                summary = "Cập nhật vai trò [${roleKeys.joinToString(",")}] cho $targetUid",
+                details = buildMap {
+                    put("roles", roleKeys.joinToString(","))
+                    if (cleanArtistIds != null) put("managed_artist_ids", cleanArtistIds.joinToString(","))
+                }
+            )
+            val rolesBody = if (roles.isEmpty()) {
+                appLocaleManager.getString(R.string.notif_roles_revoked_body)
+            } else {
+                val labels = roles.map { role ->
+                    when (role) {
+                        AdminRole.ARTIST -> appLocaleManager.getString(R.string.role_artist)
+                        AdminRole.PUBLISHER -> appLocaleManager.getString(R.string.role_publisher)
+                        AdminRole.EDITOR -> appLocaleManager.getString(R.string.role_editor)
+                        AdminRole.ADMIN -> appLocaleManager.getString(R.string.role_admin)
+                    }
+                }.sorted().joinToString(", ")
+                appLocaleManager.getString(R.string.notif_roles_updated_body, labels)
+            }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = targetUid,
+                request = PushNavigationRequest(
+                    notificationId = "roles_${targetUid}_${roleKeys.joinToString("_").ifBlank { "none" }}_${System.currentTimeMillis()}",
+                    category = PushNotificationCategory.ACCOUNT,
+                    title = appLocaleManager.getString(R.string.notif_roles_updated_title),
+                    body = rolesBody,
+                    actorUid = actor.uid,
+                    targetRoute = if (roles.isNotEmpty()) AppDestination.Governance.route else AppDestination.Profile.route
+                ),
+                source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+            )
             Unit
         }
     }
@@ -819,19 +2837,29 @@ class AdminGovernanceService @Inject constructor(
         runCatching {
             accessControlManager.requireFresh(AppPermission.CONFIGURE_TIER_QUOTAS)
             val nextVersion = config.version + 1L
+            val appliedConfig = config.copy(
+                guestPreviewSeconds = config.freePreviewSeconds,
+                version = nextVersion,
+                isFromServer = true
+            )
             val payload = JSONObject().apply {
-                put("freePreviewSeconds", config.freePreviewSeconds)
-                put("freeDailySkipLimit", config.freeDailySkipLimit)
-                put("freeDailyAiPlaylistLimit", config.freeDailyAiPlaylistLimit)
-                put("premiumDailyAiPlaylistLimit", config.premiumDailyAiPlaylistLimit)
-                put("freeCanUseMusicDna", config.freeCanUseMusicDna)
-                put("freeCanCreateLiveJam", config.freeCanCreateLiveJam)
-                put("freeCanJoinLiveJam", config.freeCanJoinLiveJam)
-                put("freeCanMultiDeviceSync", config.freeCanMultiDeviceSync)
+                put("guestPreviewSeconds", appliedConfig.guestPreviewSeconds)
+                put("freePreviewSeconds", appliedConfig.freePreviewSeconds)
+                put("freeDailySkipLimit", appliedConfig.freeDailySkipLimit)
+                put("freeDailyAiPlaylistLimit", appliedConfig.freeDailyAiPlaylistLimit)
+                put("premiumDailyAiPlaylistLimit", appliedConfig.premiumDailyAiPlaylistLimit)
+                put("freeCanUseMusicDna", appliedConfig.freeCanUseMusicDna)
+                put("freeCanCreateLiveJam", appliedConfig.freeCanCreateLiveJam)
+                put("freeCanJoinLiveJam", appliedConfig.freeCanJoinLiveJam)
+                put("freeCanMultiDeviceSync", appliedConfig.freeCanMultiDeviceSync)
                 put("version", nextVersion)
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updateTierQuotaConfig", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> {
+                    accessControlManager.applyTierConfigUpdate(appliedConfig)
+                    accessControlManager.refreshTierPolicies()
+                    return@runCatching
+                }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
@@ -841,16 +2869,16 @@ class AdminGovernanceService @Inject constructor(
                     firestore.collection("tier_policies").document("free"),
                     mapOf(
                         "tier_code" to "free",
-                        "preview_seconds" to config.freePreviewSeconds,
-                        "daily_skip_limit" to config.freeDailySkipLimit,
-                        "daily_ai_playlist_limit" to config.freeDailyAiPlaylistLimit,
-                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in config.freeAllowedQualities),
-                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in config.freeAllowedQualities),
-                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in config.freeAllowedQualities),
-                        "can_create_live_jam" to config.freeCanCreateLiveJam,
-                        "can_join_live_jam" to config.freeCanJoinLiveJam,
-                        "can_use_music_dna" to config.freeCanUseMusicDna,
-                        "can_multi_device_sync" to config.freeCanMultiDeviceSync,
+                        "preview_seconds" to appliedConfig.freePreviewSeconds,
+                        "daily_skip_limit" to appliedConfig.freeDailySkipLimit,
+                        "daily_ai_playlist_limit" to appliedConfig.freeDailyAiPlaylistLimit,
+                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in appliedConfig.freeAllowedQualities),
+                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in appliedConfig.freeAllowedQualities),
+                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in appliedConfig.freeAllowedQualities),
+                        "can_create_live_jam" to appliedConfig.freeCanCreateLiveJam,
+                        "can_join_live_jam" to appliedConfig.freeCanJoinLiveJam,
+                        "can_use_music_dna" to appliedConfig.freeCanUseMusicDna,
+                        "can_multi_device_sync" to appliedConfig.freeCanMultiDeviceSync,
                         "version" to nextVersion
                     ),
                     SetOptions.merge()
@@ -859,21 +2887,79 @@ class AdminGovernanceService @Inject constructor(
                     firestore.collection("tier_policies").document("premium"),
                     mapOf(
                         "tier_code" to "premium",
-                        "preview_seconds" to config.premiumPreviewSeconds,
-                        "daily_ai_playlist_limit" to config.premiumDailyAiPlaylistLimit,
-                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in config.premiumAllowedQualities),
-                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in config.premiumAllowedQualities),
-                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in config.premiumAllowedQualities),
-                        "can_create_live_jam" to config.premiumCanCreateLiveJam,
-                        "can_join_live_jam" to config.premiumCanJoinLiveJam,
-                        "can_use_music_dna" to config.premiumCanUseMusicDna,
-                        "can_multi_device_sync" to config.premiumCanMultiDeviceSync,
+                        "preview_seconds" to appliedConfig.premiumPreviewSeconds,
+                        "daily_ai_playlist_limit" to appliedConfig.premiumDailyAiPlaylistLimit,
+                        "can_stream_normal" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.NORMAL in appliedConfig.premiumAllowedQualities),
+                        "can_stream_high" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.HIGH in appliedConfig.premiumAllowedQualities),
+                        "can_stream_lossless" to (ntu.ntth.grandsoniq.core.audio.AudioQuality.LOSSLESS in appliedConfig.premiumAllowedQualities),
+                        "can_create_live_jam" to appliedConfig.premiumCanCreateLiveJam,
+                        "can_join_live_jam" to appliedConfig.premiumCanJoinLiveJam,
+                        "can_use_music_dna" to appliedConfig.premiumCanUseMusicDna,
+                        "can_multi_device_sync" to appliedConfig.premiumCanMultiDeviceSync,
                         "version" to nextVersion
                     ),
                     SetOptions.merge()
                 )
             }.await()
+            accessControlManager.applyTierConfigUpdate(appliedConfig)
+            val actor = accessControlManager.currentUser.value
+            if (actor != null) {
+                recordAuditLog(
+                    actor = actor,
+                    action = "UPDATE_TIER_POLICY",
+                    targetType = "tier_policy",
+                    targetId = "free_premium",
+                    summary = "Cập nhật cấu hình tier_policies v$nextVersion",
+                    details = mapOf(
+                        "free_daily_skip_limit" to config.freeDailySkipLimit,
+                        "free_daily_ai_playlist_limit" to config.freeDailyAiPlaylistLimit,
+                        "premium_daily_ai_playlist_limit" to config.premiumDailyAiPlaylistLimit
+                    )
+                )
+            }
             Unit
+        }
+    }
+
+    suspend fun loadAuditLogs(limit: Long = 50): Result<List<AuditLogEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            accessControlManager.requireFresh(AppPermission.VIEW_AUDIT_LOGS)
+            firestore.collection("audit_logs")
+                .orderBy("created_at", Query.Direction.DESCENDING)
+                .limit(limit)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toAuditLogSafe() }
+        }
+    }
+
+    private suspend fun recordAuditLog(
+        actor: User,
+        action: String,
+        targetType: String,
+        targetId: String,
+        summary: String,
+        details: Map<String, Any?> = emptyMap()
+    ) {
+        runCatching {
+            val docRef = firestore.collection("audit_logs").document()
+            val payload = FirestoreSchemaGuard.assertSnakeCasePayload(
+                mapOf(
+                    "id" to docRef.id,
+                    "actor_uid" to actor.uid,
+                    "actor_email" to actor.email,
+                    "actor_roles" to actor.adminRoles.map { it.key },
+                    "action" to action,
+                    "target_type" to targetType,
+                    "target_id" to targetId,
+                    "summary" to summary,
+                    "details" to details,
+                    "created_at" to Timestamp.now()
+                ),
+                "audit_logs/${docRef.id}"
+            )
+            docRef.set(payload).await()
         }
     }
 
@@ -951,5 +3037,35 @@ class AdminGovernanceService @Inject constructor(
 
     companion object {
         private const val FUNCTIONS_REGION = "us-central1"
+
+        internal fun normalizeSongDuplicateKey(value: String): String =
+            value.trim().replace(Regex("\\s+"), " ").lowercase()
+
+        internal fun isDuplicateSongMatch(
+            existing: Song,
+            title: String,
+            targetArtistIds: List<String>,
+            targetArtistName: String
+        ): Boolean {
+            if (existing.moderationStatus == ModerationStatus.REJECTED ||
+                existing.moderationStatus == ModerationStatus.REMOVED
+            ) {
+                return false
+            }
+            val normalizedTitle = normalizeSongDuplicateKey(title)
+            if (normalizedTitle.isBlank() || normalizeSongDuplicateKey(existing.title) != normalizedTitle) {
+                return false
+            }
+            val cleanTargetIds = targetArtistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val normalizedTargetArtist = normalizeSongDuplicateKey(targetArtistName)
+            val existingArtistIds = existing.resolvedArtistIds()
+            val sameArtistById = cleanTargetIds.isNotEmpty() &&
+                existingArtistIds.isNotEmpty() &&
+                existingArtistIds.toSet() == cleanTargetIds.toSet()
+            val sameArtistByName = normalizedTargetArtist.isNotBlank() &&
+                existing.artistName.isNotBlank() &&
+                normalizeSongDuplicateKey(existing.artistName) == normalizedTargetArtist
+            return sameArtistById || sameArtistByName
+        }
     }
 }

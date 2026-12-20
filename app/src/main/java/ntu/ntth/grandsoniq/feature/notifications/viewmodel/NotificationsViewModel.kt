@@ -17,6 +17,7 @@ import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.UserNotification
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.core.notifications.FollowedArtistReleaseMonitor
 import ntu.ntth.grandsoniq.core.notifications.NotificationFeedState
 import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
 import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
@@ -49,8 +50,13 @@ internal sealed interface NotificationsUiEvent {
 internal class NotificationsViewModel @Inject constructor(
     private val repository: UserNotificationRepository,
     private val networkMonitor: NetworkMonitor,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val releaseMonitor: FollowedArtistReleaseMonitor
 ) : ViewModel() {
+
+    init {
+        releaseMonitor.refreshIfNeeded()
+    }
 
     private val filterState = MutableStateFlow(NotificationFilter.ALL)
     private val mutatingState = MutableStateFlow(false)
@@ -137,6 +143,7 @@ internal class NotificationsViewModel @Inject constructor(
 
     fun retry() {
         repository.retry()
+        releaseMonitor.refreshIfNeeded()
     }
 
     fun enterSelectionMode(initialId: String? = null) {

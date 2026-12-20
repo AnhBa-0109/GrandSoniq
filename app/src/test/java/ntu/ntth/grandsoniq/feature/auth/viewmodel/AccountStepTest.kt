@@ -8,6 +8,8 @@ import ntu.ntth.grandsoniq.feature.auth.ui.accountStep
 import ntu.ntth.grandsoniq.feature.auth.ui.onboardingProvider
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.CachedAccountDecision
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.cachedAccountDecision
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.hasProvisionedRoleData
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.hasProvisionedUserRoleDoc
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.isAuthoritativeMissingProfile
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.isNetworkProfileReadCode
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.OFFLINE_ACCOUNT_WAIT_MILLIS
@@ -162,5 +164,60 @@ class AccountStepTest {
         assertTrue(shouldRetryAccountAfterNetworkRestore(previousOnline, online.value))
         previousOnline = online.value
         assertFalse(shouldRetryAccountAfterNetworkRestore(previousOnline, online.value))
+    }
+
+    @Test
+    fun provisionedAccountsBypassEmailVerificationAndOnboarding() {
+        for (provider in listOf("password", "google.com", "facebook.com")) {
+            assertEquals(
+                AccountStep.Home,
+                accountStep(provider, emailVerified = false, profileDetailsCompleted = false, profileSetupCompleted = false, skipVerification = true)
+            )
+            assertEquals(
+                CachedAccountDecision.ENTER_APP,
+                cachedAccountDecision(
+                    exists = true,
+                    provider = provider,
+                    emailVerified = false,
+                    profileDetailsCompleted = false,
+                    profileSetupCompleted = false,
+                    hasPendingWrites = true,
+                    skipVerification = true
+                )
+            )
+            assertEquals(
+                CachedAccountDecision.ENTER_APP,
+                cachedAccountDecision(
+                    exists = false,
+                    provider = provider,
+                    emailVerified = null,
+                    profileDetailsCompleted = null,
+                    profileSetupCompleted = null,
+                    skipVerification = true
+                )
+            )
+        }
+    }
+
+    @Test
+    fun detectsProvisionedArtistAdminPublisherAndEditorMetadata() {
+        assertTrue(hasProvisionedRoleData(mapOf("adminRoles" to listOf("artist"))))
+        assertTrue(hasProvisionedRoleData(mapOf("roles" to listOf("ADMIN"))))
+        assertTrue(hasProvisionedRoleData(mapOf("role_code" to "publisher")))
+        assertTrue(hasProvisionedRoleData(mapOf("role" to "editor")))
+        assertTrue(hasProvisionedRoleData(mapOf("managedArtistIds" to listOf("art_son_tung_m_tp"))))
+        assertTrue(hasProvisionedRoleData(mapOf("artist_id" to "art_den")))
+        assertTrue(hasProvisionedRoleData(mapOf("publisher_id" to "pub_grandsoniq")))
+        assertTrue(hasProvisionedRoleData(mapOf("isArtist" to true)))
+
+        assertFalse(hasProvisionedRoleData(null))
+        assertFalse(hasProvisionedRoleData(emptyMap()))
+        assertFalse(hasProvisionedRoleData(mapOf("adminRoles" to emptyList<String>(), "role" to "user")))
+        assertFalse(hasProvisionedRoleData(mapOf("role" to "none", "managedArtistIds" to emptyList<String>())))
+
+        assertTrue(hasProvisionedUserRoleDoc("uid1__publisher", mapOf("role_code" to "publisher")))
+        assertTrue(hasProvisionedUserRoleDoc("uid2__admin", emptyMap()))
+        assertTrue(hasProvisionedUserRoleDoc("uid3__artist", mapOf("role" to "artist")))
+        assertFalse(hasProvisionedUserRoleDoc("uid4__user", mapOf("role_code" to "user")))
     }
 }

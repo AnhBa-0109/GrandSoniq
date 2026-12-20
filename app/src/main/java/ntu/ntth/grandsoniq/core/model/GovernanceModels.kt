@@ -119,6 +119,33 @@ data class FeedbackReport(
 )
 
 /**
+ * Thông tin bài hát thu gọn đi kèm trong album chờ kiểm duyệt.
+ */
+data class SubmissionTrackPreview(
+    val id: String = "",
+    val title: String = "",
+    val artistName: String = "",
+    val coverUrl: String = "",
+    val audioUrl: String = "",
+    val durationMs: Long = 0L
+)
+
+/**
+ * Bộ 3 URL tệp âm thanh theo mức chất lượng (`normal`, `high`, `lossless`) khi đăng tải bài hát.
+ */
+data class AudioTierUploadInput(
+    val normalUrl: String = "",
+    val highUrl: String = "",
+    val losslessUrl: String = ""
+) {
+    val hasAnyUrl: Boolean
+        get() = normalUrl.isNotBlank() || highUrl.isNotBlank() || losslessUrl.isNotBlank()
+
+    fun primaryFallbackUrl(): String =
+        highUrl.trim().ifBlank { normalUrl.trim().ifBlank { losslessUrl.trim() } }
+}
+
+/**
  * Bài hát hoặc Album trong quy trình gửi & kiểm duyệt nội dung của Publisher -> Editor/Admin.
  */
 data class CatalogSubmission(
@@ -129,6 +156,14 @@ data class CatalogSubmission(
     val publisherName: String = "",
     val artistId: String = "",
     val artistName: String = "",
+    val coverUrl: String = "",
+    val audioUrl: String = "",
+    val audioUrls: AudioUrls = AudioUrls(),
+    val lyrics: String = "",
+    val durationMs: Long = 0L,
+    val genreId: String = "",
+    val songIds: List<String> = emptyList(),
+    val albumTracks: List<SubmissionTrackPreview> = emptyList(),
     val submittedByUid: String = "",
     val moderationStatus: ModerationStatus = ModerationStatus.PENDING,
     val reviewedBy: String = "",
@@ -153,6 +188,58 @@ data class PublisherAnalyticsSummary(
     val totalAlbums: Int = 0,
     val totalSongPlays: Long = 0L,
     val topSongs: List<Song> = emptyList()
+)
+
+/**
+ * Thống kê nội dung & lượt nghe theo nghệ sĩ (`artist_id`).
+ */
+data class ArtistAnalyticsSummary(
+    val artistId: String = "",
+    val artistName: String = "",
+    val avatarUrl: String = "",
+    val coverUrl: String = "",
+    val bio: String = "",
+    val isVerified: Boolean = false,
+    val totalSongs: Int = 0,
+    val approvedSongs: Int = 0,
+    val pendingSongs: Int = 0,
+    val rejectedSongs: Int = 0,
+    val removedSongs: Int = 0,
+    val totalAlbums: Int = 0,
+    val totalSongPlays: Long = 0L,
+    val topSongs: List<Song> = emptyList()
+)
+
+/**
+ * Banner hiển thị trên trang chủ (`home_banners/{bannerId}`), do Editor/Admin quản lý.
+ */
+data class HomeBanner(
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val imageUrl: String = "",
+    val targetType: String = "playlist", // playlist | album | song | artist
+    val targetId: String = "",
+    val priority: Int = 0,
+    val isActive: Boolean = true,
+    val updatedBy: String = "",
+    val updatedAt: Long = 0L
+)
+
+/**
+ * Nhật ký thao tác quản trị bất biến (`audit_logs/{logId}`), chỉ Admin được phép xem.
+ */
+data class AuditLogEntry(
+    val id: String = "",
+    val actorUid: String = "",
+    val actorEmail: String = "",
+    val actorRoles: List<String> = emptyList(),
+    val action: String = "",
+    val targetType: String = "",
+    val targetId: String = "",
+    val summary: String = "",
+    val details: Map<String, String> = emptyMap(),
+    val createdAt: Long = 0L
 )
 
 /**

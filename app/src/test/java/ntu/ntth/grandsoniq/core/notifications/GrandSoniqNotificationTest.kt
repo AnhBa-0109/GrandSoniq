@@ -2,7 +2,10 @@ package ntu.ntth.grandsoniq.core.notifications
 
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.NotificationPreferences
+import ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.UserNotificationFields
 import ntu.ntth.grandsoniq.core.network.mapToUserNotification
+import ntu.ntth.grandsoniq.feature.social.data.SocialRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -136,5 +139,103 @@ class GrandSoniqNotificationTest {
         )
         assertEquals("Phương Mỹ Chi, DTAP vừa phát hành album mới", enAlbumToVi.title)
         assertEquals("Khám phá album \"Vũ Trụ Cò Bay\" ngay hôm nay.", enAlbumToVi.body)
+    }
+
+    @Test
+    fun `social category, follow payloads, and cross-user notification documents remain strictly snake_case`() {
+        assertEquals(PushNotificationCategory.SOCIAL, PushNotificationCategory.fromWireKey("follow"))
+        assertEquals(PushNotificationCategory.SOCIAL, PushNotificationCategory.fromWireKey("social"))
+        assertEquals(GrandSoniqNotificationChannels.CHANNEL_SOCIAL, PushNotificationCategory.SOCIAL.channelId)
+
+        val mutedAll = NotificationPreferences(
+            accountSecurityEnabled = false,
+            newReleasesEnabled = false,
+            premiumUpdatesEnabled = false,
+            systemAnnouncementsEnabled = false
+        )
+        assertFalse(PushNotificationParser.isCategoryAllowed(PushNotificationCategory.SOCIAL, mutedAll))
+
+        val followReq = SocialRepository.buildFollowNotification(
+            followerUid = "user_a",
+            followerName = "Minh Anh"
+        )
+        assertEquals(PushNotificationCategory.SOCIAL, followReq.category)
+        assertEquals("follow_user_a", followReq.notificationId)
+        assertEquals("user_a", followReq.actorUid)
+        assertEquals("user-profile/user_a", followReq.targetRoute)
+
+        val payload = FirestoreUserNotificationRepository.buildNotificationPayload(
+            docId = "user_b__follow_user_a",
+            targetUid = "user_b",
+            cleanDedup = "follow_user_a",
+            request = followReq,
+            source = "social",
+            actorUid = "user_a",
+            createdAtValue = 1_760_000_000_000L
+        )
+        assertTrue(FirestoreSchemaGuard.findInvalidKeys(payload).isEmpty())
+        assertEquals("user_b", payload[UserNotificationFields.USER_ID])
+        assertEquals("user_a", payload[UserNotificationFields.ACTOR_UID])
+        assertEquals("social", payload[UserNotificationFields.TYPE])
+        assertEquals(false, payload[UserNotificationFields.IS_READ])
+        assertEquals("user-profile/user_a", payload[UserNotificationFields.TARGET_ROUTE])
+
+        val mapped = mapToUserNotification(docId = "user_b__follow_user_a", data = payload)
+        assertEquals("user_a", mapped.actorUid)
+        assertEquals(PushNotificationCategory.SOCIAL, mapped.category)
+        assertEquals("user-profile/user_a", mapped.targetRoute)
+    }
+
+    @Test
+    fun `NotificationTextLocalizer translates follow, Live Jam, and submission notifications between VI and EN`() {
+        val enProvider: (Int, Array<out Any>) -> String = { resId, args ->
+            when (resId) {
+                R.string.notif_user_follow_title -> "${args[0]} started following you"
+                R.string.notif_user_follow_body -> "Tap to view their profile and follow back."
+                R.string.notif_live_jam_invite_title -> "${args[0]} invited you to Live Jam"
+                R.string.notif_live_jam_invite_body -> "Join the live listening room together now!"
+                R.string.notif_submission_approved_title -> "\"${args[0]}\" has been approved"
+                R.string.notif_submission_approved_body -> "Your submission is now live on GrandSoniq."
+                else -> ""
+            }
+        }
+        val viProvider: (Int, Array<out Any>) -> String = { resId, args ->
+            when (resId) {
+                R.string.notif_user_follow_title -> "${args[0]} đã bắt đầu theo dõi bạn"
+                R.string.notif_user_follow_body -> "Chạm để xem hồ sơ và kết nối lại."
+                R.string.notif_live_jam_invite_title -> "${args[0]} mời bạn tham gia Live Jam"
+                R.string.notif_live_jam_invite_body -> "Vào nghe nhạc trực tiếp cùng phòng ngay!"
+                R.string.notif_submission_approved_title -> "Nội dung \"${args[0]}\" đã được duyệt"
+                R.string.notif_submission_approved_body -> "Nội dung của bạn đã xuất hiện công khai trên GrandSoniq."
+                else -> ""
+            }
+        }
+
+        val followEn = NotificationTextLocalizer.localize(
+            category = PushNotificationCategory.SOCIAL,
+            rawTitle = "Minh Anh đã bắt đầu theo dõi bạn",
+            rawBody = "Chạm để xem hồ sơ và kết nối lại.",
+            stringProvider = enProvider
+        )
+        assertEquals("Minh Anh started following you", followEn.title)
+        assertEquals("Tap to view their profile and follow back.", followEn.body)
+
+        val jamVi = NotificationTextLocalizer.localize(
+            category = PushNotificationCategory.SOCIAL,
+            rawTitle = "Minh Anh invited you to Live Jam",
+            rawBody = "Join the live listening room together now!",
+            stringProvider = viProvider
+        )
+        assertEquals("Minh Anh mời bạn tham gia Live Jam", jamVi.title)
+        assertEquals("Vào nghe nhạc trực tiếp cùng phòng ngay!", jamVi.body)
+
+        val approvedEn = NotificationTextLocalizer.localize(
+            category = PushNotificationCategory.ACCOUNT,
+            rawTitle = "Nội dung \"Đêm Nay\" đã được duyệt",
+            rawBody = "Nội dung của bạn đã xuất hiện công khai trên GrandSoniq.",
+            stringProvider = enProvider
+        )
+        assertEquals("\"Đêm Nay\" has been approved", approvedEn.title)
+        assertEquals("Your submission is now live on GrandSoniq.", approvedEn.body)
     }
 }

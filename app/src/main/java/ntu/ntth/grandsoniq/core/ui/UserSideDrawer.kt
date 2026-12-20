@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -51,7 +52,8 @@ internal fun UserSideDrawerSheet(
     onSettingsClick: () -> Unit,
     onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onWidgetsClick: () -> Unit = {}
+    onWidgetsClick: () -> Unit = {},
+    onGovernanceClick: () -> Unit = {}
 ) {
     val summary = PermissionChecker.summarize(user)
     val displayName = when {
@@ -63,6 +65,7 @@ internal fun UserSideDrawerSheet(
         add(
             when {
                 summary.isLocked -> stringResource(R.string.drawer_account_locked)
+                summary.isPremiumRoleExempt -> stringResource(R.string.drawer_role_exempt_tier)
                 summary.isPremiumExpired -> stringResource(R.string.drawer_premium_expired_tier)
                 else -> stringResource(R.string.drawer_tier_format, stringResource(summary.effectiveTier.displayNameRes))
             }
@@ -156,27 +159,73 @@ internal fun UserSideDrawerSheet(
 
             DrawerAction(GrandSoniqIcons.Settings, stringResource(R.string.settings_title), onSettingsClick)
             DrawerAction(GrandSoniqIcons.Widget, stringResource(R.string.widget_manager_title), onWidgetsClick)
-            DrawerAction(
-                GrandSoniqIcons.Premium,
-                stringResource(if (user?.isPremium == true) R.string.premium_already_active else R.string.premium_upgrade),
-                onUpgradeClick,
-                GrandSoniqAccent
-            )
+            if (!summary.isLocked && summary.adminRoles.isNotEmpty()) {
+                val govTitleRes = if (summary.adminRoles.size > 1) {
+                    R.string.drawer_governance_title
+                } else {
+                    when (summary.adminRoles.first()) {
+                        AdminRole.ADMIN -> R.string.drawer_governance_admin_title
+                        AdminRole.EDITOR -> R.string.drawer_governance_editor_title
+                        AdminRole.ARTIST -> R.string.drawer_governance_artist_title
+                        AdminRole.PUBLISHER -> R.string.drawer_governance_publisher_title
+                    }
+                }
+                val rolesSubtitle = summary.adminRoles.map { stringResource(it.displayNameRes) }.joinToString(" · ")
+                DrawerAction(
+                    icon = GrandSoniqIcons.Security,
+                    title = stringResource(govTitleRes),
+                    onClick = onGovernanceClick,
+                    subtitle = rolesSubtitle
+                )
+            }
+            if (!summary.isPremiumRoleExempt) {
+                DrawerAction(
+                    GrandSoniqIcons.Premium,
+                    stringResource(if (summary.hasEffectivePremium) R.string.premium_already_active else R.string.premium_upgrade),
+                    onUpgradeClick,
+                    GrandSoniqAccent
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DrawerAction(icon: ImageVector, title: String, onClick: () -> Unit, tint: Color = GrandSoniqTextPrimary) {
+private fun DrawerAction(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    tint: Color = GrandSoniqTextPrimary,
+    subtitle: String? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(title, color = tint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                color = tint,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = GrandSoniqAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

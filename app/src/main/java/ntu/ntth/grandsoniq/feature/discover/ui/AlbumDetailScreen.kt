@@ -64,6 +64,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
@@ -388,7 +389,16 @@ internal fun AlbumDetailContent(
                                 .then(headerState.trackHeroTitle())
                         )
 
-                    album.publisher?.takeIf { it.name.isNotBlank() }?.let { pub ->
+                    val appDisplayName = stringResource(R.string.app_name)
+                    val displayPublisher = remember(album.publisher, album.publisherId, appDisplayName) {
+                        CatalogHydrator.resolveAlbumPublisher(
+                            publisherId = album.publisherId,
+                            existing = album.publisher,
+                            fetched = null,
+                            appName = appDisplayName
+                        )
+                    }
+                    displayPublisher.takeIf { it.name.isNotBlank() }?.let { pub ->
                         Spacer(Modifier.height(6.dp))
                         Row(
                             modifier = Modifier

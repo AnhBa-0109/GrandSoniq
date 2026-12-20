@@ -32,7 +32,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_artist_premium_01",
       email: "artist.premium@grandsoniq.demo",
-      displayName: "Demo Nghệ sĩ + Premium",
+      displayName: "GrandSoniq",
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 30 * ONE_DAY_MS),
@@ -44,7 +44,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_editor_free_01",
       email: "editor@grandsoniq.demo",
-      displayName: "Demo Biên tập viên (Free)",
+      displayName: "Biên tập viên GrandSoniq",
       listeningTier: "free",
       isPremium: false,
       premiumUntil: null,
@@ -56,7 +56,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_admin_01",
       email: "admin@grandsoniq.demo",
-      displayName: "Demo Quản trị viên",
+      displayName: "Quản trị viên GrandSoniq",
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 365 * ONE_DAY_MS),
@@ -163,86 +163,135 @@ async function main() {
 
     const docData = {
       uid,
-      displayName: account.displayName,
+      display_name: account.displayName,
       email: account.email,
-      avatarUrl: "",
-      listeningTier: account.listeningTier,
-      isPremium: account.isPremium,
-      premiumUntil: account.premiumUntil,
-      adminRoles: account.adminRoles,
-      managedArtistIds: account.managedArtistIds,
-      accountStatus: account.accountStatus,
-      lockReason: account.lockReason,
-      lockedAt: account.lockedAt || null,
-      settings: {
-        audioQuality: account.listeningTier === "premium" ? "lossless" : "high",
-        wifiOnlyDownload: true,
-        dataSaver: false
-      },
-      createdAt: admin.firestore.Timestamp.fromMillis(nowMs)
+      email_verified: true,
+      email_verified_at: admin.firestore.Timestamp.fromMillis(nowMs),
+      avatar_url: null,
+      gender: "unspecified",
+      birth_date: null,
+      onboarding_status: "completed",
+      listening_tier: account.listeningTier,
+      premium_activated_at: account.isPremium ? admin.firestore.Timestamp.fromMillis(nowMs) : null,
+      premium_until: account.premiumUntil,
+      admin_roles: account.adminRoles,
+      managed_artist_ids: account.managedArtistIds,
+      account_status: account.accountStatus,
+      lock_reason: account.lockReason || null,
+      locked_at: account.lockedAt || null,
+      created_at: admin.firestore.Timestamp.fromMillis(nowMs)
     };
 
     await db.collection("users").doc(uid).set(docData, { merge: true });
+    await db.collection("user_settings").doc(uid).set(
+      {
+        user_id: uid,
+        language_code: "vi",
+        audio_quality: account.listeningTier === "premium" ? "lossless" : "high",
+        wifi_only_download: true,
+        data_saver: false,
+        notif_account_security: true,
+        notif_new_releases: true,
+        notif_premium_updates: true,
+        notif_system_announcements: true,
+        updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
+      },
+      { merge: true }
+    );
+    for (const roleCode of account.adminRoles) {
+      await db.collection("user_roles").doc(`${uid}__${roleCode}`).set(
+        {
+          user_id: uid,
+          role_code: roleCode,
+          granted_by: "seed_roles_demo",
+          granted_at: admin.firestore.Timestamp.fromMillis(nowMs)
+        },
+        { merge: true }
+      );
+    }
     console.log(
       `✓ ${account.email} (uid=${uid}) -> tier=${account.listeningTier}, roles=[${account.adminRoles.join(",")}], status=${account.accountStatus}`
     );
   }
 
-  await db.collection("app_config").doc("listening_tiers").set(
+  await db.collection("tier_policies").doc("free").set(
     {
-      guestPreviewSeconds: 30,
-      freeDailySkipLimit: 6,
-      freeDailyAiPlaylistLimit: 2,
-      premiumDailyAiPlaylistLimit: 20,
-      freeAllowedQualities: ["normal"],
-      premiumAllowedQualities: ["normal", "high", "lossless"],
-      guestCanBrowseCatalog: true,
-      freeCanUseBlend: true,
-      freeCanJoinLiveJam: true,
-      freeCanImportPlaylist: true,
-      freeCanUseMusicDna: true,
-      freeCanMultiDeviceSync: true,
-      premiumCanCreateLiveJam: true,
+      tier_code: "free",
+      preview_seconds: 30,
+      daily_skip_limit: 6,
+      daily_ai_playlist_limit: 2,
+      can_create_live_jam: false,
+      can_join_live_jam: true,
+      can_use_music_dna: true,
+      can_multi_device_sync: true,
       version: 1,
-      updatedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
     },
     { merge: true }
   );
-  console.log("✓ app_config/listening_tiers đã đồng bộ cấu hình hạn mức lên Firestore.");
+  await db.collection("tier_policies").doc("premium").set(
+    {
+      tier_code: "premium",
+      preview_seconds: null,
+      daily_skip_limit: null,
+      daily_ai_playlist_limit: 50,
+      can_create_live_jam: true,
+      can_join_live_jam: true,
+      can_use_music_dna: true,
+      can_multi_device_sync: true,
+      version: 1,
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
+  console.log("✓ tier_policies/{free,premium} đã đồng bộ cấu hình hạn mức snake_case lên Firestore.");
+
+  await db.collection("publishers").doc("pub_grandsoniq").set(
+    {
+      id: "pub_grandsoniq",
+      name: "GrandSoniq",
+      representative_uid: "demo_artist_premium_01",
+      is_verified: true,
+      status: "active",
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
 
   await db.collection("home_banners").doc("banner_demo_01").set(
     {
       id: "banner_demo_01",
       title: "Nhạc Việt Chọn Lọc 2026",
       subtitle: "Tuyển tập do Editor GrandSoniq biên tập",
-      imageUrl: "",
-      targetType: "playlist",
-      targetId: "pl_top_vpop",
+      image_url: "",
+      target_type: "playlist",
+      target_id: "pl_top_vpop",
       priority: 10,
-      isActive: true,
-      updatedBy: "demo_editor_free_01",
-      updatedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+      is_active: true,
+      updated_by: "demo_editor_free_01",
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
     },
     { merge: true }
   );
 
-  await db.collection("content_reports").doc("report_demo_01").set(
+  await db.collection("feedback_reports").doc("report_demo_01").set(
     {
       id: "report_demo_01",
-      reporterUid: "demo_free_01",
-      targetType: "comment",
-      targetId: "cmt_001",
-      reason: "Nội dung spam (Mẫu test Editor)",
-      detail: "Báo cáo mẫu để kiểm thử quy trình xử lý báo cáo của Editor/Admin.",
+      user_id: "demo_free_01",
+      category: "content",
+      target_type: "comment",
+      target_id: "cmt_001",
+      title: "Nội dung spam (Mẫu test Editor)",
+      content: "Báo cáo mẫu để kiểm thử quy trình xử lý báo cáo của Editor/Admin.",
       status: "open",
-      resolutionNote: "",
-      handledBy: "",
-      createdAt: admin.firestore.Timestamp.fromMillis(nowMs),
-      updatedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+      resolution_note: "",
+      handled_by: "",
+      created_at: admin.firestore.Timestamp.fromMillis(nowMs),
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
     },
     { merge: true }
   );
-  console.log("✓ Đã seed home_banners/banner_demo_01 và content_reports/report_demo_01.");
+  console.log("✓ Đã seed home_banners/banner_demo_01 và feedback_reports/report_demo_01 (snake_case).");
 
   console.log(`\nHoàn tất tạo ${demoAccounts.length} tài khoản demo trên Firebase Auth & Firestore.`);
   console.log(`Mật khẩu dùng chung để test: ${DEMO_PASSWORD}`);

@@ -48,12 +48,18 @@ import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
+import ntu.ntth.grandsoniq.core.notifications.AppNotificationTriggers
+import ntu.ntth.grandsoniq.core.notifications.PushNavigationRequest
+import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.navigation.AppDestination
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -113,7 +119,8 @@ class LibraryRepository @Inject constructor(
     private val catalogCacheStore: CatalogCacheStore,
     private val catalogHydrator: CatalogHydrator,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val userNotificationRepository: UserNotificationRepository
 ) {
     private val overviewCacheLock = Any()
     @Volatile private var cachedOverviewUid: String? = null
@@ -530,20 +537,33 @@ class LibraryRepository @Inject constructor(
         return memberUids.map { memberUid ->
             val fetched = userMap[memberUid] ?: if (memberUid == currentUid) currentUser else null
             val role = PlaylistPermissionChecker.resolveRole(playlist, memberUid)
+            val appName = runCatching { appLocaleManager.getString(R.string.app_name) }.getOrDefault("GrandSoniq")
             val fallbackName = when (role) {
                 PlaylistRole.OWNER -> playlist.ownerName.ifBlank {
                     appLocaleManager.getString(R.string.playlist_role_owner)
                 }
                 else -> appLocaleManager.getString(R.string.playlist_member_fallback, memberUid.take(6))
             }
-            val avatarUrl = fetched?.avatarUrl.orEmpty()
-                .ifBlank {
-                    if (memberUid == currentUid) auth.currentUser?.photoUrl?.toString().orEmpty() else ""
-                }
+            val isSystemPlaylistOwner = role == PlaylistRole.OWNER && !playlist.isPersonalUserPlaylist
+            val resolvedMemberName = if (isSystemPlaylistOwner) {
+                appName
+            } else {
+                fetched?.displayName?.takeIf {
+                    it.isNotBlank() && !CatalogHydrator.isLegacyOrDemoPublisherName(it)
+                } ?: fallbackName
+            }
+            val avatarUrl = if (isSystemPlaylistOwner) {
+                ""
+            } else {
+                fetched?.avatarUrl.orEmpty()
+                    .ifBlank {
+                        if (memberUid == currentUid) auth.currentUser?.photoUrl?.toString().orEmpty() else ""
+                    }
+            }
             PlaylistMember(
                 uid = memberUid,
-                displayName = fetched?.displayName?.takeIf { it.isNotBlank() } ?: fallbackName,
-                email = fetched?.email.orEmpty(),
+                displayName = resolvedMemberName,
+                email = if (isSystemPlaylistOwner) "" else fetched?.email.orEmpty(),
                 avatarUrl = avatarUrl,
                 role = role
             )
@@ -1157,8 +1177,7 @@ class LibraryRepository @Inject constructor(
             .await()
             .documents
             .mapNotNull { doc ->
-                val status = doc.getString("moderation_status").orEmpty().lowercase()
-                if (status in MODERATION_HIDDEN_STATUSES) null else doc.toSongSafe()
+                doc.toSongSafe()?.takeIf { it.isPubliclyApproved }
             }
         val hydrated = hydrateSongs(rawSongs)
         if (hydrated.isNotEmpty()) {
@@ -1246,6 +1265,25 @@ class LibraryRepository @Inject constructor(
         }
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        if (existing.ownerId.isNotBlank() && existing.ownerId != uid) {
+            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
+            val firstTitle = songsToAdd.firstOrNull()?.title?.trim().orEmpty().ifBlank { "Bài hát mới" }
+            val plName = existing.name.trim().ifBlank { "Playlist" }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = existing.ownerId,
+                request = PushNavigationRequest(
+                    notificationId = "collab_track_${playlistId}_${songsToAdd.first().id}_$uid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = appLocaleManager.getString(R.string.notif_collab_track_title, plName),
+                    body = appLocaleManager.getString(R.string.notif_collab_track_body, actorName, firstTitle),
+                    playlistId = playlistId,
+                    songId = songsToAdd.first().id,
+                    actorUid = uid
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
         return songsToAdd.size
     }
 
@@ -1384,6 +1422,24 @@ class LibraryRepository @Inject constructor(
         batch.commit().await()
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        if (existing.ownerId.isNotBlank() && existing.ownerId != uid) {
+            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
+            val plName = existing.name.trim().ifBlank { "Playlist" }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = existing.ownerId,
+                request = PushNavigationRequest(
+                    notificationId = "collab_joined_${playlistId}_$uid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = appLocaleManager.getString(R.string.notif_collab_added_title),
+                    body = appLocaleManager.getString(R.string.notif_collab_added_body, actorName, plName),
+                    playlistId = playlistId,
+                    actorUid = uid,
+                    targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId)
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
         return true
     }
 
@@ -1433,6 +1489,24 @@ class LibraryRepository @Inject constructor(
         batch.commit().await()
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        if (memberUid.isNotBlank() && memberUid != uid) {
+            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
+            val plName = existing.name.trim().ifBlank { "Playlist" }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = memberUid,
+                request = PushNavigationRequest(
+                    notificationId = "collab_role_${playlistId}_$memberUid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = appLocaleManager.getString(R.string.notif_collab_added_title),
+                    body = appLocaleManager.getString(R.string.notif_collab_added_body, actorName, plName),
+                    playlistId = playlistId,
+                    actorUid = uid,
+                    targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId, isCollabInvite = true)
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
     }
 
     suspend fun removeMember(playlistId: String, memberUid: String) {
@@ -1510,13 +1584,24 @@ class LibraryRepository @Inject constructor(
     suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Boolean {
         accessControlManager.requireSessionFresh(AppPermission.SOCIAL_INTERACT)
         val uid = currentUid()
-        return toggleUserRelationDoc(
+        val nowFollowing = toggleUserRelationDoc(
             collection = COL_USER_FOLLOWING_ARTISTS,
             uid = uid,
             targetField = FIELD_ARTIST_ID,
             targetId = artistId,
             currentlyExists = currentlyFollowing
         )
+        if (nowFollowing) {
+            AppNotificationTriggers.notifyArtistOwnerOnFollow(
+                firestore = firestore,
+                auth = auth,
+                userNotificationRepository = userNotificationRepository,
+                appLocaleManager = appLocaleManager,
+                followerUid = uid,
+                artistId = artistId
+            )
+        }
+        return nowFollowing
     }
 
     private suspend fun toggleUserRelationDoc(
@@ -1600,14 +1685,17 @@ class LibraryRepository @Inject constructor(
             .distinct()
     }.getOrDefault(emptyList())
 
-    suspend fun fetchSongsByIds(ids: List<String>): List<Song> {
+    suspend fun fetchSongsByIds(
+        ids: List<String>,
+        includeUnapproved: Boolean = false
+    ): List<Song> {
         val cleanIds = ids.filter { it.isNotBlank() && !it.startsWith("local_") }.distinct()
         if (cleanIds.isEmpty()) return emptyList()
         val cachedSongs = runCatching {
             (catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_HOME_SONGS, APPROVED_CATALOG_TTL_MS).orEmpty() +
                 catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_DISCOVER_CHART, APPROVED_CATALOG_TTL_MS).orEmpty() +
                 catalogCacheStore.readSongsIfFresh(CatalogCacheStore.KEY_APPROVED_CATALOG_SONGS, APPROVED_CATALOG_TTL_MS).orEmpty())
-                .filter { it.id.isNotBlank() }
+                .filter { it.id.isNotBlank() && (includeUnapproved || it.isPubliclyApproved) }
                 .associateBy { it.id }
                 .toMutableMap()
         }.getOrDefault(mutableMapOf())
@@ -1620,7 +1708,7 @@ class LibraryRepository @Inject constructor(
         val fetchedMap = if (missingIds.isNotEmpty()) {
             val rawMap = fetchByDocumentIds(COL_SONGS, missingIds) { it.toSongSafe() }
             val orderedRaw = missingIds.mapNotNull { rawMap[it] }
-            hydrateSongs(orderedRaw).associateBy { it.id }
+            hydrateSongs(orderedRaw, includeUnapproved = includeUnapproved).associateBy { it.id }
         } else {
             emptyMap()
         }
@@ -1674,19 +1762,30 @@ class LibraryRepository @Inject constructor(
         }
     }
 
-    private suspend fun hydrateSongs(songs: List<Song>): List<Song> {
+    private suspend fun hydrateSongs(
+        songs: List<Song>,
+        includeUnapproved: Boolean = false
+    ): List<Song> {
         if (songs.isEmpty()) return emptyList()
-        return catalogHydrator.hydrateSongs(songs, includeUnapproved = true)
+        return catalogHydrator.hydrateSongs(songs, includeUnapproved = includeUnapproved)
     }
 
     private suspend fun hydrateAlbums(albums: List<Album>): List<Album> = coroutineScope {
         if (albums.isEmpty()) return@coroutineScope emptyList()
         val artistIds = albums.mapNotNull { it.artistId.takeIf(String::isNotBlank) }.distinct()
+        val publisherIds = albums.mapNotNull { it.publisherId.trim().takeIf(String::isNotBlank) }.distinct()
         val albumIds = albums.mapNotNull { it.id.takeIf(String::isNotBlank) }.distinct()
 
         val artistsDeferred = async {
             if (artistIds.isNotEmpty()) {
                 catalogHydrator.fetchArtistsByIds(artistIds)
+            } else {
+                emptyMap()
+            }
+        }
+        val publishersDeferred = async {
+            if (publisherIds.isNotEmpty()) {
+                catalogHydrator.fetchPublishersByIds(publisherIds)
             } else {
                 emptyMap()
             }
@@ -1715,17 +1814,26 @@ class LibraryRepository @Inject constructor(
         }
 
         val artistMap = artistsDeferred.await()
+        val publisherMap = publishersDeferred.await()
         val songIdsMap = songsByAlbumDeferred.await()
 
         val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
+        val appName = appLocaleManager.getString(R.string.app_name)
         albums.map { album ->
             val resolvedArtistName = album.artistName.ifBlank {
                 artistMap[album.artistId]?.name.orEmpty()
             }.ifBlank { fallbackArtist }
             val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            val resolvedPublisher = CatalogHydrator.resolveAlbumPublisher(
+                publisherId = album.publisherId,
+                existing = album.publisher,
+                fetched = publisherMap[album.publisherId.trim()],
+                appName = appName
+            )
             album.copy(
                 artistName = resolvedArtistName,
-                songIds = resolvedSongIds
+                songIds = resolvedSongIds,
+                publisher = resolvedPublisher
             )
         }
     }
@@ -1793,12 +1901,15 @@ class LibraryRepository @Inject constructor(
         val songsMap = playlistSongsDeferred.await()
         val membersMap = playlistMembersDeferred.await()
 
+        val appName = appLocaleManager.getString(R.string.app_name)
         playlists.map { playlist ->
             val merged = playlist.withMergedMemberRoles(membersMap[playlist.id].orEmpty())
             val resolvedSongIds = songsMap[playlist.id]?.takeIf { it.isNotEmpty() } ?: merged.songIds
-            val resolvedOwnerName = merged.ownerName.ifBlank {
-                ownersMap[merged.ownerId]?.displayName.orEmpty()
-            }.ifBlank { "GrandSoniq" }
+            val resolvedOwnerName = CatalogHydrator.resolvePlaylistDisplayOwnerName(
+                playlist = merged,
+                fetchedOwnerDisplayName = ownersMap[merged.ownerId]?.displayName.orEmpty(),
+                appName = appName
+            )
 
             merged.copy(
                 ownerName = resolvedOwnerName,

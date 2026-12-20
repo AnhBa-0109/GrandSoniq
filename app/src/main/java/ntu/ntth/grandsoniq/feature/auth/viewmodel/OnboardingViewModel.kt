@@ -22,6 +22,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +66,7 @@ internal class OnboardingViewModel @Inject constructor(
     private var observedUid: String? = null
     private var observedProvider: String? = null
     private var providerCheck: Job? = null
+    private var profileEvaluationJob: Job? = null
     private var profileListener: ListenerRegistration? = null
     private var checkTimeout: Job? = null
     private var action: Job? = null
@@ -129,6 +132,7 @@ internal class OnboardingViewModel @Inject constructor(
         profileListener?.remove()
         profileListener = null
         checkTimeout?.cancel()
+        profileEvaluationJob?.cancel()
 
         if (accountChanged) {
             action?.cancel()
@@ -179,7 +183,7 @@ internal class OnboardingViewModel @Inject constructor(
                 if (isAuthoritativeMissingProfile(snapshot.metadata.isFromCache, snapshot.exists())) {
                     Log.i("EmailVerification", "step=profile-read source=server outcome=missing")
                 }
-                applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), snapshot)
+                evaluateProfileSnapshot(user, provider, snapshot)
             }
         }
     }
@@ -197,7 +201,8 @@ internal class OnboardingViewModel @Inject constructor(
 
     private fun loadCachedProfile(user: FirebaseUser, provider: String) {
         checkTimeout?.cancel()
-        viewModelScope.launch {
+        profileEvaluationJob?.cancel()
+        profileEvaluationJob = viewModelScope.launch {
             if (auth.currentUser?.uid != user.uid) return@launch
             val profile = try {
                 userDocument(user.uid).get(Source.CACHE).await()
@@ -207,8 +212,37 @@ internal class OnboardingViewModel @Inject constructor(
                 null
             }
             if (auth.currentUser?.uid != user.uid) return@launch
+            val inlineProvisioned = profile?.hasProvisionedProfileMetadata() == true
+            val needsExternalRoleLookup = !inlineProvisioned && (
+                profile == null ||
+                    cachedAccountDecision(
+                        exists = profile.exists(),
+                        provider = provider,
+                        emailVerified = profile.emailIsVerified(),
+                        profileDetailsCompleted = profile.personalDetailsAreComplete(),
+                        profileSetupCompleted = profile.onboardingIsComplete(),
+                        hasPendingWrites = profile.metadata.hasPendingWrites()
+                    ) != CachedAccountDecision.ENTER_APP
+                )
+            val externalProvisioned = if (needsExternalRoleLookup) {
+                hasProvisionedExternalRole(user, Source.CACHE)
+            } else {
+                false
+            }
+            if (auth.currentUser?.uid != user.uid) return@launch
+            val skipVerification = inlineProvisioned || externalProvisioned
             if (profile == null) {
-                _access.value = AccountAccess.OfflineLimited(user.uid)
+                if (skipVerification) {
+                    _access.value = AccountAccess.SignedIn(
+                        uid = user.uid,
+                        email = user.email.orEmpty(),
+                        displayName = user.displayName.orEmpty(),
+                        step = AccountStep.Home,
+                        hasEmailStep = requiresEmailCode(provider)
+                    )
+                } else {
+                    _access.value = AccountAccess.OfflineLimited(user.uid)
+                }
                 return@launch
             }
             when (cachedAccountDecision(
@@ -217,7 +251,8 @@ internal class OnboardingViewModel @Inject constructor(
                 emailVerified = profile.emailIsVerified(),
                 profileDetailsCompleted = profile.personalDetailsAreComplete(),
                 profileSetupCompleted = profile.onboardingIsComplete(),
-                hasPendingWrites = profile.metadata.hasPendingWrites()
+                hasPendingWrites = profile.metadata.hasPendingWrites(),
+                skipVerification = skipVerification
             )) {
                 CachedAccountDecision.IGNORE -> _access.value = AccountAccess.OfflineLimited(user.uid)
                 CachedAccountDecision.NEEDS_NETWORK -> _access.value = AccountAccess.NeedsNetworkForSetup(user.uid)
@@ -225,9 +260,88 @@ internal class OnboardingViewModel @Inject constructor(
                     user.uid,
                     user.email.orEmpty(),
                     user.displayName.orEmpty(),
-                    profile
+                    profile,
+                    skipVerification = skipVerification
                 )
             }
+        }
+    }
+
+    private fun evaluateProfileSnapshot(user: FirebaseUser, provider: String, profile: DocumentSnapshot) {
+        profileEvaluationJob?.cancel()
+        val inlineProvisioned = profile.hasProvisionedProfileMetadata()
+        if (readStep(profile, provider, skipVerification = inlineProvisioned) == AccountStep.Home) {
+            applyProfile(
+                uid = user.uid,
+                email = user.email.orEmpty(),
+                name = user.displayName.orEmpty(),
+                profile = profile,
+                skipVerification = inlineProvisioned
+            )
+            return
+        }
+        val uid = user.uid
+        profileEvaluationJob = viewModelScope.launch {
+            val externalProvisioned = hasProvisionedExternalRole(user, Source.DEFAULT)
+            if (auth.currentUser?.uid != uid) return@launch
+            applyProfile(
+                uid = uid,
+                email = user.email.orEmpty(),
+                name = user.displayName.orEmpty(),
+                profile = profile,
+                skipVerification = externalProvisioned
+            )
+        }
+    }
+
+    private suspend fun hasProvisionedExternalRole(user: FirebaseUser, source: Source): Boolean {
+        val claims = try {
+            withTimeoutOrNull(2_000L) { user.getIdToken(false).await().claims }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (hasProvisionedRoleData(claims)) return true
+
+        val uid = user.uid
+        val timeoutMs = if (source == Source.CACHE) 2_000L else 5_000L
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                coroutineScope {
+                    val userRoleDeferred = async {
+                        runCatching {
+                            firestore.collection("user_roles")
+                                .whereEqualTo("user_id", uid)
+                                .get(source)
+                                .await()
+                                .documents
+                                .any { doc -> hasProvisionedUserRoleDoc(doc.id, doc.data) }
+                        }.getOrDefault(false)
+                    }
+                    val publisherDeferred = async {
+                        runCatching {
+                            val bySnake = firestore.collection("publishers")
+                                .whereEqualTo("representative_uid", uid)
+                                .limit(1)
+                                .get(source)
+                                .await()
+                            if (!bySnake.isEmpty) return@runCatching true
+                            val byCamel = firestore.collection("publishers")
+                                .whereEqualTo("representativeUid", uid)
+                                .limit(1)
+                                .get(source)
+                                .await()
+                            !byCamel.isEmpty
+                        }.getOrDefault(false)
+                    }
+                    userRoleDeferred.await() || publisherDeferred.await()
+                }
+            } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -243,9 +357,15 @@ internal class OnboardingViewModel @Inject constructor(
         return false
     }
 
-    private fun applyProfile(uid: String, email: String, name: String, profile: DocumentSnapshot) {
+    private fun applyProfile(
+        uid: String,
+        email: String,
+        name: String,
+        profile: DocumentSnapshot,
+        skipVerification: Boolean = profile.hasProvisionedProfileMetadata()
+    ) {
         val provider = observedProvider ?: return
-        val step = readStep(profile, provider)
+        val step = readStep(profile, provider, skipVerification)
         val previous = _access.value as? AccountAccess.SignedIn
         if (previous != null && previous.step != step) {
             _state.update { it.copy(error = null, notice = null) }
@@ -409,7 +529,7 @@ internal class OnboardingViewModel @Inject constructor(
         val provider = observedProvider ?: return
         if (!isAtStep(uid, expectedProgressFrom)) return
         if (profile != null && !profile.metadata.hasPendingWrites() &&
-            readStep(profile, provider) != expectedProgressFrom
+            readStep(profile, provider, profile.hasProvisionedProfileMetadata()) != expectedProgressFrom
         ) {
             applyProfile(uid, user.email.orEmpty(), user.displayName.orEmpty(), profile)
         } else {
@@ -437,21 +557,34 @@ internal class OnboardingViewModel @Inject constructor(
 
     private fun userDocument(uid: String) = firestore.collection("users").document(uid)
 
-    private fun readStep(profile: DocumentSnapshot, provider: String): AccountStep = accountStep(
+    private fun readStep(
+        profile: DocumentSnapshot,
+        provider: String,
+        skipVerification: Boolean = profile.hasProvisionedProfileMetadata()
+    ): AccountStep = accountStep(
         provider = provider,
         emailVerified = profile.emailIsVerified(),
         profileDetailsCompleted = profile.personalDetailsAreComplete(),
-        profileSetupCompleted = profile.onboardingIsComplete()
+        profileSetupCompleted = profile.onboardingIsComplete(),
+        skipVerification = skipVerification
     )
+
+    private fun DocumentSnapshot.hasProvisionedProfileMetadata(): Boolean =
+        hasProvisionedRoleData(data)
 
     private fun DocumentSnapshot.emailIsVerified(): Boolean =
         (get("email_verified") as? Boolean) ?: (get("emailVerified") == true)
 
     private fun DocumentSnapshot.onboardingIsComplete(): Boolean =
-        getString("onboarding_status") == "completed" || get("profileSetupCompleted") == true
+        getString("onboarding_status") == "completed" ||
+            getBoolean("profile_setup_completed") == true ||
+            get("profileSetupCompleted") == true
 
     private fun DocumentSnapshot.personalDetailsAreComplete(): Boolean =
-        onboardingIsComplete() || get("profileDetailsCompleted") == true || onboardingProgress.getBoolean(id, false)
+        onboardingIsComplete() ||
+            getBoolean("profile_details_completed") == true ||
+            get("profileDetailsCompleted") == true ||
+            onboardingProgress.getBoolean(id, false)
 
     private fun emailError(error: EmailVerificationFailure): String = when (error.code) {
         "INVALID_FORMAT" -> appLocaleManager.getString(R.string.onboarding_err_code_format)
@@ -469,6 +602,7 @@ internal class OnboardingViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        profileEvaluationJob?.cancel()
         profileListener?.remove()
         auth.removeIdTokenListener(authListener)
         super.onCleared()

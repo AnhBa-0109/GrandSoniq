@@ -106,6 +106,56 @@ class CatalogHydratorTest {
         val resolvedUser = CatalogHydrator.resolvePlaylistForHome(userPlaylist, hasExplicitCategory = false)
 
         assertTrue(resolvedAdmin.isCuratedForHome)
+        assertEquals("GrandSoniq", resolvedAdmin.ownerName)
         assertFalse(resolvedUser.isCuratedForHome)
+    }
+
+    @Test
+    fun `resolvePlaylistDisplayOwnerName uses app name for editorial, curated, and legacy demo owners`() {
+        val editorPlaylist = Playlist(
+            id = "pl_ed_1",
+            name = "Biên tập mới",
+            ownerId = "demo_editor_free_01",
+            ownerName = "Demo Biên tập viên (Free)",
+            category = "editorial",
+            isPublic = true
+        )
+        val userPlaylist = Playlist(
+            id = "pl_user_2",
+            name = "Nhạc đi làm",
+            ownerId = "user_real_1",
+            ownerName = "Minh Anh",
+            category = "user",
+            isPublic = true
+        )
+
+        assertEquals("GrandSoniq", CatalogHydrator.resolvePlaylistDisplayOwnerName(editorPlaylist))
+        assertEquals("Minh Anh", CatalogHydrator.resolvePlaylistDisplayOwnerName(userPlaylist))
+    }
+
+    @Test
+    fun `resolveAlbumPublisher falls back to app name when missing or legacy VSong name`() {
+        val unnamed = CatalogHydrator.resolveAlbumPublisher(
+            publisherId = "",
+            existing = null,
+            fetched = null,
+            appName = "GrandSoniq"
+        )
+        val legacyVsong = CatalogHydrator.resolveAlbumPublisher(
+            publisherId = "pub_grandsoniq",
+            existing = Publisher(id = "pub_grandsoniq", name = "VSong", isVerified = true),
+            fetched = null,
+            appName = "GrandSoniq"
+        )
+        val realPub = CatalogHydrator.resolveAlbumPublisher(
+            publisherId = "pub_vmusic",
+            existing = null,
+            fetched = Publisher(id = "pub_vmusic", name = "VMUSIC Entertainment", isVerified = true),
+            appName = "GrandSoniq"
+        )
+
+        assertEquals("GrandSoniq", unnamed.name)
+        assertEquals("GrandSoniq", legacyVsong.name)
+        assertEquals("VMUSIC Entertainment", realPub.name)
     }
 }

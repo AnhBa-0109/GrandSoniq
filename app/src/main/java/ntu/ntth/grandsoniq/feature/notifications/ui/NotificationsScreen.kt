@@ -1278,6 +1278,11 @@ private fun resolveCategoryVisual(category: PushNotificationCategory): Notificat
             tint = Color(0xFF7FD4FF),
             labelRes = R.string.notifications_type_account
         )
+        PushNotificationCategory.SOCIAL -> NotificationCategoryVisual(
+            icon = GrandSoniqIcons.Group,
+            tint = HomeDesign.Lime,
+            labelRes = R.string.notifications_type_social
+        )
         PushNotificationCategory.SYSTEM -> NotificationCategoryVisual(
             icon = GrandSoniqIcons.Campaign,
             tint = HomeDesign.Muted,
@@ -1287,10 +1292,14 @@ private fun resolveCategoryVisual(category: PushNotificationCategory): Notificat
 
 @Composable
 private fun resolveActionHint(item: UserNotification): String? = when {
+    item.targetRoute.startsWith("user-profile/") -> stringResource(R.string.notifications_action_open_profile)
+    item.targetRoute.startsWith("livejam/") -> stringResource(R.string.notifications_action_open_live_jam)
+    item.targetRoute == "governance" -> stringResource(R.string.notifications_action_open_governance)
     item.songId.isNotBlank() -> stringResource(R.string.notifications_action_play_song)
     item.albumId.isNotBlank() -> stringResource(R.string.notifications_action_open_album)
     item.artistId.isNotBlank() -> stringResource(R.string.notifications_action_open_artist)
     item.playlistId.isNotBlank() -> stringResource(R.string.notifications_action_open_playlist)
+    item.category == PushNotificationCategory.SOCIAL -> stringResource(R.string.notifications_action_open_profile)
     item.category == PushNotificationCategory.PREMIUM -> stringResource(R.string.notifications_action_open_premium)
     item.category == PushNotificationCategory.ACCOUNT ||
         item.category == PushNotificationCategory.SECURITY -> stringResource(R.string.notifications_action_open_account)

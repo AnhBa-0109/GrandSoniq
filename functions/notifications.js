@@ -7,6 +7,7 @@ const CHANNEL_BY_TYPE = {
   new_song: "grandsoniq_music_releases",
   new_album: "grandsoniq_music_releases",
   premium: "grandsoniq_premium",
+  social: "grandsoniq_social",
   system: "grandsoniq_system"
 };
 
@@ -16,6 +17,7 @@ function isUserSubscribedToType(settingsDoc, type, critical = false) {
   switch (type) {
     case "account":
     case "security":
+    case "social":
       return s.notif_account_security !== false && s.accountSecurity !== false;
     case "new_song":
     case "new_album":
@@ -48,8 +50,8 @@ async function claimNotificationDedup(db, dedupKey) {
         throw new Error("DUPLICATE_NOTIFICATION");
       }
       tx.set(logRef, {
-        dedupKey: cleanKey,
-        createdAt: FieldValue.serverTimestamp()
+        dedup_key: cleanKey,
+        created_at: FieldValue.serverTimestamp()
       });
     });
     return true;
@@ -146,7 +148,7 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
   const userData = userSnap.data() || {};
   const settingsData = settingsSnap.exists
     ? (settingsSnap.data() || {})
-    : (userData.notificationSettings || {});
+    : (userData.notification_settings || userData.notificationSettings || {});
   const type = String(payload.type || "system").toLowerCase();
   if (!isUserSubscribedToType(settingsData, type, critical)) {
     return { sent: 0, reason: "muted_by_user_preference" };
@@ -182,9 +184,10 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
   const deviceTokens = devicesSnap.docs
     .map((d) => String(d.data()?.fcm_token || d.data()?.fcmToken || "").trim())
     .filter(Boolean);
-  const legacyTokens = Array.isArray(userData.fcmTokens)
-    ? userData.fcmTokens.map((t) => String(t || "").trim()).filter(Boolean)
-    : [];
+  const rawLegacyList = Array.isArray(userData.fcm_tokens)
+    ? userData.fcm_tokens
+    : (Array.isArray(userData.fcmTokens) ? userData.fcmTokens : []);
+  const legacyTokens = rawLegacyList.map((t) => String(t || "").trim()).filter(Boolean);
   const tokens = [...new Set([...deviceTokens, ...legacyTokens])];
   if (tokens.length === 0) {
     return { sent: 0, savedHistory: persisted.created, reason: "no_tokens" };
@@ -220,9 +223,12 @@ async function sendPushToUser(uid, payload, { dedupKey = "", critical = false } 
       }
     });
     if (invalidTokens.length > 0) {
-      await userRef.update({
-        fcmTokens: FieldValue.arrayRemove(...invalidTokens)
-      });
+      const tokenClean = {};
+      if (Array.isArray(userData.fcm_tokens)) tokenClean.fcm_tokens = FieldValue.arrayRemove(...invalidTokens);
+      if (Array.isArray(userData.fcmTokens)) tokenClean.fcmTokens = FieldValue.arrayRemove(...invalidTokens);
+      if (Object.keys(tokenClean).length > 0) {
+        await userRef.update(tokenClean);
+      }
     }
     return { sent: res.successCount, failed: res.failureCount };
   } catch (err) {

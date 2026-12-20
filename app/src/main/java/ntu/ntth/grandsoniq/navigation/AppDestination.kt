@@ -1,7 +1,11 @@
 package ntu.ntth.grandsoniq.navigation
 
-import android.net.Uri
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
+
+private fun encodeRouteSegment(value: String): String =
+    URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
 sealed class AppDestination(val route: String) {
     data object Home : AppDestination("home")
@@ -11,15 +15,15 @@ sealed class AppDestination(val route: String) {
 
     data object PlaylistDetail : AppDestination("playlist/{playlistId}?collab={collab}") {
         fun createRoute(playlistId: String, isCollabInvite: Boolean = false): String =
-            "playlist/${Uri.encode(playlistId)}?collab=$isCollabInvite"
+            "playlist/${encodeRouteSegment(playlistId)}?collab=$isCollabInvite"
     }
 
     data object AlbumDetail : AppDestination("album/{albumId}") {
-        fun createRoute(albumId: String): String = "album/${Uri.encode(albumId)}"
+        fun createRoute(albumId: String): String = "album/${encodeRouteSegment(albumId)}"
     }
 
     data object ArtistDetail : AppDestination("artist/{artistId}") {
-        fun createRoute(artistId: String): String = "artist/${Uri.encode(artistId)}"
+        fun createRoute(artistId: String): String = "artist/${encodeRouteSegment(artistId)}"
     }
 
     data object Premium : AppDestination("premium")
@@ -30,15 +34,16 @@ sealed class AppDestination(val route: String) {
     data object Profile : AppDestination("profile")
 
     data object UserProfile : AppDestination("user-profile/{uid}") {
-        fun createRoute(uid: String): String = "user-profile/${Uri.encode(uid)}"
+        fun createRoute(uid: String): String = "user-profile/${encodeRouteSegment(uid)}"
     }
 
     data object FollowLists : AppDestination("follow-lists/{uid}/{followers}?name={name}") {
         fun createRoute(uid: String, name: String, followers: Boolean): String =
-            "follow-lists/${Uri.encode(uid)}/$followers?name=${Uri.encode(name)}"
+            "follow-lists/${encodeRouteSegment(uid)}/$followers?name=${encodeRouteSegment(name)}"
     }
     data object Settings : AppDestination("settings")
     data object Widgets : AppDestination("widgets")
+    data object Governance : AppDestination("governance")
     data object PersonalData : AppDestination("personal_data")
     data object Offline : AppDestination("offline")
     data object MusicDna : AppDestination("music_dna")

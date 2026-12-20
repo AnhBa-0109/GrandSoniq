@@ -113,11 +113,12 @@ class FirestoreMappersTest {
     }
 
     @Test
-    fun `mapToUser parses listeningTier, valid user_roles keys, and accountStatus ignoring invalid artist role`() {
+    fun `mapToUser parses listeningTier, valid user_roles keys, managedArtistIds, and accountStatus ignoring invalid user role`() {
         val raw = mapOf(
             "display_name" to "Publisher Demo",
             "listening_tier" to "premium",
             "roles" to listOf("artist", "publisher", "editor", "user"),
+            "managed_artist_ids" to listOf("art_son_tung_m_tp"),
             "account_status" to "locked",
             "lock_reason" to "Vi phạm"
         )
@@ -125,9 +126,49 @@ class FirestoreMappersTest {
         val user = mapToUser(docId = "u_role_01", data = raw)
 
         assertEquals("premium", user.listeningTier)
-        assertEquals(listOf(AdminRole.PUBLISHER, AdminRole.EDITOR), user.adminRoles)
+        assertEquals(listOf(AdminRole.ARTIST, AdminRole.PUBLISHER, AdminRole.EDITOR), user.adminRoles)
+        assertEquals(listOf("art_son_tung_m_tp"), user.managedArtistIds)
         assertEquals("locked", user.accountStatus)
         assertEquals("Vi phạm", user.lockReason)
+    }
+
+    @Test
+    fun `mapToHomeBanner and mapToAuditLog parse banner and immutable audit log safely`() {
+        val banner = mapToHomeBanner(
+            docId = "banner_01",
+            data = mapOf(
+                "title" to "V-Pop Hits",
+                "subtitle" to "Tuyển chọn hôm nay",
+                "target_type" to "playlist",
+                "target_id" to "pl_vpop",
+                "priority" to 10,
+                "is_active" to true
+            )
+        )
+        assertEquals("banner_01", banner.id)
+        assertEquals("V-Pop Hits", banner.title)
+        assertEquals("pl_vpop", banner.targetId)
+        assertEquals(10, banner.priority)
+        assertEquals(true, banner.isActive)
+
+        val log = mapToAuditLog(
+            docId = "log_01",
+            data = mapOf(
+                "actor_uid" to "admin_1",
+                "actor_email" to "admin@grandsoniq.demo",
+                "actor_roles" to listOf("admin"),
+                "action" to "ASSIGN_REVOKE_ROLES",
+                "target_type" to "user",
+                "target_id" to "u_2",
+                "summary" to "Gán role editor",
+                "details" to mapOf("roles" to "editor")
+            )
+        )
+        assertEquals("log_01", log.id)
+        assertEquals("admin_1", log.actorUid)
+        assertEquals(listOf("admin"), log.actorRoles)
+        assertEquals("ASSIGN_REVOKE_ROLES", log.action)
+        assertEquals("editor", log.details["roles"])
     }
 
     @Test

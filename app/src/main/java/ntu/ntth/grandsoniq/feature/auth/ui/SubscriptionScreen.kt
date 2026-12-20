@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
@@ -103,6 +104,7 @@ internal fun SubscriptionScreen(
     val paymentFlow = rememberPremiumPaymentFlow(
         accountId, PaymentOrigin.UPGRADE, paymentReturnRequest, onPaymentReturnHandled, onOpenOrderOrigin, viewModel
     )
+    val accessSummary by viewModel.accessSummary.collectAsStateWithLifecycle()
     SubscriptionContent(
         isPremium = paymentFlow.isPremium,
         onCreatePayment = paymentFlow.onCreatePayment,
@@ -110,7 +112,8 @@ internal fun SubscriptionScreen(
         signedIn = accountId != null,
         onSignIn = onSignIn,
         state = paymentFlow.payment,
-        onCheckPayment = paymentFlow.onCheckPayment
+        onCheckPayment = paymentFlow.onCheckPayment,
+        isRoleExemptFromPremium = accessSummary.isPremiumRoleExempt
     )
 }
 
@@ -122,11 +125,13 @@ internal fun SubscriptionContent(
     signedIn: Boolean,
     onSignIn: () -> Unit,
     state: SubscriptionPaymentState = SubscriptionPaymentState(),
-    onCheckPayment: () -> Unit = {}
+    onCheckPayment: () -> Unit = {},
+    isRoleExemptFromPremium: Boolean = false
 ) {
     val planScroll = rememberScrollState()
     val showActivationSuccess = isPremium && state.activatedByPayment
-    val waveBackground = if (showActivationSuccess) Modifier else Modifier.premiumWaveBackground(planScroll)
+    val showRoleExemptState = isRoleExemptFromPremium && !showActivationSuccess
+    val waveBackground = if (showActivationSuccess || showRoleExemptState) Modifier else Modifier.premiumWaveBackground(planScroll)
 
     Column(Modifier.fillMaxSize().background(GrandSoniqBackground).then(waveBackground)) {
         if (!showActivationSuccess) {
@@ -136,7 +141,38 @@ internal fun SubscriptionContent(
                 }
             }
         }
-        if (showActivationSuccess) {
+        if (showRoleExemptState) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.Security,
+                    contentDescription = null,
+                    tint = GrandSoniqAccent,
+                    modifier = Modifier.size(56.dp)
+                )
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    stringResource(R.string.premium_role_exempt_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = GrandSoniqTextPrimary,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    stringResource(R.string.premium_role_exempt_desc),
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = GrandSoniqTextMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                PremiumButton(stringResource(R.string.premium_listen), onClick = onBack)
+            }
+        } else if (showActivationSuccess) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally

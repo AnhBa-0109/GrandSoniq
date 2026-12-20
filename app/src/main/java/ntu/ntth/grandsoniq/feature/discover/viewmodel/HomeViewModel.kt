@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -208,14 +209,19 @@ internal class HomeViewModel @Inject constructor(
                 return@launch
             }
 
+            val bannersDeferred = viewModelScope.async {
+                repository.loadActiveHomeBanners(forceRefresh = forceRefresh)
+            }
             repository.refreshHome(forceRefresh = forceRefresh)
                 .onSuccess { fresh ->
+                    val loadedBanners = bannersDeferred.await()
                     state = state.copy(
                         isLoading = false,
                         songs = fresh.songs,
                         albums = fresh.albums,
                         artists = fresh.artists,
                         playlists = fresh.playlists.filterNot { playlistSyncCoordinator.isDeleted(it.id) },
+                        banners = loadedBanners,
                         errorCodes = emptyList(),
                         errorMessage = null,
                         isOfflineEmpty = false,

@@ -12,7 +12,8 @@
     "upload:dry": "node auto-upload.js --dry-run",
     "notify": "node notify_releases.js",
     "notify:dry": "node notify_releases.js --dry-run",
-    "test": "node --test test/helpers.test.js"
+    "check:snake-case": "node check_snake_case_code.js",
+    "test": "node --test test/helpers.test.js && node check_snake_case_code.js"
   },
   "dependencies": {
     "cloudinary": "^2.5.1",

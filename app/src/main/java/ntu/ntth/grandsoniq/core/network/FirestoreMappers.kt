@@ -7,8 +7,10 @@ import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.Comment
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ListeningRoom
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.PaymentOrderRecord
@@ -132,6 +134,8 @@ fun DocumentSnapshot.toCommentSafe(): Comment? = mapSafely(::mapToComment)
 fun DocumentSnapshot.toListeningRoomSafe(): ListeningRoom? = mapSafely(::mapToListeningRoom)
 fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubscription)
 fun DocumentSnapshot.toPaymentOrderSafe(): PaymentOrderRecord? = mapSafely(::mapToPaymentOrder)
+fun DocumentSnapshot.toHomeBannerSafe(): HomeBanner? = mapSafely(::mapToHomeBanner)
+fun DocumentSnapshot.toAuditLogSafe(): AuditLogEntry? = mapSafely(::mapToAuditLog)
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")
@@ -140,8 +144,8 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawTier = normalizedTier ?: data.str("listeningTier")
         .ifBlank { data.str("plan") }
         .ifBlank { if (isPremiumFlag) "premium" else "free" }
-    val explicitRoles = data.strList("adminRoles") + data.strList("roles")
-    val singularRole = data.str("adminRole").ifBlank { data.str("role") }
+    val explicitRoles = data.schemaStrList("admin_roles", "adminRoles") + data.strList("roles")
+    val singularRole = data.schemaStr("admin_role", "adminRole").ifBlank { data.str("role") }
     val mergedRoles = (explicitRoles + listOfNotNull(
         singularRole.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !it.equals("user", ignoreCase = true) }
     ))
@@ -150,6 +154,15 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         .distinct()
     val rawStatus = data.str("account_status", data.str("accountStatus"))
         .ifBlank { if (data.bool("isLocked") || data.bool("disabled")) "locked" else "active" }
+
+    val singleArtistId = data.schemaStr("artist_id", "artistId")
+    val managedArtistIds = (
+        data.schemaStrList("managed_artist_ids", "managedArtistIds") +
+            listOfNotNull(singleArtistId.takeIf { it.isNotBlank() })
+        )
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
 
     return User(
         uid = data.str("uid", docId),
@@ -170,12 +183,13 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         lockedAt = data.schemaValue("locked_at", "lockedAt").toEpochMillisOrNull(),
         createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
         adminRoles = mergedRoles.mapNotNull(AdminRole::fromKey).distinct(),
-        favoriteSongIds = data.strList("favoriteSongIds"),
-        recentSongIds = data.strList("recentSongIds"),
-        favoriteArtistIds = data.strList("favoriteArtistIds"),
-        followingArtistIds = data.strList("followingArtistIds"),
-        followingUserIds = data.strList("followingUserIds"),
-        savedAlbumIds = data.strList("savedAlbumIds"),
+        managedArtistIds = managedArtistIds,
+        favoriteSongIds = data.schemaStrList("favorite_song_ids", "favoriteSongIds"),
+        recentSongIds = data.schemaStrList("recent_song_ids", "recentSongIds"),
+        favoriteArtistIds = data.schemaStrList("favorite_artist_ids", "favoriteArtistIds"),
+        followingArtistIds = data.schemaStrList("following_artist_ids", "followingArtistIds"),
+        followingUserIds = data.schemaStrList("following_user_ids", "followingUserIds"),
+        savedAlbumIds = data.schemaStrList("saved_album_ids", "savedAlbumIds"),
         settings = mapToUserSettings(rawSettings)
     )
 }
@@ -259,24 +273,38 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
     )
 }
 
-internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist = Playlist(
-    id = data.str("id", docId),
-    name = data.str("name"),
-    description = data.str("description"),
-    ownerId = data.schemaStr("owner_id", "ownerId"),
-    ownerName = data.schemaStr("owner_name", "ownerName"),
-    coverUrl = data.schemaStr("cover_url", "coverUrl"),
-    category = data.str("category", "user"),
-    songIds = data.schemaStrList("song_ids", "songIds"),
-    isPublic = data.schemaBool("is_public", "isPublic", true),
-    isCollaborative = data.schemaBool("is_collaborative", "isCollaborative", false),
-    collaboratorIds = data.schemaStrList("collaborator_ids", "collaboratorIds"),
-    memberRoles = data.schemaStrMap("member_roles", "memberRoles"),
-    version = data.numLong("version", 0L),
-    updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis(),
-    lastEditedBy = data.schemaStr("last_edited_by", "lastEditedBy"),
-    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
-)
+internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist {
+    val ownerId = data.schemaStr("owner_id", "ownerId")
+    val isPublic = data.schemaBool("is_public", "isPublic", true)
+    val rawCategory = data.str("category").trim()
+    val isSystemOwner = ownerId.equals("demo_admin_01", ignoreCase = true) ||
+        ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
+        ownerId.equals("system", ignoreCase = true) ||
+        ownerId.isBlank()
+    val resolvedCategory = when {
+        rawCategory.isNotBlank() -> rawCategory
+        isPublic && isSystemOwner -> "curated"
+        else -> "user"
+    }
+    return Playlist(
+        id = data.str("id", docId),
+        name = data.str("name"),
+        description = data.str("description"),
+        ownerId = ownerId,
+        ownerName = data.schemaStr("owner_name", "ownerName"),
+        coverUrl = data.schemaStr("cover_url", "coverUrl"),
+        category = resolvedCategory,
+        songIds = data.schemaStrList("song_ids", "songIds"),
+        isPublic = isPublic,
+        isCollaborative = data.schemaBool("is_collaborative", "isCollaborative", false),
+        collaboratorIds = data.schemaStrList("collaborator_ids", "collaboratorIds"),
+        memberRoles = data.schemaStrMap("member_roles", "memberRoles"),
+        version = data.numLong("version", 0L),
+        updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis(),
+        lastEditedBy = data.schemaStr("last_edited_by", "lastEditedBy"),
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
+    )
+}
 
 internal fun mapToArtist(docId: String, data: Map<String, Any?>): Artist {
     val name = data.str("name")
@@ -288,7 +316,8 @@ internal fun mapToArtist(docId: String, data: Map<String, Any?>): Artist {
         coverUrl = data.schemaStr("cover_url", "coverUrl"),
         bio = data.str("bio"),
         followerCount = data.schemaNumLong("follower_count", "followerCount"),
-        isVerified = data.schemaBool("is_verified", "isVerified")
+        isVerified = data.schemaBool("is_verified", "isVerified"),
+        ownerUid = data.schemaStr("owner_uid", "ownerUid").ifBlank { data.str("managed_by_uid") }
     )
 }
 
@@ -417,6 +446,7 @@ internal fun mapToUserNotification(
     return UserNotification(
         id = data.str("id", docId),
         userId = data.schemaStr("user_id", "userId"),
+        actorUid = data.schemaStr("actor_uid", "actorUid"),
         dedupKey = data.schemaStr("dedup_key", "dedupKey"),
         category = PushNotificationCategory.fromWireKey(data.str("type")),
         title = data.str("title"),
@@ -430,6 +460,43 @@ internal fun mapToUserNotification(
         source = data.str("source", "system"),
         isRead = data.schemaBool("is_read", "isRead"),
         readAtMs = data.schemaValue("read_at", "readAt").toEpochMillisOrNull(),
-        createdAtMs = resolvedCreated
+        createdAtMs = resolvedCreated,
+        pendingServerWrite = pendingServerWrite
+    )
+}
+
+internal fun mapToHomeBanner(docId: String, data: Map<String, Any?>): HomeBanner = HomeBanner(
+    id = data.str("id", docId),
+    title = data.str("title"),
+    subtitle = data.str("subtitle"),
+    imageUrl = data.schemaStr("image_url", "imageUrl"),
+    targetType = data.schemaStr("target_type", "targetType", "playlist"),
+    targetId = data.schemaStr("target_id", "targetId"),
+    priority = data.numLong("priority").toInt(),
+    isActive = data.schemaBool("is_active", "isActive", true),
+    updatedBy = data.schemaStr("updated_by", "updatedBy"),
+    updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
+)
+
+internal fun mapToAuditLog(docId: String, data: Map<String, Any?>): AuditLogEntry {
+    val rawDetails = (data["details"] as? Map<*, *>)?.entries
+        ?.mapNotNull { (k, v) ->
+            val keyStr = k as? String ?: return@mapNotNull null
+            val valStr = v?.toString() ?: return@mapNotNull null
+            keyStr to valStr
+        }
+        ?.toMap()
+        ?: emptyMap()
+    return AuditLogEntry(
+        id = data.str("id", docId),
+        actorUid = data.schemaStr("actor_uid", "actorUid"),
+        actorEmail = data.schemaStr("actor_email", "actorEmail"),
+        actorRoles = data.schemaStrList("actor_roles", "actorRoles"),
+        action = data.str("action"),
+        targetType = data.schemaStr("target_type", "targetType"),
+        targetId = data.schemaStr("target_id", "targetId"),
+        summary = data.str("summary"),
+        details = rawDetails,
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
     )
 }

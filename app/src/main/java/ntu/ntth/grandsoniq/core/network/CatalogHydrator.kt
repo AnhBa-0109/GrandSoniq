@@ -179,13 +179,21 @@ class CatalogHydrator @Inject constructor(
         val fallbackArtistLabel = runCatching {
             appLocaleManager.getString(R.string.common_artist)
         }.getOrDefault("Nghệ sĩ")
+        val appName = runCatching {
+            appLocaleManager.getString(R.string.app_name)
+        }.getOrDefault("GrandSoniq")
 
         visible.map { album ->
             val resolvedArtistName = album.artistName.ifBlank {
                 artistsById[album.artistId]?.name.orEmpty()
             }.ifBlank { fallbackArtistLabel }
             val resolvedSongIds = songIdsByAlbum[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
-            val resolvedPublisher = album.publisher ?: publishersById[album.publisherId]
+            val resolvedPublisher = resolveAlbumPublisher(
+                publisherId = album.publisherId,
+                existing = album.publisher,
+                fetched = publishersById[album.publisherId.trim()],
+                appName = appName
+            )
             album.copy(
                 artistName = resolvedArtistName,
                 songIds = resolvedSongIds,
@@ -195,10 +203,13 @@ class CatalogHydrator @Inject constructor(
     }
 
     suspend fun hydratePlaylistsForHome(rawDocs: List<DocumentSnapshot>): List<Playlist> = coroutineScope {
+        val appName = runCatching {
+            appLocaleManager.getString(R.string.app_name)
+        }.getOrDefault("GrandSoniq")
         val parsed = rawDocs.mapNotNull { doc ->
             val playlist = doc.toPlaylistSafe() ?: return@mapNotNull null
             val hasExplicitCategory = (doc.data?.get("category") as? String)?.trim()?.isNotBlank() == true
-            val resolved = resolvePlaylistForHome(playlist, hasExplicitCategory)
+            val resolved = resolvePlaylistForHome(playlist, hasExplicitCategory, appName)
             resolved.takeIf { it.isCuratedForHome }
         }
         if (parsed.isEmpty()) return@coroutineScope emptyList()
@@ -210,7 +221,11 @@ class CatalogHydrator @Inject constructor(
 
         parsed.map { playlist ->
             val linkIds = songIdsByPlaylist[playlist.id].orEmpty()
-            if (linkIds.isNotEmpty()) playlist.copy(songIds = linkIds) else playlist
+            val resolvedOwnerName = resolvePlaylistDisplayOwnerName(playlist = playlist, appName = appName)
+            playlist.copy(
+                ownerName = resolvedOwnerName,
+                songIds = if (linkIds.isNotEmpty()) linkIds else playlist.songIds
+            )
         }
     }
 
@@ -498,22 +513,88 @@ class CatalogHydrator @Inject constructor(
         }
 
         /**
+         * Chuẩn hóa hiển thị tên đơn vị phát hành cho album; nếu album cũ chưa có publisher hoặc tên là giá trị demo/cũ
+         * thì hiển thị tên ứng dụng (`GrandSoniq`).
+         */
+        internal fun resolveAlbumPublisher(
+            publisherId: String,
+            existing: Publisher?,
+            fetched: Publisher?,
+            appName: String = "GrandSoniq"
+        ): Publisher {
+            val cleanAppName = appName.trim().ifBlank { "GrandSoniq" }
+            val candidate = existing?.takeIf { it.name.isNotBlank() }
+                ?: fetched?.takeIf { it.name.isNotBlank() }
+            return if (candidate != null) {
+                if (isLegacyOrDemoPublisherName(candidate.name)) {
+                    candidate.copy(name = cleanAppName)
+                } else {
+                    candidate
+                }
+            } else {
+                Publisher(
+                    id = publisherId.trim().ifBlank { "pub_grandsoniq" },
+                    name = cleanAppName,
+                    isVerified = true
+                )
+            }
+        }
+
+        internal fun isLegacyOrDemoPublisherName(rawName: String): Boolean {
+            val trimmed = rawName.trim()
+            return trimmed.isBlank() ||
+                trimmed.equals("VSong", ignoreCase = true) ||
+                trimmed.startsWith("Demo ", ignoreCase = true) ||
+                trimmed.equals("Demo", ignoreCase = true)
+        }
+
+        /**
+         * Playlist biên tập (Editor), hệ thống/curated, AI hoặc playlist cũ chưa gắn người tạo hợp lệ sẽ hiển thị tên ứng dụng.
+         */
+        internal fun resolvePlaylistDisplayOwnerName(
+            playlist: Playlist,
+            fetchedOwnerDisplayName: String = "",
+            appName: String = "GrandSoniq"
+        ): String {
+            val cleanAppName = appName.trim().ifBlank { "GrandSoniq" }
+            val isSystemOrGovernanceOwner = playlist.ownerId.isBlank() ||
+                playlist.ownerId.equals("demo_admin_01", ignoreCase = true) ||
+                playlist.ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
+                playlist.ownerId.equals("system", ignoreCase = true) ||
+                playlist.ownerId.equals("user_demo_01", ignoreCase = true)
+            if (!playlist.isPersonalUserPlaylist || isSystemOrGovernanceOwner) {
+                return cleanAppName
+            }
+            val explicit = playlist.ownerName.trim().takeIf { it.isNotBlank() && !isLegacyOrDemoPublisherName(it) }
+            if (explicit != null) return explicit
+            val fetched = fetchedOwnerDisplayName.trim().takeIf { it.isNotBlank() && !isLegacyOrDemoPublisherName(it) }
+            return fetched ?: cleanAppName
+        }
+
+        /**
          * Bảng `14. playlists` chuẩn 3NF không lưu cột `category`; suy xuất `"curated"` cho playlist hệ thống
-         * khi thiếu `category` tường minh và `owner_id` thuộc admin/system.
+         * khi thiếu `category` tường minh và `owner_id` thuộc admin/editor/system.
          */
         internal fun resolvePlaylistForHome(
             playlist: Playlist,
-            hasExplicitCategory: Boolean
+            hasExplicitCategory: Boolean,
+            appName: String = "GrandSoniq"
         ): Playlist {
-            if (hasExplicitCategory) return playlist
-            val isSystemOwner = playlist.ownerId.equals("demo_admin_01", ignoreCase = true) ||
-                playlist.ownerId.equals("system", ignoreCase = true) ||
-                playlist.ownerId.isBlank()
-            return if (isSystemOwner && playlist.isPublic) {
-                playlist.copy(category = "curated")
-            } else {
+            val promoted = if (hasExplicitCategory) {
                 playlist
+            } else {
+                val isSystemOwner = playlist.ownerId.equals("demo_admin_01", ignoreCase = true) ||
+                    playlist.ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
+                    playlist.ownerId.equals("system", ignoreCase = true) ||
+                    playlist.ownerId.isBlank()
+                if (isSystemOwner && playlist.isPublic) {
+                    playlist.copy(category = "curated")
+                } else {
+                    playlist
+                }
             }
+            val resolvedOwner = resolvePlaylistDisplayOwnerName(promoted, appName = appName)
+            return if (resolvedOwner != promoted.ownerName) promoted.copy(ownerName = resolvedOwner) else promoted
         }
     }
 }

@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.social.data.BlendSession
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
@@ -88,14 +90,18 @@ internal class SocialViewModel private constructor(
     private val libraryLookup: SocialLibraryLookup,
     private val repository: SocialRepository,
     privateListeningFlow: Flow<Boolean>,
-    private val onUpdatePrivateListening: suspend (Boolean) -> Unit
+    private val onUpdatePrivateListening: suspend (Boolean) -> Unit,
+    private val collabRepository: SocialCollabRepository = SocialCollabRepository(),
+    private val appLocaleManager: AppLocaleManager? = null
 ) : ViewModel() {
 
     @Inject
     constructor(
         settingsRepository: SettingsRepository,
         libraryRepository: LibraryRepository,
-        socialRepository: SocialRepository
+        socialRepository: SocialRepository,
+        userNotificationRepository: UserNotificationRepository,
+        appLocaleManager: AppLocaleManager
     ) : this(
         privacyLookup = object : SocialPrivacyLookup {
             override suspend fun loadPrivacy(uid: String): ProfilePrivacy =
@@ -120,7 +126,12 @@ internal class SocialViewModel private constructor(
         },
         repository = socialRepository,
         privateListeningFlow = settingsRepository.privateListeningEnabled,
-        onUpdatePrivateListening = { enabled -> settingsRepository.setPrivateListening(enabled) }
+        onUpdatePrivateListening = { enabled -> settingsRepository.setPrivateListening(enabled) },
+        collabRepository = SocialCollabRepository(
+            userNotificationRepository = userNotificationRepository,
+            appLocaleManager = appLocaleManager
+        ),
+        appLocaleManager = appLocaleManager
     )
 
     internal constructor() : this(
@@ -150,9 +161,10 @@ internal class SocialViewModel private constructor(
         },
         repository = SocialRepository(),
         privateListeningFlow = MutableStateFlow(false),
-        onUpdatePrivateListening = {}
+        onUpdatePrivateListening = {},
+        collabRepository = SocialCollabRepository(),
+        appLocaleManager = null
     )
-    private val collabRepository = SocialCollabRepository()
     private val dnaRepository = MusicDnaRepository()
 
     private val _viewedProfile = MutableStateFlow<ViewedFriendProfile?>(null)
@@ -490,6 +502,26 @@ internal class SocialViewModel private constructor(
     fun sendLiveJamEmoji(emoji: String) {
         val roomId = _activeLiveJamRoom.value?.roomId ?: return
         viewModelScope.launch { collabRepository.sendLiveJamReaction(roomId, emoji) }
+    }
+
+    fun inviteFriendToLiveJam(personId: String, personName: String = "", context: Context? = null) {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.inviteFriendToLiveJam(roomId = roomId, targetUid = personId)
+                .onSuccess {
+                    val label = personName.ifBlank { personId }
+                    val msg = appLocaleManager?.getString(R.string.social_msg_live_jam_invited, label)
+                        ?: context?.getString(R.string.social_msg_live_jam_invited, label)
+                        ?: "Đã gửi lời mời Live Jam cho $label"
+                    _messages.tryEmit(msg)
+                }
+                .onFailure { err ->
+                    val fallback = context?.let { errorText(err, it) }
+                        ?: err.message
+                        ?: "Không thể gửi lời mời"
+                    _messages.tryEmit(fallback)
+                }
+        }
     }
 
     fun leaveLiveJam() {
