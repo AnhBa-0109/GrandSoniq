@@ -258,7 +258,7 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
         ),
         coverUrl = data.schemaStr("cover_url", "coverUrl"),
         mvUrl = data.schemaStr("mv_url", "mvUrl"),
-        shortVideoUrl = data.schemaStr("short_video_url", "shortVideoUrl"),
+        shortVideoUrl = data.schemaStr("short_video_url", "shortVideoUrl").ifBlank { data.str("video_url") },
         duration = data.schemaNumLong("duration_ms", "duration"),
         playCount = data.schemaNumLong("play_count", "playCount"),
         lyrics = data.str("lyrics"),

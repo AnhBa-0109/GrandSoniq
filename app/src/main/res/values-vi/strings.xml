@@ -944,6 +944,7 @@
     <string name="premium_back">Quay lại</string>
     <string name="premium_plan_benefits">Quyền lợi Premium</string>
     <string name="premium_no_ads_benefit">Không quảng cáo giữa các bài</string>
+    <string name="premium_ai_playlist_benefit">5 lượt tạo Playlist bằng AI</string>
     <string name="premium_offline_benefit">Tải nhạc để nghe ngoại tuyến</string>
     <string name="premium_month">Gói tháng</string>
     <string name="premium_price">29.000 ₫/tháng</string>

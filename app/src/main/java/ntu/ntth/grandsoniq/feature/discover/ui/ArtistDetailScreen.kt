@@ -241,6 +241,7 @@ internal fun ArtistDetailContent(
                 onPlayClick = onPlayAll,
                 onTrailingClick = onShare,
                 headerState = headerState,
+                centerTitleFixed = true,
                 trailingIcon = GrandSoniqIcons.Share,
                 trailingContentDescription = stringResource(R.string.artist_share_desc),
                 modifier = Modifier
