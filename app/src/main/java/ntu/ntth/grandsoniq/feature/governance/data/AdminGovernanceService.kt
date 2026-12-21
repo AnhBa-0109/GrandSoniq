@@ -87,6 +87,11 @@ data class GovernanceCatalogOptions(
     val playlists: List<Playlist> = emptyList()
 )
 
+data class BannerTargetStatus(
+    val isAvailable: Boolean = true,
+    val displayName: String = ""
+)
+
 @Singleton
 class AdminGovernanceService @Inject constructor(
     private val accessControlManager: AccessControlManager,
@@ -132,7 +137,7 @@ class AdminGovernanceService @Inject constructor(
                 }
                 val albumsDeferred = async {
                     runCatching {
-                        firestore.collection("albums").limit(60).get().await().documents
+                        firestore.collection("albums").limit(100).get().await().documents
                             .mapNotNull { it.toAlbumSafe() }
                             .sortedBy { it.title.lowercase() }
                     }.getOrDefault(emptyList())
@@ -160,7 +165,7 @@ class AdminGovernanceService @Inject constructor(
                 }
                 val playlistsDeferred = async {
                     runCatching {
-                        firestore.collection("playlists").limit(40).get().await().documents
+                        firestore.collection("playlists").limit(80).get().await().documents
                             .mapNotNull { it.toPlaylistSafe() }
                             .sortedBy { it.name.lowercase() }
                     }.getOrDefault(emptyList())
@@ -2337,10 +2342,101 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    /**
+     * Kiểm tra thực tế trên Firestore để xác nhận đối tượng liên kết của từng banner có còn tồn tại & khả dụng không.
+     */
+    suspend fun resolveBannerTargets(banners: List<HomeBanner>): Map<String, BannerTargetStatus> =
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val linkedBanners = banners.filter { !it.isNewsBanner && it.targetId.isNotBlank() }
+                if (linkedBanners.isEmpty()) return@coroutineScope emptyMap()
+
+                suspend fun fetchDocsByIds(collection: String, ids: List<String>) =
+                    ids.distinct().chunked(10).map { chunk ->
+                        async {
+                            runCatching {
+                                firestore.collection(collection)
+                                    .whereIn(FieldPath.documentId(), chunk)
+                                    .get()
+                                    .await()
+                                    .documents
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll().flatten().associateBy { it.id }
+
+                val playlistsDeferred = async {
+                    fetchDocsByIds(
+                        "playlists",
+                        linkedBanners.filter { it.normalizedTargetType == HomeBanner.TARGET_PLAYLIST }.map { it.targetId.trim() }
+                    )
+                }
+                val albumsDeferred = async {
+                    fetchDocsByIds(
+                        "albums",
+                        linkedBanners.filter { it.normalizedTargetType == HomeBanner.TARGET_ALBUM }.map { it.targetId.trim() }
+                    )
+                }
+                val artistsDeferred = async {
+                    fetchDocsByIds(
+                        "artists",
+                        linkedBanners.filter { it.normalizedTargetType == HomeBanner.TARGET_ARTIST }.map { it.targetId.trim() }
+                    )
+                }
+                val songsDeferred = async {
+                    fetchDocsByIds(
+                        "songs",
+                        linkedBanners.filter { it.normalizedTargetType == HomeBanner.TARGET_SONG }.map { it.targetId.trim() }
+                    )
+                }
+
+                val playlistDocs = playlistsDeferred.await()
+                val albumDocs = albumsDeferred.await()
+                val artistDocs = artistsDeferred.await()
+                val songDocs = songsDeferred.await()
+
+                linkedBanners.associate { banner ->
+                    val tid = banner.targetId.trim()
+                    val status = when (banner.normalizedTargetType) {
+                        HomeBanner.TARGET_PLAYLIST -> {
+                            val pl = playlistDocs[tid]?.toPlaylistSafe()
+                            BannerTargetStatus(
+                                isAvailable = pl != null && pl.isPublic,
+                                displayName = pl?.name.orEmpty()
+                            )
+                        }
+                        HomeBanner.TARGET_ALBUM -> {
+                            val alb = albumDocs[tid]?.toAlbumSafe()
+                            BannerTargetStatus(
+                                isAvailable = alb != null && alb.isPubliclyApproved,
+                                displayName = alb?.title.orEmpty()
+                            )
+                        }
+                        HomeBanner.TARGET_ARTIST -> {
+                            val art = artistDocs[tid]?.toArtistSafe()
+                            BannerTargetStatus(
+                                isAvailable = art != null && art.name.isNotBlank(),
+                                displayName = art?.name.orEmpty()
+                            )
+                        }
+                        HomeBanner.TARGET_SONG -> {
+                            val song = songDocs[tid]?.toSongSafe()
+                            BannerTargetStatus(
+                                isAvailable = song != null && song.isPubliclyApproved,
+                                displayName = song?.title.orEmpty()
+                            )
+                        }
+                        else -> BannerTargetStatus(isAvailable = false)
+                    }
+                    banner.id to status
+                }
+            }
+        }
+
     suspend fun upsertHomeBanner(
         bannerId: String?,
         title: String,
         subtitle: String,
+        detailContent: String = "",
         imageUrl: String,
         targetType: String,
         targetId: String,
@@ -2350,6 +2446,22 @@ class AdminGovernanceService @Inject constructor(
         runCatching {
             val cleanTitle = title.trim()
             require(cleanTitle.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_banner_title_required) }
+            val normalizedType = HomeBanner.normalizeTargetType(targetType)
+            val cleanSubtitle = subtitle.trim()
+            val cleanDetailContent = if (normalizedType == HomeBanner.TARGET_NEWS) detailContent.trim() else ""
+            val cleanTargetId = if (normalizedType == HomeBanner.TARGET_NEWS) "" else targetId.trim()
+
+            if (normalizedType == HomeBanner.TARGET_NEWS) {
+                require(cleanDetailContent.isNotBlank()) {
+                    appLocaleManager.getString(R.string.gov_err_banner_detail_required)
+                }
+            } else {
+                require(cleanTargetId.isNotBlank()) {
+                    appLocaleManager.getString(R.string.gov_err_banner_target_required)
+                }
+                verifyBannerTargetExistsAndVisible(normalizedType, cleanTargetId)
+            }
+
             val actor = accessControlManager.requireFresh(AppPermission.MANAGE_HOME_BANNERS)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
 
@@ -2357,10 +2469,11 @@ class AdminGovernanceService @Inject constructor(
             val payload = JSONObject().apply {
                 put("bannerId", cleanId)
                 put("title", cleanTitle)
-                put("subtitle", subtitle.trim())
+                put("subtitle", cleanSubtitle)
+                put("detailContent", cleanDetailContent)
                 put("imageUrl", imageUrl.trim())
-                put("targetType", targetType.trim().lowercase().ifBlank { "playlist" })
-                put("targetId", targetId.trim())
+                put("targetType", normalizedType)
+                put("targetId", cleanTargetId)
                 put("priority", priority)
                 put("isActive", isActive)
             }
@@ -2382,10 +2495,11 @@ class AdminGovernanceService @Inject constructor(
                 mapOf(
                     "id" to docRef.id,
                     "title" to cleanTitle,
-                    "subtitle" to subtitle.trim(),
+                    "subtitle" to cleanSubtitle,
+                    "detail_content" to cleanDetailContent,
                     "image_url" to imageUrl.trim(),
-                    "target_type" to targetType.trim().lowercase().ifBlank { "playlist" },
-                    "target_id" to targetId.trim(),
+                    "target_type" to normalizedType,
+                    "target_id" to cleanTargetId,
                     "priority" to priority,
                     "is_active" to isActive,
                     "updated_by" to actor.uid,
@@ -2401,6 +2515,29 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Lưu banner trang chủ '$cleanTitle'"
             )
             docRef.id
+        }
+    }
+
+    private suspend fun verifyBannerTargetExistsAndVisible(targetType: String, targetId: String) {
+        val collection = when (targetType) {
+            HomeBanner.TARGET_ALBUM -> "albums"
+            HomeBanner.TARGET_ARTIST -> "artists"
+            HomeBanner.TARGET_SONG -> "songs"
+            else -> "playlists"
+        }
+        val doc = firestore.collection(collection).document(targetId).get().await()
+        if (!doc.exists()) {
+            throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_not_found))
+        }
+        val available = when (targetType) {
+            HomeBanner.TARGET_ALBUM -> doc.toAlbumSafe()?.isPubliclyApproved == true
+            HomeBanner.TARGET_SONG -> doc.toSongSafe()?.isPubliclyApproved == true
+            HomeBanner.TARGET_PLAYLIST -> doc.toPlaylistSafe()?.isPublic == true
+            HomeBanner.TARGET_ARTIST -> doc.toArtistSafe()?.name?.isNotBlank() == true
+            else -> false
+        }
+        if (!available) {
+            throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
         }
     }
 

@@ -1,22 +1,29 @@
 package ntu.ntth.grandsoniq.feature.discover.data
 
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.HomeBanner
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.GenreFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.HomeBannerFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongArtistFields
@@ -27,6 +34,7 @@ import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toHomeBannerSafe
+import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -41,6 +49,15 @@ internal data class UserPersonalizationSnapshot(
     val savedAlbumIds: Set<String> = emptySet(),
     val signalReferenceSongs: List<Song> = emptyList()
 )
+
+internal sealed interface BannerClickOutcome {
+    data class NavigatePlaylist(val playlistId: String) : BannerClickOutcome
+    data class NavigateAlbum(val albumId: String) : BannerClickOutcome
+    data class NavigateArtist(val artistId: String) : BannerClickOutcome
+    data class PlaySong(val song: Song) : BannerClickOutcome
+    data class OpenNewsDetail(val banner: HomeBanner) : BannerClickOutcome
+    data class Unavailable(val message: String) : BannerClickOutcome
+}
 
 /**
  * Repository tải dữ liệu Trang chủ và Khám phá kèm chiến lược Stale-While-Revalidate với [CatalogCacheStore].
@@ -181,8 +198,8 @@ internal class DiscoverRepository @Inject constructor(
         runCatching {
             val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
             firestore.collection(Collections.HOME_BANNERS)
-                .whereEqualTo("is_active", true)
-                .limit(15)
+                .whereEqualTo(HomeBannerFields.IS_ACTIVE, true)
+                .limit(20)
                 .get(querySource)
                 .await()
                 .documents
@@ -190,6 +207,136 @@ internal class DiscoverRepository @Inject constructor(
                 .filter { it.isActive }
                 .sortedByDescending { it.priority }
         }.getOrDefault(emptyList())
+
+    fun observeActiveHomeBanners(): Flow<List<HomeBanner>> = callbackFlow {
+        val registration = firestore.collection(Collections.HOME_BANNERS)
+            .whereEqualTo(HomeBannerFields.IS_ACTIVE, true)
+            .limit(20)
+            .addSnapshotListener { snap, error ->
+                if (error != null || snap == null) return@addSnapshotListener
+                val banners = snap.documents
+                    .mapNotNull { it.toHomeBannerSafe() }
+                    .filter { it.isActive }
+                    .sortedByDescending { it.priority }
+                trySend(banners)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Xác thực đối tượng liên kết của banner trước khi điều hướng để tránh trỏ tới nội dung đã bị xóa/ẩn.
+     */
+    suspend fun resolveBannerClickOutcome(
+        banner: HomeBanner,
+        isOnline: Boolean,
+        isPlaylistDeletedLocally: (String) -> Boolean,
+        cachedSongs: List<Song>,
+        cachedAlbums: List<Album>,
+        cachedArtists: List<Artist>,
+        cachedPlaylists: List<Playlist>
+    ): BannerClickOutcome {
+        if (banner.isNewsBanner) {
+            return BannerClickOutcome.OpenNewsDetail(banner)
+        }
+        val targetId = banner.targetId.trim()
+        val unavailableMsg = appLocaleManager.getString(R.string.home_banner_target_unavailable)
+        if (targetId.isBlank()) {
+            return BannerClickOutcome.Unavailable(unavailableMsg)
+        }
+
+        suspend fun fetchTargetDoc(collection: String): DocumentSnapshot? {
+            return try {
+                firestore.collection(collection).document(targetId).get(Source.SERVER).await()
+            } catch (_: Throwable) {
+                runCatching {
+                    firestore.collection(collection).document(targetId).get(Source.DEFAULT).await()
+                }.getOrNull()
+            }
+        }
+
+        return when (banner.normalizedTargetType) {
+            HomeBanner.TARGET_ALBUM -> {
+                if (!isOnline) {
+                    if (cachedAlbums.any { it.id == targetId && it.isPubliclyApproved }) {
+                        BannerClickOutcome.NavigateAlbum(targetId)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                } else {
+                    val album = fetchTargetDoc(Collections.ALBUMS)
+                        ?.takeIf { it.exists() }
+                        ?.toAlbumSafe()
+                    if (album != null && album.isPubliclyApproved) {
+                        BannerClickOutcome.NavigateAlbum(targetId)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                }
+            }
+
+            HomeBanner.TARGET_ARTIST -> {
+                if (!isOnline) {
+                    if (cachedArtists.any { it.id == targetId && it.name.isNotBlank() }) {
+                        BannerClickOutcome.NavigateArtist(targetId)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                } else {
+                    val artist = fetchTargetDoc(Collections.ARTISTS)
+                        ?.takeIf { it.exists() }
+                        ?.toArtistSafe()
+                    if (artist != null && artist.name.isNotBlank()) {
+                        BannerClickOutcome.NavigateArtist(targetId)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                }
+            }
+
+            HomeBanner.TARGET_SONG -> {
+                val cachedSong = cachedSongs.firstOrNull { it.id == targetId && it.isPubliclyApproved }
+                if (!isOnline) {
+                    if (cachedSong != null) BannerClickOutcome.PlaySong(cachedSong)
+                    else BannerClickOutcome.Unavailable(unavailableMsg)
+                } else {
+                    val raw = fetchTargetDoc(Collections.SONGS)
+                        ?.takeIf { it.exists() }
+                        ?.toSongSafe()
+                    if (raw != null && raw.isPubliclyApproved) {
+                        val hydrated = catalogHydrator.hydrateSongs(listOf(raw), includeUnapproved = false)
+                            .firstOrNull()
+                            ?: cachedSong
+                        if (hydrated != null) BannerClickOutcome.PlaySong(hydrated)
+                        else BannerClickOutcome.Unavailable(unavailableMsg)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                }
+            }
+
+            else -> {
+                if (isPlaylistDeletedLocally(targetId)) {
+                    return BannerClickOutcome.Unavailable(unavailableMsg)
+                }
+                if (!isOnline) {
+                    if (cachedPlaylists.any { it.id == targetId && it.isPublic }) {
+                        BannerClickOutcome.NavigatePlaylist(targetId)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                } else {
+                    val playlist = fetchTargetDoc(Collections.PLAYLISTS)
+                        ?.takeIf { it.exists() }
+                        ?.toPlaylistSafe()
+                    if (playlist != null && playlist.isPublic) {
+                        BannerClickOutcome.NavigatePlaylist(targetId)
+                    } else {
+                        BannerClickOutcome.Unavailable(unavailableMsg)
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun readCachedChart(): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART).filterPlayableOrEmpty()

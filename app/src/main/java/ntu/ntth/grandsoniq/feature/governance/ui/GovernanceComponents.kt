@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -347,59 +348,115 @@ internal fun HomeBannerPreviewCard(
     subtitle: String,
     imageUrl: String,
     targetType: String,
-    targetName: String
+    targetName: String,
+    detailContent: String = ""
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(120.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(GrandSoniqElevated)
-            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
-    ) {
-        GrandSoniqArtwork(
-            url = imageUrl,
-            modifier = Modifier.fillMaxSize(),
-            shape = RoundedCornerShape(14.dp),
-            fallbackIcon = GrandSoniqIcons.Album
-        )
+    val normalizedType = HomeBanner.normalizeTargetType(targetType)
+    val typeBadgeLabel = when (normalizedType) {
+        HomeBanner.TARGET_NEWS -> stringResource(R.string.home_banner_badge_news)
+        HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
+        HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
+        HomeBanner.TARGET_SONG -> stringResource(R.string.home_banners_badge)
+        else -> stringResource(R.string.home_banner_badge_playlist)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(Color.Black.copy(alpha = 0.78f), Color.Black.copy(alpha = 0.28f))
-                    )
-                )
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .fillMaxWidth()
+                .height(136.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(GrandSoniqElevated)
+                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusBadge(label = stringResource(R.string.gov_preview_section_label), isPositive = true)
-                StatusBadge(label = if (targetName.isNotBlank()) "$targetType · $targetName" else targetType)
+            if (imageUrl.isNotBlank()) {
+                GrandSoniqArtwork(
+                    url = imageUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(16.dp),
+                    fallbackIcon = GrandSoniqIcons.Album
+                )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_title) },
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_sub) },
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 12.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.78f),
+                                Color.Black.copy(alpha = 0.35f),
+                                Color.Black.copy(alpha = 0.12f)
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(GrandSoniqAccent)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = typeBadgeLabel,
+                        color = GrandSoniqOnAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = title.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_title) },
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val displaySub = subtitle.ifBlank {
+                        if (normalizedType == HomeBanner.TARGET_NEWS && detailContent.isNotBlank()) {
+                            detailContent
+                        } else {
+                            stringResource(R.string.gov_banner_preview_placeholder_sub)
+                        }
+                    }
+                    Text(
+                        text = displaySub,
+                        color = Color.White.copy(alpha = 0.86f),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
+        val tapHint = when {
+            normalizedType == HomeBanner.TARGET_NEWS -> {
+                if (detailContent.isNotBlank()) {
+                    stringResource(R.string.gov_banner_preview_action_news_ready)
+                } else {
+                    stringResource(R.string.gov_banner_preview_action_news_missing)
+                }
+            }
+            targetName.isNotBlank() -> stringResource(
+                R.string.gov_banner_preview_action_linked,
+                typeBadgeLabel,
+                targetName
+            )
+            else -> stringResource(R.string.gov_banner_preview_action_missing_target)
+        }
+        Text(
+            text = tapHint,
+            color = GrandSoniqTextMuted,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

@@ -18,10 +18,12 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.discover.data.BannerClickOutcome
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
@@ -45,6 +47,7 @@ internal class HomeViewModel @Inject constructor(
         private set
 
     private var loadJob: Job? = null
+    private var bannerResolveJob: Job? = null
     private var candidateFetchJob: Job? = null
     private var previousRecommendedIds: Set<String> = emptySet()
     private var displayedRecommendedIds: Set<String> = emptySet()
@@ -55,7 +58,58 @@ internal class HomeViewModel @Inject constructor(
         observePersonalization()
         observeNetworkChanges()
         observeDeletedPlaylists()
+        observeHomeBannersRealtime()
         reload(forceRefresh = false)
+    }
+
+    private fun observeHomeBannersRealtime() {
+        viewModelScope.launch {
+            repository.observeActiveHomeBanners()
+                .catch { }
+                .collect { liveBanners ->
+                    state = state.copy(banners = liveBanners)
+                }
+        }
+    }
+
+    fun dismissNewsBanner() {
+        if (state.selectedNewsBanner != null) {
+            state = state.copy(selectedNewsBanner = null)
+        }
+    }
+
+    fun onBannerClick(
+        banner: HomeBanner,
+        onNavigatePlaylist: (String) -> Unit,
+        onNavigateAlbum: (String) -> Unit,
+        onNavigateArtist: (String) -> Unit,
+        onPlaySong: (Song) -> Unit,
+        onTargetUnavailable: (String) -> Unit
+    ) {
+        if (banner.isNewsBanner) {
+            state = state.copy(selectedNewsBanner = banner)
+            return
+        }
+        bannerResolveJob?.cancel()
+        bannerResolveJob = viewModelScope.launch {
+            val outcome = repository.resolveBannerClickOutcome(
+                banner = banner,
+                isOnline = networkMonitor.currentStatus().isOnline,
+                isPlaylistDeletedLocally = playlistSyncCoordinator::isDeleted,
+                cachedSongs = state.songs,
+                cachedAlbums = state.albums,
+                cachedArtists = state.artists,
+                cachedPlaylists = state.playlists
+            )
+            when (outcome) {
+                is BannerClickOutcome.NavigatePlaylist -> onNavigatePlaylist(outcome.playlistId)
+                is BannerClickOutcome.NavigateAlbum -> onNavigateAlbum(outcome.albumId)
+                is BannerClickOutcome.NavigateArtist -> onNavigateArtist(outcome.artistId)
+                is BannerClickOutcome.PlaySong -> onPlaySong(outcome.song)
+                is BannerClickOutcome.OpenNewsDetail -> state = state.copy(selectedNewsBanner = outcome.banner)
+                is BannerClickOutcome.Unavailable -> onTargetUnavailable(outcome.message)
+            }
+        }
     }
 
     private fun observeDeletedPlaylists() {

@@ -70,6 +70,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
+import ntu.ntth.grandsoniq.feature.governance.data.BannerTargetStatus
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -153,6 +154,7 @@ fun GovernanceScreen(
     var managedArtists by remember { mutableStateOf<List<Artist>>(emptyList()) }
     var editorialPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var homeBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
+    var bannerTargetStatuses by remember { mutableStateOf<Map<String, BannerTargetStatus>>(emptyMap()) }
     var feedbackReports by remember { mutableStateOf<List<FeedbackReport>>(emptyList()) }
     var managedUsers by remember { mutableStateOf<List<User>>(emptyList()) }
     var allPublishers by remember { mutableStateOf<List<Publisher>>(emptyList()) }
@@ -204,7 +206,10 @@ fun GovernanceScreen(
                     governanceService.loadModerationQueue().onSuccess { moderationQueue = it }
                     governanceService.loadArtists().onSuccess { managedArtists = it }
                     governanceService.loadEditorialPlaylists().onSuccess { editorialPlaylists = it }
-                    governanceService.loadHomeBanners().onSuccess { homeBanners = it }
+                    governanceService.loadHomeBanners().onSuccess { loadedBanners ->
+                        homeBanners = loadedBanners
+                        bannerTargetStatuses = governanceService.resolveBannerTargets(loadedBanners)
+                    }
                     governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
                 } else {
                     moderationQueue = emptyList()
@@ -418,6 +423,7 @@ fun GovernanceScreen(
                 artists = managedArtists,
                 editorialPlaylists = editorialPlaylists,
                 homeBanners = homeBanners,
+                bannerTargetStatuses = bannerTargetStatuses,
                 reports = feedbackReports,
                 catalogOptions = catalogOptions,
                 onUploadImage = { uri, folder ->
@@ -500,10 +506,20 @@ fun GovernanceScreen(
                         isBusy = false
                     }
                 },
-                onSaveBanner = { id, title, subtitle, imageUrl, targetType, targetId, isActive ->
+                onSaveBanner = { id, title, subtitle, detailContent, imageUrl, targetType, targetId, isActive ->
                     scope.launch {
                         isBusy = true
-                        governanceService.upsertHomeBanner(id, title, subtitle, imageUrl, targetType, targetId, 10, isActive)
+                        governanceService.upsertHomeBanner(
+                            bannerId = id,
+                            title = title,
+                            subtitle = subtitle,
+                            detailContent = detailContent,
+                            imageUrl = imageUrl,
+                            targetType = targetType,
+                            targetId = targetId,
+                            priority = 10,
+                            isActive = isActive
+                        )
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_banner_saved, title)
                                 refreshNonce++

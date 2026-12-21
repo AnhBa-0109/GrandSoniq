@@ -2187,6 +2187,7 @@ exports.upsertHomeBanner = onCall(async (request) => {
     bannerId = "",
     title,
     subtitle = "",
+    detailContent = "",
     imageUrl = "",
     targetType = "playlist",
     targetId = "",
@@ -2197,15 +2198,56 @@ exports.upsertHomeBanner = onCall(async (request) => {
   if (!cleanTitle) {
     throw new HttpsError("invalid-argument", "Tiêu đề banner không được để trống.");
   }
+
+  const rawType = String(targetType || "playlist").trim().toLowerCase();
+  const normalizedType = ["news", "announcement", "custom", "article", "info"].includes(rawType)
+    ? "news"
+    : (["playlist", "album", "artist", "song"].includes(rawType) ? rawType : "");
+  if (!normalizedType) {
+    throw new HttpsError("invalid-argument", "Loại banner không hợp lệ.");
+  }
+
+  const cleanDetail = normalizedType === "news" ? String(detailContent || "").trim() : "";
+  const cleanTargetId = normalizedType === "news" ? "" : String(targetId || "").trim();
+
+  if (normalizedType === "news") {
+    if (!cleanDetail) {
+      throw new HttpsError("invalid-argument", "Vui lòng nhập nội dung chi tiết cho banner tin tức.");
+    }
+  } else {
+    if (!cleanTargetId) {
+      throw new HttpsError("invalid-argument", "Vui lòng chọn nội dung liên kết cho banner.");
+    }
+    const colMap = {
+      playlist: "playlists",
+      album: "albums",
+      artist: "artists",
+      song: "songs"
+    };
+    const targetSnap = await db.collection(colMap[normalizedType]).doc(cleanTargetId).get();
+    if (!targetSnap.exists) {
+      throw new HttpsError("not-found", "Nội dung liên kết không tồn tại hoặc đã bị xóa.");
+    }
+    const targetData = targetSnap.data() || {};
+    if ((normalizedType === "album" || normalizedType === "song") &&
+      String(targetData.moderation_status || targetData.moderationStatus || "approved").toLowerCase() !== "approved") {
+      throw new HttpsError("failed-precondition", "Nội dung liên kết chưa được duyệt xuất bản.");
+    }
+    if (normalizedType === "playlist" && (targetData.is_public === false || targetData.isPublic === false)) {
+      throw new HttpsError("failed-precondition", "Playlist liên kết đang ở chế độ riêng tư.");
+    }
+  }
+
   const cleanId = String(bannerId || "").trim();
   const docRef = cleanId ? db.collection("home_banners").doc(cleanId) : db.collection("home_banners").doc();
   await docRef.set({
     id: docRef.id,
     title: cleanTitle,
     subtitle: String(subtitle || "").trim(),
+    detail_content: cleanDetail,
     image_url: String(imageUrl || "").trim(),
-    target_type: String(targetType || "playlist").trim().toLowerCase(),
-    target_id: String(targetId || "").trim(),
+    target_type: normalizedType,
+    target_id: cleanTargetId,
     priority: Number(priority || 0),
     is_active: Boolean(isActive),
     updated_by: uid,
@@ -2220,7 +2262,7 @@ exports.upsertHomeBanner = onCall(async (request) => {
     targetType: "home_banner",
     targetId: docRef.id,
     summary: `Lưu banner trang chủ '${cleanTitle}'`,
-    details: { isActive: Boolean(isActive), targetType: String(targetType || "playlist") }
+    details: { isActive: Boolean(isActive), targetType: normalizedType }
   });
   return { ok: true, bannerId: docRef.id };
 });

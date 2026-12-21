@@ -90,6 +90,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -132,6 +136,8 @@ internal fun HomeScreen(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onBannerClick: ((HomeBanner) -> Unit)? = null,
+    onDismissNewsBanner: () -> Unit = {},
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
@@ -265,13 +271,17 @@ internal fun HomeScreen(
                             banners = state.banners,
                             pageWidth = pageWidth,
                             onBannerClick = { banner ->
-                                val targetId = banner.targetId.trim()
-                                when (banner.targetType.trim().lowercase()) {
-                                    "album" -> if (targetId.isNotBlank()) onAlbumClick(targetId)
-                                    "artist" -> if (targetId.isNotBlank()) onArtistClick(targetId)
-                                    "song" -> state.songs.firstOrNull { it.id == targetId }
-                                        ?.let { song -> onPlaySong?.invoke(song) }
-                                    else -> if (targetId.isNotBlank()) onPlaylistClick(targetId)
+                                if (onBannerClick != null) {
+                                    onBannerClick(banner)
+                                } else {
+                                    val targetId = banner.targetId.trim()
+                                    when (banner.normalizedTargetType) {
+                                        HomeBanner.TARGET_ALBUM -> if (targetId.isNotBlank()) onAlbumClick(targetId)
+                                        HomeBanner.TARGET_ARTIST -> if (targetId.isNotBlank()) onArtistClick(targetId)
+                                        HomeBanner.TARGET_SONG -> state.songs.firstOrNull { it.id == targetId }
+                                            ?.let { song -> onPlaySong?.invoke(song) }
+                                        HomeBanner.TARGET_PLAYLIST -> if (targetId.isNotBlank()) onPlaylistClick(targetId)
+                                    }
                                 }
                             }
                         )
@@ -385,6 +395,13 @@ internal fun HomeScreen(
             }
         )
     }
+
+    state.selectedNewsBanner?.let { newsBanner ->
+        HomeBannerDetailSheet(
+            banner = newsBanner,
+            onDismiss = onDismissNewsBanner
+        )
+    }
 }
 
 @Composable
@@ -444,8 +461,15 @@ private fun HomeBannerCarousel(
                             .background(Accent)
                             .padding(horizontal = 10.dp, vertical = 3.dp)
                     ) {
+                        val badgeText = when (banner.normalizedTargetType) {
+                            HomeBanner.TARGET_NEWS -> stringResource(R.string.home_banner_badge_news)
+                            HomeBanner.TARGET_PLAYLIST -> stringResource(R.string.home_banner_badge_playlist)
+                            HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
+                            HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
+                            else -> stringResource(R.string.home_banners_badge)
+                        }
                         Text(
-                            text = stringResource(R.string.home_banners_badge),
+                            text = badgeText,
                             color = Background,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -870,6 +894,95 @@ private fun AllAlbumsBottomSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeBannerDetailSheet(
+    banner: HomeBanner,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Panel,
+        contentColor = Foreground
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (banner.imageUrl.isNotBlank()) {
+                AsyncImage(
+                    model = banner.imageUrl,
+                    contentDescription = banner.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Background)
+                        .border(1.dp, Divider, RoundedCornerShape(16.dp))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Accent.copy(alpha = 0.16f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_banner_badge_news),
+                    color = Accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = banner.title,
+                color = Foreground,
+                fontSize = 20.sp,
+                lineHeight = 26.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (banner.subtitle.isNotBlank()) {
+                Text(
+                    text = banner.subtitle,
+                    color = Muted,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+            }
+            HorizontalDivider(color = Divider)
+            val bodyText = banner.detailContent.ifBlank { banner.subtitle }
+            if (bodyText.isNotBlank()) {
+                Text(
+                    text = bodyText,
+                    color = Foreground.copy(alpha = 0.92f),
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Accent,
+                    contentColor = Background
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.common_close),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun SongTile(

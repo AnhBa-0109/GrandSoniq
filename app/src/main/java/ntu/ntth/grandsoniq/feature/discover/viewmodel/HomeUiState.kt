@@ -15,6 +15,7 @@ internal data class HomeUiState(
     val artists: List<Artist> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val banners: List<HomeBanner> = emptyList(),
+    val selectedNewsBanner: HomeBanner? = null,
     val errorCodes: List<String> = emptyList(),
     val errorMessage: String? = null,
     val isOfflineMode: Boolean = false,

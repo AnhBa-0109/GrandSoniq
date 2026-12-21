@@ -217,14 +217,44 @@ data class HomeBanner(
     val id: String = "",
     val title: String = "",
     val subtitle: String = "",
+    val detailContent: String = "",
     val imageUrl: String = "",
-    val targetType: String = "playlist", // playlist | album | song | artist
+    val targetType: String = TARGET_PLAYLIST, // playlist | album | artist | news (legacy: song)
     val targetId: String = "",
     val priority: Int = 0,
     val isActive: Boolean = true,
     val updatedBy: String = "",
     val updatedAt: Long = 0L
-)
+) {
+    val normalizedTargetType: String
+        get() = normalizeTargetType(targetType)
+
+    val isNewsBanner: Boolean
+        get() = normalizedTargetType == TARGET_NEWS
+
+    companion object {
+        const val TARGET_PLAYLIST = "playlist"
+        const val TARGET_ALBUM = "album"
+        const val TARGET_ARTIST = "artist"
+        const val TARGET_NEWS = "news"
+        const val TARGET_SONG = "song"
+
+        val CREATE_TARGET_TYPES: List<String> = listOf(
+            TARGET_PLAYLIST,
+            TARGET_ALBUM,
+            TARGET_ARTIST,
+            TARGET_NEWS
+        )
+
+        fun normalizeTargetType(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            TARGET_ALBUM -> TARGET_ALBUM
+            TARGET_ARTIST -> TARGET_ARTIST
+            TARGET_SONG -> TARGET_SONG
+            TARGET_NEWS, "announcement", "custom", "article", "info" -> TARGET_NEWS
+            else -> TARGET_PLAYLIST
+        }
+    }
+}
 
 /**
  * Nhật ký thao tác quản trị bất biến (`audit_logs/{logId}`), chỉ Admin được phép xem.

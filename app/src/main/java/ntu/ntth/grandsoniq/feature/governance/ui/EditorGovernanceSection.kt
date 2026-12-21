@@ -75,6 +75,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
 import ntu.ntth.grandsoniq.feature.governance.data.ArtistSearchMatcher
+import ntu.ntth.grandsoniq.feature.governance.data.BannerTargetStatus
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -105,6 +106,7 @@ internal fun EditorGovernanceSection(
     artists: List<Artist>,
     editorialPlaylists: List<Playlist>,
     homeBanners: List<HomeBanner>,
+    bannerTargetStatuses: Map<String, BannerTargetStatus> = emptyMap(),
     reports: List<FeedbackReport>,
     catalogOptions: GovernanceCatalogOptions,
     onUploadImage: suspend (Uri, String) -> Result<String>,
@@ -114,7 +116,7 @@ internal fun EditorGovernanceSection(
     onUpdateSongArtists: (songId: String, songTitle: String, artistIds: List<String>) -> Unit,
     onSaveEditorialPlaylist: (id: String?, name: String, desc: String, coverUrl: String, songIds: List<String>) -> Unit,
     onDeleteEditorialPlaylist: (id: String) -> Unit,
-    onSaveBanner: (id: String?, title: String, subtitle: String, imageUrl: String, targetType: String, targetId: String, isActive: Boolean) -> Unit,
+    onSaveBanner: (id: String?, title: String, subtitle: String, detailContent: String, imageUrl: String, targetType: String, targetId: String, isActive: Boolean) -> Unit,
     onDeleteBanner: (id: String) -> Unit,
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport, String) -> Unit,
@@ -152,10 +154,12 @@ internal fun EditorGovernanceSection(
     var editingBannerId by remember { mutableStateOf<String?>(null) }
     var bannerTitle by remember { mutableStateOf("") }
     var bannerSubtitle by remember { mutableStateOf("") }
+    var bannerDetailContent by remember { mutableStateOf("") }
     var bannerImageUrl by remember { mutableStateOf("") }
-    var bannerTargetType by remember { mutableStateOf("playlist") }
+    var bannerTargetType by remember { mutableStateOf(HomeBanner.TARGET_PLAYLIST) }
     var bannerTargetId by remember { mutableStateOf("") }
     var bannerIsActive by remember { mutableStateOf(true) }
+    var pendingDeleteBanner by remember { mutableStateOf<HomeBanner?>(null) }
 
     val artistAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -922,47 +926,96 @@ internal fun EditorGovernanceSection(
             }
 
             EditorSubSection.BANNERS -> {
-                val targetCandidates: List<Pair<String, String>> = remember(bannerTargetType, catalogOptions) {
+                val isNewsBanner = bannerTargetType == HomeBanner.TARGET_NEWS
+                val verifiedArtistLabel = stringResource(R.string.gov_banner_artist_verified)
+                val artistLabel = stringResource(R.string.common_artist)
+                val songLabel = stringResource(R.string.gov_artist_song_tab)
+                val targetOptions: List<BannerTargetOption> = remember(bannerTargetType, catalogOptions, verifiedArtistLabel, artistLabel) {
                     when (bannerTargetType) {
-                        "album" -> catalogOptions.albums.map { it.id to it.title }
-                        "artist" -> catalogOptions.artists.map { it.id to it.name }
-                        "song" -> catalogOptions.songs.map { it.id to it.title }
-                        else -> catalogOptions.playlists.map { it.id to it.name }
+                        HomeBanner.TARGET_ALBUM -> catalogOptions.albums
+                            .filter { it.isPubliclyApproved }
+                            .map { BannerTargetOption(id = it.id, title = it.title, subtitle = it.artistName, imageUrl = it.coverUrl) }
+                        HomeBanner.TARGET_ARTIST -> catalogOptions.artists
+                            .map {
+                                BannerTargetOption(
+                                    id = it.id,
+                                    title = it.name,
+                                    subtitle = if (it.isVerified) verifiedArtistLabel else artistLabel,
+                                    imageUrl = it.avatarUrl.ifBlank { it.coverUrl }
+                                )
+                            }
+                        HomeBanner.TARGET_SONG -> catalogOptions.songs
+                            .filter { it.isPubliclyApproved }
+                            .map { BannerTargetOption(id = it.id, title = it.title, subtitle = it.artistName, imageUrl = it.coverUrl) }
+                        HomeBanner.TARGET_PLAYLIST -> catalogOptions.playlists
+                            .filter { it.isPublic }
+                            .map { BannerTargetOption(id = it.id, title = it.name, subtitle = it.ownerName, imageUrl = it.coverUrl) }
+                        else -> emptyList()
                     }
                 }
-                val selectedTargetName = targetCandidates.firstOrNull { it.first == bannerTargetId }?.second.orEmpty()
+                val selectedTargetOption = remember(targetOptions, bannerTargetId) {
+                    targetOptions.firstOrNull { it.id == bannerTargetId }
+                }
+                val selectedTargetName = selectedTargetOption?.title.orEmpty()
+                val resetBannerForm = {
+                    editingBannerId = null
+                    bannerTitle = ""
+                    bannerSubtitle = ""
+                    bannerDetailContent = ""
+                    bannerImageUrl = ""
+                    bannerTargetType = HomeBanner.TARGET_PLAYLIST
+                    bannerTargetId = ""
+                    bannerIsActive = true
+                }
+                val bannerTypes = remember(bannerTargetType) {
+                    if (bannerTargetType == HomeBanner.TARGET_SONG) {
+                        HomeBanner.CREATE_TARGET_TYPES + HomeBanner.TARGET_SONG
+                    } else {
+                        HomeBanner.CREATE_TARGET_TYPES
+                    }
+                }
+                val canSaveBanner = bannerTitle.isNotBlank() &&
+                    !isUploadingImage &&
+                    if (isNewsBanner) bannerDetailContent.isNotBlank() else bannerTargetId.isNotBlank()
 
                 GovernanceSectionCard(title = stringResource(R.string.gov_banners_header, homeBanners.size)) {
+                    PickerLabelText(stringResource(R.string.gov_preview_section_label))
                     HomeBannerPreviewCard(
                         title = bannerTitle,
                         subtitle = bannerSubtitle,
                         imageUrl = bannerImageUrl,
                         targetType = bannerTargetType,
-                        targetName = selectedTargetName
+                        targetName = selectedTargetName,
+                        detailContent = bannerDetailContent
                     )
-                    GovernanceField(
-                        value = bannerTitle,
-                        onValueChange = { bannerTitle = it },
-                        label = stringResource(R.string.gov_banner_title_label)
-                    )
-                    GovernanceField(
-                        value = bannerSubtitle,
-                        onValueChange = { bannerSubtitle = it },
-                        label = stringResource(R.string.gov_banner_subtitle_label)
-                    )
-                    OutlinedButton(
-                        onClick = { bannerImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        enabled = !isUploadingImage,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.gov_pick_banner_image_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                    if (editingBannerId != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            StatusBadge(label = stringResource(R.string.gov_banner_editing_badge), isPositive = true)
+                            TextButton(onClick = resetBannerForm) {
+                                Text(stringResource(R.string.gov_banner_new_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                            }
+                        }
                     }
+
                     PickerLabelText(stringResource(R.string.gov_banner_target_type_label))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("playlist", "album", "artist", "song").forEach { type ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        bannerTypes.forEach { type ->
+                            val typeLabel = when (type) {
+                                HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
+                                HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
+                                HomeBanner.TARGET_NEWS -> stringResource(R.string.gov_banner_type_news)
+                                HomeBanner.TARGET_SONG -> songLabel
+                                else -> stringResource(R.string.home_banner_badge_playlist)
+                            }
                             GovernanceChip(
-                                label = type,
+                                label = typeLabel,
                                 selected = bannerTargetType == type,
                                 onClick = {
                                     if (bannerTargetType != type) {
@@ -973,29 +1026,104 @@ internal fun EditorGovernanceSection(
                             )
                         }
                     }
-                    if (bannerTargetType == "artist") {
-                        ArtistAutocompleteField(
-                            artists = catalogOptions.artists,
-                            label = stringResource(R.string.gov_banner_target_picker_label),
-                            selectedArtistId = bannerTargetId,
-                            clearQueryOnPick = true,
-                            onSelectArtist = { art -> bannerTargetId = art.id }
+
+                    if (isNewsBanner) {
+                        GovernanceField(
+                            value = bannerTitle,
+                            onValueChange = { bannerTitle = it },
+                            label = stringResource(R.string.gov_banner_news_title_label)
+                        )
+                        GovernanceField(
+                            value = bannerSubtitle,
+                            onValueChange = { bannerSubtitle = it },
+                            label = stringResource(R.string.gov_banner_news_summary_label),
+                            singleLine = false
+                        )
+                        GovernanceField(
+                            value = bannerDetailContent,
+                            onValueChange = { bannerDetailContent = it },
+                            label = stringResource(R.string.gov_banner_news_detail_label),
+                            singleLine = false
                         )
                     } else {
-                        PickerLabelText(stringResource(R.string.gov_banner_target_picker_label))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(targetCandidates, key = { it.first }) { (tid, tname) ->
-                                GovernanceChip(
-                                    label = tname,
-                                    selected = bannerTargetId == tid,
-                                    onClick = { bannerTargetId = tid }
-                                )
+                        val pickerSearchHint = when (bannerTargetType) {
+                            HomeBanner.TARGET_ALBUM -> stringResource(R.string.gov_banner_search_album_hint)
+                            HomeBanner.TARGET_ARTIST -> stringResource(R.string.gov_artist_search_hint)
+                            HomeBanner.TARGET_SONG -> stringResource(R.string.gov_search_songs_hint)
+                            else -> stringResource(R.string.gov_banner_search_playlist_hint)
+                        }
+                        BannerTargetSearchPicker(
+                            label = stringResource(R.string.gov_banner_target_picker_label),
+                            searchPlaceholder = pickerSearchHint,
+                            emptyMessage = stringResource(R.string.gov_banner_target_no_match),
+                            options = targetOptions,
+                            selectedId = bannerTargetId,
+                            onSelect = { option ->
+                                bannerTargetId = option.id
+                                if (bannerTitle.isBlank()) {
+                                    bannerTitle = option.title
+                                }
+                            },
+                            onClearSelection = { bannerTargetId = "" }
+                        )
+                        GovernanceField(
+                            value = bannerTitle,
+                            onValueChange = { bannerTitle = it },
+                            label = stringResource(R.string.gov_banner_title_label)
+                        )
+                        GovernanceField(
+                            value = bannerSubtitle,
+                            onValueChange = { bannerSubtitle = it },
+                            label = stringResource(R.string.gov_banner_subtitle_optional_label)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { bannerImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            enabled = !isUploadingImage,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (bannerImageUrl.isBlank()) R.string.gov_pick_banner_image_btn
+                                    else R.string.gov_replace_banner_image_btn
+                                ),
+                                fontSize = 12.sp,
+                                color = GrandSoniqAccent
+                            )
+                        }
+                        if (!isNewsBanner &&
+                            selectedTargetOption != null &&
+                            selectedTargetOption.imageUrl.isNotBlank() &&
+                            bannerImageUrl != selectedTargetOption.imageUrl
+                        ) {
+                            TextButton(
+                                onClick = { bannerImageUrl = selectedTargetOption.imageUrl },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(stringResource(R.string.gov_banner_use_target_art_btn), fontSize = 11.sp, color = GrandSoniqAccent)
+                            }
+                        }
+                        if (bannerImageUrl.isNotBlank()) {
+                            TextButton(
+                                onClick = { bannerImageUrl = "" },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(stringResource(R.string.gov_banner_clear_image_btn), fontSize = 11.sp, color = GrandSoniqTextMuted)
                             }
                         }
                     }
+
                     if (isUploadingImage) {
                         Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
                     }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1015,82 +1143,193 @@ internal fun EditorGovernanceSection(
                             colors = SwitchDefaults.colors(checkedThumbColor = GrandSoniqOnAccent, checkedTrackColor = GrandSoniqAccent)
                         )
                     }
+
+                    if (bannerTitle.isNotBlank() && !canSaveBanner && !isUploadingImage) {
+                        Text(
+                            text = stringResource(
+                                if (isNewsBanner) R.string.gov_err_banner_detail_required
+                                else R.string.gov_err_banner_target_required
+                            ),
+                            fontSize = 11.sp,
+                            color = GrandSoniqError
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         PrimaryActionButton(
-                            text = stringResource(R.string.gov_banner_save_btn),
-                            enabled = bannerTitle.isNotBlank() && !isUploadingImage,
+                            text = stringResource(
+                                if (editingBannerId != null) R.string.gov_banner_update_btn
+                                else R.string.gov_banner_save_btn
+                            ),
+                            enabled = canSaveBanner,
                             onClick = {
-                                onSaveBanner(editingBannerId, bannerTitle, bannerSubtitle, bannerImageUrl, bannerTargetType, bannerTargetId, bannerIsActive)
-                                editingBannerId = null
-                                bannerTitle = ""
-                                bannerSubtitle = ""
-                                bannerImageUrl = ""
-                                bannerTargetId = ""
-                                bannerIsActive = true
+                                onSaveBanner(
+                                    editingBannerId,
+                                    bannerTitle,
+                                    bannerSubtitle,
+                                    bannerDetailContent,
+                                    bannerImageUrl,
+                                    bannerTargetType,
+                                    bannerTargetId,
+                                    bannerIsActive
+                                )
+                                resetBannerForm()
                             },
                             modifier = Modifier.weight(1f)
                         )
                         if (editingBannerId != null) {
                             OutlinedButton(
-                                onClick = {
-                                    editingBannerId = null
-                                    bannerTitle = ""
-                                    bannerSubtitle = ""
-                                    bannerImageUrl = ""
-                                    bannerTargetId = ""
-                                },
+                                onClick = resetBannerForm,
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text(stringResource(R.string.gov_artist_cancel_edit), fontSize = 12.sp, color = GrandSoniqTextMuted)
                             }
                         }
                     }
+
+                    if (homeBanners.isNotEmpty()) {
+                        HorizontalDivider(color = GrandSoniqDivider.copy(alpha = 0.6f))
+                    } else {
+                        Text(
+                            text = stringResource(R.string.gov_banners_empty),
+                            fontSize = 12.sp,
+                            color = GrandSoniqTextMuted
+                        )
+                    }
+
                     homeBanners.forEach { banner ->
-                        val resolvedTargetLabel = remember(banner, catalogOptions) {
-                            when (banner.targetType) {
-                                "album" -> catalogOptions.albums.firstOrNull { it.id == banner.targetId }?.title
-                                "artist" -> catalogOptions.artists.firstOrNull { it.id == banner.targetId }?.name
-                                "song" -> catalogOptions.songs.firstOrNull { it.id == banner.targetId }?.title
-                                else -> catalogOptions.playlists.firstOrNull { it.id == banner.targetId }?.name
+                        val normType = banner.normalizedTargetType
+                        val statusFromServer = bannerTargetStatuses[banner.id]
+                        val localResolvedName = remember(banner, catalogOptions) {
+                            when (normType) {
+                                HomeBanner.TARGET_ALBUM -> catalogOptions.albums.firstOrNull { it.id == banner.targetId }?.title
+                                HomeBanner.TARGET_ARTIST -> catalogOptions.artists.firstOrNull { it.id == banner.targetId }?.name
+                                HomeBanner.TARGET_SONG -> catalogOptions.songs.firstOrNull { it.id == banner.targetId }?.title
+                                HomeBanner.TARGET_PLAYLIST -> catalogOptions.playlists.firstOrNull { it.id == banner.targetId }?.name
+                                else -> null
                             }.orEmpty()
                         }
+                        val targetName = statusFromServer?.displayName?.ifBlank { localResolvedName } ?: localResolvedName
+                        val isTargetMissing = !banner.isNewsBanner &&
+                            (banner.targetId.isBlank() || statusFromServer?.isAvailable == false)
+                        val bannerTypeLabel = when (normType) {
+                            HomeBanner.TARGET_NEWS -> stringResource(R.string.home_banner_badge_news)
+                            HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
+                            HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
+                            HomeBanner.TARGET_SONG -> songLabel
+                            else -> stringResource(R.string.home_banner_badge_playlist)
+                        }
+
                         GovernanceItemCard {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                GrandSoniqArtwork(
-                                    url = banner.imageUrl,
-                                    modifier = Modifier.size(44.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    fallbackIcon = GrandSoniqIcons.Album
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(banner.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GrandSoniqTextPrimary)
-                                    Text(
-                                        if (resolvedTargetLabel.isNotBlank()) "${banner.targetType} · $resolvedTargetLabel" else banner.targetType,
-                                        fontSize = 11.sp,
-                                        color = GrandSoniqTextMuted
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    GrandSoniqArtwork(
+                                        url = banner.imageUrl,
+                                        modifier = Modifier.size(48.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        fallbackIcon = GrandSoniqIcons.Album
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = banner.title,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = GrandSoniqTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val metaText = when {
+                                            banner.isNewsBanner -> bannerTypeLabel
+                                            isTargetMissing -> stringResource(R.string.gov_banner_item_broken_target, bannerTypeLabel)
+                                            targetName.isNotBlank() -> "$bannerTypeLabel · $targetName"
+                                            else -> bannerTypeLabel
+                                        }
+                                        Text(
+                                            text = metaText,
+                                            fontSize = 11.sp,
+                                            color = if (isTargetMissing) GrandSoniqError else GrandSoniqTextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    StatusBadge(
+                                        label = stringResource(if (banner.isActive) R.string.common_on else R.string.common_off),
+                                        isPositive = banner.isActive
                                     )
                                 }
-                                StatusBadge(
-                                    label = stringResource(if (banner.isActive) R.string.common_on else R.string.common_off),
-                                    isPositive = banner.isActive
-                                )
-                                IconButton(onClick = {
-                                    editingBannerId = banner.id
-                                    bannerTitle = banner.title
-                                    bannerSubtitle = banner.subtitle
-                                    bannerImageUrl = banner.imageUrl
-                                    bannerTargetType = banner.targetType
-                                    bannerTargetId = banner.targetId
-                                    bannerIsActive = banner.isActive
-                                }) {
-                                    Icon(GrandSoniqIcons.Edit, contentDescription = stringResource(R.string.gov_edit_item), tint = GrandSoniqAccent, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { onDeleteBanner(banner.id) }) {
-                                    Icon(GrandSoniqIcons.Delete, contentDescription = stringResource(R.string.gov_remove_violation_btn), tint = GrandSoniqError, modifier = Modifier.size(18.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            editingBannerId = banner.id
+                                            bannerTitle = banner.title
+                                            bannerSubtitle = banner.subtitle
+                                            bannerDetailContent = banner.detailContent
+                                            bannerImageUrl = banner.imageUrl
+                                            bannerTargetType = banner.normalizedTargetType
+                                            bannerTargetId = banner.targetId
+                                            bannerIsActive = banner.isActive
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(stringResource(R.string.gov_edit_item), fontSize = 12.sp, color = GrandSoniqAccent)
+                                    }
+                                    TextButton(
+                                        onClick = { pendingDeleteBanner = banner },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(stringResource(R.string.gov_delete_item_btn), fontSize = 12.sp, color = GrandSoniqError)
+                                    }
                                 }
                             }
                         }
                     }
+                }
+
+                pendingDeleteBanner?.let { toDelete ->
+                    AlertDialog(
+                        onDismissRequest = { pendingDeleteBanner = null },
+                        containerColor = GrandSoniqPanel,
+                        title = {
+                            Text(
+                                text = stringResource(R.string.gov_banner_delete_confirm_title),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = stringResource(R.string.gov_banner_delete_confirm_body, toDelete.title),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 13.sp
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    pendingDeleteBanner = null
+                                    if (editingBannerId == toDelete.id) {
+                                        resetBannerForm()
+                                    }
+                                    onDeleteBanner(toDelete.id)
+                                }
+                            ) {
+                                Text(stringResource(R.string.gov_delete_item_btn), color = GrandSoniqError, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { pendingDeleteBanner = null }) {
+                                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
+                            }
+                        }
+                    )
                 }
             }
 
@@ -1224,7 +1463,7 @@ private fun EditorGovernanceSectionPreview() {
                 onUpdateSongArtists = { _, _, _ -> },
                 onSaveEditorialPlaylist = { _, _, _, _, _ -> },
                 onDeleteEditorialPlaylist = {},
-                onSaveBanner = { _, _, _, _, _, _, _ -> },
+                onSaveBanner = { _, _, _, _, _, _, _, _ -> },
                 onDeleteBanner = {},
                 onUpdateTierPolicies = {},
                 onResolveReport = { _, _ -> }
@@ -1272,8 +1511,16 @@ private fun EditorSubSectionPreviewShell(initialSubSection: EditorSubSection) {
                         id = "b1",
                         title = "V-Pop Cuối Tuần",
                         subtitle = "Tổng hợp những ca khúc thịnh hành",
-                        targetType = "playlist",
+                        targetType = HomeBanner.TARGET_PLAYLIST,
                         targetId = "pl1",
+                        isActive = true
+                    ),
+                    HomeBanner(
+                        id = "b2",
+                        title = "Lịch Phát Hành Tháng Mới",
+                        subtitle = "Cập nhật loạt sản phẩm âm nhạc độc quyền sắp ra mắt",
+                        detailContent = "Trong tháng này, GrandSoniq hợp tác cùng nhiều nghệ sĩ trẻ phát hành các bản thu Lossless độc quyền hàng tuần.",
+                        targetType = HomeBanner.TARGET_NEWS,
                         isActive = true
                     )
                 ),
@@ -1286,7 +1533,7 @@ private fun EditorSubSectionPreviewShell(initialSubSection: EditorSubSection) {
                 onUpdateSongArtists = { _, _, _ -> },
                 onSaveEditorialPlaylist = { _, _, _, _, _ -> },
                 onDeleteEditorialPlaylist = {},
-                onSaveBanner = { _, _, _, _, _, _, _ -> },
+                onSaveBanner = { _, _, _, _, _, _, _, _ -> },
                 onDeleteBanner = {},
                 onUpdateTierPolicies = {},
                 onResolveReport = { _, _ -> },

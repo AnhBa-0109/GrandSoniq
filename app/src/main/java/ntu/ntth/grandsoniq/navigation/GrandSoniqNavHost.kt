@@ -692,6 +692,29 @@ internal fun GrandSoniqNavHost(
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
+                        onBannerClick = { banner ->
+                            home.onBannerClick(
+                                banner = banner,
+                                onNavigatePlaylist = { playlistId ->
+                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                },
+                                onNavigateAlbum = { albumId ->
+                                    navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                },
+                                onNavigateArtist = { artistId ->
+                                    navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                },
+                                onPlaySong = { song ->
+                                    playerViewModel.playSong(song = song)
+                                },
+                                onTargetUnavailable = { message ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showFeedback(message)
+                                    }
+                                }
+                            )
+                        },
+                        onDismissNewsBanner = home::dismissNewsBanner,
                         resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
                         onOpenMusicDna = {

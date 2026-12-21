@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.common.normalizeForMatching
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -52,6 +53,7 @@ import ntu.ntth.grandsoniq.feature.governance.data.ArtistSearchMatcher
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
@@ -866,6 +868,171 @@ private fun ArtistAndSongPickersPreview() {
                 ),
                 onUpdateTierPolicies = {}
             )
+        }
+    }
+}
+
+internal data class BannerTargetOption(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val imageUrl: String = ""
+)
+
+@Composable
+internal fun BannerTargetSearchPicker(
+    label: String,
+    searchPlaceholder: String,
+    emptyMessage: String,
+    options: List<BannerTargetOption>,
+    selectedId: String,
+    onSelect: (BannerTargetOption) -> Unit,
+    onClearSelection: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val selectedOption = remember(selectedId, options) {
+        selectedId.takeIf { it.isNotBlank() }?.let { id -> options.firstOrNull { it.id == id } }
+    }
+    val suggestions = remember(query, options, selectedId) {
+        val normQuery = query.normalizeForMatching().trim()
+        val filtered = if (normQuery.isEmpty()) {
+            options
+        } else {
+            options.filter { opt ->
+                opt.title.normalizeForMatching().contains(normQuery) ||
+                    opt.subtitle.normalizeForMatching().contains(normQuery)
+            }
+        }
+        filtered.filter { it.id != selectedId }.take(6)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PickerLabelText(label)
+
+        if (selectedId.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GrandSoniqAccent.copy(alpha = 0.12f))
+                    .border(1.dp, GrandSoniqAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = selectedOption?.imageUrl.orEmpty(),
+                    modifier = Modifier.size(36.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    fallbackIcon = GrandSoniqIcons.Album
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = selectedOption?.title ?: stringResource(R.string.gov_banner_target_missing_short),
+                        color = if (selectedOption != null) GrandSoniqTextPrimary else GrandSoniqError,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!selectedOption?.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = selectedOption?.subtitle.orEmpty(),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        query = ""
+                        onClearSelection()
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.gov_banner_clear_target_btn),
+                        fontSize = 11.sp,
+                        color = GrandSoniqTextMuted
+                    )
+                }
+            }
+        }
+
+        GovernanceField(
+            value = query,
+            onValueChange = { query = it },
+            label = searchPlaceholder
+        )
+
+        if (selectedId.isBlank() || query.isNotBlank()) {
+            if (suggestions.isEmpty()) {
+                Text(
+                    text = emptyMessage,
+                    color = GrandSoniqTextMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(GrandSoniqElevated)
+                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+                ) {
+                    suggestions.forEachIndexed { idx, option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelect(option)
+                                    query = ""
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = option.imageUrl,
+                                modifier = Modifier.size(34.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                fallbackIcon = GrandSoniqIcons.Album
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = option.title,
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (option.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = option.subtitle,
+                                        color = GrandSoniqTextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.gov_banner_pick_action),
+                                color = GrandSoniqAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (idx < suggestions.lastIndex) {
+                            HorizontalDivider(color = GrandSoniqDivider.copy(alpha = 0.55f))
+                        }
+                    }
+                }
+            }
         }
     }
 }

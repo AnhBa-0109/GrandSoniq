@@ -240,4 +240,18 @@ object FirestoreSchema {
         const val PLAY_COUNT_BY_USER = "play_count_by_user"
         const val CREATED_AT = "created_at"
     }
+
+    object HomeBannerFields {
+        const val ID = "id"
+        const val TITLE = "title"
+        const val SUBTITLE = "subtitle"
+        const val DETAIL_CONTENT = "detail_content"
+        const val IMAGE_URL = "image_url"
+        const val TARGET_TYPE = "target_type"
+        const val TARGET_ID = "target_id"
+        const val PRIORITY = "priority"
+        const val IS_ACTIVE = "is_active"
+        const val UPDATED_BY = "updated_by"
+        const val UPDATED_AT = "updated_at"
+    }
 }
