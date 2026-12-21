@@ -5,6 +5,8 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.network.mapToAlbum
 import ntu.ntth.grandsoniq.core.network.mapToArtist
 import ntu.ntth.grandsoniq.core.network.mapToPlaylist
@@ -21,8 +23,10 @@ internal object CatalogCacheCodec {
         else mapToSong(id, map).let { song ->
             val explicitLower = map["titleLowercase"] as? String
             val restoredPublisher = decodeNestedPublisher(map)
+            val restoredCredits = decodeArtistCredits(map)
             song.copy(
                 titleLowercase = explicitLower ?: song.titleLowercase,
+                artistCredits = restoredCredits,
                 publisher = restoredPublisher ?: song.publisher
             )
         }
@@ -100,6 +104,13 @@ internal object CatalogCacheCodec {
         "artistIds" to artistIds,
         "artistName" to artistName,
         "artistNames" to artistNames,
+        "artistCredits" to artistCredits.map { credit ->
+            mapOf(
+                "artistId" to credit.artistId,
+                "role" to credit.role.key,
+                "position" to credit.position
+            )
+        },
         "albumId" to albumId,
         "trackNumber" to trackNumber,
         "publisherId" to publisherId,
@@ -160,6 +171,19 @@ internal object CatalogCacheCodec {
         "status" to status.key,
         "createdAt" to createdAt
     )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun decodeArtistCredits(container: Map<String, Any?>): List<SongArtistCredit> {
+        val raw = container["artistCredits"] as? List<*> ?: return emptyList()
+        return raw.mapNotNull { entry ->
+            val item = entry as? Map<*, *> ?: return@mapNotNull null
+            val artistId = (item["artistId"] as? String)?.trim().orEmpty()
+            if (artistId.isBlank()) return@mapNotNull null
+            val role = SongArtistRole.fromKey(item["role"] as? String)
+            val pos = (item["position"] as? Number)?.toInt() ?: 0
+            SongArtistCredit(artistId = artistId, role = role, position = pos)
+        }
+    }
 
     @Suppress("UNCHECKED_CAST")
     private fun decodeNestedPublisher(container: Map<String, Any?>): Publisher? {

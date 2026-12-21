@@ -49,8 +49,11 @@ import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.AudioTierUploadInput
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
+import ntu.ntth.grandsoniq.core.network.UploadedVideoMedia
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
@@ -71,10 +74,11 @@ internal fun ArtistGovernanceSection(
     catalogOptions: GovernanceCatalogOptions,
     onUploadImage: suspend (Uri, String) -> Result<String>,
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
+    onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia> = { Result.failure(UnsupportedOperationException()) },
     onReadLyrics: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onUpdateProfile: (artistId: String, bio: String, avatarUrl: String, coverUrl: String) -> Unit,
-    onSubmitSong: (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, albumId: String, durationMs: Long, participatingArtistIds: List<String>) -> Unit,
-    onUpdateSong: (songId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long?, participatingArtistIds: List<String>) -> Unit,
+    onSubmitSong: (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, albumId: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
+    onUpdateSong: (songId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long?, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
     onSubmitAlbum: (artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit,
     initialSongMode: Boolean = true
 ) {
@@ -108,7 +112,15 @@ internal fun ArtistGovernanceSection(
     var selectedGenreId by remember(genreOptions) { mutableStateOf(genreOptions.first().first) }
     var selectedAlbumId by remember(selectedArtist.artistId) { mutableStateOf("") }
     var albumSongIds by remember(selectedArtist.artistId) { mutableStateOf<List<String>>(emptyList()) }
-    var featuredArtistIds by remember(selectedArtist.artistId) { mutableStateOf<List<String>>(emptyList()) }
+    var songArtistCredits by remember(selectedArtist.artistId) {
+        mutableStateOf(
+            listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+        )
+    }
+    var shortVideoUrl by remember { mutableStateOf("") }
+    var shortVideoName by remember { mutableStateOf("") }
+    var shortVideoDurationMs by remember { mutableLongStateOf(0L) }
+    var isUploadingVideo by remember { mutableStateOf(false) }
     var normalAudioUrl by remember { mutableStateOf("") }
     var normalAudioName by remember { mutableStateOf("") }
     var highAudioUrl by remember { mutableStateOf("") }
@@ -147,6 +159,19 @@ internal fun ArtistGovernanceSection(
                 isUploadingMedia = true
                 onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { itemCoverUrl = it }
                 isUploadingMedia = false
+            }
+        }
+    }
+    val shortVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploadingVideo = true
+                onUploadShortVideo(uri).onSuccess { media ->
+                    shortVideoUrl = media.url
+                    shortVideoName = media.displayName
+                    shortVideoDurationMs = media.durationMs
+                }
+                isUploadingVideo = false
             }
         }
     }
@@ -316,12 +341,12 @@ internal fun ArtistGovernanceSection(
             }
 
             if (songMode) {
-                val previewSongArtistLabel = remember(selectedArtist.artistName, featuredArtistIds, catalogOptions.artists) {
-                    buildList {
-                        if (selectedArtist.artistName.isNotBlank()) add(selectedArtist.artistName)
-                        featuredArtistIds.mapNotNull { fid -> catalogOptions.artists.firstOrNull { it.id == fid }?.name }
-                            .forEach { add(it) }
-                    }.distinct().joinToString(", ")
+                val previewSongArtistLabel = remember(selectedArtist.artistName, songArtistCredits, catalogOptions.artists) {
+                    val performing = songArtistCredits.filter { it.role.isPerforming }.ifEmpty { songArtistCredits }
+                    performing.mapNotNull { c ->
+                        if (c.artistId == selectedArtist.artistId) selectedArtist.artistName
+                        else catalogOptions.artists.firstOrNull { it.id == c.artistId }?.name
+                    }.ifEmpty { listOf(selectedArtist.artistName) }.distinct().joinToString(", ")
                 }
                 val currentAudioTiers = AudioTierUploadInput(
                     normalUrl = normalAudioUrl,
@@ -338,7 +363,8 @@ internal fun ArtistGovernanceSection(
                     albumName = selectedAlbumName,
                     coverUrl = itemCoverUrl,
                     durationMs = audioDurationMs,
-                    audioDisplayName = primaryAudioName
+                    audioDisplayName = primaryAudioName,
+                    hasShortVideo = shortVideoUrl.isNotBlank()
                 )
                 GovernanceField(
                     value = songTitle,
@@ -348,7 +374,7 @@ internal fun ArtistGovernanceSection(
                 ParticipatingArtistsPicker(
                     label = stringResource(R.string.gov_participating_artists_optional_label),
                     allArtists = catalogOptions.artists,
-                    selectedArtistIds = featuredArtistIds,
+                    selectedArtistIds = songArtistCredits.map { it.artistId }.filter { it != selectedArtist.artistId },
                     lockedPrimaryArtist = Artist(
                         id = selectedArtist.artistId,
                         name = selectedArtist.artistName,
@@ -356,7 +382,9 @@ internal fun ArtistGovernanceSection(
                         isVerified = selectedArtist.isVerified
                     ),
                     allowReorderPrimary = false,
-                    onSelectedArtistIdsChange = { featuredArtistIds = it }
+                    onSelectedArtistIdsChange = {},
+                    selectedCredits = songArtistCredits,
+                    onSelectedCreditsChange = { songArtistCredits = it }
                 )
                 PickerLabelText(stringResource(R.string.gov_genre_picker_label))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -389,12 +417,26 @@ internal fun ArtistGovernanceSection(
                 }
                 OutlinedButton(
                     onClick = { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !isUploadingMedia,
+                    enabled = !isUploadingMedia && !isUploadingVideo,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
+                ShortVideoCanvasPicker(
+                    shortVideoUrl = shortVideoUrl,
+                    durationMs = shortVideoDurationMs,
+                    displayName = shortVideoName,
+                    isUploading = isUploadingVideo,
+                    onPickVideo = {
+                        shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
+                    onClearVideo = {
+                        shortVideoUrl = ""
+                        shortVideoName = ""
+                        shortVideoDurationMs = 0L
+                    }
+                )
                 AudioTierUploadSlots(
                     normalUrl = normalAudioUrl,
                     normalName = normalAudioName,
@@ -435,13 +477,17 @@ internal fun ArtistGovernanceSection(
                     isReading = isReadingLyrics,
                     onPickLyricsFile = { lyricsPicker.launch(arrayOf("*/*")) }
                 )
-                val canSubmitSong = songTitle.isNotBlank() && !isUploadingMedia && (editingSongId != null || currentAudioTiers.hasAnyUrl)
+                val canSubmitSong = songTitle.isNotBlank() && !isUploadingMedia && !isUploadingVideo && (editingSongId != null || currentAudioTiers.hasAnyUrl)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     PrimaryActionButton(
                         text = stringResource(if (editingSongId != null) R.string.gov_artist_edit_song_btn else R.string.gov_submit_song_btn),
                         enabled = canSubmitSong,
                         onClick = {
                             val activeEditId = editingSongId
+                            val submitCredits = songArtistCredits.ifEmpty {
+                                listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                            }
+                            val extraIds = submitCredits.map { it.artistId }.filter { it != selectedArtist.artistId }
                             if (activeEditId != null) {
                                 onUpdateSong(
                                     activeEditId,
@@ -451,7 +497,9 @@ internal fun ArtistGovernanceSection(
                                     itemCoverUrl,
                                     songLyrics,
                                     audioDurationMs.takeIf { it > 0L },
-                                    featuredArtistIds
+                                    extraIds,
+                                    shortVideoUrl,
+                                    submitCredits
                                 )
                                 editingSongId = null
                             } else {
@@ -464,7 +512,9 @@ internal fun ArtistGovernanceSection(
                                     songLyrics,
                                     selectedAlbumId,
                                     audioDurationMs,
-                                    featuredArtistIds
+                                    extraIds,
+                                    shortVideoUrl,
+                                    submitCredits
                                 )
                             }
                             songTitle = ""
@@ -478,8 +528,13 @@ internal fun ArtistGovernanceSection(
                             losslessAudioName = ""
                             audioDurationMs = 0L
                             itemCoverUrl = ""
+                            shortVideoUrl = ""
+                            shortVideoName = ""
+                            shortVideoDurationMs = 0L
                             selectedAlbumId = ""
-                            featuredArtistIds = emptyList()
+                            songArtistCredits = listOf(
+                                SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)
+                            )
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -498,7 +553,12 @@ internal fun ArtistGovernanceSection(
                                 losslessAudioName = ""
                                 audioDurationMs = 0L
                                 itemCoverUrl = ""
-                                featuredArtistIds = emptyList()
+                                shortVideoUrl = ""
+                                shortVideoName = ""
+                                shortVideoDurationMs = 0L
+                                songArtistCredits = listOf(
+                                    SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)
+                                )
                             },
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -537,12 +597,26 @@ internal fun ArtistGovernanceSection(
                 )
                 OutlinedButton(
                     onClick = { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !isUploadingMedia,
+                    enabled = !isUploadingMedia && !isUploadingVideo,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
+                ShortVideoCanvasPicker(
+                    shortVideoUrl = shortVideoUrl,
+                    durationMs = shortVideoDurationMs,
+                    displayName = shortVideoName,
+                    isUploading = isUploadingVideo,
+                    onPickVideo = {
+                        shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
+                    onClearVideo = {
+                        shortVideoUrl = ""
+                        shortVideoName = ""
+                        shortVideoDurationMs = 0L
+                    }
+                )
                 if (isUploadingMedia) {
                     Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
                 }
@@ -616,6 +690,9 @@ internal fun ArtistGovernanceSection(
                                 songTitle = matchedSong?.title ?: sub.title
                                 selectedGenreId = matchedSong?.genreID?.takeIf { it.isNotBlank() } ?: genreOptions.first().first
                                 itemCoverUrl = matchedSong?.coverUrl.orEmpty()
+                                shortVideoUrl = matchedSong?.shortVideoUrl.orEmpty()
+                                shortVideoName = if (shortVideoUrl.isNotBlank()) "Canvas" else ""
+                                shortVideoDurationMs = 0L
                                 songLyrics = matchedSong?.lyrics.orEmpty()
                                 lyricsLoadedFileName = ""
                                 val prefillNormal = matchedSong?.audioUrls?.normal.orEmpty()
@@ -632,9 +709,13 @@ internal fun ArtistGovernanceSection(
                                 losslessAudioUrl = prefillLossless
                                 losslessAudioName = if (prefillLossless.isNotBlank()) "Lossless" else ""
                                 audioDurationMs = matchedSong?.duration ?: 0L
-                                featuredArtistIds = matchedSong?.resolvedArtistIds()
-                                    ?.filter { it != selectedArtist.artistId }
-                                    .orEmpty()
+                                val existingCredits = matchedSong?.resolvedArtistCredits().orEmpty()
+                                songArtistCredits = buildList {
+                                    if (existingCredits.none { it.artistId == selectedArtist.artistId }) {
+                                        add(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                                    }
+                                    addAll(existingCredits)
+                                }
                             }) {
                                 Icon(
                                     imageVector = GrandSoniqIcons.Edit,
@@ -692,8 +773,8 @@ private fun ArtistGovernanceSectionPreview() {
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
                 onUpdateProfile = { _, _, _, _ -> },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _ -> },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }
             )
         }
@@ -727,8 +808,8 @@ private fun ArtistGovernanceAlbumPreview() {
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
                 onUpdateProfile = { _, _, _, _ -> },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _ -> },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> },
                 initialSongMode = false
             )
@@ -756,8 +837,8 @@ private fun ArtistGovernanceEmptyPreview() {
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 0L, "")) },
                 onUpdateProfile = { _, _, _, _ -> },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _ -> },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }
             )
         }

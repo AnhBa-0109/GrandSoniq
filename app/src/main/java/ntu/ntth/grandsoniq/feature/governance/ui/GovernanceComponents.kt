@@ -42,6 +42,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
@@ -100,6 +101,13 @@ internal fun PickerLabelText(text: String) {
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold
     )
+}
+
+internal fun SongArtistRole.labelRes(): Int = when (this) {
+    SongArtistRole.MAIN -> R.string.gov_artist_role_primary
+    SongArtistRole.FEATURED -> R.string.gov_artist_role_featured
+    SongArtistRole.COMPOSER -> R.string.gov_artist_role_composer
+    SongArtistRole.PRODUCER -> R.string.gov_artist_role_producer
 }
 
 // region Live Preview Cards
@@ -186,7 +194,8 @@ internal fun SongSubmissionPreviewCard(
     albumName: String?,
     coverUrl: String,
     durationMs: Long,
-    audioDisplayName: String
+    audioDisplayName: String,
+    hasShortVideo: Boolean = false
 ) {
     GovernanceItemCard {
         Row(
@@ -200,12 +209,23 @@ internal fun SongSubmissionPreviewCard(
                 fallbackIcon = GrandSoniqIcons.MusicNote
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = stringResource(R.string.gov_preview_section_label),
-                    color = GrandSoniqAccent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.gov_preview_section_label),
+                        color = GrandSoniqAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (hasShortVideo) {
+                        StatusBadge(
+                            label = stringResource(R.string.gov_preview_canvas_tag),
+                            isPositive = true
+                        )
+                    }
+                }
                 Text(
                     text = title.ifBlank { stringResource(R.string.gov_song_preview_placeholder) },
                     color = GrandSoniqTextPrimary,

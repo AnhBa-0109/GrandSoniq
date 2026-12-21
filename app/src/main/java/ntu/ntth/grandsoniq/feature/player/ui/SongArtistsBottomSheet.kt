@@ -52,6 +52,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -126,6 +127,9 @@ internal fun SongArtistsBottomSheetContent(
                 modifier = Modifier.fillMaxWidth().height(2.dp)
             )
         }
+        val creditsByArtistId = remember(song.id, song.artistCredits) {
+            song.resolvedArtistCredits().associateBy { it.artistId }
+        }
         LazyColumn(
             contentPadding = PaddingValues(top = 8.dp),
             modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)
@@ -148,8 +152,10 @@ internal fun SongArtistsBottomSheetContent(
                 ) { _, artist ->
                     val canNavigate = artist.id.isNotBlank()
                     val isFollowing = canNavigate && artist.id in followingArtistIds
+                    val artistRole = artist.id.takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }
                     SongArtistSheetRow(
                         artist = artist,
+                        role = artistRole,
                         canNavigate = canNavigate,
                         isFollowing = isFollowing,
                         onClick = {
@@ -182,12 +188,20 @@ internal fun SongArtistsBottomSheetContent(
 @Composable
 private fun SongArtistSheetRow(
     artist: Artist,
+    role: SongArtistRole? = null,
     canNavigate: Boolean,
     isFollowing: Boolean,
     onClick: () -> Unit,
     onToggleFollow: () -> Unit
 ) {
     val displayName = artist.name.ifBlank { stringResource(R.string.common_artist) }
+    val roleLabelRes = when (role) {
+        SongArtistRole.MAIN -> R.string.gov_artist_role_primary
+        SongArtistRole.FEATURED -> R.string.gov_artist_role_featured
+        SongArtistRole.COMPOSER -> R.string.gov_artist_role_composer
+        SongArtistRole.PRODUCER -> R.string.gov_artist_role_producer
+        null -> null
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -235,6 +249,16 @@ private fun SongArtistSheetRow(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+            if (roleLabelRes != null) {
+                Text(
+                    text = stringResource(roleLabelRes),
+                    color = if (role == SongArtistRole.MAIN) GrandSoniqAccent else SongSheetMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 

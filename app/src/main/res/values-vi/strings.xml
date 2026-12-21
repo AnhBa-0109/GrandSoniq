@@ -2090,7 +2090,7 @@
     <string name="ai_playlist_quota_modal_body">Bạn đã dùng hết %1$d lượt tạo playlist AI của hôm nay. Lượt mới sẽ có lại vào ngày mai.</string>
 
     <!-- Quản lý & Tùy chỉnh Widget -->
-    <string name="widget_manager_title">Widget</string>
+    <string name="widget_manager_title">Tiện ích</string>
     <string name="widget_manager_subtitle">Tùy chỉnh giao diện, nội dung hiển thị và đồng bộ với màn hình chính</string>
     <string name="widget_manager_reset">Đặt lại</string>
     <string name="widget_manager_save">Đồng bộ</string>
@@ -2204,4 +2204,47 @@
     <string name="gov_delete_item_btn">Xóa</string>
     <string name="gov_banner_delete_confirm_title">Xóa banner?</string>
     <string name="gov_banner_delete_confirm_body">Bạn có chắc muốn xóa banner \'%1$s\' khỏi trang chủ?</string>
+    <string name="cloudinary_err_video_format">Video Canvas phải là định dạng MP4, MOV hoặc WebM</string>
+    <string name="cloudinary_err_video_too_large">Video ngắn vượt quá dung lượng tối đa 25 MB</string>
+    <string name="cloudinary_err_video_too_long">Video ngắn vượt quá thời lượng tối đa 30 giây</string>
+    <string name="cloudinary_err_video_unreadable">Không thể đọc tệp video đã chọn</string>
+    <string name="denial_msg_governance_no_listener_access">Tài khoản %1$s chỉ sử dụng không gian quản trị/phát hành, không dùng tính năng nghe nhạc.</string>
+    <string name="drawer_account_title">Tài khoản</string>
+    <string name="drawer_notifications">Thông báo</string>
+    <string name="gov_artist_role_composer">Nhạc sĩ</string>
+    <string name="gov_artist_role_producer">Nhà sản xuất</string>
+    <string name="gov_canvas_picker_label">Video ngắn Canvas (Tùy chọn)</string>
+    <string name="gov_canvas_picker_hint">MP4 / MOV / WebM · tối đa 25 MB · tối đa 30 giây · dùng ảnh bìa nếu bỏ trống</string>
+    <string name="gov_canvas_pick_btn">Chọn video ngắn (Canvas)</string>
+    <string name="gov_canvas_replace_btn">Đổi video ngắn (Canvas)</string>
+    <string name="gov_canvas_clear_btn">Gỡ video ngắn</string>
+    <string name="gov_canvas_ready_badge">Video ngắn sẵn sàng</string>
+    <string name="gov_canvas_uploading">Đang tải video ngắn lên…</string>
+    <string name="gov_canvas_upload_failed">Tải video ngắn thất bại</string>
+    <string name="gov_preview_canvas_tag">Canvas</string>
+    <string name="gov_editor_sub_catalog_songs">Kho bài hát &amp; Gỡ vi phạm</string>
+    <string name="gov_editor_catalog_songs_header">Kho bài hát (%1$d)</string>
+    <string name="gov_song_filter_all">Tất cả</string>
+    <string name="gov_song_filter_approved">Đã duyệt</string>
+    <string name="gov_song_filter_pending">Chờ duyệt</string>
+    <string name="gov_song_filter_removed">Đã gỡ</string>
+    <string name="gov_remove_song_btn">Gỡ bài hát</string>
+    <string name="gov_remove_song_dialog_title">Gỡ bài hát \'%1$s\'?</string>
+    <string name="gov_remove_song_dialog_desc">Bài hát sẽ bị ẩn khỏi người dùng nhưng vẫn giữ lịch sử kiểm duyệt và nhật ký hệ thống.</string>
+    <string name="gov_remove_song_reason_label">Lý do gỡ (bắt buộc)</string>
+    <string name="gov_song_removed_msg">Đã gỡ bài hát \'%1$s\'</string>
+    <string name="gov_workspace_admin_title">Quản trị Hệ thống</string>
+    <string name="gov_workspace_editor_title">Không gian Biên tập</string>
+    <string name="gov_workspace_publisher_title">Studio Nhà phát hành</string>
+    <string name="gov_dashboard_admin_title">Tổng quan Quản trị</string>
+    <string name="gov_dashboard_editor_title">Tổng quan Biên tập</string>
+    <string name="gov_kpi_users">Tài khoản</string>
+    <string name="gov_kpi_locked">Đang khóa</string>
+    <string name="gov_kpi_publishers">Nhà phát hành</string>
+    <string name="gov_kpi_artists">Nghệ sĩ</string>
+    <string name="gov_kpi_open_reports">Báo cáo mở</string>
+    <string name="gov_pub_sub_overview">Tổng quan</string>
+    <string name="gov_pub_sub_submissions">Tác phẩm đã gửi</string>
+    <string name="gov_sidebar_account_logout">Tài khoản &amp; Đăng xuất</string>
+    <string name="gov_type_to_suggest">Nhập từ khóa vào ô tìm kiếm để hiển thị gợi ý.</string>
 </resources>

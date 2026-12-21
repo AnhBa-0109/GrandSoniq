@@ -154,11 +154,31 @@ class AccessControlManager @Inject constructor(
         return result
     }
 
+    fun checkCanAccessListenerFeatures(
+        emitDenialEvent: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): PermissionCheckResult {
+        val result = localizeResult(
+            PermissionChecker.checkCanAccessListenerFeatures(
+                user = _currentUser.value,
+                nowMs = nowMs
+            )
+        )
+        if (emitDenialEvent && result is PermissionCheckResult.Denied) {
+            _denialEvents.tryEmit(result)
+        }
+        return result
+    }
+
     fun checkCanPlaySong(
         song: Song,
         emitDenialEvent: Boolean = true,
         nowMs: Long = System.currentTimeMillis()
     ): PermissionCheckResult {
+        val listenerAccess = checkCanAccessListenerFeatures(emitDenialEvent = emitDenialEvent, nowMs = nowMs)
+        if (listenerAccess is PermissionCheckResult.Denied) {
+            return listenerAccess
+        }
         val result = localizeResult(
             PermissionChecker.checkCanPlaySong(
                 user = _currentUser.value,

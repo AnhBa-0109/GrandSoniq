@@ -1,7 +1,9 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +16,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +47,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,10 +75,12 @@ import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
 import ntu.ntth.grandsoniq.core.ui.FeedbackType
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.core.ui.showFeedback
@@ -76,7 +91,9 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
@@ -98,18 +115,22 @@ fun GovernanceScreen(
     governanceService: AdminGovernanceService,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenArtistProfile: (String) -> Unit = {}
+    onOpenArtistProfile: (String) -> Unit = {},
+    isDedicatedWorkspace: Boolean = false,
+    onOpenAccountDrawer: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    unreadNotificationCount: Int = 0
 ) {
     val resources by rememberUpdatedState(LocalResources.current)
     val summary = remember(user) { PermissionChecker.summarize(user) }
-    val availableTabs = remember(summary) {
+    val availableTabs = remember(summary, isDedicatedWorkspace) {
         if (AdminRole.ADMIN in summary.adminRoles) {
             // Admin chỉ quản lý tài khoản User / Publisher / Editor & chính sách hệ thống,
             // không hiển thị tab công việc tác nghiệp của Artist / Publisher / Editor.
             listOf(GovernanceTab.ADMIN)
         } else {
             buildList {
-                if (PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
+                if (!isDedicatedWorkspace && PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
                     add(GovernanceTab.ARTIST)
                 }
                 if (AdminRole.PUBLISHER in summary.adminRoles) {
@@ -117,6 +138,9 @@ fun GovernanceScreen(
                 }
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
                     add(GovernanceTab.EDITOR)
+                }
+                if (isDedicatedWorkspace && isEmpty()) {
+                    add(GovernanceTab.PUBLISHER)
                 }
             }.ifEmpty { listOf(GovernanceTab.ARTIST) }
         }
@@ -126,11 +150,15 @@ fun GovernanceScreen(
         when {
             GovernanceTab.ADMIN in availableTabs && AdminRole.ADMIN in summary.adminRoles -> GovernanceTab.ADMIN
             GovernanceTab.EDITOR in availableTabs && AdminRole.EDITOR in summary.adminRoles -> GovernanceTab.EDITOR
+            GovernanceTab.PUBLISHER in availableTabs && AdminRole.PUBLISHER in summary.adminRoles -> GovernanceTab.PUBLISHER
             GovernanceTab.ARTIST in availableTabs && AdminRole.ARTIST in summary.adminRoles -> GovernanceTab.ARTIST
             else -> availableTabs.first()
         }
     }
     var selectedTab by remember(user?.uid, initialTab) { mutableStateOf(initialTab) }
+    var adminSection by remember(user?.uid) { mutableStateOf(AdminSubSection.USERS) }
+    var editorSection by remember(user?.uid) { mutableStateOf(EditorSubSection.QUEUE) }
+    var publisherSection by remember(user?.uid) { mutableStateOf(PublisherSubSection.OVERVIEW) }
     var isBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -152,6 +180,7 @@ fun GovernanceScreen(
     var publisherSubmissions by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
     var moderationQueue by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
     var managedArtists by remember { mutableStateOf<List<Artist>>(emptyList()) }
+    var editorCatalogSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var editorialPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var homeBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
     var bannerTargetStatuses by remember { mutableStateOf<Map<String, BannerTargetStatus>>(emptyMap()) }
@@ -204,6 +233,7 @@ fun GovernanceScreen(
             GovernanceTab.EDITOR -> {
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
                     governanceService.loadModerationQueue().onSuccess { moderationQueue = it }
+                    governanceService.loadCatalogSongsForEditor().onSuccess { editorCatalogSongs = it }
                     governanceService.loadArtists().onSuccess { managedArtists = it }
                     governanceService.loadEditorialPlaylists().onSuccess { editorialPlaylists = it }
                     governanceService.loadHomeBanners().onSuccess { loadedBanners ->
@@ -213,6 +243,7 @@ fun GovernanceScreen(
                     governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
                 } else {
                     moderationQueue = emptyList()
+                    editorCatalogSongs = emptyList()
                 }
             }
 
@@ -237,11 +268,22 @@ fun GovernanceScreen(
 
     GovernanceScreenScaffold(
         modifier = modifier,
+        user = user,
         availableTabs = availableTabs,
         selectedTab = selectedTab,
         roles = summary.adminRoles.toList(),
         isBusy = isBusy,
         snackbarHostState = snackbarHostState,
+        isDedicatedWorkspace = isDedicatedWorkspace,
+        adminSection = adminSection,
+        editorSection = editorSection,
+        publisherSection = publisherSection,
+        onSelectAdminSection = { adminSection = it },
+        onSelectEditorSection = { editorSection = it },
+        onSelectPublisherSection = { publisherSection = it },
+        unreadNotificationCount = unreadNotificationCount,
+        onOpenAccountDrawer = onOpenAccountDrawer,
+        onOpenNotifications = onOpenNotifications,
         onBack = onBack,
         onRefresh = {
             statusMessage = null
@@ -266,6 +308,10 @@ fun GovernanceScreen(
                     governanceService.uploadAudioMedia(uri)
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
                 },
+                onUploadShortVideo = { uri ->
+                    governanceService.uploadShortVideoMedia(uri)
+                        .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_canvas_upload_failed)) }
+                },
                 onReadLyrics = { uri ->
                     governanceService.readLyricsMedia(uri)
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_err_lyrics_unreadable)) }
@@ -282,7 +328,7 @@ fun GovernanceScreen(
                         isBusy = false
                     }
                 },
-                onSubmitSong = { artistId, title, genreId, audioTiers, coverUrl, lyrics, albumId, durationMs, featuredArtistIds ->
+                onSubmitSong = { artistId, title, genreId, audioTiers, coverUrl, lyrics, albumId, durationMs, featuredArtistIds, shortVideoUrl, artistCredits ->
                     scope.launch {
                         isBusy = true
                         governanceService.submitArtistSong(
@@ -295,7 +341,9 @@ fun GovernanceScreen(
                             albumId = albumId,
                             durationMs = durationMs,
                             participatingArtistIds = featuredArtistIds,
-                            audioTiers = audioTiers
+                            audioTiers = audioTiers,
+                            shortVideoUrl = shortVideoUrl,
+                            artistCredits = artistCredits
                         )
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_song_submitted, title)
@@ -305,7 +353,7 @@ fun GovernanceScreen(
                         isBusy = false
                     }
                 },
-                onUpdateSong = { songId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, featuredArtistIds ->
+                onUpdateSong = { songId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, featuredArtistIds, shortVideoUrl, artistCredits ->
                     scope.launch {
                         isBusy = true
                         governanceService.updateArtistSong(
@@ -317,7 +365,9 @@ fun GovernanceScreen(
                             lyrics = lyrics,
                             durationMs = durationMs,
                             participatingArtistIds = featuredArtistIds,
-                            audioTiers = audioTiers
+                            audioTiers = audioTiers,
+                            shortVideoUrl = shortVideoUrl,
+                            artistCredits = artistCredits
                         )
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_artist_song_updated, title)
@@ -354,11 +404,15 @@ fun GovernanceScreen(
                     governanceService.uploadAudioMedia(uri)
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
                 },
+                onUploadShortVideo = { uri ->
+                    governanceService.uploadShortVideoMedia(uri)
+                        .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_canvas_upload_failed)) }
+                },
                 onReadLyrics = { uri ->
                     governanceService.readLyricsMedia(uri)
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_err_lyrics_unreadable)) }
                 },
-                onSubmitSong = { pubId, artistId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, participatingArtistIds ->
+                onSubmitSong = { pubId, artistId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, participatingArtistIds, shortVideoUrl, artistCredits ->
                     isBusy = true
                     governanceService.submitSongForReview(
                         publisherId = pubId,
@@ -370,7 +424,9 @@ fun GovernanceScreen(
                         durationMs = durationMs,
                         participatingArtistIds = participatingArtistIds,
                         lyrics = lyrics,
-                        audioTiers = audioTiers
+                        audioTiers = audioTiers,
+                        shortVideoUrl = shortVideoUrl,
+                        artistCredits = artistCredits
                     )
                         .onSuccess {
                             statusMessage = true to resources.getString(R.string.gov_song_submitted, title)
@@ -413,7 +469,8 @@ fun GovernanceScreen(
                         statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed))
                     }
                 },
-                onOpenArtistProfile = onOpenArtistProfile
+                onOpenArtistProfile = onOpenArtistProfile,
+                selectedSubSection = if (isDedicatedWorkspace) publisherSection else null
             )
 
             GovernanceTab.EDITOR -> EditorGovernanceSection(
@@ -426,6 +483,7 @@ fun GovernanceScreen(
                 bannerTargetStatuses = bannerTargetStatuses,
                 reports = feedbackReports,
                 catalogOptions = catalogOptions,
+                catalogSongs = editorCatalogSongs.ifEmpty { catalogOptions.songs },
                 onUploadImage = { uri, folder ->
                     governanceService.uploadImageMedia(uri, folder)
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
@@ -440,6 +498,18 @@ fun GovernanceScreen(
                                     sub.title,
                                     resources.getString(status.displayNameRes)
                                 )
+                                refreshNonce++
+                            }
+                            .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
+                        isBusy = false
+                    }
+                },
+                onRemoveSong = { songId, songTitle, reason ->
+                    scope.launch {
+                        isBusy = true
+                        governanceService.removeViolatingContent("song", songId, reason)
+                            .onSuccess {
+                                statusMessage = true to resources.getString(R.string.gov_song_removed_msg, songTitle)
                                 refreshNonce++
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
@@ -470,10 +540,10 @@ fun GovernanceScreen(
                         isBusy = false
                     }
                 },
-                onUpdateSongArtists = { songId, songTitle, artistIds ->
+                onUpdateSongArtists = { songId, songTitle, artistIds, artistCredits ->
                     scope.launch {
                         isBusy = true
-                        governanceService.updateSongParticipatingArtists(songId, artistIds)
+                        governanceService.updateSongParticipatingArtists(songId, artistIds, artistCredits)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_song_artists_saved, songTitle)
                                 refreshNonce++
@@ -566,7 +636,10 @@ fun GovernanceScreen(
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
                         isBusy = false
                     }
-                }
+                },
+                selectedSubSection = if (isDedicatedWorkspace) editorSection else null,
+                onSelectSubSection = { editorSection = it },
+                showSectionTabs = !isDedicatedWorkspace
             )
 
             GovernanceTab.ADMIN -> AdminGovernanceSection(
@@ -680,7 +753,10 @@ fun GovernanceScreen(
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
                         isBusy = false
                     }
-                }
+                },
+                selectedSection = if (isDedicatedWorkspace) adminSection else null,
+                onSelectSection = { adminSection = it },
+                showSectionTabs = !isDedicatedWorkspace
             )
         }
     }
@@ -688,76 +764,335 @@ fun GovernanceScreen(
 
 @Composable
 private fun GovernanceScreenScaffold(
+    user: User?,
     availableTabs: List<GovernanceTab>,
     selectedTab: GovernanceTab,
     roles: List<AdminRole>,
     isBusy: Boolean,
     snackbarHostState: SnackbarHostState,
+    isDedicatedWorkspace: Boolean = false,
+    adminSection: AdminSubSection = AdminSubSection.USERS,
+    editorSection: EditorSubSection = EditorSubSection.QUEUE,
+    publisherSection: PublisherSubSection = PublisherSubSection.OVERVIEW,
+    onSelectAdminSection: (AdminSubSection) -> Unit = {},
+    onSelectEditorSection: (EditorSubSection) -> Unit = {},
+    onSelectPublisherSection: (PublisherSubSection) -> Unit = {},
+    unreadNotificationCount: Int = 0,
+    onOpenAccountDrawer: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
     modifier: Modifier = Modifier,
     bodyContent: @Composable () -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(GrandSoniqBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top App Bar theo template SettingsScreen / WidgetManagerScreen
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = GrandSoniqIcons.Back,
-                        contentDescription = stringResource(R.string.common_back),
-                        tint = GrandSoniqTextPrimary
-                    )
+    val roleDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    val workspaceTitle = when (selectedTab) {
+        GovernanceTab.ADMIN -> stringResource(R.string.gov_workspace_admin_title)
+        GovernanceTab.EDITOR -> stringResource(R.string.gov_workspace_editor_title)
+        GovernanceTab.PUBLISHER -> stringResource(R.string.gov_workspace_publisher_title)
+        GovernanceTab.ARTIST -> stringResource(R.string.gov_title)
+    }
+
+    val screenContent: @Composable () -> Unit = {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(GrandSoniqBackground)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isDedicatedWorkspace) {
+                        IconButton(onClick = { drawerScope.launch { roleDrawerState.open() } }) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                repeat(3) { idx ->
+                                    Box(
+                                        modifier = Modifier
+                                            .width(if (idx == 1) 14.dp else 18.dp)
+                                            .height(2.dp)
+                                            .background(GrandSoniqTextPrimary, RoundedCornerShape(1.dp))
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Back,
+                                contentDescription = stringResource(R.string.common_back),
+                                tint = GrandSoniqTextPrimary
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = workspaceTitle,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isDedicatedWorkspace && user != null) {
+                            Text(
+                                text = user.displayName.ifBlank { user.email },
+                                color = GrandSoniqTextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (isDedicatedWorkspace) {
+                        Box {
+                            IconButton(onClick = onOpenNotifications) {
+                                Icon(
+                                    imageVector = if (unreadNotificationCount > 0) GrandSoniqIcons.NotificationsActive else GrandSoniqIcons.Notifications,
+                                    contentDescription = stringResource(R.string.drawer_notifications),
+                                    tint = GrandSoniqTextPrimary
+                                )
+                            }
+                            if (unreadNotificationCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 8.dp, end = 8.dp)
+                                        .size(8.dp)
+                                        .background(GrandSoniqAccent, CircleShape)
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onRefresh) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Refresh,
+                            contentDescription = stringResource(R.string.gov_refresh),
+                            tint = GrandSoniqAccent
+                        )
+                    }
+                    if (isDedicatedWorkspace) {
+                        IconButton(onClick = onOpenAccountDrawer) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Person,
+                                contentDescription = stringResource(R.string.drawer_account_title),
+                                tint = GrandSoniqTextPrimary
+                            )
+                        }
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+
+                if (isBusy) {
+                    LinearProgressIndicator(
+                        color = GrandSoniqAccent,
+                        trackColor = GrandSoniqElevated,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    HorizontalDivider(color = GrandSoniqDivider)
+                }
+
+                if (isDedicatedWorkspace) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        when (selectedTab) {
+                            GovernanceTab.ADMIN -> items(AdminSubSection.entries) { item ->
+                                GovernanceChip(
+                                    label = stringResource(item.labelRes),
+                                    selected = adminSection == item,
+                                    onClick = { onSelectAdminSection(item) }
+                                )
+                            }
+                            GovernanceTab.EDITOR -> items(EditorSubSection.entries) { item ->
+                                GovernanceChip(
+                                    label = stringResource(item.labelRes),
+                                    selected = editorSection == item,
+                                    onClick = { onSelectEditorSection(item) }
+                                )
+                            }
+                            GovernanceTab.PUBLISHER -> items(PublisherSubSection.entries) { item ->
+                                GovernanceChip(
+                                    label = stringResource(item.labelRes),
+                                    selected = publisherSection == item,
+                                    onClick = { onSelectPublisherSection(item) }
+                                )
+                            }
+                            GovernanceTab.ARTIST -> Unit
+                        }
+                    }
+                } else if (availableTabs.size > 1) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(availableTabs) { tab ->
+                            GovernanceChip(
+                                label = stringResource(tab.labelRes),
+                                selected = selectedTab == tab,
+                                onClick = { onSelectTab(tab) }
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        roles.forEach { role ->
+                            StatusBadge(label = stringResource(role.displayNameRes), isPositive = true)
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item { bodyContent() }
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+            }
+            GrandSoniqSnackbarHost(
+                hostState = snackbarHostState,
+                showIcon = true,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+        }
+    }
+
+    if (!isDedicatedWorkspace) {
+        screenContent()
+        return
+    }
+
+    ModalNavigationDrawer(
+        drawerState = roleDrawerState,
+        gesturesEnabled = false,
+        drawerContent = {
+            RoleWorkspaceSidebarSheet(
+                user = user,
+                workspaceTitle = workspaceTitle,
+                availableTabs = availableTabs,
+                selectedTab = selectedTab,
+                adminSection = adminSection,
+                editorSection = editorSection,
+                publisherSection = publisherSection,
+                unreadNotificationCount = unreadNotificationCount,
+                onSelectTab = { tab ->
+                    onSelectTab(tab)
+                },
+                onSelectAdminSection = {
+                    onSelectAdminSection(it)
+                    drawerScope.launch { roleDrawerState.close() }
+                },
+                onSelectEditorSection = {
+                    onSelectEditorSection(it)
+                    drawerScope.launch { roleDrawerState.close() }
+                },
+                onSelectPublisherSection = {
+                    onSelectPublisherSection(it)
+                    drawerScope.launch { roleDrawerState.close() }
+                },
+                onOpenNotifications = {
+                    drawerScope.launch { roleDrawerState.close() }
+                    onOpenNotifications()
+                },
+                onOpenAccountDrawer = {
+                    drawerScope.launch { roleDrawerState.close() }
+                    onOpenAccountDrawer()
+                }
+            )
+        },
+        content = screenContent
+    )
+}
+
+@Composable
+private fun RoleWorkspaceSidebarSheet(
+    user: User?,
+    workspaceTitle: String,
+    availableTabs: List<GovernanceTab>,
+    selectedTab: GovernanceTab,
+    adminSection: AdminSubSection,
+    editorSection: EditorSubSection,
+    publisherSection: PublisherSubSection,
+    unreadNotificationCount: Int,
+    onSelectTab: (GovernanceTab) -> Unit,
+    onSelectAdminSection: (AdminSubSection) -> Unit,
+    onSelectEditorSection: (EditorSubSection) -> Unit,
+    onSelectPublisherSection: (PublisherSubSection) -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenAccountDrawer: () -> Unit
+) {
+    ModalDrawerSheet(
+        drawerContainerColor = GrandSoniqPanel,
+        drawerContentColor = GrandSoniqTextPrimary,
+        modifier = Modifier.width(292.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GrandSoniqArtwork(
+                    url = user?.avatarUrl.orEmpty(),
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    fallbackIcon = GrandSoniqIcons.ManageAccounts
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = stringResource(R.string.gov_title),
+                        text = workspaceTitle,
                         color = GrandSoniqTextPrimary,
-                        fontSize = 20.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        imageVector = GrandSoniqIcons.Refresh,
-                        contentDescription = stringResource(R.string.gov_refresh),
-                        tint = GrandSoniqAccent
+                    Text(
+                        text = user?.displayName?.ifBlank { user.email }.orEmpty(),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            if (isBusy) {
-                LinearProgressIndicator(
-                    color = GrandSoniqAccent,
-                    trackColor = GrandSoniqElevated,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                HorizontalDivider(color = GrandSoniqDivider)
-            }
-
-            // Role Tabs dạng pill chips
             if (availableTabs.size > 1) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(availableTabs) { tab ->
                         GovernanceChip(
                             label = stringResource(tab.labelRes),
@@ -766,37 +1101,82 @@ private fun GovernanceScreenScaffold(
                         )
                     }
                 }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    roles.forEach { role ->
-                        StatusBadge(label = stringResource(role.displayNameRes), isPositive = true)
+            }
+
+            HorizontalDivider(color = GrandSoniqDivider)
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                when (selectedTab) {
+                    GovernanceTab.ADMIN -> items(AdminSubSection.entries) { item ->
+                        SidebarSectionRow(
+                            label = stringResource(item.labelRes),
+                            selected = adminSection == item,
+                            onClick = { onSelectAdminSection(item) }
+                        )
                     }
+                    GovernanceTab.EDITOR -> items(EditorSubSection.entries) { item ->
+                        SidebarSectionRow(
+                            label = stringResource(item.labelRes),
+                            selected = editorSection == item,
+                            onClick = { onSelectEditorSection(item) }
+                        )
+                    }
+                    GovernanceTab.PUBLISHER -> items(PublisherSubSection.entries) { item ->
+                        SidebarSectionRow(
+                            label = stringResource(item.labelRes),
+                            selected = publisherSection == item,
+                            onClick = { onSelectPublisherSection(item) }
+                        )
+                    }
+                    GovernanceTab.ARTIST -> Unit
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item { bodyContent() }
-                item { Spacer(Modifier.height(16.dp)) }
-            }
+            HorizontalDivider(color = GrandSoniqDivider)
+            SidebarSectionRow(
+                label = if (unreadNotificationCount > 0) {
+                    "${stringResource(R.string.drawer_notifications)} ($unreadNotificationCount)"
+                } else {
+                    stringResource(R.string.drawer_notifications)
+                },
+                selected = false,
+                onClick = onOpenNotifications
+            )
+            SidebarSectionRow(
+                label = stringResource(R.string.gov_sidebar_account_logout),
+                selected = false,
+                onClick = onOpenAccountDrawer
+            )
         }
-        GrandSoniqSnackbarHost(
-            hostState = snackbarHostState,
-            showIcon = true,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+    }
+}
+
+@Composable
+private fun SidebarSectionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) GrandSoniqAccent.copy(alpha = 0.16f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.45f)) else null
+    ) {
+        Text(
+            text = label,
+            color = if (selected) GrandSoniqAccent else GrandSoniqTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -813,6 +1193,7 @@ private fun GovernanceScreenScaffoldPreview() {
     )
     GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
         GovernanceScreenScaffold(
+            user = previewUser,
             availableTabs = listOf(GovernanceTab.ARTIST, GovernanceTab.EDITOR),
             selectedTab = GovernanceTab.ARTIST,
             roles = previewUser.adminRoles,
@@ -850,8 +1231,8 @@ private fun GovernanceScreenScaffoldPreview() {
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
                 onUpdateProfile = { _, _, _, _ -> },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _ -> },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }
             )
         }

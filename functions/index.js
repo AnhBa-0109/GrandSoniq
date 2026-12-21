@@ -708,6 +708,83 @@ function hasRole(callerData, role) {
   return roles.includes(role);
 }
 
+/**
+ * Middleware kiểm tra xác thực & phân quyền thống nhất cho Cloud Functions (trả về 401/403 nếu trái phép).
+ */
+function requireRole(caller, allowedRoles, deniedMessage = "Không đủ quyền thực hiện thao tác này.") {
+  const allowed = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
+  if (!caller || !Array.isArray(caller.roles) || !allowed.some((role) => hasRole(caller, role))) {
+    throw new HttpsError("permission-denied", deniedMessage);
+  }
+}
+
+async function requireAuthenticatedRole(request, allowedRoles, deniedMessage) {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  requireRole(caller, allowedRoles, deniedMessage);
+  return { uid, caller };
+}
+
+const SONG_ARTIST_ROLE_PRIORITY = {
+  main: 0,
+  primary: 0,
+  featured: 1,
+  composer: 2,
+  producer: 3
+};
+
+function normalizeSongArtistRole(rawRole) {
+  const clean = String(rawRole || "").trim().toLowerCase();
+  if (clean === "main" || clean === "primary") return "main";
+  if (clean === "composer" || clean === "writer" || clean === "songwriter") return "composer";
+  if (clean === "producer") return "producer";
+  return "featured";
+}
+
+function normalizeSongArtistCredits(rawCredits, fallbackIds = [], lockedMainArtistId = "") {
+  const byId = new Map();
+  if (Array.isArray(rawCredits)) {
+    rawCredits.forEach((entry, index) => {
+      if (!entry || typeof entry !== "object") return;
+      const aid = String(entry.artistId || entry.artist_id || "").trim();
+      if (!aid || byId.has(aid)) return;
+      byId.set(aid, {
+        artistId: aid,
+        role: normalizeSongArtistRole(entry.role),
+        position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : index + 1
+      });
+    });
+  }
+  const cleanFallback = Array.isArray(fallbackIds)
+    ? fallbackIds.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+  cleanFallback.forEach((aid, idx) => {
+    if (!byId.has(aid)) {
+      byId.set(aid, {
+        artistId: aid,
+        role: byId.size === 0 && idx === 0 ? "main" : "featured",
+        position: byId.size + 1
+      });
+    }
+  });
+  const lockedId = String(lockedMainArtistId || "").trim();
+  if (lockedId) {
+    if (!byId.has(lockedId)) {
+      byId.set(lockedId, { artistId: lockedId, role: "main", position: 1 });
+    } else if (byId.get(lockedId).role !== "main") {
+      byId.set(lockedId, { ...byId.get(lockedId), role: "main" });
+    }
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => {
+      const pa = SONG_ARTIST_ROLE_PRIORITY[a.role] ?? 9;
+      const pb = SONG_ARTIST_ROLE_PRIORITY[b.role] ?? 9;
+      if (pa !== pb) return pa - pb;
+      return (a.position || 999) - (b.position || 999);
+    })
+    .map((item, idx) => ({ ...item, position: idx + 1 }));
+}
+
 async function assertActivePublisherRepresentative(uid, publisherId, isAdmin = false) {
   const pubSnap = await db.collection("publishers").doc(publisherId).get();
   if (!pubSnap.exists) {
@@ -956,12 +1033,16 @@ async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtist
  * 9. Publisher gửi bài hát mới lên chờ Editor/Admin duyệt (`moderation_status = "pending"`).
  */
 exports.submitPublisherSong = onCall(async (request) => {
-  const uid = assertAuthenticated(request);
-  const caller = await loadActiveCaller(uid);
+  const { uid, caller } = await requireAuthenticatedRole(
+    request,
+    ["publisher", "admin"],
+    "Chỉ tài khoản có Role publisher mới được gửi bài hát."
+  );
   const {
     publisherId,
     artistId = "",
     artistIds = [],
+    artistCredits = [],
     customArtistName = "",
     title,
     genreId = "vpop",
@@ -970,6 +1051,7 @@ exports.submitPublisherSong = onCall(async (request) => {
     highAudioUrl = "",
     losslessAudioUrl = "",
     coverUrl = "",
+    shortVideoUrl = "",
     lyrics = "",
     isPremium = false,
     durationMs = 210000
@@ -989,16 +1071,14 @@ exports.submitPublisherSong = onCall(async (request) => {
   }
 
   const isAdmin = hasRole(caller, "admin");
-  if (!isAdmin && !hasRole(caller, "publisher")) {
-    throw new HttpsError("permission-denied", "Chỉ tài khoản có Role publisher mới được gửi bài hát.");
-  }
   const publisherSnap = await assertActivePublisherRepresentative(uid, publisherId, isAdmin);
 
   const cleanTitle = String(title).trim();
-  const explicitArtistIds = Array.from(new Set(
-    [String(artistId || "").trim(), ...(Array.isArray(artistIds) ? artistIds.map((id) => String(id || "").trim()) : [])]
-      .filter(Boolean)
-  ));
+  const parsedCreditsInput = normalizeSongArtistCredits(
+    artistCredits,
+    [String(artistId || "").trim(), ...(Array.isArray(artistIds) ? artistIds : [])]
+  );
+  const explicitArtistIds = parsedCreditsInput.map((c) => c.artistId);
   let preMatchedArtist = null;
   if (explicitArtistIds.length === 0 || String(customArtistName || "").trim()) {
     preMatchedArtist = await ensureArtistForPublisher(
@@ -1033,15 +1113,25 @@ exports.submitPublisherSong = onCall(async (request) => {
       true
     );
   }
-  const normalizedArtistIds = Array.from(new Set([
-    ...(resolvedArtist?.id ? [resolvedArtist.id] : []),
-    ...explicitArtistIds
-  ].filter(Boolean)));
-  const primaryArtistId = normalizedArtistIds[0] || "";
+  const finalCredits = normalizeSongArtistCredits(
+    parsedCreditsInput,
+    [...(resolvedArtist?.id ? [resolvedArtist.id] : []), ...explicitArtistIds],
+    resolvedArtist?.id || ""
+  );
+  const normalizedArtistIds = finalCredits.map((c) => c.artistId);
+  const primaryArtistId = finalCredits.find((c) => c.role === "main")?.artistId || normalizedArtistIds[0] || "";
   const artistDocs = await Promise.all(normalizedArtistIds.map((id) => db.collection("artists").doc(id).get()));
-  const artistNames = artistDocs
-    .map((snap) => (snap.exists ? String((snap.data() || {}).name || "").trim() : ""))
-    .filter(Boolean);
+  const nameById = new Map();
+  artistDocs.forEach((snap) => {
+    if (snap.exists) {
+      const nm = String((snap.data() || {}).name || "").trim();
+      if (nm) nameById.set(snap.id, nm);
+    }
+  });
+  const performingCredits = finalCredits.filter((c) => c.role === "main" || c.role === "featured");
+  const displayCredits = performingCredits.length > 0 ? performingCredits : finalCredits;
+  const artistNames = displayCredits.map((c) => nameById.get(c.artistId)).filter(Boolean);
+  const cleanShortVideo = String(shortVideoUrl || "").trim();
   const now = FieldValue.serverTimestamp();
 
   const batch = db.batch();
@@ -1057,6 +1147,7 @@ exports.submitPublisherSong = onCall(async (request) => {
     track_number: 0,
     publisher_id: publisherId,
     cover_url: String(coverUrl).trim() || null,
+    short_video_url: cleanShortVideo || null,
     duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
     lyrics: String(lyrics || ""),
@@ -1068,11 +1159,11 @@ exports.submitPublisherSong = onCall(async (request) => {
     review_note: null,
     created_at: now
   });
-  normalizedArtistIds.forEach((aid, idx) => {
-    batch.set(db.collection("song_artists").doc(`${songId}__${aid}`), {
+  finalCredits.forEach((credit, idx) => {
+    batch.set(db.collection("song_artists").doc(`${songId}__${credit.artistId}`), {
       song_id: songId,
-      artist_id: aid,
-      role: idx === 0 ? "main" : "featured",
+      artist_id: credit.artistId,
+      role: credit.role,
       position: idx + 1
     });
   });
@@ -1592,11 +1683,15 @@ function resolveAudioTierUploadFields({
  * 17. Artist đăng bài hát mới thuộc quyền sở hữu (bắt buộc moderation_status = "pending").
  */
 exports.submitArtistSong = onCall(async (request) => {
-  const uid = assertAuthenticated(request);
-  const caller = await loadActiveCaller(uid);
+  const { uid, caller } = await requireAuthenticatedRole(
+    request,
+    ["artist", "admin"],
+    "Yêu cầu vai trò Nghệ sĩ (Artist)."
+  );
   const {
     artistId,
     artistIds = [],
+    artistCredits = [],
     title,
     genreId = "vpop",
     albumId = "",
@@ -1605,6 +1700,7 @@ exports.submitArtistSong = onCall(async (request) => {
     highAudioUrl = "",
     losslessAudioUrl = "",
     coverUrl = "",
+    shortVideoUrl = "",
     lyrics = "",
     isPremium = false,
     durationMs = 210000
@@ -1622,16 +1718,25 @@ exports.submitArtistSong = onCall(async (request) => {
   }
   const { cleanArtistId, artistData } = await assertArtistOwnership(caller, artistId);
 
-  const normalizedArtistIds = Array.from(new Set(
-    [cleanArtistId, ...(Array.isArray(artistIds) ? artistIds.map((id) => String(id || "").trim()) : [])]
-      .filter(Boolean)
-  ));
+  const finalCredits = normalizeSongArtistCredits(
+    artistCredits,
+    [cleanArtistId, ...(Array.isArray(artistIds) ? artistIds : [])],
+    cleanArtistId
+  );
+  const normalizedArtistIds = finalCredits.map((c) => c.artistId);
   const extraArtistIds = normalizedArtistIds.filter((id) => id !== cleanArtistId);
   const extraArtistDocs = await Promise.all(extraArtistIds.map((id) => db.collection("artists").doc(id).get()));
-  const extraNames = extraArtistDocs
-    .map((snap) => (snap.exists ? String((snap.data() || {}).name || "").trim() : ""))
-    .filter(Boolean);
-  const joinedArtistNames = [String(artistData.name || "").trim(), ...extraNames].filter(Boolean).join(", ");
+  const nameById = new Map();
+  if (cleanArtistId && artistData.name) nameById.set(cleanArtistId, String(artistData.name).trim());
+  extraArtistDocs.forEach((snap) => {
+    if (snap.exists) {
+      const nm = String((snap.data() || {}).name || "").trim();
+      if (nm) nameById.set(snap.id, nm);
+    }
+  });
+  const performingCredits = finalCredits.filter((c) => c.role === "main" || c.role === "featured");
+  const displayCredits = performingCredits.length > 0 ? performingCredits : finalCredits;
+  const joinedArtistNames = displayCredits.map((c) => nameById.get(c.artistId)).filter(Boolean).join(", ");
   if (!resolvedTiers.hasAny) {
     throw new HttpsError("invalid-argument", "Vui lòng chọn và tải lên tệp âm thanh trước khi gửi bài hát.");
   }
@@ -1639,6 +1744,7 @@ exports.submitArtistSong = onCall(async (request) => {
 
   const docRef = db.collection("songs").doc();
   const songId = docRef.id;
+  const cleanShortVideo = String(shortVideoUrl || "").trim();
   const now = FieldValue.serverTimestamp();
   const batch = db.batch();
   batch.set(docRef, {
@@ -1653,6 +1759,7 @@ exports.submitArtistSong = onCall(async (request) => {
     track_number: 0,
     publisher_id: "",
     cover_url: String(coverUrl || "").trim() || null,
+    short_video_url: cleanShortVideo || null,
     duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
     lyrics: String(lyrics || ""),
@@ -1665,11 +1772,11 @@ exports.submitArtistSong = onCall(async (request) => {
     created_at: now,
     updated_at: now
   });
-  normalizedArtistIds.forEach((aid, idx) => {
-    batch.set(db.collection("song_artists").doc(`${songId}__${aid}`), {
+  finalCredits.forEach((credit, idx) => {
+    batch.set(db.collection("song_artists").doc(`${songId}__${credit.artistId}`), {
       song_id: songId,
-      artist_id: aid,
-      role: idx === 0 ? "primary" : "featured",
+      artist_id: credit.artistId,
+      role: credit.role,
       position: idx + 1
     });
   });
@@ -1701,20 +1808,25 @@ exports.submitArtistSong = onCall(async (request) => {
  * 18. Artist chỉnh sửa bài hát thuộc quyền sở hữu (không được tự duyệt hoặc sửa play_count).
  */
 exports.updateArtistSong = onCall(async (request) => {
-  const uid = assertAuthenticated(request);
-  const caller = await loadActiveCaller(uid);
+  const { uid, caller } = await requireAuthenticatedRole(
+    request,
+    ["artist", "admin"],
+    "Yêu cầu vai trò Nghệ sĩ (Artist)."
+  );
   const {
     songId,
     title,
     genreId,
     coverUrl,
+    shortVideoUrl,
     lyrics,
     audioUrl,
     normalAudioUrl = "",
     highAudioUrl = "",
     losslessAudioUrl = "",
     durationMs,
-    artistIds
+    artistIds,
+    artistCredits
   } = request.data || {};
   const resolvedTiers = resolveAudioTierUploadFields({
     audioUrl,
@@ -1736,9 +1848,6 @@ exports.updateArtistSong = onCall(async (request) => {
   const songArtistId = String(songData.artist_id || songData.artistId || "").trim();
   const isAdmin = hasRole(caller, "admin");
   if (!isAdmin) {
-    if (!hasRole(caller, "artist")) {
-      throw new HttpsError("permission-denied", "Yêu cầu vai trò Nghệ sĩ (Artist).");
-    }
     const ownsBySubmitter = songData.submitted_by_uid === uid;
     const ownsByArtist = songArtistId && caller.managedArtistIds.includes(songArtistId);
     if (!ownsBySubmitter && !ownsByArtist) {
@@ -1753,19 +1862,26 @@ exports.updateArtistSong = onCall(async (request) => {
   }
   if (typeof genreId === "string" && genreId.trim()) updates.genre_id = genreId.trim().toLowerCase();
   if (typeof coverUrl === "string") updates.cover_url = coverUrl.trim() || null;
+  if (typeof shortVideoUrl === "string") updates.short_video_url = shortVideoUrl.trim() || null;
   if (typeof lyrics === "string") updates.lyrics = lyrics;
   if (Number(durationMs) > 0) updates.duration_ms = Math.round(Number(durationMs));
 
   const batch = db.batch();
-  if (Array.isArray(artistIds)) {
-    const normalizedArtistIds = Array.from(new Set(
-      [songArtistId, ...artistIds.map((id) => String(id || "").trim())].filter(Boolean)
-    ));
+  if (Array.isArray(artistCredits) || Array.isArray(artistIds)) {
+    const finalCredits = normalizeSongArtistCredits(artistCredits, artistIds, songArtistId);
+    const normalizedArtistIds = finalCredits.map((c) => c.artistId);
     if (normalizedArtistIds.length > 0) {
       const artistDocs = await Promise.all(normalizedArtistIds.map((id) => db.collection("artists").doc(id).get()));
-      const names = artistDocs
-        .map((snap) => (snap.exists ? String((snap.data() || {}).name || "").trim() : ""))
-        .filter(Boolean);
+      const nameById = new Map();
+      artistDocs.forEach((snap) => {
+        if (snap.exists) {
+          const nm = String((snap.data() || {}).name || "").trim();
+          if (nm) nameById.set(snap.id, nm);
+        }
+      });
+      const performingCredits = finalCredits.filter((c) => c.role === "main" || c.role === "featured");
+      const displayCredits = performingCredits.length > 0 ? performingCredits : finalCredits;
+      const names = displayCredits.map((c) => nameById.get(c.artistId)).filter(Boolean);
       updates.artist_ids = normalizedArtistIds;
       if (names.length > 0) updates.artist_name = names.join(", ");
       const oldLinks = await db.collection("song_artists").where("song_id", "==", cleanSongId).get();
@@ -1774,11 +1890,11 @@ exports.updateArtistSong = onCall(async (request) => {
           batch.delete(docSnap.ref);
         }
       });
-      normalizedArtistIds.forEach((aid, idx) => {
-        batch.set(db.collection("song_artists").doc(`${cleanSongId}__${aid}`), {
+      finalCredits.forEach((credit, idx) => {
+        batch.set(db.collection("song_artists").doc(`${cleanSongId}__${credit.artistId}`), {
           song_id: cleanSongId,
-          artist_id: aid,
-          role: idx === 0 ? "primary" : "featured",
+          artist_id: credit.artistId,
+          role: credit.role,
           position: idx + 1
         }, { merge: true });
       });
@@ -1813,20 +1929,19 @@ exports.updateArtistSong = onCall(async (request) => {
  * 18b. Editor / Admin cập nhật danh sách nghệ sĩ tham gia bài hát (`songs` + `song_artists`).
  */
 exports.updateSongParticipatingArtists = onCall(async (request) => {
-  const uid = assertAuthenticated(request);
-  const caller = await loadActiveCaller(uid);
+  const { uid, caller } = await requireAuthenticatedRole(
+    request,
+    ["editor", "admin"],
+    "Yêu cầu vai trò Editor hoặc Admin."
+  );
   const isAdmin = hasRole(caller, "admin");
-  if (!isAdmin && !hasRole(caller, "editor")) {
-    throw new HttpsError("permission-denied", "Yêu cầu vai trò Editor hoặc Admin.");
-  }
 
-  const { songId, artistIds } = request.data || {};
+  const { songId, artistIds, artistCredits } = request.data || {};
   const cleanSongId = String(songId || "").trim();
-  const normalizedArtistIds = Array.from(new Set(
-    (Array.isArray(artistIds) ? artistIds : []).map((id) => String(id || "").trim()).filter(Boolean)
-  ));
+  const finalCredits = normalizeSongArtistCredits(artistCredits, artistIds);
+  const normalizedArtistIds = finalCredits.map((c) => c.artistId);
   if (!cleanSongId || normalizedArtistIds.length === 0) {
-    throw new HttpsError("invalid-argument", "Thiếu songId hoặc danh sách artistIds.");
+    throw new HttpsError("invalid-argument", "Thiếu songId hoặc danh sách nghệ sĩ.");
   }
 
   const songRef = db.collection("songs").doc(cleanSongId);
@@ -1840,15 +1955,23 @@ exports.updateSongParticipatingArtists = onCall(async (request) => {
   }
 
   const artistDocs = await Promise.all(normalizedArtistIds.map((id) => db.collection("artists").doc(id).get()));
-  const names = artistDocs
-    .map((snap) => (snap.exists ? String((snap.data() || {}).name || "").trim() : ""))
-    .filter(Boolean);
+  const nameById = new Map();
+  artistDocs.forEach((snap) => {
+    if (snap.exists) {
+      const nm = String((snap.data() || {}).name || "").trim();
+      if (nm) nameById.set(snap.id, nm);
+    }
+  });
+  const performingCredits = finalCredits.filter((c) => c.role === "main" || c.role === "featured");
+  const displayCredits = performingCredits.length > 0 ? performingCredits : finalCredits;
+  const names = displayCredits.map((c) => nameById.get(c.artistId)).filter(Boolean);
   const joinedNames = names.join(", ");
+  const primaryArtistId = finalCredits.find((c) => c.role === "main")?.artistId || normalizedArtistIds[0];
 
   const oldLinks = await db.collection("song_artists").where("song_id", "==", cleanSongId).get();
   const batch = db.batch();
   batch.update(songRef, {
-    artist_id: normalizedArtistIds[0],
+    artist_id: primaryArtistId,
     artist_ids: normalizedArtistIds,
     artist_name: joinedNames,
     updated_at: FieldValue.serverTimestamp()
@@ -1858,11 +1981,11 @@ exports.updateSongParticipatingArtists = onCall(async (request) => {
       batch.delete(docSnap.ref);
     }
   });
-  normalizedArtistIds.forEach((aid, idx) => {
-    batch.set(db.collection("song_artists").doc(`${cleanSongId}__${aid}`), {
+  finalCredits.forEach((credit, idx) => {
+    batch.set(db.collection("song_artists").doc(`${cleanSongId}__${credit.artistId}`), {
       song_id: cleanSongId,
-      artist_id: aid,
-      role: idx === 0 ? "primary" : "featured",
+      artist_id: credit.artistId,
+      role: credit.role,
       position: idx + 1
     }, { merge: true });
   });
@@ -2341,11 +2464,11 @@ exports.deleteHomeBanner = onCall(async (request) => {
  * 24. Editor hoặc Admin gỡ nội dung vi phạm (song | album | playlist | comment).
  */
 exports.removeViolatingContent = onCall(async (request) => {
-  const uid = assertAuthenticated(request);
-  const caller = await loadActiveCaller(uid);
-  if (!hasRole(caller, "editor") && !hasRole(caller, "admin")) {
-    throw new HttpsError("permission-denied", "Chỉ Editor hoặc Admin mới được gỡ nội dung vi phạm.");
-  }
+  const { uid, caller } = await requireAuthenticatedRole(
+    request,
+    ["editor", "admin"],
+    "Chỉ Editor hoặc Admin mới được gỡ nội dung vi phạm."
+  );
   const { targetType, targetId, reason = "" } = request.data || {};
   const cleanReason = String(reason || "").trim();
   const cleanId = String(targetId || "").trim();

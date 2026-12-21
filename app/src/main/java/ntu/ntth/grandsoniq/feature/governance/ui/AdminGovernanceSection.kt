@@ -90,7 +90,10 @@ internal fun AdminGovernanceSection(
     onCreatePublisher: (name: String, representativeUid: String, logoUrl: String) -> Unit,
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport) -> Unit,
-    initialSection: AdminSubSection = AdminSubSection.USERS
+    initialSection: AdminSubSection = AdminSubSection.USERS,
+    selectedSection: AdminSubSection? = null,
+    onSelectSection: ((AdminSubSection) -> Unit)? = null,
+    showSectionTabs: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -100,20 +103,40 @@ internal fun AdminGovernanceSection(
         return
     }
 
-    var section by remember { mutableStateOf(initialSection) }
+    var localSection by remember { mutableStateOf(initialSection) }
+    val section = selectedSection ?: localSection
+    val setSection: (AdminSubSection) -> Unit = { next ->
+        if (onSelectSection != null) onSelectSection(next) else localSection = next
+    }
     var userSearchQuery by remember { mutableStateOf("") }
     var userRoleFilter by remember { mutableStateOf("all") }
     var logSearchQuery by remember { mutableStateOf("") }
     var isUploadingImage by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AdminSubSection.entries) { item ->
-                GovernanceChip(
-                    label = stringResource(item.labelRes),
-                    selected = section == item,
-                    onClick = { section = item }
-                )
+        GovernanceSectionCard(title = stringResource(R.string.gov_dashboard_admin_title)) {
+            val lockedCount = remember(managedUsers) { managedUsers.count { it.accountStatus == "locked" } }
+            val openReportsCount = remember(reports) { reports.count { it.status == ReportStatus.OPEN || it.status == ReportStatus.IN_REVIEW } }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GovernanceKpiTile(stringResource(R.string.gov_kpi_users), managedUsers.size.toString(), Modifier.weight(1f))
+                GovernanceKpiTile(stringResource(R.string.gov_kpi_locked), lockedCount.toString(), Modifier.weight(1f))
+                GovernanceKpiTile(stringResource(R.string.gov_kpi_publishers), publishers.size.toString(), Modifier.weight(1f))
+                GovernanceKpiTile(stringResource(R.string.gov_kpi_open_reports), openReportsCount.toString(), Modifier.weight(1f))
+            }
+        }
+        if (showSectionTabs) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AdminSubSection.entries) { item ->
+                    GovernanceChip(
+                        label = stringResource(item.labelRes),
+                        selected = section == item,
+                        onClick = { setSection(item) }
+                    )
+                }
             }
         }
 

@@ -172,6 +172,7 @@ object FirestoreSchema {
         const val TRACK_NUMBER = "track_number"
         const val PUBLISHER_ID = "publisher_id"
         const val COVER_URL = "cover_url"
+        const val SHORT_VIDEO_URL = "short_video_url"
         const val DURATION_MS = "duration_ms"
         const val PLAY_COUNT = "play_count"
         const val LYRICS = "lyrics"
@@ -188,6 +189,8 @@ object FirestoreSchema {
         const val SONG_ID = "song_id"
         const val ARTIST_ID = "artist_id"
         const val ARTIST_ROLE = "artist_role"
+        const val ROLE = "role"
+        const val POSITION = "position"
     }
 
     object SongAudioTierFields {

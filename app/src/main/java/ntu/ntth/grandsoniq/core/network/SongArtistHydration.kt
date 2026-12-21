@@ -10,6 +10,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 
 internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): List<Song> {
     val remoteSongs = songs.filter { it.id.isNotBlank() && !it.id.startsWith("local_") }
@@ -42,6 +44,17 @@ internal data class SongArtistLink(
     val position: Long?
 )
 
+@JvmName("mergeSongArtistsByName")
+internal fun mergeSongArtists(
+    songs: List<Song>,
+    links: List<SongArtistLink>,
+    artistNamesById: Map<String, String>
+): List<Song> = mergeSongArtists(
+    songs = songs,
+    links = links,
+    artistsById = artistNamesById.mapValues { (id, name) -> Artist(id = id, name = name) }
+)
+
 internal fun mergeSongArtists(
     songs: List<Song>,
     links: List<SongArtistLink>,
@@ -53,17 +66,29 @@ internal fun mergeSongArtists(
         val legacyIds = song.resolvedArtistIds()
         val legacyNames = song.resolvedArtistNames()
         val legacyById = if (legacyIds.size == legacyNames.size) legacyIds.zip(legacyNames).toMap() else emptyMap()
-        val ids = linksBySong[song.id].orEmpty()
-            .sortedWith(compareBy<SongArtistLink> {
-                when (it.role?.lowercase()) {
-                    "main", "primary" -> 0
-                    "featured" -> 1
-                    else -> 2
-                }
-            }.thenBy { it.position ?: Long.MAX_VALUE })
-            .map { it.artistId }.distinct().ifEmpty { legacyIds }
+        val credits = linksBySong[song.id].orEmpty()
+            .map { link ->
+                SongArtistCredit(
+                    artistId = link.artistId,
+                    role = SongArtistRole.fromKey(link.role),
+                    position = (link.position ?: Long.MAX_VALUE).toInt()
+                )
+            }
+            .sortedWith(
+                compareBy<SongArtistCredit> { it.role.sortOrder }
+                    .thenBy { it.position }
+            )
+            .distinctBy { it.artistId }
+            .ifEmpty { song.resolvedArtistCredits() }
+        val ids = credits.map { it.artistId }.ifEmpty { legacyIds }
         val names = ids.mapNotNull { artistsById[it]?.name?.trim()?.takeIf(String::isNotEmpty) ?: legacyById[it] }
             .ifEmpty { legacyNames }
+        val performingCredits = credits.filter {
+            it.role == SongArtistRole.MAIN || it.role == SongArtistRole.FEATURED
+        }.ifEmpty { credits }
+        val performingNames = performingCredits
+            .mapNotNull { artistsById[it.artistId]?.name?.trim()?.takeIf(String::isNotEmpty) ?: legacyById[it.artistId] }
+            .ifEmpty { names }
         val resolvedCoverUrl = song.coverUrl.ifBlank {
             ids.firstNotNullOfOrNull { id ->
                 artistsById[id]?.let { art ->
@@ -75,10 +100,11 @@ internal fun mergeSongArtists(
         }
 
         if (ids.isEmpty() && names.isEmpty() && resolvedCoverUrl == song.coverUrl) song else song.copy(
-            artistId = ids.firstOrNull() ?: song.artistId,
+            artistId = credits.firstOrNull { it.role.isMainRole }?.artistId ?: ids.firstOrNull() ?: song.artistId,
             artistIds = ids,
-            artistName = names.joinToString(", ").ifBlank { song.artistName },
+            artistName = performingNames.joinToString(", ").ifBlank { song.artistName },
             artistNames = names,
+            artistCredits = credits,
             coverUrl = resolvedCoverUrl
         )
     }

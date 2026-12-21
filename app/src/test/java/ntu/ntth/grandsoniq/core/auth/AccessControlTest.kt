@@ -518,4 +518,26 @@ class AccessControlTest {
         assertFalse(premiumAiDenied.allowUpgradeAction)
         assertEquals(ntu.ntth.grandsoniq.R.string.denial_msg_quota_reached, premiumAiDenied.messageRes)
     }
+
+    @Test
+    fun strictGovernanceRolesBlockListenerFeaturesWhileArtistAndUserKeepAccess() {
+        val listener = User(uid = "u_user", listeningTier = "free")
+        val artistOnly = User(uid = "u_artist", adminRoles = listOf(AdminRole.ARTIST), managedArtistIds = listOf("a1"))
+        val publisher = User(uid = "u_pub", adminRoles = listOf(AdminRole.PUBLISHER))
+        val editor = User(uid = "u_editor", adminRoles = listOf(AdminRole.EDITOR))
+        val admin = User(uid = "u_admin", adminRoles = listOf(AdminRole.ADMIN))
+
+        assertEquals(AppWorkspaceMode.LISTENER, PermissionChecker.summarize(listener, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.LISTENER, PermissionChecker.summarize(artistOnly, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.PUBLISHER, PermissionChecker.summarize(publisher, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.EDITOR, PermissionChecker.summarize(editor, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.ADMIN, PermissionChecker.summarize(admin, nowMs).workspaceMode)
+
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(null, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(listener, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(artistOnly, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(publisher, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(editor, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(admin, nowMs).isAllowed)
+    }
 }

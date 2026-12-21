@@ -66,6 +66,7 @@ import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
@@ -148,6 +149,27 @@ import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 private val AvailableTabs = MainTab.entries.toSet()
 private const val ProfileOriginTab = "profile_origin_tab"
 
+private val ListenerProtectedRoutes = setOf(
+    AppDestination.Home.route,
+    AppDestination.Discover.route,
+    AppDestination.Library.route,
+    AppDestination.Friends.route,
+    AppDestination.PlaylistDetail.route,
+    AppDestination.AlbumDetail.route,
+    AppDestination.ArtistDetail.route,
+    AppDestination.Premium.route,
+    AppDestination.PremiumManagement.route,
+    AppDestination.Player.route,
+    AppDestination.Lyrics.route,
+    AppDestination.Offline.route,
+    AppDestination.MusicDna.route,
+    AppDestination.AiPlaylist.route,
+    AppDestination.Widgets.route,
+    AppDestination.PersonalData.route,
+    AppDestination.FollowLists.route,
+    AppDestination.UserProfile.route
+)
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun GrandSoniqNavHost(
@@ -177,13 +199,17 @@ internal fun GrandSoniqNavHost(
     val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
+    val accessSummary = remember(sessionUser) { PermissionChecker.summarize(sessionUser) }
+    val isStrictGovernanceWorkspace = accessSummary.isStrictGovernanceWorkspace
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
     val openNotificationsScreen: () -> Unit = {
         navController.navigate(AppDestination.Notifications.route) { launchSingleTop = true }
     }
     val openPremium = {
-        navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
+        if (!isStrictGovernanceWorkspace) {
+            navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
+        }
     }
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -268,8 +294,22 @@ internal fun GrandSoniqNavHost(
         else openPaymentOrigin(origin)
     }
 
+    LaunchedEffect(isStrictGovernanceWorkspace, currentRoute, sessionUser?.uid) {
+        if (isStrictGovernanceWorkspace) {
+            playbackController.stopPlayback()
+            if (currentRoute == null || currentRoute in ListenerProtectedRoutes) {
+                navController.navigate(AppDestination.Governance.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        inclusive = true
+                    }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     LaunchedEffect(openPlayerTrigger) {
-        if (openPlayerTrigger > 0 && currentRoute != AppDestination.Player.route) {
+        if (openPlayerTrigger > 0 && !isStrictGovernanceWorkspace && currentRoute != AppDestination.Player.route) {
             navController.navigate(AppDestination.Player.route) {
                 launchSingleTop = true
             }
@@ -280,6 +320,10 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(widgetNavigationRequest?.seq) {
         val req = widgetNavigationRequest ?: return@LaunchedEffect
+        if (isStrictGovernanceWorkspace) {
+            navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
+            return@LaunchedEffect
+        }
         val targetRoute = when (req.destination) {
             WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
             WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
@@ -332,7 +376,15 @@ internal fun GrandSoniqNavHost(
 
     val navigateFromPush: (PushNavigationRequest) -> Unit = { req ->
         val route = req.targetRoute.trim()
-        when {
+        if (isStrictGovernanceWorkspace) {
+            val governanceAllowedTarget = when {
+                route == AppDestination.Governance.route -> AppDestination.Governance.route
+                route == AppDestination.Settings.route -> AppDestination.Settings.route
+                route == AppDestination.Profile.route -> AppDestination.Profile.route
+                else -> AppDestination.Governance.route
+            }
+            navController.navigate(governanceAllowedTarget) { launchSingleTop = true }
+        } else when {
             route.startsWith("livejam/") -> {
                 val roomId = route.removePrefix("livejam/").trim()
                 if (roomId.isNotBlank()) {
@@ -448,6 +500,10 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(shareDeepLinkRequest?.seq) {
         val req = shareDeepLinkRequest ?: return@LaunchedEffect
+        if (isStrictGovernanceWorkspace) {
+            navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
+            return@LaunchedEffect
+        }
         when (val link = req.target) {
             is ParsedShareLink.Playlist -> {
                 navController.navigate(
@@ -508,12 +564,14 @@ internal fun GrandSoniqNavHost(
     }
 
     val openOfflineScreen = {
-        navController.navigate(AppDestination.Offline.route) {
-            launchSingleTop = true
+        if (!isStrictGovernanceWorkspace) {
+            navController.navigate(AppDestination.Offline.route) {
+                launchSingleTop = true
+            }
         }
     }
     val openAiPlaylistScreen = {
-        if (authViewModel.canOpenAiPlaylist()) {
+        if (!isStrictGovernanceWorkspace && authViewModel.canOpenAiPlaylist()) {
             navController.navigate(AppDestination.AiPlaylist.route) {
                 launchSingleTop = true
             }
@@ -1151,7 +1209,9 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
                         },
                         onOpenPersonalData = {
-                            if (accountUid == null) {
+                            if (isStrictGovernanceWorkspace) {
+                                navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
+                            } else if (accountUid == null) {
                                 askGuestToSignIn(resources.getString(R.string.nav_guest_personal_data_prompt))
                             } else {
                                 navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
@@ -1171,10 +1231,20 @@ internal fun GrandSoniqNavHost(
                         user = sessionUser,
                         tierConfig = tierConfig,
                         governanceService = authViewModel.governanceService,
-                        onBack = { navController.popBackStack() },
+                        isDedicatedWorkspace = isStrictGovernanceWorkspace,
+                        onBack = {
+                            if (!isStrictGovernanceWorkspace) {
+                                navController.popBackStack()
+                            }
+                        },
                         onOpenArtistProfile = { artistId ->
-                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
-                        }
+                            if (!isStrictGovernanceWorkspace) {
+                                navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                            }
+                        },
+                        onOpenAccountDrawer = openUserDrawer,
+                        onOpenNotifications = openNotificationsScreen,
+                        unreadNotificationCount = unreadNotificationCount
                     )
                 }
 
@@ -1222,7 +1292,8 @@ internal fun GrandSoniqNavHost(
         }
 
         AnimatedVisibility(
-            visible = !isFullScreenPlayerRoute &&
+            visible = !isStrictGovernanceWorkspace &&
+                !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route &&
                 playbackSnapshot.currentSong != null,
             enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
@@ -1258,7 +1329,9 @@ internal fun GrandSoniqNavHost(
         }
 
         AnimatedVisibility(
-            visible = !isFullScreenPlayerRoute && currentRoute != AppDestination.Premium.route,
+            visible = !isStrictGovernanceWorkspace &&
+                !isFullScreenPlayerRoute &&
+                currentRoute != AppDestination.Premium.route,
             enter = expandVertically(tween(280)) + fadeIn(tween(240)),
             exit = shrinkVertically(tween(240)) + fadeOut(tween(180))
         ) {

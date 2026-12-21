@@ -41,6 +41,8 @@ import ntu.ntth.grandsoniq.core.model.PublisherAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.model.SubmissionTrackPreview
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
@@ -48,6 +50,7 @@ import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
+import ntu.ntth.grandsoniq.core.network.UploadedVideoMedia
 import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
@@ -112,6 +115,11 @@ class AdminGovernanceService @Inject constructor(
         audioUri: Uri,
         folder: String = "grandsoniq/songs"
     ): Result<UploadedAudioMedia> = cloudinaryImageUploader.uploadAudio(audioUri = audioUri, folder = folder)
+
+    suspend fun uploadShortVideoMedia(
+        videoUri: Uri,
+        folder: String = "grandsoniq/canvas"
+    ): Result<UploadedVideoMedia> = cloudinaryImageUploader.uploadShortVideo(videoUri = videoUri, folder = folder)
 
     suspend fun readLyricsMedia(
         lyricsUri: Uri
@@ -405,7 +413,9 @@ class AdminGovernanceService @Inject constructor(
         isPremium: Boolean = false,
         durationMs: Long = 210_000L,
         participatingArtistIds: List<String> = emptyList(),
-        audioTiers: AudioTierUploadInput = AudioTierUploadInput()
+        audioTiers: AudioTierUploadInput = AudioTierUploadInput(),
+        shortVideoUrl: String = "",
+        artistCredits: List<SongArtistCredit> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
@@ -425,10 +435,18 @@ class AdminGovernanceService @Inject constructor(
 
             val cleanGenreId = genreId.trim().lowercase().ifBlank { "vpop" }
             val cleanDurationMs = durationMs.takeIf { it > 0L } ?: 210_000L
-            val allArtistIds = (listOf(cleanArtistId) + participatingArtistIds.map { it.trim() }.filter { it.isNotBlank() }).distinct()
+            val cleanShortVideoUrl = shortVideoUrl.trim()
+            val normalizedCredits = normalizeArtistCreditsForSave(
+                primaryArtistId = cleanArtistId,
+                explicitArtistIds = participatingArtistIds,
+                rawCredits = artistCredits
+            )
+            val allArtistIds = normalizedCredits.map { it.artistId }
+            val mainArtistId = normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId ?: cleanArtistId
             val payload = JSONObject().apply {
-                put("artistId", cleanArtistId)
+                put("artistId", mainArtistId)
                 put("artistIds", JSONArray(allArtistIds))
+                put("artistCredits", artistCreditsToJsonArray(normalizedCredits))
                 put("title", title.trim())
                 put("genreId", cleanGenreId)
                 put("albumId", albumId.trim())
@@ -437,6 +455,7 @@ class AdminGovernanceService @Inject constructor(
                 if (resolvedTiers.highUrl.isNotBlank()) put("highAudioUrl", resolvedTiers.highUrl)
                 if (resolvedTiers.losslessUrl.isNotBlank()) put("losslessAudioUrl", resolvedTiers.losslessUrl)
                 put("coverUrl", coverUrl.trim())
+                if (cleanShortVideoUrl.isNotBlank()) put("shortVideoUrl", cleanShortVideoUrl)
                 put("lyrics", lyrics)
                 put("isPremium", isPremium)
                 put("durationMs", cleanDurationMs)
@@ -451,7 +470,8 @@ class AdminGovernanceService @Inject constructor(
             }
 
             val namesById = resolveArtistNamesByIds(allArtistIds)
-            val artistName = allArtistIds.mapNotNull { namesById[it]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            val displayCredits = normalizedCredits.filter { it.role.isPerforming }.ifEmpty { normalizedCredits }
+            val artistName = displayCredits.mapNotNull { namesById[it.artistId]?.takeIf(String::isNotBlank) }.joinToString(", ")
             assertNoDuplicateSong(
                 title = title.trim(),
                 targetArtistIds = allArtistIds,
@@ -467,7 +487,7 @@ class AdminGovernanceService @Inject constructor(
                         "id" to songId,
                         "title" to title.trim(),
                         "title_lowercase" to title.trim().lowercase(),
-                        "artist_id" to cleanArtistId,
+                        "artist_id" to mainArtistId,
                         "artist_ids" to allArtistIds,
                         "artist_name" to artistName,
                         "genre_id" to cleanGenreId,
@@ -475,6 +495,7 @@ class AdminGovernanceService @Inject constructor(
                         "track_number" to 0,
                         "publisher_id" to "",
                         "cover_url" to coverUrl.trim().ifBlank { null },
+                        "short_video_url" to cleanShortVideoUrl.ifBlank { null },
                         "duration_ms" to cleanDurationMs,
                         "play_count" to 0L,
                         "lyrics" to lyrics,
@@ -488,13 +509,13 @@ class AdminGovernanceService @Inject constructor(
                         "updated_at" to now
                     )
                 )
-                allArtistIds.forEachIndexed { idx, aid ->
+                normalizedCredits.forEachIndexed { idx, credit ->
                     batch.set(
-                        firestore.collection("song_artists").document("${songId}__${aid}"),
+                        firestore.collection("song_artists").document("${songId}__${credit.artistId}"),
                         mapOf(
                             "song_id" to songId,
-                            "artist_id" to aid,
-                            "role" to if (idx == 0) "primary" else "featured",
+                            "artist_id" to credit.artistId,
+                            "role" to credit.role.key,
                             "position" to idx + 1
                         )
                     )
@@ -518,7 +539,7 @@ class AdminGovernanceService @Inject constructor(
                 targetType = "song",
                 targetId = songId,
                 summary = "Đăng bài hát '${title.trim()}' chờ duyệt",
-                details = mapOf("artist_id" to cleanArtistId, "artist_ids" to allArtistIds.joinToString(","))
+                details = mapOf("artist_id" to mainArtistId, "artist_ids" to allArtistIds.joinToString(","))
             )
             songId
         }
@@ -533,7 +554,9 @@ class AdminGovernanceService @Inject constructor(
         lyrics: String = "",
         durationMs: Long? = null,
         participatingArtistIds: List<String>? = null,
-        audioTiers: AudioTierUploadInput = AudioTierUploadInput()
+        audioTiers: AudioTierUploadInput = AudioTierUploadInput(),
+        shortVideoUrl: String? = null,
+        artistCredits: List<SongArtistCredit>? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanSongId = songId.trim()
@@ -553,10 +576,20 @@ class AdminGovernanceService @Inject constructor(
                 ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
             }
 
-            val allArtistIds = participatingArtistIds?.let { extras ->
-                (listOfNotNull(song.artistId.takeIf { it.isNotBlank() }) +
-                    extras.map { it.trim() }.filter { it.isNotBlank() }).distinct()
+            val normalizedCredits = when {
+                artistCredits != null -> normalizeArtistCreditsForSave(
+                    primaryArtistId = song.artistId,
+                    explicitArtistIds = participatingArtistIds.orEmpty(),
+                    rawCredits = artistCredits
+                )
+                participatingArtistIds != null -> normalizeArtistCreditsForSave(
+                    primaryArtistId = song.artistId,
+                    explicitArtistIds = participatingArtistIds,
+                    rawCredits = emptyList()
+                )
+                else -> null
             }
+            val allArtistIds = normalizedCredits?.map { it.artistId }
             val resolvedTiers = resolveAudioTierUploadInput(audioUrl, audioTiers)
 
             val payload = JSONObject().apply {
@@ -564,6 +597,7 @@ class AdminGovernanceService @Inject constructor(
                 if (title.isNotBlank()) put("title", title.trim())
                 if (genreId.isNotBlank()) put("genreId", genreId.trim().lowercase())
                 put("coverUrl", coverUrl.trim())
+                if (shortVideoUrl != null) put("shortVideoUrl", shortVideoUrl.trim())
                 put("lyrics", lyrics)
                 if (resolvedTiers.primaryFallbackUrl().isNotBlank()) put("audioUrl", resolvedTiers.primaryFallbackUrl())
                 if (resolvedTiers.normalUrl.isNotBlank()) put("normalAudioUrl", resolvedTiers.normalUrl)
@@ -571,6 +605,7 @@ class AdminGovernanceService @Inject constructor(
                 if (resolvedTiers.losslessUrl.isNotBlank()) put("losslessAudioUrl", resolvedTiers.losslessUrl)
                 if (durationMs != null && durationMs > 0L) put("durationMs", durationMs)
                 if (allArtistIds != null) put("artistIds", JSONArray(allArtistIds))
+                if (normalizedCredits != null) put("artistCredits", artistCreditsToJsonArray(normalizedCredits))
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updateArtistSong", payload)) {
                 is CloudCallOutcome.Success -> return@runCatching
@@ -584,6 +619,9 @@ class AdminGovernanceService @Inject constructor(
                 "lyrics" to lyrics,
                 "updated_at" to now
             )
+            if (shortVideoUrl != null) {
+                updates["short_video_url"] = shortVideoUrl.trim().ifBlank { null }
+            }
             if (title.isNotBlank()) {
                 updates["title"] = title.trim()
                 updates["title_lowercase"] = title.trim().lowercase()
@@ -594,34 +632,37 @@ class AdminGovernanceService @Inject constructor(
             if (durationMs != null && durationMs > 0L) {
                 updates["duration_ms"] = durationMs
             }
-            if (allArtistIds != null && allArtistIds.isNotEmpty()) {
+            if (normalizedCredits != null && allArtistIds != null && allArtistIds.isNotEmpty()) {
                 val namesById = resolveArtistNamesByIds(allArtistIds)
-                val joinedNames = allArtistIds.mapNotNull { namesById[it]?.takeIf(String::isNotBlank) }.joinToString(", ")
+                val displayCredits = normalizedCredits.filter { it.role.isPerforming }.ifEmpty { normalizedCredits }
+                val joinedNames = displayCredits.mapNotNull { namesById[it.artistId]?.takeIf(String::isNotBlank) }.joinToString(", ")
+                val mainId = normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId ?: allArtistIds.first()
+                updates["artist_id"] = mainId
                 updates["artist_ids"] = allArtistIds
                 if (joinedNames.isNotBlank()) {
                     updates["artist_name"] = joinedNames
                 }
             }
-            val oldArtistLinks = if (allArtistIds != null) {
+            val oldArtistLinks = if (normalizedCredits != null) {
                 firestore.collection("song_artists").whereEqualTo("song_id", cleanSongId).get().await().documents
             } else {
                 emptyList()
             }
             firestore.runBatch { batch ->
                 batch.update(firestore.collection("songs").document(cleanSongId), updates)
-                if (allArtistIds != null) {
+                if (normalizedCredits != null && allArtistIds != null) {
                     oldArtistLinks.forEach { link ->
                         if (link.getString("artist_id") !in allArtistIds) {
                             batch.delete(link.reference)
                         }
                     }
-                    allArtistIds.forEachIndexed { idx, aid ->
+                    normalizedCredits.forEachIndexed { idx, credit ->
                         batch.set(
-                            firestore.collection("song_artists").document("${cleanSongId}__${aid}"),
+                            firestore.collection("song_artists").document("${cleanSongId}__${credit.artistId}"),
                             mapOf(
                                 "song_id" to cleanSongId,
-                                "artist_id" to aid,
-                                "role" to if (idx == 0) "primary" else "featured",
+                                "artist_id" to credit.artistId,
+                                "role" to credit.role.key,
                                 "position" to idx + 1
                             ),
                             SetOptions.merge()
@@ -1241,7 +1282,9 @@ class AdminGovernanceService @Inject constructor(
         participatingArtistIds: List<String> = emptyList(),
         customArtistName: String = "",
         lyrics: String = "",
-        audioTiers: AudioTierUploadInput = AudioTierUploadInput()
+        audioTiers: AudioTierUploadInput = AudioTierUploadInput(),
+        shortVideoUrl: String = "",
+        artistCredits: List<SongArtistCredit> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             require(title.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_song_title) }
@@ -1266,15 +1309,20 @@ class AdminGovernanceService @Inject constructor(
 
             val uid = freshUser.uid
             val cleanGenreId = genreId.trim().lowercase().ifBlank { "vpop" }
-            val explicitArtistIds = (listOf(artistId.trim()) + participatingArtistIds.map { it.trim() })
-                .filter { it.isNotBlank() }
-                .distinct()
+            val cleanShortVideoUrl = shortVideoUrl.trim()
+            val seedCredits = normalizeArtistCreditsForSave(
+                primaryArtistId = artistId.trim(),
+                explicitArtistIds = participatingArtistIds,
+                rawCredits = artistCredits
+            )
+            val explicitArtistIds = seedCredits.map { it.artistId }
             val cleanDurationMs = durationMs.takeIf { it > 0L } ?: 210_000L
 
             val payload = JSONObject().apply {
                 put("publisherId", publisherId)
                 put("artistId", explicitArtistIds.firstOrNull().orEmpty())
                 put("artistIds", JSONArray(explicitArtistIds))
+                if (seedCredits.isNotEmpty()) put("artistCredits", artistCreditsToJsonArray(seedCredits))
                 put("customArtistName", customArtistName.trim())
                 put("title", title.trim())
                 put("genreId", cleanGenreId)
@@ -1283,6 +1331,7 @@ class AdminGovernanceService @Inject constructor(
                 if (resolvedTiers.highUrl.isNotBlank()) put("highAudioUrl", resolvedTiers.highUrl)
                 if (resolvedTiers.losslessUrl.isNotBlank()) put("losslessAudioUrl", resolvedTiers.losslessUrl)
                 put("coverUrl", coverUrl.trim())
+                if (cleanShortVideoUrl.isNotBlank()) put("shortVideoUrl", cleanShortVideoUrl)
                 put("lyrics", lyrics)
                 put("isPremium", isPremium)
                 put("durationMs", cleanDurationMs)
@@ -1336,16 +1385,20 @@ class AdminGovernanceService @Inject constructor(
             } else {
                 null
             }
-            val allArtistIds = buildList {
-                resolvedPrimaryArtist?.id?.takeIf { it.isNotBlank() }?.let(::add)
-                addAll(explicitArtistIds)
-            }.distinct()
-            val primaryArtistId = allArtistIds.firstOrNull().orEmpty()
+            val finalCredits = normalizeArtistCreditsForSave(
+                primaryArtistId = resolvedPrimaryArtist?.id.orEmpty(),
+                explicitArtistIds = explicitArtistIds,
+                rawCredits = seedCredits
+            )
+            val allArtistIds = finalCredits.map { it.artistId }
+            val primaryArtistId = finalCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId
+                ?: allArtistIds.firstOrNull().orEmpty()
 
             val namesById = resolveArtistNamesByIds(allArtistIds)
-            val artistName = allArtistIds.mapNotNull { aid ->
-                namesById[aid]?.takeIf(String::isNotBlank)
-                    ?: resolvedPrimaryArtist?.takeIf { it.id == aid }?.name
+            val displayCredits = finalCredits.filter { it.role.isPerforming }.ifEmpty { finalCredits }
+            val artistName = displayCredits.mapNotNull { credit ->
+                namesById[credit.artistId]?.takeIf(String::isNotBlank)
+                    ?: resolvedPrimaryArtist?.takeIf { it.id == credit.artistId }?.name
             }.joinToString(", ")
             val docRef = firestore.collection("songs").document()
             val songId = docRef.id
@@ -1367,6 +1420,7 @@ class AdminGovernanceService @Inject constructor(
                             "track_number" to 0,
                             "publisher_id" to publisherId,
                             "cover_url" to coverUrl.trim().ifBlank { null },
+                            "short_video_url" to cleanShortVideoUrl.ifBlank { null },
                             "duration_ms" to cleanDurationMs,
                             "play_count" to 0L,
                             "lyrics" to lyrics,
@@ -1379,13 +1433,13 @@ class AdminGovernanceService @Inject constructor(
                             "created_at" to now
                         )
                     )
-                    allArtistIds.forEachIndexed { idx, aid ->
+                    finalCredits.forEachIndexed { idx, credit ->
                         batch.set(
-                            firestore.collection("song_artists").document("${songId}__${aid}"),
+                            firestore.collection("song_artists").document("${songId}__${credit.artistId}"),
                             mapOf(
                                 "song_id" to songId,
-                                "artist_id" to aid,
-                                "role" to if (idx == 0) "main" else "featured",
+                                "artist_id" to credit.artistId,
+                                "role" to credit.role.key,
                                 "position" to idx + 1
                             )
                         )
@@ -2040,18 +2094,43 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    suspend fun loadCatalogSongsForEditor(limit: Int = 100): Result<List<Song>> = withContext(Dispatchers.IO) {
+        runCatching {
+            accessControlManager.requireFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val rawSongs = firestore.collection("songs")
+                .limit(limit.toLong())
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toSongSafe() }
+            firestore.hydrateSongArtists(rawSongs)
+                .sortedWith(
+                    compareBy<Song> { it.moderationStatus == ModerationStatus.REMOVED }
+                        .thenByDescending { it.createdAt }
+                        .thenBy { it.title.lowercase() }
+                )
+        }
+    }
+
     /**
      * Editor / Admin cập nhật danh sách nghệ sĩ tham gia (`artist_id`, `artist_ids`, `artist_name` & `song_artists`)
-     * cho một bài hát theo thứ tự: vị trí đầu tiên là nghệ sĩ chính, các nghệ sĩ sau là tham gia (feat.).
+     * cho một bài hát theo vai trò (Chính / Góp giọng / Nhạc sĩ / Nhà sản xuất), hỗ trợ nhiều nghệ sĩ chính.
      */
     suspend fun updateSongParticipatingArtists(
         songId: String,
-        artistIds: List<String>
+        artistIds: List<String>,
+        artistCredits: List<SongArtistCredit> = emptyList()
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanSongId = songId.trim()
             require(cleanSongId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_song_id_required) }
-            val cleanArtistIds = artistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val normalizedCredits = normalizeArtistCreditsForSave(
+                primaryArtistId = "",
+                explicitArtistIds = artistIds,
+                rawCredits = artistCredits
+            )
+            val cleanArtistIds = normalizedCredits.map { it.artistId }
             require(cleanArtistIds.isNotEmpty()) { appLocaleManager.getString(R.string.gov_err_artist_list_required) }
 
             val actor = accessControlManager.requireFresh(AppPermission.EDIT_PLATFORM_CATALOG)
@@ -2060,6 +2139,7 @@ class AdminGovernanceService @Inject constructor(
             val payload = JSONObject().apply {
                 put("songId", cleanSongId)
                 put("artistIds", JSONArray(cleanArtistIds))
+                put("artistCredits", artistCreditsToJsonArray(normalizedCredits))
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updateSongParticipatingArtists", payload)) {
                 is CloudCallOutcome.Success -> return@runCatching
@@ -2086,7 +2166,10 @@ class AdminGovernanceService @Inject constructor(
             }
 
             val namesById = resolveArtistNamesByIds(cleanArtistIds)
-            val joinedNames = cleanArtistIds.mapNotNull { namesById[it]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            val displayCredits = normalizedCredits.filter { it.role.isPerforming }.ifEmpty { normalizedCredits }
+            val joinedNames = displayCredits.mapNotNull { namesById[it.artistId]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            val mainArtistId = normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId
+                ?: cleanArtistIds.first()
             val oldLinks = firestore.collection("song_artists")
                 .whereEqualTo("song_id", cleanSongId)
                 .get()
@@ -2096,7 +2179,7 @@ class AdminGovernanceService @Inject constructor(
 
             val songUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
-                    "artist_id" to cleanArtistIds.first(),
+                    "artist_id" to mainArtistId,
                     "artist_ids" to cleanArtistIds,
                     "artist_name" to joinedNames,
                     "updated_at" to now
@@ -2111,13 +2194,13 @@ class AdminGovernanceService @Inject constructor(
                         batch.delete(link.reference)
                     }
                 }
-                cleanArtistIds.forEachIndexed { idx, aid ->
+                normalizedCredits.forEachIndexed { idx, credit ->
                     batch.set(
-                        firestore.collection("song_artists").document("${cleanSongId}__${aid}"),
+                        firestore.collection("song_artists").document("${cleanSongId}__${credit.artistId}"),
                         mapOf(
                             "song_id" to cleanSongId,
-                            "artist_id" to aid,
-                            "role" to if (idx == 0) "primary" else "featured",
+                            "artist_id" to credit.artistId,
+                            "role" to credit.role.key,
                             "position" to idx + 1
                         ),
                         SetOptions.merge()
@@ -2134,6 +2217,63 @@ class AdminGovernanceService @Inject constructor(
                 details = mapOf("artist_ids" to cleanArtistIds.joinToString(","))
             )
             Unit
+        }
+    }
+
+    private fun normalizeArtistCreditsForSave(
+        primaryArtistId: String,
+        explicitArtistIds: List<String>,
+        rawCredits: List<SongArtistCredit>
+    ): List<SongArtistCredit> {
+        val merged = linkedMapOf<String, SongArtistCredit>()
+        rawCredits.forEach { credit ->
+            val aid = credit.artistId.trim()
+            if (aid.isNotBlank() && aid !in merged) {
+                merged[aid] = credit.copy(artistId = aid)
+            }
+        }
+        val cleanPrimary = primaryArtistId.trim()
+        if (cleanPrimary.isNotBlank() && cleanPrimary !in merged) {
+            merged[cleanPrimary] = SongArtistCredit(
+                artistId = cleanPrimary,
+                role = SongArtistRole.MAIN,
+                position = 1
+            )
+        }
+        explicitArtistIds.forEach { rawId ->
+            val aid = rawId.trim()
+            if (aid.isNotBlank() && aid !in merged) {
+                val role = if (merged.isEmpty()) SongArtistRole.MAIN else SongArtistRole.FEATURED
+                merged[aid] = SongArtistCredit(
+                    artistId = aid,
+                    role = role,
+                    position = merged.size + 1
+                )
+            }
+        }
+        val ordered = merged.values.sortedBy { credit ->
+            when (credit.role) {
+                SongArtistRole.MAIN -> 0
+                SongArtistRole.FEATURED -> 1
+                SongArtistRole.COMPOSER -> 2
+                SongArtistRole.PRODUCER -> 3
+            }
+        }.toMutableList()
+        if (ordered.isNotEmpty() && ordered.none { it.role == SongArtistRole.MAIN }) {
+            ordered[0] = ordered[0].copy(role = SongArtistRole.MAIN)
+        }
+        return ordered.mapIndexed { idx, credit -> credit.copy(position = idx + 1) }
+    }
+
+    private fun artistCreditsToJsonArray(credits: List<SongArtistCredit>): JSONArray = JSONArray().apply {
+        credits.forEachIndexed { idx, credit ->
+            put(
+                JSONObject().apply {
+                    put("artistId", credit.artistId)
+                    put("role", credit.role.key)
+                    put("position", idx + 1)
+                }
+            )
         }
     }
 

@@ -71,6 +71,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
@@ -561,19 +568,14 @@ fun PlayerScreen(
             return
         }
 
-        GrandSoniqArtwork(
-            url = song.coverUrl,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                .padding(horizontal = PlayerDesign.Gutter)
-                .aspectRatio(1f)
-                .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
-                .dropShadow(
-                    PlayerDesign.CoverShape,
-                    Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
-                ),
-            shape = PlayerDesign.CoverShape,
-            fallbackIcon = GrandSoniqIcons.MusicNote,
-            iconSizeFraction = 0.34f
+        PlayerCanvasArtwork(
+            songId = song.id,
+            coverUrl = song.coverUrl,
+            shortVideoUrl = song.shortVideoUrl,
+            isPlaying = state.isPlaying,
+            shadowColor = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f),
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope
         )
 
         val fallbackArtistName = stringResource(R.string.common_artist)
@@ -778,6 +780,108 @@ fun PlayerScreen(
                 onArtistClick = onArtistClick,
                 onPublisherClick = onPublisherClick,
                 onToggleFollow = onToggleFollowArtist
+            )
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalSharedTransitionApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun PlayerCanvasArtwork(
+    songId: String,
+    coverUrl: String,
+    shortVideoUrl: String,
+    isPlaying: Boolean,
+    shadowColor: Color,
+    sharedTransitionScope: SharedTransitionScope?,
+    animatedVisibilityScope: AnimatedVisibilityScope?
+) {
+    val cleanVideoUrl = shortVideoUrl.trim()
+    val artworkModifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 12.dp)
+        .padding(horizontal = PlayerDesign.Gutter)
+        .aspectRatio(1f)
+        .sharedPlayerArtwork(songId, sharedTransitionScope, animatedVisibilityScope)
+        .dropShadow(
+            PlayerDesign.CoverShape,
+            Shadow(radius = 48.dp, color = shadowColor, offset = DpOffset(0.dp, 24.dp))
+        )
+
+    if (cleanVideoUrl.isBlank()) {
+        GrandSoniqArtwork(
+            url = coverUrl,
+            modifier = artworkModifier,
+            shape = PlayerDesign.CoverShape,
+            fallbackIcon = GrandSoniqIcons.MusicNote,
+            iconSizeFraction = 0.34f
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    var isVideoReady by remember(songId, cleanVideoUrl) { mutableStateOf(false) }
+    var videoFailed by remember(songId, cleanVideoUrl) { mutableStateOf(false) }
+    val exoPlayer = remember(songId, cleanVideoUrl) {
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            setMediaItem(MediaItem.fromUri(cleanVideoUrl))
+            prepare()
+        }
+    }
+
+    LaunchedEffect(exoPlayer, isPlaying) {
+        exoPlayer.playWhenReady = isPlaying
+    }
+
+    androidx.compose.runtime.DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                isVideoReady = true
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                videoFailed = true
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    Box(
+        modifier = artworkModifier.clip(PlayerDesign.CoverShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!videoFailed) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                        player = exoPlayer
+                    }
+                },
+                update = { view ->
+                    if (view.player !== exoPlayer) {
+                        view.player = exoPlayer
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (!isVideoReady || videoFailed) {
+            GrandSoniqArtwork(
+                url = coverUrl,
+                modifier = Modifier.fillMaxSize(),
+                shape = PlayerDesign.CoverShape,
+                fallbackIcon = GrandSoniqIcons.MusicNote,
+                iconSizeFraction = 0.34f
             )
         }
     }

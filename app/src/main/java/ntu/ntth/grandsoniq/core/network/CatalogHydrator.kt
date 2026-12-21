@@ -16,6 +16,8 @@ import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.ArtistRoles
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.AudioTiers
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
@@ -72,7 +74,7 @@ class CatalogHydrator @Inject constructor(
             .filter { !it.startsWith("local_") }
             .distinct()
 
-        val songArtistsDeferred = async { fetchSongArtistRows(remoteIds) }
+        val songArtistsDeferred = async { fetchSongArtistCreditRows(remoteIds) }
         val audioTiersDeferred = async { fetchAudioTierUrls(remoteIds) }
 
         val genreIds = visible
@@ -85,10 +87,10 @@ class CatalogHydrator @Inject constructor(
         val genresDeferred = async { fetchGenresByIds(genreIds) }
         val publishersDeferred = async { fetchPublishersByIds(publisherIds) }
 
-        val songArtistRows = songArtistsDeferred.await()
+        val songArtistCredits = songArtistsDeferred.await()
         val audioTierUrlsBySong = audioTiersDeferred.await()
 
-        val artistIds = (songArtistRows.values.flatten() + visible.flatMap { it.resolvedArtistIds() })
+        val artistIds = (songArtistCredits.values.flatten().map { it.artistId } + visible.flatMap { it.resolvedArtistIds() })
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -102,7 +104,7 @@ class CatalogHydrator @Inject constructor(
 
         applySongHydrationMaps(
             songs = visible,
-            artistIdsBySong = songArtistRows,
+            artistCreditsBySong = songArtistCredits,
             audioUrlsBySong = audioTierUrlsBySong,
             artistsById = artistsById,
             genresById = genresById,
@@ -347,10 +349,10 @@ class CatalogHydrator @Inject constructor(
     suspend fun fetchSongArtistIds(songId: String): List<String> {
         val cleanId = songId.trim()
         if (cleanId.isBlank() || cleanId.startsWith("local_")) return emptyList()
-        return fetchSongArtistRows(listOf(cleanId))[cleanId].orEmpty()
+        return fetchSongArtistCreditRows(listOf(cleanId))[cleanId].orEmpty().map { it.artistId }
     }
 
-    private suspend fun fetchSongArtistRows(songIds: List<String>): Map<String, List<String>> = coroutineScope {
+    private suspend fun fetchSongArtistCreditRows(songIds: List<String>): Map<String, List<SongArtistCredit>> = coroutineScope {
         if (songIds.isEmpty()) return@coroutineScope emptyMap()
         val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
             async {
@@ -364,7 +366,7 @@ class CatalogHydrator @Inject constructor(
             }
         }.awaitAll().flatten()
 
-        extractArtistIdsBySong(docs.map { it.data.orEmpty() })
+        extractArtistCreditsBySong(docs.map { it.data.orEmpty() })
     }
 
     private suspend fun fetchAudioTierUrls(songIds: List<String>): Map<String, AudioUrls> = coroutineScope {
@@ -425,27 +427,30 @@ class CatalogHydrator @Inject constructor(
         private const val CACHE_TTL_MS = 5 * 60 * 1000L
 
         internal fun extractArtistIdsBySong(rawRows: List<Map<String, Any?>>): Map<String, List<String>> =
+            extractArtistCreditsBySong(rawRows).mapValues { (_, credits) ->
+                credits.map { it.artistId }.distinct()
+            }
+
+        internal fun extractArtistCreditsBySong(rawRows: List<Map<String, Any?>>): Map<String, List<SongArtistCredit>> =
             rawRows
                 .filter { !(it[SongArtistFields.SONG_ID] as? String).isNullOrBlank() }
                 .groupBy { (it[SongArtistFields.SONG_ID] as String).trim() }
                 .mapValues { (_, rows) ->
-                    rows.sortedWith(
-                        compareBy<Map<String, Any?>> { row ->
-                            val role = ((row[SongArtistFields.ARTIST_ROLE] as? String)
-                                ?: (row["role"] as? String))
-                                ?.trim()
-                                ?.lowercase()
-                            when (role) {
-                                ArtistRoles.PRIMARY, "main" -> 0
-                                ArtistRoles.FEATURED -> 1
-                                else -> 2
-                            }
-                        }.thenBy { row ->
-                            (row["position"] as? Number)?.toInt() ?: Int.MAX_VALUE
-                        }
-                    ).mapNotNull { row ->
-                        (row[SongArtistFields.ARTIST_ID] as? String)?.trim()?.takeIf { it.isNotBlank() }
-                    }.distinct()
+                    rows.mapNotNull { row ->
+                        val aid = (row[SongArtistFields.ARTIST_ID] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val rawRole = (row[SongArtistFields.ROLE] as? String)
+                            ?: (row[SongArtistFields.ARTIST_ROLE] as? String)
+                        val position = (row[SongArtistFields.POSITION] as? Number)?.toInt() ?: Int.MAX_VALUE
+                        SongArtistCredit(
+                            artistId = aid,
+                            role = SongArtistRole.fromKey(rawRole),
+                            position = position
+                        )
+                    }.sortedWith(
+                        compareBy<SongArtistCredit> { it.role.sortOrder }
+                            .thenBy { it.position }
+                    ).distinctBy { it.artistId }
                 }
 
         internal fun extractAudioUrlsBySong(
@@ -487,19 +492,36 @@ class CatalogHydrator @Inject constructor(
 
         internal fun applySongHydrationMaps(
             songs: List<Song>,
-            artistIdsBySong: Map<String, List<String>>,
+            artistIdsBySong: Map<String, List<String>> = emptyMap(),
+            artistCreditsBySong: Map<String, List<SongArtistCredit>> = emptyMap(),
             audioUrlsBySong: Map<String, AudioUrls>,
             artistsById: Map<String, Artist>,
             genresById: Map<String, String>,
             publishersById: Map<String, Publisher>,
             fallbackArtistLabel: String = "Nghệ sĩ"
         ): List<Song> = songs.map { song ->
-            val resolvedIds = artistIdsBySong[song.id]?.takeIf { it.isNotEmpty() } ?: song.resolvedArtistIds()
+            val credits = artistCreditsBySong[song.id]?.takeIf { it.isNotEmpty() }
+                ?: artistIdsBySong[song.id]?.takeIf { it.isNotEmpty() }?.mapIndexed { idx, id ->
+                    SongArtistCredit(
+                        artistId = id,
+                        role = if (idx == 0) SongArtistRole.MAIN else SongArtistRole.FEATURED,
+                        position = idx + 1
+                    )
+                }
+                ?: song.resolvedArtistCredits()
+            val resolvedIds = credits.map { it.artistId }.ifEmpty { song.resolvedArtistIds() }
             val resolvedNames = resolvedIds
                 .mapNotNull { id -> artistsById[id]?.name?.trim()?.takeIf { it.isNotBlank() } }
                 .ifEmpty { song.resolvedArtistNames() }
-            val resolvedPrimaryId = resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
-            val resolvedArtistName = resolvedNames
+            val performingCredits = credits.filter {
+                it.role == SongArtistRole.MAIN || it.role == SongArtistRole.FEATURED
+            }.ifEmpty { credits }
+            val performingNames = performingCredits
+                .mapNotNull { credit -> artistsById[credit.artistId]?.name?.trim()?.takeIf { it.isNotBlank() } }
+                .ifEmpty { resolvedNames }
+            val resolvedPrimaryId = credits.firstOrNull { it.role.isMainRole }?.artistId
+                ?: resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
+            val resolvedArtistName = performingNames
                 .joinToString(", ")
                 .ifBlank { song.artistName }
                 .ifBlank { fallbackArtistLabel }
@@ -534,6 +556,7 @@ class CatalogHydrator @Inject constructor(
                 artistIds = resolvedIds,
                 artistName = resolvedArtistName,
                 artistNames = resolvedNames,
+                artistCredits = credits,
                 coverUrl = resolvedCoverUrl,
                 genre = resolvedGenre,
                 audioUrls = mergedUrls,
