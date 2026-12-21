@@ -204,6 +204,7 @@ internal fun PremiumManagementContent(
                                 lineHeight = 19.sp
                             )
                             RenewalDateCard(term.isActive, newExpiryDate, Modifier.padding(top = 16.dp))
+                            PremiumBenefitsCard(Modifier.padding(top = 12.dp))
                         }
                         Text(
                             text = stringResource(R.string.premium_management_history),
@@ -442,6 +443,51 @@ private fun RenewalDateCard(active: Boolean, date: String, modifier: Modifier = 
                 fontSize = 13.sp
             )
             Text(date, color = GrandSoniqTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PremiumBenefitsCard(modifier: Modifier = Modifier) {
+    val benefits = listOf(
+        R.string.premium_no_ads_benefit,
+        R.string.premium_ai_playlist_benefit,
+        R.string.premium_offline_benefit
+    )
+    Column(
+        modifier = modifier.premiumSurface().padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.premium_plan_benefits),
+            color = GrandSoniqTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+        benefits.forEach { benefitRes ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .background(GrandSoniqAccent.copy(alpha = .16f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = GrandSoniqAccent
+                    )
+                }
+                Text(
+                    text = stringResource(benefitRes),
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 14.sp
+                )
+            }
         }
     }
 }
