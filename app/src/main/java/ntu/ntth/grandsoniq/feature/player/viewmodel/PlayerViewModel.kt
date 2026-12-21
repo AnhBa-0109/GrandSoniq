@@ -981,9 +981,14 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playSongById(songId: String) {
-        if (songId.isBlank()) return
+        val cleanId = songId.trim()
+        if (cleanId.isBlank()) return
+        if (playbackController.continueIfCurrentSong(cleanId)) {
+            refreshCurrentSongDetails(cleanId)
+            return
+        }
         viewModelScope.launch {
-            playerRepository.getSongById(songId)
+            playerRepository.getSongById(cleanId)
                 .onSuccess { song -> playSong(song) }
                 .onFailure { err ->
                     _events.tryEmit(
