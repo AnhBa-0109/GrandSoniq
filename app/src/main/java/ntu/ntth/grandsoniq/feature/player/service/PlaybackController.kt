@@ -182,6 +182,22 @@ class PlaybackController internal constructor(
         )
     }
 
+    /**
+     * Khi mở deep link / thông báo trùng với bài hát đang nạp sẵn, giữ nguyên hàng đợi và vị trí phát
+     * thay vì nạp lại từ đầu; nếu bài đang tạm dừng thì tự tiếp tục phát tại vị trí hiện tại.
+     */
+    fun continueIfCurrentSong(songId: String): Boolean {
+        val cleanId = songId.trim()
+        if (cleanId.isBlank()) return false
+        val current = _snapshot.value
+        val activeSong = current.currentSong ?: return false
+        if (current.isDemoAdPlaying || activeSong.id != cleanId) return false
+        if (!current.isPlaying && !current.isBuffering) {
+            togglePlayPause()
+        }
+        return true
+    }
+
     private fun playSongInternal(
         song: Song,
         queue: List<Song>,

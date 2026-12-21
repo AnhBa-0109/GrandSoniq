@@ -757,4 +757,42 @@ class PlaybackControllerTest {
         assertFalse(previewReached)
         scope.cancel()
     }
+
+    @Test
+    fun `continueIfCurrentSong keeps position and queue when same song is playing and resumes when paused`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val bridge = FakeMediaPlaybackBridge()
+        val controller = PlaybackController(
+            mediaBridge = bridge,
+            sleepTimerManager = SleepTimerManager(scope),
+            scope = scope
+        )
+
+        val song1 = Song(id = "s1", title = "Song 1", audioUrl = "https://cdn/s1.mp3", duration = 200_000L)
+        val song2 = Song(id = "s2", title = "Song 2", audioUrl = "https://cdn/s2.mp3", duration = 180_000L)
+        controller.playSong(song1, queue = listOf(song1, song2), sourceTitle = "My Playlist")
+        val initialLoadCount = bridge.loadedTracks.size
+
+        bridge.listener?.onPositionTick(currentPositionMs = 72_000L, durationMs = 200_000L)
+
+        // Mở link trùng bài đang phát: không nạp lại track, giữ nguyên vị trí 72s & hàng đợi 2 bài
+        assertTrue(controller.continueIfCurrentSong("s1"))
+        assertEquals(initialLoadCount, bridge.loadedTracks.size)
+        assertEquals(0, bridge.playCalls)
+        assertEquals(72_000L, controller.snapshot.value.currentPositionMs)
+        assertEquals(listOf("s1", "s2"), controller.snapshot.value.queue.map { it.id })
+        assertTrue(controller.snapshot.value.isPlaying)
+
+        // Nếu đang tạm dừng cùng bài: gọi resume (`mediaBridge.play()`) thay vì nạp lại track từ đầu
+        controller.pause()
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertTrue(controller.continueIfCurrentSong("s1"))
+        assertEquals(initialLoadCount, bridge.loadedTracks.size)
+        assertEquals(1, bridge.playCalls)
+        assertTrue(controller.snapshot.value.isPlaying)
+
+        // Mở link bài khác: trả về false để ViewModel tải bài mới
+        assertFalse(controller.continueIfCurrentSong("s2"))
+        scope.cancel()
+    }
 }
