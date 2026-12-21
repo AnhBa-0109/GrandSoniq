@@ -33,7 +33,7 @@ import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
 
-internal const val HOME_RECOMMENDATION_REFRESH_MINUTES = 60L
+internal const val HOME_RECOMMENDATION_REFRESH_INTERVAL_MS = 10 * 60_000L
 private const val HOME_RECOMMENDATION_LIMIT = 9
 
 @HiltViewModel
@@ -163,7 +163,7 @@ internal class HomeViewModel @Inject constructor(
         publishRecommendations()
         recommendationRefreshJob = viewModelScope.launch {
             while (isActive) {
-                delay(HOME_RECOMMENDATION_REFRESH_MINUTES * 10_000L)
+                delay(HOME_RECOMMENDATION_REFRESH_INTERVAL_MS)
                 publishRecommendations()
             }
         }

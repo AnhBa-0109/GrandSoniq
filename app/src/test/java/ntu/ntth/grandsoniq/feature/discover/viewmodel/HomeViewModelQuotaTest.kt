@@ -166,7 +166,7 @@ class HomeViewModelQuotaTest {
 
             users.value = user.copy(recentSongIds = listOf(first.id))
             vm.reload()
-            advanceTimeBy(HOME_RECOMMENDATION_REFRESH_MINUTES * 60_000L - 1)
+            advanceTimeBy(HOME_RECOMMENDATION_REFRESH_INTERVAL_MS - 1)
             assertEquals(listOf(first.id), vm.state.personalizationSignals.recentSongIds)
             assertEquals(listOf(first.id, second.id), vm.state.recommendedSongs.map { it.id })
 
