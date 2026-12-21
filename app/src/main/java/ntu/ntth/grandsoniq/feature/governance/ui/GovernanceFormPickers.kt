@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -718,7 +719,8 @@ internal fun SongMultiPickerBlock(
     label: String,
     songs: List<Song>,
     selectedSongIds: List<String>,
-    onSelectedSongIdsChange: (List<String>) -> Unit
+    onSelectedSongIdsChange: (List<String>) -> Unit,
+    allowReorder: Boolean = false
 ) {
     var query by remember { mutableStateOf("") }
     val selectedSongs = remember(songs, selectedSongIds) {
@@ -747,23 +749,126 @@ internal fun SongMultiPickerBlock(
             leadingIcon = GrandSoniqIcons.Search
         )
         if (selectedSongs.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                selectedSongs.forEach { song ->
-                    val chipLabel = if (song.artistName.isNotBlank()) {
-                        "✓ ${song.title} · ${song.artistName}"
-                    } else {
-                        "✓ ${song.title}"
-                    }
-                    GovernanceChip(
-                        label = chipLabel,
-                        selected = true,
-                        onClick = {
-                            onSelectedSongIdsChange(selectedSongIds - song.id)
+            if (allowReorder) {
+                Text(
+                    text = stringResource(R.string.gov_album_track_order_hint),
+                    fontSize = 11.sp,
+                    color = GrandSoniqTextMuted
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    selectedSongs.forEachIndexed { idx, song ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(GrandSoniqBackground)
+                                .border(1.dp, GrandSoniqAccent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${idx + 1}.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GrandSoniqAccent
+                            )
+                            GrandSoniqArtwork(
+                                url = song.coverUrl,
+                                modifier = Modifier.size(32.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                fallbackIcon = GrandSoniqIcons.MusicNote
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = song.title,
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (song.artistName.isNotBlank()) {
+                                    Text(
+                                        text = song.artistName,
+                                        color = GrandSoniqTextMuted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        val next = selectedSongIds.toMutableList()
+                                        val item = next.removeAt(idx)
+                                        next.add(idx - 1, item)
+                                        onSelectedSongIdsChange(next)
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.ArrowDownward,
+                                    contentDescription = stringResource(R.string.gov_move_up),
+                                    tint = if (idx > 0) GrandSoniqAccent else GrandSoniqDivider,
+                                    modifier = Modifier.size(16.dp).rotate(180f)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < selectedSongIds.lastIndex) {
+                                        val next = selectedSongIds.toMutableList()
+                                        val item = next.removeAt(idx)
+                                        next.add(idx + 1, item)
+                                        onSelectedSongIdsChange(next)
+                                    }
+                                },
+                                enabled = idx < selectedSongIds.lastIndex,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.ArrowDownward,
+                                    contentDescription = stringResource(R.string.gov_move_down),
+                                    tint = if (idx < selectedSongIds.lastIndex) GrandSoniqAccent else GrandSoniqDivider,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onSelectedSongIdsChange(selectedSongIds - song.id) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Close,
+                                    contentDescription = stringResource(R.string.gov_remove_from_list),
+                                    tint = GrandSoniqTextMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
-                    )
+                    }
+                }
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    selectedSongs.forEach { song ->
+                        val chipLabel = if (song.artistName.isNotBlank()) {
+                            "✓ ${song.title} · ${song.artistName}"
+                        } else {
+                            "✓ ${song.title}"
+                        }
+                        GovernanceChip(
+                            label = chipLabel,
+                            selected = true,
+                            onClick = {
+                                onSelectedSongIdsChange(selectedSongIds - song.id)
+                            }
+                        )
+                    }
                 }
             }
         }

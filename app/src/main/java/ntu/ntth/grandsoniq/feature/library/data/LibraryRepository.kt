@@ -32,6 +32,7 @@ import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AccountStatus
 import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -49,6 +50,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema
+import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
@@ -108,7 +110,9 @@ data class ProfileOverviewData(
     val recentArtists: List<Artist>,
     val followerCount: Int = 0,
     val followingUserCount: Int = 0,
-    val followingArtistCount: Int = 0
+    val followingArtistCount: Int = 0,
+    val publishedAlbums: List<Album> = emptyList(),
+    val publishedSongs: List<Song> = emptyList()
 )
 
 @Singleton
@@ -639,7 +643,112 @@ class LibraryRepository @Inject constructor(
         } else null
         val parsedUser = userDoc.await().toUserSafe()
             ?: User(uid = uid, displayName = appLocaleManager.getString(R.string.library_default_user))
-        val user = if (ownerUid == null) resolveUserWithAuth(parsedUser, uid) else parsedUser
+        val baseUser = if (ownerUid == null) resolveUserWithAuth(parsedUser, uid) else parsedUser
+        val authUserOverlay = if (ownerUid == null) {
+            accessControlManager.currentUser.value?.takeIf { it.uid == uid }
+        } else {
+            null
+        }
+        val user = if (authUserOverlay != null) {
+            baseUser.copy(
+                adminRoles = authUserOverlay.adminRoles.ifEmpty { baseUser.adminRoles },
+                managedArtistIds = (baseUser.managedArtistIds + authUserOverlay.managedArtistIds).distinct(),
+                representedPublishers = authUserOverlay.representedPublishers.ifEmpty { baseUser.representedPublishers }
+            )
+        } else {
+            baseUser
+        }
+        val accessSummary = PermissionChecker.summarize(user)
+        if (ownerUid == null && accessSummary.isStrictGovernanceWorkspace) {
+            return@coroutineScope when (accessSummary.workspaceMode) {
+                AppWorkspaceMode.PUBLISHER -> {
+                    val pubIds = user.representedPublishers.map { it.id }
+                        .ifEmpty {
+                            runCatching {
+                                firestore.collection("publishers")
+                                    .whereEqualTo("representative_uid", uid)
+                                    .get().await().documents.map { it.id }
+                            }.getOrDefault(emptyList())
+                        }
+                        .distinct()
+                        .take(WHERE_IN_CHUNK)
+                    val albumsDeferred = async<List<Album>> {
+                        if (pubIds.isEmpty()) {
+                            emptyList()
+                        } else {
+                            runCatching {
+                                firestore.collection(COL_ALBUMS)
+                                    .whereIn("publisher_id", pubIds)
+                                    .get().await().documents
+                                    .mapNotNull { it.toAlbumSafe() }
+                                    .sortedByDescending { it.createdAt }
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                    val songsDeferred = async<List<Song>> {
+                        if (pubIds.isEmpty()) {
+                            emptyList()
+                        } else {
+                            runCatching {
+                                val raw = firestore.collection(COL_SONGS)
+                                    .whereIn("publisher_id", pubIds)
+                                    .get().await().documents
+                                    .mapNotNull { it.toSongSafe() }
+                                firestore.hydrateSongArtists(raw).sortedByDescending { it.createdAt }
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                    val pubPlaylistsDeferred = async<List<Playlist>> {
+                        runCatching {
+                            val docs = firestore.collection(COL_PLAYLISTS)
+                                .whereEqualTo(FIELD_OWNER_ID, uid)
+                                .get().await().documents
+                            hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
+                                .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                        }.getOrDefault(emptyList())
+                    }
+                    ProfileOverviewData(
+                        user = user,
+                        myPlaylists = pubPlaylistsDeferred.await(),
+                        recentSongs = emptyList(),
+                        recentArtists = emptyList(),
+                        publishedAlbums = albumsDeferred.await(),
+                        publishedSongs = songsDeferred.await()
+                    )
+                }
+                AppWorkspaceMode.EDITOR -> {
+                    val editorialDeferred = async {
+                        runCatching {
+                            val editorialDocs = firestore.collection(COL_PLAYLISTS)
+                                .whereEqualTo("category", "editorial")
+                                .limit(30)
+                                .get().await().documents
+                            val ownDocs = firestore.collection(COL_PLAYLISTS)
+                                .whereEqualTo(FIELD_OWNER_ID, uid)
+                                .limit(20)
+                                .get().await().documents
+                            val combined = (editorialDocs + ownDocs)
+                                .mapNotNull { it.toPlaylistSafe() }
+                                .distinctBy { it.id }
+                            hydratePlaylists(combined)
+                                .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                        }.getOrDefault(emptyList())
+                    }
+                    ProfileOverviewData(
+                        user = user,
+                        myPlaylists = editorialDeferred.await(),
+                        recentSongs = emptyList(),
+                        recentArtists = emptyList()
+                    )
+                }
+                else -> ProfileOverviewData(
+                    user = user,
+                    myPlaylists = emptyList(),
+                    recentSongs = emptyList(),
+                    recentArtists = emptyList()
+                )
+            }
+        }
 
         val recentSongs = if (recentIds != null) {
             val ids = (recentIds.await() + user.recentSongIds)

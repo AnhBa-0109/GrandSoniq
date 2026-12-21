@@ -20,8 +20,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
@@ -48,6 +50,8 @@ data class ProfileUiState(
     val isLoading: Boolean = true,
     val user: User? = null,
     val myPlaylists: List<Playlist> = emptyList(),
+    val publishedAlbums: List<Album> = emptyList(),
+    val publishedSongs: List<Song> = emptyList(),
     val recentSongs: List<Song> = emptyList(),
     val recentArtists: List<Artist> = emptyList(),
     val selectedRecentTab: ProfileRecentTab = ProfileRecentTab.ARTISTS,
@@ -163,6 +167,7 @@ class ProfileViewModel @Inject constructor(
         }
         val visibility = ProfileVisibility.from(privacy, isOwner = true)
         _uiState.update { state ->
+            val keepGovernancePlaylists = PermissionChecker.summarize(state.user).isStrictGovernanceWorkspace
             val tab = when {
                 !visibility.recentArtists && visibility.recentSongs -> ProfileRecentTab.SONGS
                 !visibility.recentSongs && visibility.recentArtists -> ProfileRecentTab.ARTISTS
@@ -170,7 +175,7 @@ class ProfileViewModel @Inject constructor(
             }
             state.copy(
                 privacy = privacy,
-                myPlaylists = state.myPlaylists.takeIf { visibility.playlists }.orEmpty(),
+                myPlaylists = if (keepGovernancePlaylists || visibility.playlists) state.myPlaylists else emptyList(),
                 recentArtists = state.recentArtists.takeIf { visibility.recentArtists }.orEmpty(),
                 recentSongs = state.recentSongs.takeIf { visibility.recentSongs }.orEmpty(),
                 selectedRecentTab = tab,
@@ -284,10 +289,15 @@ class ProfileViewModel @Inject constructor(
                             user = state.user?.let { existing ->
                                 data.user.copy(
                                     avatarUrl = data.user.avatarUrl.ifBlank { existing.avatarUrl },
-                                    displayName = data.user.displayName.ifBlank { existing.displayName }
+                                    displayName = data.user.displayName.ifBlank { existing.displayName },
+                                    adminRoles = data.user.adminRoles.ifEmpty { existing.adminRoles },
+                                    managedArtistIds = (existing.managedArtistIds + data.user.managedArtistIds).distinct(),
+                                    representedPublishers = data.user.representedPublishers.ifEmpty { existing.representedPublishers }
                                 )
                             } ?: data.user,
                             myPlaylists = data.myPlaylists.distinctBy { it.id },
+                            publishedAlbums = data.publishedAlbums.distinctBy { it.id },
+                            publishedSongs = data.publishedSongs.distinctBy { it.id },
                             recentSongs = data.recentSongs,
                             recentArtists = data.recentArtists,
                             selectedRecentTab = resolvedTab,

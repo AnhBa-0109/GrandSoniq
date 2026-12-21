@@ -620,10 +620,8 @@ internal fun GrandSoniqNavHost(
         drawerContent = {
             UserSideDrawerSheet(
                 user = sessionUser,
-                onClose = { coroutineScope.launch { drawerState.close() } },
                 onProfileClick = {
                     coroutineScope.launch { drawerState.close() }
-                    if (isStrictGovernanceWorkspace) return@UserSideDrawerSheet
                     if (sessionUser != null) {
                         val fromRoute = navController.currentDestination?.route
                         if (fromRoute != AppDestination.Profile.route) {
@@ -663,10 +661,6 @@ internal fun GrandSoniqNavHost(
                     navController.navigate(AppDestination.Governance.route) {
                         launchSingleTop = true
                     }
-                },
-                onSignOutClick = {
-                    coroutineScope.launch { drawerState.close() }
-                    authViewModel.signOut()
                 }
             )
         }
@@ -1267,6 +1261,9 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenProfile = {
                             navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                        },
+                        onSignOut = {
+                            authViewModel.signOut()
                         },
                         unreadNotificationCount = unreadNotificationCount
                     )

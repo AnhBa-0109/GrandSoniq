@@ -2127,6 +2127,24 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    suspend fun loadCatalogAlbumsForEditor(limit: Int = 100): Result<List<Album>> = withContext(Dispatchers.IO) {
+        runCatching {
+            accessControlManager.requireFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val rawAlbums = firestore.collection("albums")
+                .limit(limit.toLong())
+                .get()
+                .await()
+                .documents
+                .mapNotNull { it.toAlbumSafe() }
+            rawAlbums.sortedWith(
+                compareBy<Album> { it.moderationStatus == ModerationStatus.REMOVED }
+                    .thenByDescending { it.createdAt }
+                    .thenBy { it.title.lowercase() }
+            )
+        }
+    }
+
     /**
      * Editor / Admin cập nhật danh sách nghệ sĩ tham gia (`artist_id`, `artist_ids`, `artist_name` & `song_artists`)
      * cho một bài hát theo vai trò (Chính / Góp giọng / Nhạc sĩ / Nhà sản xuất), hỗ trợ nhiều nghệ sĩ chính.
@@ -3495,7 +3513,7 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
-    suspend fun loadAuditLogs(limit: Long = 50): Result<List<AuditLogEntry>> = withContext(Dispatchers.IO) {
+    suspend fun loadAuditLogs(limit: Long = 100): Result<List<AuditLogEntry>> = withContext(Dispatchers.IO) {
         runCatching {
             accessControlManager.requireFresh(AppPermission.VIEW_AUDIT_LOGS)
             firestore.collection("audit_logs")
@@ -3543,11 +3561,11 @@ class AdminGovernanceService @Inject constructor(
                 accessControlManager.requireFresh(AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS)
                 coroutineScope {
                     val subsDeferred = async {
-                        firestore.collection("subscriptions").limit(30).get().await()
+                        firestore.collection("subscriptions").limit(200).get().await()
                             .documents.mapNotNull { it.toSubscriptionSafe() }
                     }
                     val ordersDeferred = async {
-                        firestore.collection("payment_orders").limit(30).get().await()
+                        firestore.collection("payment_orders").limit(200).get().await()
                             .documents.mapNotNull { it.toPaymentOrderSafe() }
                     }
                     subsDeferred.await() to ordersDeferred.await()

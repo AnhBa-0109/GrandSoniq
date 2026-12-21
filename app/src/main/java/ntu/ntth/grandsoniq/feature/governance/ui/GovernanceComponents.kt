@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,19 +10,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -680,6 +685,151 @@ internal fun RoleGateNotice(message: String) {
 
 // endregion
 
+// region Sidebar Components
+
+@Composable
+internal fun GovernanceSidebarSectionRow(
+    label: String,
+    selected: Boolean,
+    icon: ImageVector? = null,
+    badgeCount: Int = 0,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) GrandSoniqAccent.copy(alpha = 0.16f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.45f)) else null
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) GrandSoniqAccent else GrandSoniqTextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = label,
+                color = if (selected) GrandSoniqAccent else GrandSoniqTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(GrandSoniqAccent)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        color = GrandSoniqOnAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GovernanceSidebarLogoutButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(46.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = GrandSoniqError,
+            contentColor = Color.White
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
+    ) {
+        Icon(
+            imageVector = GrandSoniqIcons.Logout,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.common_sign_out),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+internal fun GovernancePaginationBar(
+    currentPage: Int,
+    totalPages: Int,
+    totalItems: Int,
+    onPageChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (totalPages <= 1) return
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedButton(
+            onClick = { onPageChange((currentPage - 1).coerceAtLeast(0)) },
+            enabled = currentPage > 0,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.gov_page_prev),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (currentPage > 0) GrandSoniqAccent else GrandSoniqTextMuted
+            )
+        }
+        Text(
+            text = stringResource(R.string.gov_page_indicator, currentPage + 1, totalPages, totalItems),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = GrandSoniqTextMuted
+        )
+        OutlinedButton(
+            onClick = { onPageChange((currentPage + 1).coerceAtMost(totalPages - 1)) },
+            enabled = currentPage < totalPages - 1,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.gov_page_next),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (currentPage < totalPages - 1) GrandSoniqAccent else GrandSoniqTextMuted
+            )
+        }
+    }
+}
+
+// endregion
+
 // region Previews
 
 @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Governance Preview Cards")
@@ -757,6 +907,20 @@ private fun GovernancePrimitivesPreview() {
                     label = "Tên hiển thị"
                 )
                 PrimaryActionButton(text = "Lưu thay đổi", onClick = {})
+                GovernanceSidebarSectionRow(
+                    label = "Thông báo",
+                    selected = false,
+                    icon = GrandSoniqIcons.Notifications,
+                    badgeCount = 3,
+                    onClick = {}
+                )
+                GovernanceSidebarSectionRow(
+                    label = "Cài đặt",
+                    selected = false,
+                    icon = GrandSoniqIcons.Settings,
+                    onClick = {}
+                )
+                GovernanceSidebarLogoutButton(onClick = {})
                 RoleGateNotice(message = "Tài khoản cần quyền Editor hoặc Admin để thao tác.")
             }
         }

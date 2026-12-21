@@ -2,12 +2,12 @@ package ntu.ntth.grandsoniq.feature.governance.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -34,7 +36,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -49,8 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +63,7 @@ import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.AuditLogEntry
@@ -123,6 +123,7 @@ fun GovernanceScreen(
     onOpenNotifications: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     unreadNotificationCount: Int = 0
 ) {
     val resources by rememberUpdatedState(LocalResources.current)
@@ -161,7 +162,7 @@ fun GovernanceScreen(
     }
     var selectedTab by remember(user?.uid, initialTab) { mutableStateOf(initialTab) }
     var adminSection by remember(user?.uid) { mutableStateOf(AdminSubSection.USERS) }
-    var editorSection by remember(user?.uid) { mutableStateOf(EditorSubSection.QUEUE) }
+    var editorSection by remember(user?.uid) { mutableStateOf(EditorSubSection.MODERATION) }
     var publisherSection by remember(user?.uid) { mutableStateOf(PublisherSubSection.OVERVIEW) }
     var isBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -185,6 +186,7 @@ fun GovernanceScreen(
     var moderationQueue by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
     var managedArtists by remember { mutableStateOf<List<Artist>>(emptyList()) }
     var editorCatalogSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var editorCatalogAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var editorialPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var homeBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
     var bannerTargetStatuses by remember { mutableStateOf<Map<String, BannerTargetStatus>>(emptyMap()) }
@@ -238,6 +240,7 @@ fun GovernanceScreen(
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
                     governanceService.loadModerationQueue().onSuccess { moderationQueue = it }
                     governanceService.loadCatalogSongsForEditor().onSuccess { editorCatalogSongs = it }
+                    governanceService.loadCatalogAlbumsForEditor().onSuccess { editorCatalogAlbums = it }
                     governanceService.loadArtists().onSuccess { managedArtists = it }
                     governanceService.loadEditorialPlaylists().onSuccess { editorialPlaylists = it }
                     governanceService.loadHomeBanners().onSuccess { loadedBanners ->
@@ -248,6 +251,7 @@ fun GovernanceScreen(
                 } else {
                     moderationQueue = emptyList()
                     editorCatalogSongs = emptyList()
+                    editorCatalogAlbums = emptyList()
                 }
             }
 
@@ -290,6 +294,7 @@ fun GovernanceScreen(
         onOpenNotifications = onOpenNotifications,
         onOpenSettings = onOpenSettings,
         onOpenProfile = onOpenProfile,
+        onSignOut = onSignOut,
         onBack = onBack,
         onRefresh = {
             statusMessage = null
@@ -490,6 +495,7 @@ fun GovernanceScreen(
                 reports = feedbackReports,
                 catalogOptions = catalogOptions,
                 catalogSongs = editorCatalogSongs.ifEmpty { catalogOptions.songs },
+                catalogAlbums = editorCatalogAlbums.ifEmpty { catalogOptions.albums },
                 onUploadImage = { uri, folder ->
                     governanceService.uploadImageMedia(uri, folder)
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
@@ -516,6 +522,18 @@ fun GovernanceScreen(
                         governanceService.removeViolatingContent("song", songId, reason)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_song_removed_msg, songTitle)
+                                refreshNonce++
+                            }
+                            .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
+                        isBusy = false
+                    }
+                },
+                onRemoveAlbum = { albumId, albumTitle, reason ->
+                    scope.launch {
+                        isBusy = true
+                        governanceService.removeViolatingContent("album", albumId, reason)
+                            .onSuccess {
+                                statusMessage = true to resources.getString(R.string.gov_album_removed_msg, albumTitle)
                                 refreshNonce++
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
@@ -789,6 +807,7 @@ fun GovernanceScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GovernanceScreenScaffold(
     user: User?,
@@ -799,7 +818,7 @@ private fun GovernanceScreenScaffold(
     snackbarHostState: SnackbarHostState,
     isDedicatedWorkspace: Boolean = false,
     adminSection: AdminSubSection = AdminSubSection.USERS,
-    editorSection: EditorSubSection = EditorSubSection.QUEUE,
+    editorSection: EditorSubSection = EditorSubSection.MODERATION,
     publisherSection: PublisherSubSection = PublisherSubSection.OVERVIEW,
     onSelectAdminSection: (AdminSubSection) -> Unit = {},
     onSelectEditorSection: (EditorSubSection) -> Unit = {},
@@ -809,6 +828,7 @@ private fun GovernanceScreenScaffold(
     onOpenNotifications: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
@@ -817,6 +837,10 @@ private fun GovernanceScreenScaffold(
 ) {
     val roleDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    val bodyListState = rememberLazyListState()
+    LaunchedEffect(selectedTab, adminSection, editorSection, publisherSection) {
+        bodyListState.scrollToItem(0)
+    }
     val workspaceTitle = when (selectedTab) {
         GovernanceTab.ADMIN -> stringResource(R.string.gov_workspace_admin_title)
         GovernanceTab.EDITOR -> stringResource(R.string.gov_workspace_editor_title)
@@ -831,6 +855,7 @@ private fun GovernanceScreenScaffold(
                 .background(GrandSoniqBackground)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -911,7 +936,7 @@ private fun GovernanceScreenScaffold(
                         )
                     }
                     if (isDedicatedWorkspace) {
-                        IconButton(onClick = onOpenAccountDrawer) {
+                        IconButton(onClick = onOpenProfile) {
                             Icon(
                                 imageVector = GrandSoniqIcons.Person,
                                 contentDescription = stringResource(R.string.drawer_account_title),
@@ -932,28 +957,29 @@ private fun GovernanceScreenScaffold(
                 }
 
                 if (isDedicatedWorkspace) {
-                    LazyRow(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         when (selectedTab) {
-                            GovernanceTab.ADMIN -> items(AdminSubSection.entries) { item ->
+                            GovernanceTab.ADMIN -> AdminSubSection.entries.forEach { item ->
                                 GovernanceChip(
                                     label = stringResource(item.labelRes),
                                     selected = adminSection == item,
                                     onClick = { onSelectAdminSection(item) }
                                 )
                             }
-                            GovernanceTab.EDITOR -> items(EditorSubSection.entries) { item ->
+                            GovernanceTab.EDITOR -> EditorSubSection.entries.forEach { item ->
                                 GovernanceChip(
                                     label = stringResource(item.labelRes),
                                     selected = editorSection == item,
                                     onClick = { onSelectEditorSection(item) }
                                 )
                             }
-                            GovernanceTab.PUBLISHER -> items(PublisherSubSection.entries) { item ->
+                            GovernanceTab.PUBLISHER -> PublisherSubSection.entries.forEach { item ->
                                 GovernanceChip(
                                     label = stringResource(item.labelRes),
                                     selected = publisherSection == item,
@@ -964,13 +990,14 @@ private fun GovernanceScreenScaffold(
                         }
                     }
                 } else if (availableTabs.size > 1) {
-                    LazyRow(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(availableTabs) { tab ->
+                        availableTabs.forEach { tab ->
                             GovernanceChip(
                                 label = stringResource(tab.labelRes),
                                 selected = selectedTab == tab,
@@ -993,6 +1020,7 @@ private fun GovernanceScreenScaffold(
                 }
 
                 LazyColumn(
+                    state = bodyListState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -1000,7 +1028,7 @@ private fun GovernanceScreenScaffold(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     item { bodyContent() }
-                    item { Spacer(Modifier.height(16.dp)) }
+                    item { Spacer(Modifier.height(48.dp)) }
                 }
             }
             GrandSoniqSnackbarHost(
@@ -1038,10 +1066,6 @@ private fun GovernanceScreenScaffold(
                 onClose = {
                     drawerScope.launch { roleDrawerState.close() }
                 },
-                onOpenProfile = {
-                    drawerScope.launch { roleDrawerState.close() }
-                    onOpenProfile()
-                },
                 onSelectTab = { tab ->
                     onSelectTab(tab)
                 },
@@ -1065,9 +1089,9 @@ private fun GovernanceScreenScaffold(
                     drawerScope.launch { roleDrawerState.close() }
                     onOpenSettings()
                 },
-                onOpenAccountDrawer = {
+                onSignOut = {
                     drawerScope.launch { roleDrawerState.close() }
-                    onOpenAccountDrawer()
+                    onSignOut()
                 }
             )
         },
@@ -1086,14 +1110,13 @@ private fun RoleWorkspaceSidebarSheet(
     publisherSection: PublisherSubSection,
     unreadNotificationCount: Int,
     onClose: () -> Unit,
-    onOpenProfile: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
     onSelectAdminSection: (AdminSubSection) -> Unit,
     onSelectEditorSection: (EditorSubSection) -> Unit,
     onSelectPublisherSection: (PublisherSubSection) -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAccountDrawer: () -> Unit
+    onSignOut: () -> Unit
 ) {
     ModalDrawerSheet(
         drawerContainerColor = GrandSoniqPanel,
@@ -1168,21 +1191,21 @@ private fun RoleWorkspaceSidebarSheet(
             ) {
                 when (selectedTab) {
                     GovernanceTab.ADMIN -> items(AdminSubSection.entries) { item ->
-                        SidebarSectionRow(
+                        GovernanceSidebarSectionRow(
                             label = stringResource(item.labelRes),
                             selected = adminSection == item,
                             onClick = { onSelectAdminSection(item) }
                         )
                     }
                     GovernanceTab.EDITOR -> items(EditorSubSection.entries) { item ->
-                        SidebarSectionRow(
+                        GovernanceSidebarSectionRow(
                             label = stringResource(item.labelRes),
                             selected = editorSection == item,
                             onClick = { onSelectEditorSection(item) }
                         )
                     }
                     GovernanceTab.PUBLISHER -> items(PublisherSubSection.entries) { item ->
-                        SidebarSectionRow(
+                        GovernanceSidebarSectionRow(
                             label = stringResource(item.labelRes),
                             selected = publisherSection == item,
                             onClick = { onSelectPublisherSection(item) }
@@ -1193,69 +1216,21 @@ private fun RoleWorkspaceSidebarSheet(
             }
 
             HorizontalDivider(color = GrandSoniqDivider)
-            SidebarSectionRow(
-                label = if (unreadNotificationCount > 0) {
-                    "${stringResource(R.string.drawer_notifications)} ($unreadNotificationCount)"
-                } else {
-                    stringResource(R.string.drawer_notifications)
-                },
+            GovernanceSidebarSectionRow(
+                label = stringResource(R.string.drawer_notifications),
                 selected = false,
                 icon = GrandSoniqIcons.Notifications,
+                badgeCount = unreadNotificationCount,
                 onClick = onOpenNotifications
             )
-            SidebarSectionRow(
+            GovernanceSidebarSectionRow(
                 label = stringResource(R.string.settings_title),
                 selected = false,
                 icon = GrandSoniqIcons.Settings,
                 onClick = onOpenSettings
             )
-            SidebarSectionRow(
-                label = stringResource(R.string.gov_sidebar_account_logout),
-                selected = false,
-                icon = GrandSoniqIcons.Person,
-                onClick = onOpenAccountDrawer
-            )
-        }
-    }
-}
-
-@Composable
-private fun SidebarSectionRow(
-    label: String,
-    selected: Boolean,
-    icon: ImageVector? = null,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) GrandSoniqAccent.copy(alpha = 0.16f) else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.45f)) else null
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) GrandSoniqAccent else GrandSoniqTextMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Text(
-                text = label,
-                color = if (selected) GrandSoniqAccent else GrandSoniqTextPrimary,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Spacer(Modifier.height(2.dp))
+            GovernanceSidebarLogoutButton(onClick = onSignOut)
         }
     }
 }

@@ -53,9 +53,7 @@ internal fun UserSideDrawerSheet(
     onUpgradeClick: () -> Unit,
     modifier: Modifier = Modifier,
     onWidgetsClick: () -> Unit = {},
-    onGovernanceClick: () -> Unit = {},
-    onSignOutClick: () -> Unit = {},
-    onClose: (() -> Unit)? = null
+    onGovernanceClick: () -> Unit = {}
 ) {
     val summary = PermissionChecker.summarize(user)
     val displayName = when {
@@ -91,14 +89,11 @@ internal fun UserSideDrawerSheet(
             .widthIn(min = 260.dp, max = 330.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            val headerModifier = Modifier
-                .fillMaxWidth()
-                .let { base ->
-                    if (summary.isStrictGovernanceWorkspace) base else base.clickable(onClick = onProfileClick)
-                }
-                .padding(horizontal = 20.dp, vertical = 20.dp)
             Row(
-                modifier = headerModifier,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onProfileClick)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -148,24 +143,12 @@ internal fun UserSideDrawerSheet(
                     )
                 }
 
-                if (!summary.isStrictGovernanceWorkspace) {
-                    Icon(
-                        imageVector = GrandSoniqIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = GrandSoniqTextMuted,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                if (onClose != null) {
-                    androidx.compose.material3.IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.Close,
-                            contentDescription = stringResource(R.string.common_close),
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = GrandSoniqIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = GrandSoniqTextMuted,
+                    modifier = Modifier.size(22.dp)
+                )
             }
 
             HorizontalDivider(
@@ -175,44 +158,35 @@ internal fun UserSideDrawerSheet(
             )
 
             DrawerAction(GrandSoniqIcons.Settings, stringResource(R.string.settings_title), onSettingsClick)
-            if (summary.isStrictGovernanceWorkspace) {
-                if (user != null) {
-                    DrawerAction(
-                        icon = GrandSoniqIcons.Logout,
-                        title = stringResource(R.string.common_sign_out),
-                        onClick = onSignOutClick,
-                        tint = GrandSoniqError
-                    )
-                }
-            } else {
+            if (!summary.isStrictGovernanceWorkspace) {
                 DrawerAction(GrandSoniqIcons.Widget, stringResource(R.string.widget_manager_title), onWidgetsClick)
-                if (!summary.isLocked && summary.adminRoles.isNotEmpty()) {
-                    val govTitleRes = if (summary.adminRoles.size > 1) {
-                        R.string.drawer_governance_title
-                    } else {
-                        when (summary.workspaceMode) {
-                            ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ADMIN -> R.string.drawer_governance_admin_title
-                            ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.EDITOR -> R.string.drawer_governance_editor_title
-                            ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.PUBLISHER -> R.string.drawer_governance_publisher_title
-                            ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> R.string.drawer_governance_artist_title
-                        }
+            }
+            if (!summary.isLocked && summary.adminRoles.isNotEmpty()) {
+                val govTitleRes = if (summary.adminRoles.size > 1 && !summary.isStrictGovernanceWorkspace) {
+                    R.string.drawer_governance_title
+                } else {
+                    when (summary.workspaceMode) {
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ADMIN -> R.string.drawer_governance_admin_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.EDITOR -> R.string.drawer_governance_editor_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.PUBLISHER -> R.string.drawer_governance_publisher_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> R.string.drawer_governance_artist_title
                     }
-                    val rolesSubtitle = summary.adminRoles.map { stringResource(it.displayNameRes) }.joinToString(" · ")
-                    DrawerAction(
-                        icon = GrandSoniqIcons.Security,
-                        title = stringResource(govTitleRes),
-                        onClick = onGovernanceClick,
-                        subtitle = rolesSubtitle
-                    )
                 }
-                if (!summary.isPremiumRoleExempt) {
-                    DrawerAction(
-                        GrandSoniqIcons.Premium,
-                        stringResource(if (summary.hasEffectivePremium) R.string.premium_already_active else R.string.premium_upgrade),
-                        onUpgradeClick,
-                        GrandSoniqAccent
-                    )
-                }
+                val rolesSubtitle = summary.adminRoles.map { stringResource(it.displayNameRes) }.joinToString(" · ")
+                DrawerAction(
+                    icon = GrandSoniqIcons.Security,
+                    title = stringResource(govTitleRes),
+                    onClick = onGovernanceClick,
+                    subtitle = rolesSubtitle
+                )
+            }
+            if (!summary.isStrictGovernanceWorkspace && !summary.isPremiumRoleExempt) {
+                DrawerAction(
+                    GrandSoniqIcons.Premium,
+                    stringResource(if (summary.hasEffectivePremium) R.string.premium_already_active else R.string.premium_upgrade),
+                    onUpgradeClick,
+                    GrandSoniqAccent
+                )
             }
         }
     }

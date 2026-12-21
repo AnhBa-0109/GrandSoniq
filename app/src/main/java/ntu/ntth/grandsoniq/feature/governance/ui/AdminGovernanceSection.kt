@@ -26,7 +26,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,7 +68,9 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -78,6 +82,19 @@ internal enum class AdminSubSection(@param:StringRes val labelRes: Int) {
 }
 
 private const val SYSTEM_DEFAULT_AVATAR_URL = "${GrandSoniqShareLinks.BASE_HTTPS_URL}/logo.svg"
+private const val ADMIN_LIST_PAGE_SIZE = 10
+
+private data class AdminTransactionRow(
+    val id: String,
+    val titleRes: Int,
+    val fallbackTitle: String,
+    val amount: Long,
+    val currency: String,
+    val status: String,
+    val userEmail: String,
+    val provider: String,
+    val timestampMs: Long
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -123,23 +140,28 @@ internal fun AdminGovernanceSection(
     var isUploadingImage by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GovernanceSectionCard(title = stringResource(R.string.gov_dashboard_admin_title)) {
-            val lockedCount = remember(managedUsers) { managedUsers.count { it.accountStatus == "locked" } }
-            val openReportsCount = remember(reports) { reports.count { it.status == ReportStatus.OPEN || it.status == ReportStatus.IN_REVIEW } }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_users), managedUsers.size.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_locked), lockedCount.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_publishers), publishers.size.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_open_reports), openReportsCount.toString(), Modifier.weight(1f))
+        if (section == AdminSubSection.USERS) {
+            GovernanceSectionCard(title = stringResource(R.string.gov_dashboard_admin_title)) {
+                val lockedCount = remember(managedUsers) { managedUsers.count { it.accountStatus == "locked" } }
+                val openReportsCount = remember(reports) { reports.count { it.status == ReportStatus.OPEN || it.status == ReportStatus.IN_REVIEW } }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GovernanceKpiTile(stringResource(R.string.gov_kpi_users), managedUsers.size.toString(), Modifier.weight(1f))
+                    GovernanceKpiTile(stringResource(R.string.gov_kpi_locked), lockedCount.toString(), Modifier.weight(1f))
+                    GovernanceKpiTile(stringResource(R.string.gov_kpi_publishers), publishers.size.toString(), Modifier.weight(1f))
+                    GovernanceKpiTile(stringResource(R.string.gov_kpi_open_reports), openReportsCount.toString(), Modifier.weight(1f))
+                }
             }
         }
         if (showSectionTabs) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(AdminSubSection.entries) { item ->
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AdminSubSection.entries.forEach { item ->
                     GovernanceChip(
                         label = stringResource(item.labelRes),
                         selected = section == item,
@@ -374,7 +396,10 @@ internal fun AdminGovernanceSection(
                     }
                 }
                 GovernanceSectionCard(title = stringResource(R.string.gov_users_header, filteredUsers.size)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         val filters = listOf(
                             "all" to R.string.gov_user_filter_all,
                             "user" to R.string.gov_user_filter_listeners,
@@ -384,7 +409,7 @@ internal fun AdminGovernanceSection(
                             "admin" to R.string.gov_user_filter_admins,
                             "locked" to R.string.gov_user_filter_locked
                         )
-                        items(filters, key = { it.first }) { (key, labelRes) ->
+                        filters.forEach { (key, labelRes) ->
                             val count = roleCounts[key] ?: 0
                             GovernanceChip(
                                 label = "${stringResource(labelRes)} ($count)",
@@ -406,7 +431,17 @@ internal fun AdminGovernanceSection(
                             color = GrandSoniqTextMuted
                         )
                     }
-                    filteredUsers.forEach { target ->
+                    var usersPage by remember { mutableIntStateOf(0) }
+                    LaunchedEffect(userRoleFilter, userSearchQuery) {
+                        usersPage = 0
+                    }
+                    val totalUserPages = ((filteredUsers.size + ADMIN_LIST_PAGE_SIZE - 1) / ADMIN_LIST_PAGE_SIZE)
+                        .coerceAtLeast(1)
+                    val safeUsersPage = usersPage.coerceIn(0, totalUserPages - 1)
+                    val pagedUsers = remember(filteredUsers, safeUsersPage) {
+                        filteredUsers.drop(safeUsersPage * ADMIN_LIST_PAGE_SIZE).take(ADMIN_LIST_PAGE_SIZE)
+                    }
+                    pagedUsers.forEach { target ->
                         val linkedPub = publisherByRepUid[target.uid]
                             ?: target.representedPublishers.firstOrNull()?.let { publisherById[it.id] ?: it }
                         val resolvedTitle = if (AdminRole.PUBLISHER in target.adminRoles && linkedPub != null) {
@@ -433,16 +468,13 @@ internal fun AdminGovernanceSection(
                                             fontWeight = FontWeight.Bold,
                                             color = GrandSoniqTextPrimary
                                         )
-                                        val tierText = if (target.adminRoles.any { it.isExemptFromPremium }) {
-                                            stringResource(R.string.gov_user_role_exempt_tier)
-                                        } else {
-                                            target.listeningTier
+                                        if (target.email.isNotBlank()) {
+                                            Text(
+                                                target.email,
+                                                fontSize = 11.sp,
+                                                color = GrandSoniqTextMuted
+                                            )
                                         }
-                                        Text(
-                                            "${target.email} · $tierText",
-                                            fontSize = 11.sp,
-                                            color = GrandSoniqTextMuted
-                                        )
                                         if (linkedPub != null) {
                                             Text(
                                                 text = stringResource(
@@ -472,28 +504,37 @@ internal fun AdminGovernanceSection(
                                         }
                                     }
                                 }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    AdminRole.governanceRoles.forEach { role ->
-                                        val held = role in target.adminRoles
-                                        GovernanceChip(
-                                            label = stringResource(role.displayNameRes),
-                                            selected = held,
-                                            onClick = { onToggleRole(target, role) }
-                                        )
-                                    }
-                                    if (linkedPub != null) {
-                                        GovernanceChip(
-                                            label = stringResource(
-                                                if (linkedPub.isActive) R.string.gov_pub_suspend_btn else R.string.gov_pub_activate_btn
-                                            ),
-                                            selected = linkedPub.isActive,
-                                            onClick = { onTogglePublisherStatus(linkedPub) }
-                                        )
+                                if (target.adminRoles.isNotEmpty() || linkedPub != null) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        target.adminRoles.forEach { role ->
+                                            StatusBadge(
+                                                label = stringResource(role.displayNameRes),
+                                                isPositive = true
+                                            )
+                                        }
+                                        if (linkedPub != null) {
+                                            GovernanceChip(
+                                                label = stringResource(
+                                                    if (linkedPub.isActive) R.string.gov_pub_suspend_btn else R.string.gov_pub_activate_btn
+                                                ),
+                                                selected = linkedPub.isActive,
+                                                onClick = { onTogglePublisherStatus(linkedPub) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    GovernancePaginationBar(
+                        currentPage = safeUsersPage,
+                        totalPages = totalUserPages,
+                        totalItems = filteredUsers.size,
+                        onPageChange = { usersPage = it }
+                    )
                     if (userRoleFilter == "publisher") {
                         val matchedRepIds = filteredUsers.mapTo(mutableSetOf()) { it.uid }
                         val standalonePubs = publishers.filter { it.representativeUid !in matchedRepIds }
@@ -540,25 +581,181 @@ internal fun AdminGovernanceSection(
             }
 
             AdminSubSection.ORDERS_FEEDBACK -> {
-                GovernanceSectionCard(title = stringResource(R.string.gov_orders_header, subscriptions.size, paymentOrders.size)) {
-                    subscriptions.forEach { sub ->
-                        val ownerEmail = managedUsers.firstOrNull { it.uid == sub.userId }?.email.orEmpty()
+                val emailByUid = remember(managedUsers) {
+                    managedUsers.associate { it.uid to it.email.ifBlank { it.displayName } }
+                }
+                val allTransactions = remember(subscriptions, paymentOrders, emailByUid) {
+                    val rows = buildList {
+                        subscriptions.forEach { sub ->
+                            val planTitleRes = when (sub.planType.trim().lowercase()) {
+                                "yearly", "annual" -> R.string.gov_tx_plan_yearly
+                                "monthly" -> R.string.gov_tx_plan_monthly
+                                else -> R.string.gov_tx_plan_default
+                            }
+                            add(
+                                AdminTransactionRow(
+                                    id = "sub_${sub.id}",
+                                    titleRes = planTitleRes,
+                                    fallbackTitle = sub.planType,
+                                    amount = sub.amount,
+                                    currency = sub.currency.ifBlank { "VND" },
+                                    status = sub.status,
+                                    userEmail = emailByUid[sub.userId].orEmpty(),
+                                    provider = sub.provider,
+                                    timestampMs = sub.startDate
+                                )
+                            )
+                        }
+                        paymentOrders.forEach { ord ->
+                            val planTitleRes = when (ord.planType.trim().lowercase()) {
+                                "yearly", "annual" -> R.string.gov_tx_plan_yearly
+                                "monthly" -> R.string.gov_tx_plan_monthly
+                                else -> R.string.gov_tx_plan_default
+                            }
+                            add(
+                                AdminTransactionRow(
+                                    id = "ord_${ord.id}",
+                                    titleRes = planTitleRes,
+                                    fallbackTitle = ord.planType,
+                                    amount = ord.amount,
+                                    currency = "VND",
+                                    status = ord.status,
+                                    userEmail = emailByUid[ord.userId].orEmpty(),
+                                    provider = ord.provider,
+                                    timestampMs = ord.paidAt ?: ord.createdAt
+                                )
+                            )
+                        }
+                    }
+                    rows.sortedByDescending { it.timestampMs }
+                }
+                val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
+                val availableYears = remember(allTransactions, currentYear) {
+                    val years = allTransactions
+                        .asSequence()
+                        .filter { it.timestampMs > 0L }
+                        .map {
+                            Calendar.getInstance().apply { timeInMillis = it.timestampMs }.get(Calendar.YEAR)
+                        }
+                        .toMutableSet()
+                    years.add(currentYear)
+                    years.sortedDescending()
+                }
+                var selectedTxYear by remember { mutableStateOf<Int?>(null) }
+                var selectedTxMonth by remember { mutableStateOf<Int?>(null) }
+                var txPage by remember { mutableIntStateOf(0) }
+                LaunchedEffect(selectedTxYear, selectedTxMonth) {
+                    txPage = 0
+                }
+                val filteredTransactions = remember(allTransactions, selectedTxYear, selectedTxMonth) {
+                    if (selectedTxYear == null && selectedTxMonth == null) {
+                        allTransactions
+                    } else {
+                        allTransactions.filter { row ->
+                            if (row.timestampMs <= 0L) return@filter false
+                            val cal = Calendar.getInstance().apply { timeInMillis = row.timestampMs }
+                            val matchesYear = selectedTxYear == null || cal.get(Calendar.YEAR) == selectedTxYear
+                            val matchesMonth = selectedTxMonth == null || (cal.get(Calendar.MONTH) + 1) == selectedTxMonth
+                            matchesYear && matchesMonth
+                        }
+                    }
+                }
+                val totalTxPages = ((filteredTransactions.size + ADMIN_LIST_PAGE_SIZE - 1) / ADMIN_LIST_PAGE_SIZE)
+                    .coerceAtLeast(1)
+                val safeTxPage = txPage.coerceIn(0, totalTxPages - 1)
+                val pagedTransactions = remember(filteredTransactions, safeTxPage) {
+                    filteredTransactions.drop(safeTxPage * ADMIN_LIST_PAGE_SIZE).take(ADMIN_LIST_PAGE_SIZE)
+                }
+
+                GovernanceSectionCard(title = stringResource(R.string.gov_tx_header, filteredTransactions.size)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GovernanceChip(
+                            label = stringResource(R.string.gov_tx_year_all),
+                            selected = selectedTxYear == null,
+                            onClick = { selectedTxYear = null }
+                        )
+                        availableYears.forEach { year ->
+                            GovernanceChip(
+                                label = year.toString(),
+                                selected = selectedTxYear == year,
+                                onClick = { selectedTxYear = if (selectedTxYear == year) null else year }
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GovernanceChip(
+                            label = stringResource(R.string.gov_tx_month_all),
+                            selected = selectedTxMonth == null,
+                            onClick = { selectedTxMonth = null }
+                        )
+                        (1..12).forEach { month ->
+                            GovernanceChip(
+                                label = stringResource(R.string.gov_tx_month_item, month),
+                                selected = selectedTxMonth == month,
+                                onClick = { selectedTxMonth = if (selectedTxMonth == month) null else month }
+                            )
+                        }
+                    }
+                    if (filteredTransactions.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.gov_tx_empty),
+                            fontSize = 12.sp,
+                            color = GrandSoniqTextMuted
+                        )
+                    }
+                    val numberFormatter = remember { NumberFormat.getNumberInstance(Locale.US) }
+                    val txDateFormatter = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+                    pagedTransactions.forEach { row ->
+                        val amountFormatted = "${numberFormatter.format(row.amount)} ${row.currency}"
+                        val timeText = remember(row.timestampMs) {
+                            if (row.timestampMs > 0L) txDateFormatter.format(Date(row.timestampMs)) else ""
+                        }
                         GovernanceItemCard {
-                            Column {
-                                Text("${sub.planType} · ${sub.amount} ${sub.currency} · ${sub.status}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
-                                Text(ownerEmail.ifBlank { sub.planType }, fontSize = 11.sp, color = GrandSoniqTextMuted)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "${stringResource(row.titleRes)} · $amountFormatted",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GrandSoniqTextPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val normalizedStatus = row.status.trim().lowercase()
+                                    StatusBadge(
+                                        label = row.status,
+                                        isPositive = normalizedStatus in setOf("active", "paid", "completed", "success"),
+                                        isError = normalizedStatus in setOf("failed", "cancelled", "expired")
+                                    )
+                                }
+                                val metaParts = buildList {
+                                    if (row.userEmail.isNotBlank()) add(row.userEmail)
+                                    if (row.provider.isNotBlank()) add(row.provider.uppercase())
+                                    if (timeText.isNotBlank()) add(timeText)
+                                }
+                                Text(
+                                    text = metaParts.joinToString(" · ").ifBlank { row.fallbackTitle },
+                                    fontSize = 11.sp,
+                                    color = GrandSoniqTextMuted
+                                )
                             }
                         }
                     }
-                    paymentOrders.forEach { ord ->
-                        val ownerEmail = managedUsers.firstOrNull { it.uid == ord.userId }?.email.orEmpty()
-                        GovernanceItemCard {
-                            Column {
-                                Text("${ord.amount} VND · ${ord.status}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
-                                Text("${ownerEmail.ifBlank { ord.provider }} · ${ord.provider}", fontSize = 11.sp, color = GrandSoniqTextMuted)
-                            }
-                        }
-                    }
+                    GovernancePaginationBar(
+                        currentPage = safeTxPage,
+                        totalPages = totalTxPages,
+                        totalItems = filteredTransactions.size,
+                        onPageChange = { txPage = it }
+                    )
                 }
                 GovernanceSectionCard(title = stringResource(R.string.gov_reports_admin_header, reports.size)) {
                     reports.forEach { rep ->
@@ -578,14 +775,20 @@ internal fun AdminGovernanceSection(
             }
 
             AdminSubSection.AUDIT_LOGS -> {
-                val filteredLogs = remember(auditLogs, logSearchQuery) {
+                val auditMeta = auditLogs.map { log ->
+                    val actionLabel = resolveAuditActionLabel(log.action)
+                    val targetLabel = resolveAuditTargetLabel(log.targetType)
+                    Triple(log, actionLabel, targetLabel)
+                }
+                val filteredLogs = remember(auditMeta, logSearchQuery) {
                     val q = logSearchQuery.trim().lowercase()
-                    if (q.isEmpty()) auditLogs
-                    else auditLogs.filter {
-                        it.action.lowercase().contains(q) ||
-                            it.actorEmail.lowercase().contains(q) ||
-                            it.targetType.lowercase().contains(q) ||
-                            it.summary.lowercase().contains(q)
+                    if (q.isEmpty()) auditMeta
+                    else auditMeta.filter { (log, actionLabel, targetLabel) ->
+                        actionLabel.lowercase().contains(q) ||
+                            targetLabel.lowercase().contains(q) ||
+                            log.action.lowercase().contains(q) ||
+                            log.actorEmail.lowercase().contains(q) ||
+                            log.summary.lowercase().contains(q)
                     }
                 }
                 GovernanceSectionCard(title = stringResource(R.string.gov_audit_logs_header, filteredLogs.size)) {
@@ -598,31 +801,73 @@ internal fun AdminGovernanceSection(
                     if (filteredLogs.isEmpty()) {
                         Text(stringResource(R.string.gov_audit_logs_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
                     }
-                    filteredLogs.forEach { log ->
+                    val logDateFormatter = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+                    filteredLogs.forEach { (log, actionLabel, targetLabel) ->
+                        val isErrorLog = log.action.uppercase() in setOf(
+                            "LOCK_ACCOUNT",
+                            "REMOVE_VIOLATING_CONTENT"
+                        ) || log.action.uppercase().startsWith("DELETE_")
+                        val reasonText = log.details["reason"]?.trim().orEmpty()
+                        val actorText = log.actorEmail.ifBlank {
+                            buildList {
+                                log.actorRoles.forEach { roleKey ->
+                                    val role = AdminRole.fromKey(roleKey)
+                                    add(if (role != null) stringResource(role.displayNameRes) else roleKey)
+                                }
+                            }.joinToString(", ")
+                        }
+                        val readableSummary = sanitizeAuditSummary(
+                            rawSummary = log.summary,
+                            actionLabel = actionLabel,
+                            targetLabel = targetLabel
+                        )
                         GovernanceItemCard {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    StatusBadge(label = log.action, isPositive = true)
+                                    StatusBadge(
+                                        label = actionLabel,
+                                        isPositive = !isErrorLog,
+                                        isError = isErrorLog
+                                    )
                                     if (log.createdAt > 0L) {
                                         Text(
                                             text = remember(log.createdAt) {
-                                                SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(log.createdAt))
+                                                logDateFormatter.format(Date(log.createdAt))
                                             },
                                             fontSize = 10.sp,
                                             color = GrandSoniqTextMuted
                                         )
                                     }
                                 }
-                                Text(log.summary, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = GrandSoniqTextPrimary)
                                 Text(
-                                    "${log.targetType} · ${log.actorEmail.ifBlank { log.actorRoles.joinToString(",") }}",
-                                    fontSize = 11.sp,
-                                    color = GrandSoniqTextMuted
+                                    text = readableSummary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GrandSoniqTextPrimary
                                 )
+                                Text(
+                                    text = stringResource(R.string.gov_log_target_format, targetLabel),
+                                    fontSize = 11.sp,
+                                    color = GrandSoniqAccent
+                                )
+                                if (reasonText.isNotBlank()) {
+                                    Text(
+                                        text = stringResource(R.string.gov_log_reason, reasonText),
+                                        fontSize = 11.sp,
+                                        color = GrandSoniqTextMuted
+                                    )
+                                }
+                                if (actorText.isNotBlank()) {
+                                    Text(
+                                        text = stringResource(R.string.gov_log_actor, actorText),
+                                        fontSize = 11.sp,
+                                        color = GrandSoniqTextMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -732,4 +977,85 @@ private fun AdminSubSectionPreviewShell(
             )
         }
     }
+}
+
+@Composable
+private fun resolveAuditActionLabel(action: String): String {
+    val resId = when (action.trim().uppercase()) {
+        "ADMIN_CREATE_ACCOUNT" -> R.string.gov_log_act_create_account
+        "ASSIGN_REVOKE_ROLES" -> R.string.gov_log_act_assign_roles
+        "LOCK_ACCOUNT" -> R.string.gov_log_act_lock_account
+        "UNLOCK_ACCOUNT" -> R.string.gov_log_act_unlock_account
+        "UPDATE_TIER_POLICY" -> R.string.gov_log_act_update_tier
+        "HANDLE_FEEDBACK_REPORT" -> R.string.gov_log_act_handle_report
+        "REVIEW_SUBMISSION" -> R.string.gov_log_act_review_submission
+        "REMOVE_VIOLATING_CONTENT" -> R.string.gov_log_act_remove_violation
+        "SUBMIT_PUBLISHER_SONG", "SUBMIT_ARTIST_SONG" -> R.string.gov_log_act_submit_song
+        "UPDATE_ARTIST_SONG" -> R.string.gov_log_act_update_song
+        "SUBMIT_PUBLISHER_ALBUM", "SUBMIT_ARTIST_ALBUM" -> R.string.gov_log_act_submit_album
+        "UPDATE_ARTIST_ALBUM" -> R.string.gov_log_act_update_album
+        "UPDATE_SONG_PARTICIPATING_ARTISTS" -> R.string.gov_log_act_update_song_artists
+        "UPSERT_ARTIST_PROFILE", "UPDATE_OWN_ARTIST_PROFILE" -> R.string.gov_log_act_update_artist
+        "DELETE_ARTIST_PROFILE" -> R.string.gov_log_act_delete_artist
+        "UPDATE_PUBLISHER_PROFILE" -> R.string.gov_log_act_update_publisher
+        "UPSERT_EDITORIAL_PLAYLIST" -> R.string.gov_log_act_upsert_playlist
+        "DELETE_EDITORIAL_PLAYLIST" -> R.string.gov_log_act_delete_playlist
+        "UPSERT_HOME_BANNER" -> R.string.gov_log_act_upsert_banner
+        "DELETE_HOME_BANNER" -> R.string.gov_log_act_delete_banner
+        "SEND_SYSTEM_NOTIFICATION" -> R.string.gov_log_act_send_notif
+        else -> 0
+    }
+    return if (resId != 0) {
+        stringResource(resId)
+    } else {
+        action.trim()
+            .replace('_', ' ')
+            .lowercase(Locale.getDefault())
+            .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+    }
+}
+
+@Composable
+private fun resolveAuditTargetLabel(targetType: String): String {
+    val resId = when (targetType.trim().lowercase()) {
+        "user", "users" -> R.string.gov_log_target_user
+        "song", "songs" -> R.string.gov_log_target_song
+        "album", "albums" -> R.string.gov_log_target_album
+        "artist", "artists" -> R.string.gov_log_target_artist
+        "publisher", "publishers" -> R.string.gov_log_target_publisher
+        "playlist", "playlists" -> R.string.gov_log_target_playlist
+        "home_banner", "home_banners", "banner" -> R.string.gov_log_target_banner
+        "feedback_report", "feedback_reports", "report" -> R.string.gov_log_target_report
+        "tier_policy", "tier_policies" -> R.string.gov_log_target_tier
+        "system" -> R.string.gov_log_target_system
+        else -> 0
+    }
+    return if (resId != 0) {
+        stringResource(resId)
+    } else {
+        targetType.trim()
+            .replace('_', ' ')
+            .lowercase(Locale.getDefault())
+            .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+    }
+}
+
+private fun sanitizeAuditSummary(
+    rawSummary: String,
+    actionLabel: String,
+    targetLabel: String
+): String {
+    val cleaned = rawSummary.trim()
+        .replace(Regex("""\s*\([a-z_]+:[A-Za-z0-9_-]+\)"""), "")
+        .replace(Regex("""\s*\([A-Za-z0-9_-]{12,}\)"""), "")
+        .replace("tier_policies", targetLabel)
+        .replace("tier_policy", targetLabel)
+        .replace("home_banners", targetLabel)
+        .replace("home_banner", targetLabel)
+        .replace("feedback_reports", targetLabel)
+        .replace("feedback_report", targetLabel)
+        .replace("editorial_playlists", targetLabel)
+        .replace("editorial_playlist", targetLabel)
+        .trim()
+    return cleaned.ifBlank { "$actionLabel · $targetLabel" }
 }

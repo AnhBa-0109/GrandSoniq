@@ -497,11 +497,13 @@ private fun DemoRoleLoginSection(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
-                    DemoTagPill(
-                        text = stringResource(preset.tierBadgeRes),
-                        highlighted = preset.isPremiumBadge,
-                        warning = preset.isRestricted
-                    )
+                    preset.tierBadgeRes?.let { tierRes ->
+                        DemoTagPill(
+                            text = stringResource(tierRes),
+                            highlighted = preset.isPremiumBadge,
+                            warning = preset.isRestricted
+                        )
+                    }
                     preset.roleBadgeRes?.let { roleRes ->
                         DemoTagPill(text = stringResource(roleRes), highlighted = true, warning = false)
                     }
