@@ -4,10 +4,19 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.LayoutInflater
 import android.view.SurfaceView
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -43,6 +52,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,6 +68,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
@@ -70,7 +81,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
@@ -95,6 +114,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 import ntu.ntth.grandsoniq.feature.player.service.demoAdPosterUrl
+import ntu.ntth.grandsoniq.feature.player.service.playbackRenderersFactory
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -491,293 +511,441 @@ fun PlayerScreen(
     val cover = rememberCoverColor(song, PlayerDesign.DefaultBase)
     val targetColor = remember(cover) { readableLyricsColor(cover) }
     val base by animateColorAsState(targetColor, tween(360), label = "Now Playing cover color")
-    Column(
+    val videoUrl = song?.shortVideoUrl?.trim().orEmpty()
+    val scrollState = rememberScrollState()
+    val isScreenVisible = animatedVisibilityScope == null ||
+        animatedVisibilityScope.transition.targetState == EnterExitState.Visible
+    Box(
         modifier = modifier.fillMaxSize()
             .sharedPlayerSurface(sharedTransitionScope, animatedVisibilityScope)
-            .drawWithCache {
-                val coverHeight = (size.width - (PlayerDesign.Gutter * 2).toPx()).coerceAtLeast(0f)
-                val fadeStart = 76.dp.toPx() + coverHeight * 0.75f
-                val fadeEnd = maxOf(size.height, fadeStart + 160.dp.toPx())
-                val holdFraction = fadeStart / fadeEnd
-                val brush = Brush.verticalGradient(
-                    0f to lerp(base, Color.Black, 0.12f),
-                    holdFraction to lerp(base, Color.Black, 0.18f),
-                    (holdFraction + (1f - holdFraction) * 0.65f) to lerp(base, Color.Black, 0.56f),
-                    1f to lerp(base, Color.Black, 0.86f),
-                    endY = fadeEnd
-                )
-                onDrawBehind { drawRect(brush) }
-            }
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(HomeDesign.Background)
     ) {
-        PlayerTopBar(
-            songTitle = song?.title.orEmpty(),
-            hasSong = song != null,
-            onCollapse = onCollapse,
-            onOpenMenu = onOpenMenu
-        )
-
-        val offlineMessage = state.offlinePlaybackNotice?.let { notice ->
-            stringResource(
-                when (notice) {
-                    OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
-                    OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
-                    OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
-                    OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
-                    OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
-                    OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { translationY = -scrollState.value.toFloat() }
+                .drawWithCache {
+                    val coverHeight = (size.width - (PlayerDesign.Gutter * 2).toPx()).coerceAtLeast(0f)
+                    val fadeStart = 76.dp.toPx() + coverHeight * 0.75f
+                    val fadeEnd = maxOf(size.height, fadeStart + 160.dp.toPx())
+                    val holdFraction = fadeStart / fadeEnd
+                    val brush = Brush.verticalGradient(
+                        0f to lerp(base, Color.Black, 0.12f),
+                        holdFraction to lerp(base, Color.Black, 0.24f),
+                        (holdFraction + (1f - holdFraction) * 0.55f) to lerp(base, HomeDesign.Background, 0.68f),
+                        1f to HomeDesign.Background,
+                        endY = fadeEnd
+                    )
+                    onDrawBehind { drawRect(brush) }
                 }
-            )
-        }
-        val visibleError = state.errorMessage ?: offlineMessage
-        if (!visibleError.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color.Black.copy(alpha = 0.50f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PlayerDesign.CardMargin)
-                    .clickable(onClick = onDismissError)
-            ) {
-                Text(
-                    text = visibleError,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        )
+        if (videoUrl.isNotBlank() && song != null) {
+            val videoKey = "${song.id}|$videoUrl"
+            key(videoKey) {
+                NowPlayingVideo(
+                    videoKey = videoKey,
+                    videoUrl = videoUrl,
+                    isPlaying = state.isPlaying && isScreenVisible,
+                    base = base,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { translationY = -scrollState.value.toFloat() }
                 )
             }
         }
-
-        if (song == null) {
-            EmptyPlayerContent(
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(bottom = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            PlayerTopBar(
+                songTitle = song?.title.orEmpty(),
+                hasSong = song != null,
                 onCollapse = onCollapse,
+                onOpenMenu = onOpenMenu
+            )
+
+            val offlineMessage = state.offlinePlaybackNotice?.let { notice ->
+                stringResource(
+                    when (notice) {
+                        OfflinePlaybackNotice.NOT_SIGNED_IN -> R.string.offline_notice_not_signed_in
+                        OfflinePlaybackNotice.REAUTHENTICATE -> R.string.offline_notice_reauthenticate
+                        OfflinePlaybackNotice.PREMIUM_MAY_HAVE_EXPIRED -> R.string.offline_notice_premium_may_expire
+                        OfflinePlaybackNotice.PREMIUM_EXPIRED -> R.string.offline_notice_premium_expired
+                        OfflinePlaybackNotice.NETWORK_REQUIRED -> R.string.song_needs_network
+                        OfflinePlaybackNotice.STREAM_UNAVAILABLE -> R.string.offline_notice_stream_unavailable
+                    }
+                )
+            }
+            val visibleError = state.errorMessage ?: offlineMessage
+            if (!visibleError.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.Black.copy(alpha = 0.50f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PlayerDesign.CardMargin)
+                        .clickable(onClick = onDismissError)
+                ) {
+                    Text(
+                        text = visibleError,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            if (song == null) {
+                EmptyPlayerContent(
+                    onCollapse = onCollapse,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 80.dp)
+                )
+                return@Column
+            }
+
+            if (videoUrl.isNotBlank()) {
+                Spacer(
+                    Modifier.fillMaxWidth().padding(top = 12.dp)
+                        .padding(horizontal = PlayerDesign.Gutter).aspectRatio(1f)
+                )
+            } else {
+                GrandSoniqArtwork(
+                    url = song.coverUrl,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+                        .padding(horizontal = PlayerDesign.Gutter)
+                        .aspectRatio(1f)
+                        .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
+                        .dropShadow(
+                            PlayerDesign.CoverShape,
+                            Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
+                        ),
+                    shape = PlayerDesign.CoverShape,
+                    fallbackIcon = GrandSoniqIcons.MusicNote,
+                    iconSizeFraction = 0.34f
+                )
+            }
+
+            val fallbackArtistName = stringResource(R.string.common_artist)
+            val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == song.id }.orEmpty()
+            val artists = remember(song, loadedArtists, fallbackArtistName) {
+                PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
+                    .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
+            }
+            val songPublisher = state.songPublisher ?: song.publisher
+            val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
+                .ifEmpty { artists.map { it.name } }.joinToString(", ")
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    val lyricIndex = state.activeLyricIndex
+                    val lyric = state.lyrics.getOrNull(lyricIndex)?.text
+                    if (state.hasSyncedLyrics && !lyric.isNullOrBlank()) {
+                        key(song.id) { NowPlayingLyric(lyricIndex, lyric) }
+                    }
+                    Text(
+                        text = song.title,
+                        color = Color.White,
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("player_song_title")
+                            .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
+                    )
+                    if (displayArtists.isNotBlank()) {
+                        Box(
+                            Modifier.padding(top = 4.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenArtists)
+                                .testTag("player_artist_line"),
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Text(
+                                text = displayArtists,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
+                    Icon(
+                        imageVector = if (state.isFavorite) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
+                        contentDescription = stringResource(if (state.isFavorite) R.string.player_action_unfavorite else R.string.player_action_favorite),
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+
+            // The slider's touch area already adds space above its track.
+            Spacer(Modifier.height(8.dp))
+
+            val effectiveDurationMs = if (state.durationMs > 0L) state.durationMs else song.duration
+            var isDragging by remember(song.id) { mutableStateOf(false) }
+            var dragFraction by remember(song.id) { mutableFloatStateOf(0f) }
+
+            val playbackFraction = if (effectiveDurationMs > 0L) {
+                (state.currentPositionMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val sliderFraction = if (isDragging) dragFraction else playbackFraction
+            val displayedPositionMs = if (isDragging) {
+                (dragFraction * effectiveDurationMs).toLong()
+            } else {
+                state.currentPositionMs
+            }
+
+            Slider(
+                value = sliderFraction,
+                onValueChange = { fraction ->
+                    if (effectiveDurationMs > 0L) {
+                        isDragging = true
+                        dragFraction = fraction.coerceIn(0f, 1f)
+                    }
+                },
+                onValueChangeFinished = {
+                    if (effectiveDurationMs > 0L) {
+                        val targetMs = (dragFraction * effectiveDurationMs)
+                            .toLong()
+                            .coerceIn(0L, effectiveDurationMs)
+                        onSeekTo(targetMs)
+                    }
+                    isDragging = false
+                },
+                enabled = effectiveDurationMs > 0L,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 80.dp)
-            )
-            return
-        }
-
-        GrandSoniqArtwork(
-            url = song.coverUrl,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                .padding(horizontal = PlayerDesign.Gutter)
-                .aspectRatio(1f)
-                .sharedPlayerArtwork(song.id, sharedTransitionScope, animatedVisibilityScope)
-                .dropShadow(
-                    PlayerDesign.CoverShape,
-                    Shadow(radius = 48.dp, color = lerp(base, Color.Black, 0.92f).copy(alpha = 0.55f), offset = DpOffset(0.dp, 24.dp))
-                ),
-            shape = PlayerDesign.CoverShape,
-            fallbackIcon = GrandSoniqIcons.MusicNote,
-            iconSizeFraction = 0.34f
-        )
-
-        val fallbackArtistName = stringResource(R.string.common_artist)
-        val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == song.id }.orEmpty()
-        val artists = remember(song, loadedArtists, fallbackArtistName) {
-            PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
-                .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
-        }
-        val songPublisher = state.songPublisher ?: song.publisher
-        val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
-            .ifEmpty { artists.map { it.name } }.joinToString(", ")
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = song.title,
-                    color = Color.White,
-                    fontSize = 26.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("player_song_title")
-                        .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
-                )
-                if (displayArtists.isNotBlank()) {
+                    .padding(horizontal = PlayerDesign.Gutter)
+                    .testTag("player_seek_slider"),
+                thumb = {
                     Box(
-                        Modifier.padding(top = 4.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onOpenArtists)
-                            .testTag("player_artist_line"),
-                        contentAlignment = Alignment.TopStart
+                        modifier = Modifier
+                            .size(14.dp)
+                            .background(
+                                if (effectiveDurationMs > 0L) Color.White else Color.White.copy(alpha = 0.5f),
+                                CircleShape
+                            )
+                    )
+                },
+                track = { sliderState ->
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
                     ) {
-                        Text(
-                            text = displayArtists,
+                        val y = size.height / 2
+
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.22f),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = size.height,
+                            cap = StrokeCap.Round
+                        )
+
+                        drawLine(
                             color = Color.White,
-                            fontSize = 15.sp,
-                            lineHeight = 19.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
+                            start = Offset(0f, y),
+                            end = Offset(size.width * sliderState.value.coerceIn(0f, 1f), y),
+                            strokeWidth = size.height,
+                            cap = StrokeCap.Round
                         )
                     }
                 }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = PlayerDesign.Gutter),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = DateTimeUtils.formatTrackDuration(displayedPositionMs),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+                Text(
+                    text = DateTimeUtils.formatTrackDuration(effectiveDurationMs),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
             }
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("player_favorite_button")) {
-                Icon(
-                    imageVector = if (state.isFavorite) GrandSoniqIcons.FavoriteFilled else GrandSoniqIcons.FavoriteOutline,
-                    contentDescription = stringResource(if (state.isFavorite) R.string.player_action_unfavorite else R.string.player_action_favorite),
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+
+            PlayerTransportControls(
+                isPlaying = state.isPlaying,
+                isBuffering = state.isBuffering,
+                isShuffle = state.isShuffle,
+                repeatMode = state.repeatMode,
+                playIconColor = lerp(base, Color.Black, 0.30f),
+                onToggleShuffle = onToggleShuffle,
+                onSkipPrevious = onSkipPrevious,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onCycleRepeatMode = onCycleRepeatMode
+            )
+
+            PlayerUtilityRow(
+                outputDeviceLabel = state.outputDeviceLabel,
+                isExternalOutputDevice = state.isExternalOutputDevice,
+                isBluetoothOutputDevice = state.isBluetoothOutputDevice,
+                sleepTimerActive = state.sleepTimer.isActive,
+                onOpenOutputDevice = onOpenOutputDevice,
+                onOpenSleepTimer = onOpenSleepTimer,
+                onShareCard = onShareCard,
+                onOpenQueue = onOpenQueue
+            )
+
+            key(song.id) {
+                LyricsPreviewCard(
+                    lyrics = state.lyrics,
+                    activeIndex = state.activeLyricIndex,
+                    color = base,
+                    onOpenLyrics = onOpenLyrics,
+                    onShareLyrics = onShareLyricsCard
+                )
+            }
+
+            if (artists.isNotEmpty() || songPublisher != null) {
+                PlayerCreditsCard(
+                    artists = artists,
+                    publisher = songPublisher,
+                    followingArtistIds = state.followingArtistIds,
+                    base = base,
+                    onViewAll = onOpenArtists,
+                    onArtistClick = onArtistClick,
+                    onPublisherClick = onPublisherClick,
+                    onToggleFollow = onToggleFollowArtist
                 )
             }
         }
+    }
+}
 
-        // The slider's touch area already adds space above its track.
-        Spacer(Modifier.height(8.dp))
+@Composable
+private fun NowPlayingLyric(index: Int, line: String) {
+    AnimatedContent(
+        targetState = index to line,
+        contentKey = { it.first },
+        transitionSpec = {
+            (slideInVertically { it / 2 } + fadeIn()) togetherWith
+                (slideOutVertically { -it / 2 } + fadeOut())
+        },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).clipToBounds(),
+        label = "Now Playing synced lyric"
+    ) { (_, text) ->
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
 
-        val effectiveDurationMs = if (state.durationMs > 0L) state.durationMs else song.duration
-        var isDragging by remember(song.id) { mutableStateOf(false) }
-        var dragFraction by remember(song.id) { mutableFloatStateOf(0f) }
+private var cachedVideoKey: String? = null
+private var cachedVideoPositionMs: Long = 0L
 
-        val playbackFraction = if (effectiveDurationMs > 0L) {
-            (state.currentPositionMs.toFloat() / effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
+@android.annotation.SuppressLint("InflateParams") // AndroidView supplies the layout constraints.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun NowPlayingVideo(
+    videoKey: String,
+    videoUrl: String,
+    isPlaying: Boolean,
+    base: Color,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    var hasFrame by remember { mutableStateOf(false) }
+    DisposableEffect(context, videoKey, videoUrl) {
+        val videoPlayer = ExoPlayer.Builder(context, playbackRenderersFactory(context)).build().apply {
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
         }
-        val sliderFraction = if (isDragging) dragFraction else playbackFraction
-        val displayedPositionMs = if (isDragging) {
-            (dragFraction * effectiveDurationMs).toLong()
-        } else {
-            state.currentPositionMs
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() { hasFrame = true }
+            override fun onPlayerError(error: PlaybackException) { hasFrame = false }
         }
-
-        Slider(
-            value = sliderFraction,
-            onValueChange = { fraction ->
-                if (effectiveDurationMs > 0L) {
-                    isDragging = true
-                    dragFraction = fraction.coerceIn(0f, 1f)
+        videoPlayer.addListener(listener)
+        videoPlayer.setMediaItem(MediaItem.fromUri(videoUrl))
+        if (cachedVideoKey == videoKey && cachedVideoPositionMs > 0L) {
+            videoPlayer.seekTo(cachedVideoPositionMs)
+        }
+        videoPlayer.prepare()
+        player = videoPlayer
+        onDispose {
+            cachedVideoKey = videoKey
+            cachedVideoPositionMs = videoPlayer.currentPosition.coerceAtLeast(0L)
+            videoPlayer.removeListener(listener)
+            videoPlayer.release()
+        }
+    }
+    player?.let { videoPlayer ->
+        LifecycleStartEffect(videoPlayer, isPlaying) {
+            videoPlayer.playWhenReady = isPlaying
+            onStopOrDispose { videoPlayer.playWhenReady = false }
+        }
+    }
+    Box(modifier) {
+        AndroidView(
+            factory = { viewContext ->
+                (LayoutInflater.from(viewContext)
+                    .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
             },
-            onValueChangeFinished = {
-                if (effectiveDurationMs > 0L) {
-                    val targetMs = (dragFraction * effectiveDurationMs)
-                        .toLong()
-                        .coerceIn(0L, effectiveDurationMs)
-                    onSeekTo(targetMs)
-                }
-                isDragging = false
+            update = { view ->
+                view.player = player
+                view.alpha = if (hasFrame) 1f else 0f
             },
-            enabled = effectiveDurationMs > 0L,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = PlayerDesign.Gutter)
-                .testTag("player_seek_slider"),
-            thumb = {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .background(
-                            if (effectiveDurationMs > 0L) Color.White else Color.White.copy(alpha = 0.5f),
-                            CircleShape
-                        )
-                )
-            },
-            track = { sliderState ->
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                ) {
-                    val y = size.height / 2
-
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.22f),
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = size.height,
-                        cap = StrokeCap.Round
+            onRelease = { it.player = null },
+            modifier = Modifier.matchParentSize()
+        )
+        if (hasFrame) {
+            Box(
+                Modifier.matchParentSize().drawWithCache {
+                    val coverHeight = (size.width - (PlayerDesign.Gutter * 2).toPx()).coerceAtLeast(0f)
+                    val fadeEnd = (76.dp.toPx() + coverHeight + 250.dp.toPx())
+                        .coerceIn(1f, size.height.coerceAtLeast(1f))
+                    val gradient = Brush.verticalGradient(
+                        0f to lerp(base, Color.Black, 0.35f).copy(alpha = 0.48f),
+                        0.38f to lerp(base, HomeDesign.Background, 0.45f).copy(alpha = 0.25f),
+                        0.62f to HomeDesign.Background.copy(alpha = 0.68f),
+                        0.82f to HomeDesign.Background.copy(alpha = 0.88f),
+                        1f to HomeDesign.Background,
+                        endY = fadeEnd
                     )
-
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(0f, y),
-                        end = Offset(size.width * sliderState.value.coerceIn(0f, 1f), y),
-                        strokeWidth = size.height,
-                        cap = StrokeCap.Round
-                    )
+                    onDrawBehind { drawRect(gradient) }
                 }
-            }
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = PlayerDesign.Gutter),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = DateTimeUtils.formatTrackDuration(displayedPositionMs),
-                color = Color.White,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-            Text(
-                text = DateTimeUtils.formatTrackDuration(effectiveDurationMs),
-                color = Color.White,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
-        }
-
-        PlayerTransportControls(
-            isPlaying = state.isPlaying,
-            isBuffering = state.isBuffering,
-            isShuffle = state.isShuffle,
-            repeatMode = state.repeatMode,
-            playIconColor = lerp(base, Color.Black, 0.30f),
-            onToggleShuffle = onToggleShuffle,
-            onSkipPrevious = onSkipPrevious,
-            onTogglePlayPause = onTogglePlayPause,
-            onSkipNext = onSkipNext,
-            onCycleRepeatMode = onCycleRepeatMode
-        )
-
-        PlayerUtilityRow(
-            outputDeviceLabel = state.outputDeviceLabel,
-            isExternalOutputDevice = state.isExternalOutputDevice,
-            isBluetoothOutputDevice = state.isBluetoothOutputDevice,
-            sleepTimerActive = state.sleepTimer.isActive,
-            onOpenOutputDevice = onOpenOutputDevice,
-            onOpenSleepTimer = onOpenSleepTimer,
-            onShareCard = onShareCard,
-            onOpenQueue = onOpenQueue
-        )
-
-        key(song.id) {
-            LyricsPreviewCard(
-                lyrics = state.lyrics,
-                activeIndex = state.activeLyricIndex,
-                color = base,
-                onOpenLyrics = onOpenLyrics,
-                onShareLyrics = onShareLyricsCard
-            )
-        }
-
-        if (artists.isNotEmpty() || songPublisher != null) {
-            PlayerCreditsCard(
-                artists = artists,
-                publisher = songPublisher,
-                followingArtistIds = state.followingArtistIds,
-                base = base,
-                onViewAll = onOpenArtists,
-                onArtistClick = onArtistClick,
-                onPublisherClick = onPublisherClick,
-                onToggleFollow = onToggleFollowArtist
             )
         }
     }

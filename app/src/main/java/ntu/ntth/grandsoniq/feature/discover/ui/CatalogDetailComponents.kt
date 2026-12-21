@@ -286,51 +286,47 @@ internal fun CatalogStickyHeader(
     onTrailingClick: () -> Unit,
     modifier: Modifier = Modifier,
     headerState: CollapsingHeaderState? = null,
+    centerTitleFixed: Boolean = false,
     trailingIcon: ImageVector = GrandSoniqIcons.MoreVert,
     trailingContentDescription: String = ""
 ) {
     val barProgress = maxOf(titleProgress, playProgress).coerceIn(0f, 1f)
-    val topColor = lerp(accent, CatalogDetailDesign.Background, 0.36f).copy(alpha = 0.98f * barProgress)
-    val bottomColor = lerp(accent, CatalogDetailDesign.Background, 0.72f).copy(alpha = 0.95f * barProgress)
+    val topColor = lerp(accent, CatalogDetailDesign.Background, 0.32f).copy(alpha = 0.96f * barProgress)
+    val midColor = lerp(accent, CatalogDetailDesign.Background, 0.62f).copy(alpha = 0.72f * barProgress)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to topColor,
-                    1f to bottomColor
-                )
+            .then(
+                if (barProgress > 0.01f) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            0f to topColor,
+                            0.62f to midColor,
+                            1f to Color.Transparent
+                        )
+                    )
+                } else {
+                    Modifier
+                }
             )
             .statusBarsPadding()
+            .padding(bottom = 18.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(headerState?.trackStickyBar() ?: Modifier)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            CatalogGlassIconButton(
-                icon = GrandSoniqIcons.Back,
-                contentDescription = stringResource(R.string.common_back),
-                onClick = onBack
-            )
+        val barModifier = Modifier
+            .fillMaxWidth()
+            .then(headerState?.trackStickyBar() ?: Modifier)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp)
-                    .graphicsLayer {
-                        alpha = titleProgress
-                        translationY = (1f - titleProgress) * 10f
-                    },
-                contentAlignment = BiasAlignment(
-                    horizontalBias = if (showPlayButton) -playProgress else 0f,
-                    verticalBias = 0f
+        if (centerTitleFixed) {
+            Box(modifier = barModifier) {
+                CatalogGlassIconButton(
+                    icon = GrandSoniqIcons.Back,
+                    contentDescription = stringResource(R.string.common_back),
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.CenterStart)
                 )
-            ) {
+
                 if (titleProgress > 0.01f) {
                     Text(
                         text = title,
@@ -338,66 +334,115 @@ internal fun CatalogStickyHeader(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            if (showPlayButton && playProgress > 0.01f) {
-                Button(
-                    onClick = onPlayClick,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GrandSoniqAccent,
-                        contentColor = GrandSoniqOnAccent
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clipToBounds()
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            val width = (placeable.width * playProgress).roundToInt()
-                            layout(width, placeable.height) {
-                                placeable.placeRelative(0, 0)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 104.dp)
+                            .graphicsLayer {
+                                alpha = titleProgress
+                                translationY = (1f - titleProgress) * 10f
                             }
-                        }
-                        .graphicsLayer {
-                            alpha = playProgress
-                            val scale = 0.9f + 0.1f * playProgress
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                ) {
-                    Icon(
-                        imageVector = GrandSoniqIcons.Play,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.common_play),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                }
+
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (showPlayButton) {
+                        CatalogHeaderPlayButton(
+                            playProgress = playProgress,
+                            onClick = onPlayClick
+                        )
+                    }
+                    CatalogGlassIconButton(
+                        icon = trailingIcon,
+                        contentDescription = trailingContentDescription,
+                        onClick = onTrailingClick
                     )
                 }
             }
+        } else {
+            Row(
+                modifier = barModifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CatalogGlassIconButton(
+                    icon = GrandSoniqIcons.Back,
+                    contentDescription = stringResource(R.string.common_back),
+                    onClick = onBack
+                )
 
-            CatalogGlassIconButton(
-                icon = trailingIcon,
-                contentDescription = trailingContentDescription,
-                onClick = onTrailingClick
-            )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            alpha = titleProgress
+                            translationY = (1f - titleProgress) * 10f
+                        },
+                    contentAlignment = BiasAlignment(
+                        horizontalBias = if (showPlayButton) -playProgress else 0f,
+                        verticalBias = 0f
+                    )
+                ) {
+                    if (titleProgress > 0.01f) {
+                        Text(
+                            text = title,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (showPlayButton) {
+                    CatalogHeaderPlayButton(
+                        playProgress = playProgress,
+                        onClick = onPlayClick
+                    )
+                }
+
+                CatalogGlassIconButton(
+                    icon = trailingIcon,
+                    contentDescription = trailingContentDescription,
+                    onClick = onTrailingClick
+                )
+            }
         }
-        if (barProgress > 0.05f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(Color.White.copy(alpha = 0.08f * barProgress))
-            )
-        }
+    }
+}
+
+@Composable
+private fun CatalogHeaderPlayButton(
+    playProgress: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .graphicsLayer {
+                alpha = playProgress
+                val scale = 0.88f + 0.12f * playProgress
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(GrandSoniqAccent)
+            .clickable(enabled = playProgress > 0.1f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = GrandSoniqIcons.Play,
+            contentDescription = stringResource(R.string.common_play),
+            tint = GrandSoniqOnAccent,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

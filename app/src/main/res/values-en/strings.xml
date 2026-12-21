@@ -944,6 +944,7 @@
     <string name="premium_back">Back</string>
     <string name="premium_plan_benefits">Premium Benefits</string>
     <string name="premium_no_ads_benefit">Ad-free music listening</string>
+    <string name="premium_ai_playlist_benefit">5 AI playlist generations</string>
     <string name="premium_offline_benefit">Download music for offline playback</string>
     <string name="premium_month">Monthly plan</string>
     <string name="premium_price">29,000 ₫/month</string>

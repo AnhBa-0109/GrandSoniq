@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.player.service
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.annotation.OptIn
@@ -65,6 +66,18 @@ import ntu.ntth.grandsoniq.integration.auto.AutoMediaTree
 import ntu.ntth.grandsoniq.integration.widget.MusicAppWidget
 import ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache
 import javax.inject.Inject
+
+@OptIn(UnstableApi::class)
+internal fun playbackRenderersFactory(context: Context): DefaultRenderersFactory =
+    DefaultRenderersFactory(context).setMediaCodecSelector { mimeType, secure, tunneling ->
+        val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+        // Goldfish's H.264 decoder can fail after successful initialization.
+        if (mimeType.startsWith("video/")) {
+            decoders.sortedBy { it.name.startsWith("c2.goldfish.") }
+        } else {
+            decoders
+        }
+    }
 
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
@@ -395,17 +408,7 @@ class PlaybackService : MediaLibraryService() {
             )
             .build()
 
-        val renderersFactory = DefaultRenderersFactory(this)
-            .setMediaCodecSelector { mimeType, secure, tunneling ->
-                val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
-                // Goldfish's H.264 decoder can fail on this clip after successful initialization.
-                if (mimeType.startsWith("video/")) {
-                    decoders.sortedBy { it.name.startsWith("c2.goldfish.") }
-                } else {
-                    decoders
-                }
-            }
-        return ExoPlayer.Builder(this, renderersFactory)
+        return ExoPlayer.Builder(this, playbackRenderersFactory(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, handleAudioFocus)
