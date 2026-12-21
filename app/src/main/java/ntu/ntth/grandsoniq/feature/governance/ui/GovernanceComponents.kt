@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -576,7 +577,9 @@ internal fun GovernanceField(
     label: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     OutlinedTextField(
         value = value,
@@ -586,6 +589,8 @@ internal fun GovernanceField(
         leadingIcon = leadingIcon?.let {
             { Icon(it, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(18.dp)) }
         },
+        trailingIcon = trailingIcon,
+        visualTransformation = visualTransformation,
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = GrandSoniqTextPrimary,

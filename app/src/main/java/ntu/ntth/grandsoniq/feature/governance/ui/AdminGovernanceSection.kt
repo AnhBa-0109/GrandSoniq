@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +48,7 @@ import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
 import ntu.ntth.grandsoniq.core.model.PaymentOrderRecord
@@ -66,11 +72,12 @@ import java.util.Locale
 
 internal enum class AdminSubSection(@param:StringRes val labelRes: Int) {
     USERS(R.string.gov_sub_users),
-    PUBLISHERS(R.string.gov_sub_publishers),
     TIER_POLICIES(R.string.gov_sub_tiers),
     ORDERS_FEEDBACK(R.string.gov_sub_orders),
     AUDIT_LOGS(R.string.gov_sub_audit_logs)
 }
+
+private const val SYSTEM_DEFAULT_AVATAR_URL = "${GrandSoniqShareLinks.BASE_HTTPS_URL}/logo.svg"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,11 +93,13 @@ internal fun AdminGovernanceSection(
     onUploadImage: suspend (Uri, String) -> Result<String>,
     onToggleLock: (User) -> Unit,
     onToggleRole: (User, AdminRole) -> Unit,
+    onCreateAccount: (email: String, password: String, displayName: String, roles: Set<AdminRole>, publisherName: String, avatarUrl: String) -> Unit = { _, _, _, _, _, _ -> },
     onTogglePublisherStatus: (Publisher) -> Unit,
-    onCreatePublisher: (name: String, representativeUid: String, logoUrl: String) -> Unit,
+    onCreatePublisher: (name: String, representativeUid: String, logoUrl: String) -> Unit = { _, _, _ -> },
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport) -> Unit,
     initialSection: AdminSubSection = AdminSubSection.USERS,
+    initialUserRoleFilter: String = "all",
     selectedSection: AdminSubSection? = null,
     onSelectSection: ((AdminSubSection) -> Unit)? = null,
     showSectionTabs: Boolean = true
@@ -109,7 +118,7 @@ internal fun AdminGovernanceSection(
         if (onSelectSection != null) onSelectSection(next) else localSection = next
     }
     var userSearchQuery by remember { mutableStateOf("") }
-    var userRoleFilter by remember { mutableStateOf("all") }
+    var userRoleFilter by remember { mutableStateOf(initialUserRoleFilter) }
     var logSearchQuery by remember { mutableStateOf("") }
     var isUploadingImage by remember { mutableStateOf(false) }
 
@@ -142,6 +151,51 @@ internal fun AdminGovernanceSection(
 
         when (section) {
             AdminSubSection.USERS -> {
+                var showCreateAccountForm by remember { mutableStateOf(false) }
+                var newAccountRoleType by remember {
+                    mutableStateOf(
+                        when (userRoleFilter) {
+                            "publisher" -> "publisher"
+                            "editor" -> "editor"
+                            else -> "user"
+                        }
+                    )
+                }
+                var newAccountName by remember { mutableStateOf("") }
+                var newAccountEmail by remember { mutableStateOf("") }
+                var newAccountPassword by remember { mutableStateOf("") }
+                var newAccountAvatarUrl by remember { mutableStateOf("") }
+                var showNewPassword by remember { mutableStateOf(false) }
+
+                val accountAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            isUploadingImage = true
+                            onUploadImage(uri, "grandsoniq/avatars").onSuccess { newAccountAvatarUrl = it }
+                            isUploadingImage = false
+                        }
+                    }
+                }
+
+                val publisherByRepUid = remember(publishers) {
+                    publishers.associateBy { it.representativeUid }
+                }
+                val publisherById = remember(publishers) {
+                    publishers.associateBy { it.id }
+                }
+
+                val roleCounts = remember(managedUsers) {
+                    mapOf(
+                        "all" to managedUsers.size,
+                        "user" to managedUsers.count { it.adminRoles.isEmpty() && it.representedPublishers.isEmpty() },
+                        "publisher" to managedUsers.count { AdminRole.PUBLISHER in it.adminRoles || it.representedPublishers.isNotEmpty() },
+                        "editor" to managedUsers.count { AdminRole.EDITOR in it.adminRoles },
+                        "artist" to managedUsers.count { AdminRole.ARTIST in it.adminRoles },
+                        "admin" to managedUsers.count { AdminRole.ADMIN in it.adminRoles },
+                        "locked" to managedUsers.count { it.accountStatus == "locked" }
+                    )
+                }
+
                 val filteredUsers = remember(managedUsers, userSearchQuery, userRoleFilter) {
                     val q = userSearchQuery.trim().lowercase()
                     managedUsers.filter { u ->
@@ -149,27 +203,191 @@ internal fun AdminGovernanceSection(
                             u.email.lowercase().contains(q) ||
                             u.displayName.lowercase().contains(q)
                         val matchesFilter = when (userRoleFilter) {
+                            "user" -> u.adminRoles.isEmpty() && u.representedPublishers.isEmpty()
+                            "publisher" -> AdminRole.PUBLISHER in u.adminRoles || u.representedPublishers.isNotEmpty()
                             "editor" -> AdminRole.EDITOR in u.adminRoles
                             "artist" -> AdminRole.ARTIST in u.adminRoles
-                            "publisher" -> AdminRole.PUBLISHER in u.adminRoles || u.representedPublishers.isNotEmpty()
+                            "admin" -> AdminRole.ADMIN in u.adminRoles
                             "locked" -> u.accountStatus == "locked"
                             else -> true
                         }
                         matchesQuery && matchesFilter
                     }
                 }
+                GovernanceSectionCard(title = stringResource(R.string.gov_create_account_card_title)) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!showCreateAccountForm) {
+                                newAccountRoleType = when (userRoleFilter) {
+                                    "publisher" -> "publisher"
+                                    "editor" -> "editor"
+                                    else -> "user"
+                                }
+                            }
+                            showCreateAccountForm = !showCreateAccountForm
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (showCreateAccountForm) R.string.gov_confirm_cancel else R.string.gov_create_account_toggle_btn
+                            ),
+                            fontSize = 12.sp,
+                            color = GrandSoniqAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (showCreateAccountForm) {
+                        PickerLabelText(stringResource(R.string.gov_create_account_type_label))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val accountTypes = listOf(
+                                "user" to R.string.gov_account_type_user,
+                                "publisher" to R.string.gov_account_type_publisher,
+                                "editor" to R.string.gov_account_type_editor
+                            )
+                            accountTypes.forEach { (key, labelRes) ->
+                                GovernanceChip(
+                                    label = stringResource(labelRes),
+                                    selected = newAccountRoleType == key,
+                                    onClick = { newAccountRoleType = key }
+                                )
+                            }
+                        }
+                        val effectivePreviewAvatar = newAccountAvatarUrl.ifBlank { SYSTEM_DEFAULT_AVATAR_URL }
+                        GovernanceItemCard {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                GrandSoniqArtwork(
+                                    url = effectivePreviewAvatar,
+                                    modifier = Modifier.size(44.dp),
+                                    shape = CircleShape,
+                                    fallbackIcon = GrandSoniqIcons.Person
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = newAccountName.trim().ifBlank {
+                                            stringResource(
+                                                if (newAccountRoleType == "publisher") {
+                                                    R.string.gov_create_account_pub_display_label
+                                                } else {
+                                                    R.string.gov_create_account_name_label
+                                                }
+                                            )
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GrandSoniqTextPrimary
+                                    )
+                                    Text(
+                                        text = if (newAccountAvatarUrl.isBlank()) {
+                                            stringResource(R.string.gov_create_account_default_avatar_hint)
+                                        } else {
+                                            newAccountEmail.trim().ifBlank { stringResource(R.string.gov_preview_section_label) }
+                                        },
+                                        fontSize = 11.sp,
+                                        color = GrandSoniqTextMuted
+                                    )
+                                }
+                                TextButton(
+                                    enabled = !isUploadingImage,
+                                    onClick = {
+                                        accountAvatarPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.gov_pick_avatar_btn),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = GrandSoniqAccent
+                                    )
+                                }
+                            }
+                        }
+                        GovernanceField(
+                            value = newAccountName,
+                            onValueChange = { newAccountName = it },
+                            label = stringResource(
+                                if (newAccountRoleType == "publisher") {
+                                    R.string.gov_create_account_pub_display_label
+                                } else {
+                                    R.string.gov_create_account_name_label
+                                }
+                            )
+                        )
+                        GovernanceField(
+                            value = newAccountEmail,
+                            onValueChange = { newAccountEmail = it },
+                            label = stringResource(R.string.gov_create_account_email_label)
+                        )
+                        GovernanceField(
+                            value = newAccountPassword,
+                            onValueChange = { newAccountPassword = it },
+                            label = stringResource(R.string.gov_create_account_password_label),
+                            visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showNewPassword = !showNewPassword }) {
+                                    Icon(
+                                        imageVector = if (showNewPassword) GrandSoniqIcons.VisibilityOff else GrandSoniqIcons.Visibility,
+                                        contentDescription = null,
+                                        tint = GrandSoniqTextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        )
+                        val isEmailValid = newAccountEmail.trim().contains("@") && newAccountEmail.trim().contains(".")
+                        val canCreate = newAccountName.trim().isNotBlank() && isEmailValid && newAccountPassword.length >= 6 && !isUploadingImage
+                        PrimaryActionButton(
+                            text = stringResource(R.string.gov_create_account_submit_btn),
+                            enabled = canCreate,
+                            onClick = {
+                                val targetRoles = when (newAccountRoleType) {
+                                    "publisher" -> setOf(AdminRole.PUBLISHER)
+                                    "editor" -> setOf(AdminRole.EDITOR)
+                                    else -> emptySet()
+                                }
+                                val cleanDisplayName = newAccountName.trim()
+                                val finalAvatar = newAccountAvatarUrl.trim().ifBlank { SYSTEM_DEFAULT_AVATAR_URL }
+                                onCreateAccount(
+                                    newAccountEmail.trim(),
+                                    newAccountPassword,
+                                    cleanDisplayName,
+                                    targetRoles,
+                                    if (newAccountRoleType == "publisher") cleanDisplayName else "",
+                                    finalAvatar
+                                )
+                                newAccountName = ""
+                                newAccountEmail = ""
+                                newAccountPassword = ""
+                                newAccountAvatarUrl = ""
+                                showCreateAccountForm = false
+                            }
+                        )
+                    }
+                }
                 GovernanceSectionCard(title = stringResource(R.string.gov_users_header, filteredUsers.size)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val filters = listOf(
                             "all" to R.string.gov_user_filter_all,
+                            "user" to R.string.gov_user_filter_listeners,
+                            "publisher" to R.string.gov_user_filter_publishers,
                             "editor" to R.string.gov_user_filter_editors,
                             "artist" to R.string.gov_user_filter_artists,
-                            "publisher" to R.string.gov_user_filter_publishers,
+                            "admin" to R.string.gov_user_filter_admins,
                             "locked" to R.string.gov_user_filter_locked
                         )
                         items(filters, key = { it.first }) { (key, labelRes) ->
+                            val count = roleCounts[key] ?: 0
                             GovernanceChip(
-                                label = stringResource(labelRes),
+                                label = "${stringResource(labelRes)} ($count)",
                                 selected = userRoleFilter == key,
                                 onClick = { userRoleFilter = key }
                             )
@@ -181,13 +399,36 @@ internal fun AdminGovernanceSection(
                         label = stringResource(R.string.gov_search_users_hint),
                         leadingIcon = GrandSoniqIcons.Search
                     )
+                    if (filteredUsers.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.gov_empty_role_users),
+                            fontSize = 12.sp,
+                            color = GrandSoniqTextMuted
+                        )
+                    }
                     filteredUsers.forEach { target ->
+                        val linkedPub = publisherByRepUid[target.uid]
+                            ?: target.representedPublishers.firstOrNull()?.let { publisherById[it.id] ?: it }
+                        val resolvedTitle = if (AdminRole.PUBLISHER in target.adminRoles && linkedPub != null) {
+                            linkedPub.name.ifBlank { target.displayName.ifBlank { target.email } }
+                        } else {
+                            target.displayName.ifBlank { target.email }
+                        }
                         GovernanceItemCard {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    GrandSoniqArtwork(
+                                        url = target.avatarUrl.ifBlank { SYSTEM_DEFAULT_AVATAR_URL },
+                                        modifier = Modifier.size(40.dp),
+                                        shape = CircleShape,
+                                        fallbackIcon = GrandSoniqIcons.Person
+                                    )
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            target.displayName.ifBlank { target.email },
+                                            resolvedTitle,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = GrandSoniqTextPrimary
@@ -202,6 +443,17 @@ internal fun AdminGovernanceSection(
                                             fontSize = 11.sp,
                                             color = GrandSoniqTextMuted
                                         )
+                                        if (linkedPub != null) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.gov_pub_linked_org_status,
+                                                    linkedPub.name,
+                                                    stringResource(linkedPub.status.displayNameRes)
+                                                ),
+                                                fontSize = 11.sp,
+                                                color = if (linkedPub.isActive) GrandSoniqAccent else GrandSoniqError
+                                            )
+                                        }
                                     }
                                     StatusBadge(
                                         label = target.accountStatus,
@@ -209,7 +461,7 @@ internal fun AdminGovernanceSection(
                                         isError = target.accountStatus == "locked"
                                     )
                                     if (target.uid != user?.uid) {
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         TextButton(onClick = { onToggleLock(target) }) {
                                             Text(
                                                 text = stringResource(if (target.accountStatus == "locked") R.string.gov_unlock_btn else R.string.gov_lock_btn),
@@ -229,122 +481,50 @@ internal fun AdminGovernanceSection(
                                             onClick = { onToggleRole(target, role) }
                                         )
                                     }
+                                    if (linkedPub != null) {
+                                        GovernanceChip(
+                                            label = stringResource(
+                                                if (linkedPub.isActive) R.string.gov_pub_suspend_btn else R.string.gov_pub_activate_btn
+                                            ),
+                                            selected = linkedPub.isActive,
+                                            onClick = { onTogglePublisherStatus(linkedPub) }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
-
-            AdminSubSection.PUBLISHERS -> {
-                var newPubName by remember { mutableStateOf("") }
-                var selectedRepUid by remember(managedUsers) {
-                    mutableStateOf(managedUsers.firstOrNull()?.uid.orEmpty())
-                }
-                var newPubLogoUrl by remember { mutableStateOf("") }
-                val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                    if (uri != null) {
-                        scope.launch {
-                            isUploadingImage = true
-                            onUploadImage(uri, "grandsoniq/publishers").onSuccess { newPubLogoUrl = it }
-                            isUploadingImage = false
-                        }
-                    }
-                }
-                val selectedRepLabel = managedUsers.firstOrNull { it.uid == selectedRepUid }
-                    ?.let { it.displayName.ifBlank { it.email } }
-                    .orEmpty()
-
-                GovernanceSectionCard(title = stringResource(R.string.gov_pubs_header, publishers.size)) {
-                    GovernanceItemCard {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            GrandSoniqArtwork(
-                                url = newPubLogoUrl,
-                                modifier = Modifier.size(46.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                fallbackIcon = GrandSoniqIcons.Album
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.gov_preview_section_label),
-                                    color = GrandSoniqAccent,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = newPubName.ifBlank { stringResource(R.string.gov_pub_name_label) },
-                                    color = GrandSoniqTextPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (selectedRepLabel.isNotBlank()) {
-                                    Text(selectedRepLabel, color = GrandSoniqTextMuted, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                    GovernanceField(
-                        value = newPubName,
-                        onValueChange = { newPubName = it },
-                        label = stringResource(R.string.gov_pub_name_label)
-                    )
-                    PickerLabelText(stringResource(R.string.gov_rep_user_picker_label))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(managedUsers, key = { it.uid }) { u ->
-                            GovernanceChip(
-                                label = u.displayName.ifBlank { u.email },
-                                selected = selectedRepUid == u.uid,
-                                onClick = { selectedRepUid = u.uid }
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        enabled = !isUploadingImage,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                    }
-                    PrimaryActionButton(
-                        text = stringResource(R.string.gov_pub_create_btn),
-                        enabled = newPubName.isNotBlank() && selectedRepUid.isNotBlank() && !isUploadingImage,
-                        onClick = {
-                            onCreatePublisher(newPubName, selectedRepUid, newPubLogoUrl)
-                            newPubName = ""
-                            newPubLogoUrl = ""
-                        }
-                    )
-                    publishers.forEach { pub ->
-                        val repDisplay = managedUsers.firstOrNull { it.uid == pub.representativeUid }
-                            ?.let { it.email.ifBlank { it.displayName } }
-                            .orEmpty()
-                        GovernanceItemCard {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                GrandSoniqArtwork(
-                                    url = pub.logoUrl,
-                                    modifier = Modifier.size(38.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    fallbackIcon = GrandSoniqIcons.Album
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pub.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
-                                    Text(
-                                        "${repDisplay.ifBlank { pub.name }} · ${stringResource(pub.status.displayNameRes)}",
-                                        fontSize = 11.sp,
-                                        color = GrandSoniqTextMuted
+                    if (userRoleFilter == "publisher") {
+                        val matchedRepIds = filteredUsers.mapTo(mutableSetOf()) { it.uid }
+                        val standalonePubs = publishers.filter { it.representativeUid !in matchedRepIds }
+                        standalonePubs.forEach { pub ->
+                            val repDisplay = managedUsers.firstOrNull { it.uid == pub.representativeUid }
+                                ?.let { it.email.ifBlank { it.displayName } }
+                                .orEmpty()
+                            GovernanceItemCard {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    GrandSoniqArtwork(
+                                        url = pub.logoUrl.ifBlank { SYSTEM_DEFAULT_AVATAR_URL },
+                                        modifier = Modifier.size(38.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        fallbackIcon = GrandSoniqIcons.Album
                                     )
-                                }
-                                TextButton(onClick = { onTogglePublisherStatus(pub) }) {
-                                    Text(
-                                        text = stringResource(if (pub.isActive) R.string.gov_pub_suspend_btn else R.string.gov_pub_activate_btn),
-                                        color = if (pub.isActive) GrandSoniqError else GrandSoniqAccent,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(pub.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
+                                        Text(
+                                            "${repDisplay.ifBlank { pub.name }} · ${stringResource(pub.status.displayNameRes)}",
+                                            fontSize = 11.sp,
+                                            color = GrandSoniqTextMuted
+                                        )
+                                    }
+                                    TextButton(onClick = { onTogglePublisherStatus(pub) }) {
+                                        Text(
+                                            text = stringResource(if (pub.isActive) R.string.gov_pub_suspend_btn else R.string.gov_pub_activate_btn),
+                                            color = if (pub.isActive) GrandSoniqError else GrandSoniqAccent,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -461,7 +641,7 @@ private fun AdminGovernanceSectionPreview() {
 @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Admin Governance - Publishers")
 @Composable
 private fun AdminGovernancePublishersPreview() {
-    AdminSubSectionPreviewShell(AdminSubSection.PUBLISHERS)
+    AdminSubSectionPreviewShell(AdminSubSection.USERS, initialUserRoleFilter = "publisher")
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Admin Governance - Audit Logs")
@@ -471,13 +651,31 @@ private fun AdminGovernanceAuditLogsPreview() {
 }
 
 @Composable
-private fun AdminSubSectionPreviewShell(initialSection: AdminSubSection) {
+private fun AdminSubSectionPreviewShell(
+    initialSection: AdminSubSection,
+    initialUserRoleFilter: String = "all"
+) {
     val adminUser = User(
         uid = "admin_001",
         displayName = "Quản trị viên",
         email = "admin@grandsoniq.com",
         listeningTier = "premium",
         adminRoles = listOf(AdminRole.ADMIN),
+        accountStatus = "active"
+    )
+    val previewPublisher = Publisher(
+        id = "pub_1",
+        name = "M-TP Entertainment",
+        representativeUid = "pub_user_001",
+        isVerified = true,
+        status = PublisherStatus.ACTIVE
+    )
+    val publisherUser = User(
+        uid = "pub_user_001",
+        displayName = "M-TP Entertainment",
+        email = "publisher@grandsoniq.com",
+        adminRoles = listOf(AdminRole.PUBLISHER),
+        representedPublishers = listOf(previewPublisher),
         accountStatus = "active"
     )
     val editorUser = User(
@@ -499,12 +697,12 @@ private fun AdminSubSectionPreviewShell(initialSection: AdminSubSection) {
             AdminGovernanceSection(
                 user = adminUser,
                 tierConfig = TierQuotaConfig(freeDailySkipLimit = 6),
-                managedUsers = listOf(adminUser, editorUser, lockedUser),
+                managedUsers = listOf(adminUser, publisherUser, editorUser, lockedUser),
                 publishers = listOf(
                     Publisher(
                         id = "pub_1",
                         name = "M-TP Entertainment",
-                        representativeUid = "editor_001",
+                        representativeUid = "pub_user_001",
                         isVerified = true,
                         status = PublisherStatus.ACTIVE
                     )
@@ -529,7 +727,8 @@ private fun AdminSubSectionPreviewShell(initialSection: AdminSubSection) {
                 onCreatePublisher = { _, _, _ -> },
                 onUpdateTierPolicies = {},
                 onResolveReport = {},
-                initialSection = initialSection
+                initialSection = initialSection,
+                initialUserRoleFilter = initialUserRoleFilter
             )
         }
     }

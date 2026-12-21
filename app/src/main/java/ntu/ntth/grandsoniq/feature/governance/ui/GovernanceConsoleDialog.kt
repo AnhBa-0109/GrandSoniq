@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -119,6 +121,8 @@ fun GovernanceScreen(
     isDedicatedWorkspace: Boolean = false,
     onOpenAccountDrawer: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     unreadNotificationCount: Int = 0
 ) {
     val resources by rememberUpdatedState(LocalResources.current)
@@ -284,6 +288,8 @@ fun GovernanceScreen(
         unreadNotificationCount = unreadNotificationCount,
         onOpenAccountDrawer = onOpenAccountDrawer,
         onOpenNotifications = onOpenNotifications,
+        onOpenSettings = onOpenSettings,
+        onOpenProfile = onOpenProfile,
         onBack = onBack,
         onRefresh = {
             statusMessage = null
@@ -694,6 +700,27 @@ fun GovernanceScreen(
                         isBusy = false
                     }
                 },
+                onCreateAccount = { email, password, displayName, targetRoles, pubName, avatarUrl ->
+                    scope.launch {
+                        isBusy = true
+                        governanceService.createManagedAccount(
+                            email = email,
+                            password = password,
+                            displayName = displayName,
+                            roles = targetRoles,
+                            publisherName = pubName,
+                            avatarUrl = avatarUrl
+                        )
+                            .onSuccess {
+                                statusMessage = true to resources.getString(R.string.gov_account_created_msg, email)
+                                refreshNonce++
+                            }
+                            .onFailure {
+                                statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed))
+                            }
+                        isBusy = false
+                    }
+                },
                 onTogglePublisherStatus = { pub ->
                     scope.launch {
                         isBusy = true
@@ -780,6 +807,8 @@ private fun GovernanceScreenScaffold(
     unreadNotificationCount: Int = 0,
     onOpenAccountDrawer: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
@@ -989,9 +1018,13 @@ private fun GovernanceScreenScaffold(
         return
     }
 
+    BackHandler(enabled = roleDrawerState.isOpen) {
+        drawerScope.launch { roleDrawerState.close() }
+    }
+
     ModalNavigationDrawer(
         drawerState = roleDrawerState,
-        gesturesEnabled = false,
+        gesturesEnabled = roleDrawerState.isOpen,
         drawerContent = {
             RoleWorkspaceSidebarSheet(
                 user = user,
@@ -1002,6 +1035,13 @@ private fun GovernanceScreenScaffold(
                 editorSection = editorSection,
                 publisherSection = publisherSection,
                 unreadNotificationCount = unreadNotificationCount,
+                onClose = {
+                    drawerScope.launch { roleDrawerState.close() }
+                },
+                onOpenProfile = {
+                    drawerScope.launch { roleDrawerState.close() }
+                    onOpenProfile()
+                },
                 onSelectTab = { tab ->
                     onSelectTab(tab)
                 },
@@ -1020,6 +1060,10 @@ private fun GovernanceScreenScaffold(
                 onOpenNotifications = {
                     drawerScope.launch { roleDrawerState.close() }
                     onOpenNotifications()
+                },
+                onOpenSettings = {
+                    drawerScope.launch { roleDrawerState.close() }
+                    onOpenSettings()
                 },
                 onOpenAccountDrawer = {
                     drawerScope.launch { roleDrawerState.close() }
@@ -1041,11 +1085,14 @@ private fun RoleWorkspaceSidebarSheet(
     editorSection: EditorSubSection,
     publisherSection: PublisherSubSection,
     unreadNotificationCount: Int,
+    onClose: () -> Unit,
+    onOpenProfile: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
     onSelectAdminSection: (AdminSubSection) -> Unit,
     onSelectEditorSection: (EditorSubSection) -> Unit,
     onSelectPublisherSection: (PublisherSubSection) -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenAccountDrawer: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -1064,7 +1111,9 @@ private fun RoleWorkspaceSidebarSheet(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp)
             ) {
                 GrandSoniqArtwork(
                     url = user?.avatarUrl.orEmpty(),
@@ -1087,6 +1136,14 @@ private fun RoleWorkspaceSidebarSheet(
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Close,
+                        contentDescription = stringResource(R.string.common_close),
+                        tint = GrandSoniqTextMuted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -1143,11 +1200,19 @@ private fun RoleWorkspaceSidebarSheet(
                     stringResource(R.string.drawer_notifications)
                 },
                 selected = false,
+                icon = GrandSoniqIcons.Notifications,
                 onClick = onOpenNotifications
+            )
+            SidebarSectionRow(
+                label = stringResource(R.string.settings_title),
+                selected = false,
+                icon = GrandSoniqIcons.Settings,
+                onClick = onOpenSettings
             )
             SidebarSectionRow(
                 label = stringResource(R.string.gov_sidebar_account_logout),
                 selected = false,
+                icon = GrandSoniqIcons.Person,
                 onClick = onOpenAccountDrawer
             )
         }
@@ -1158,6 +1223,7 @@ private fun RoleWorkspaceSidebarSheet(
 private fun SidebarSectionRow(
     label: String,
     selected: Boolean,
+    icon: ImageVector? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -1169,15 +1235,28 @@ private fun SidebarSectionRow(
         color = if (selected) GrandSoniqAccent.copy(alpha = 0.16f) else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.45f)) else null
     ) {
-        Text(
-            text = label,
-            color = if (selected) GrandSoniqAccent else GrandSoniqTextPrimary,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) GrandSoniqAccent else GrandSoniqTextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = label,
+                color = if (selected) GrandSoniqAccent else GrandSoniqTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

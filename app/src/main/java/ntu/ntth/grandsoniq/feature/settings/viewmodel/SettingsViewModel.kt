@@ -18,6 +18,7 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerController
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.database.NotificationPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -115,6 +116,7 @@ class SettingsViewModel @Inject constructor(
             notifPremiumUpdatesEnabled = notifPrefs.premiumUpdatesEnabled,
             notifSystemAnnouncementsEnabled = notifPrefs.systemAnnouncementsEnabled,
             isSignedIn = user != null,
+            isStrictGovernanceWorkspace = PermissionChecker.summarize(user).isStrictGovernanceWorkspace,
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
             showLanguageDialog = dialogs.languageDialog,

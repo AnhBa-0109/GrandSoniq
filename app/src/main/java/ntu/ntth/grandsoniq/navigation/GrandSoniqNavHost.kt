@@ -305,6 +305,13 @@ internal fun GrandSoniqNavHost(
                     launchSingleTop = true
                 }
             }
+        } else if (sessionUser == null && currentRoute == AppDestination.Governance.route) {
+            navController.navigate(AppDestination.Home.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    inclusive = true
+                }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -607,14 +614,16 @@ internal fun GrandSoniqNavHost(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !isFullScreenPlayerRoute && !showsProfileOverlay,
+        gesturesEnabled = (!isFullScreenPlayerRoute && !showsProfileOverlay) || drawerState.isOpen,
         scrimColor = Color.Black.copy(alpha = 0.6f),
         modifier = Modifier.fillMaxSize().background(Color(0xFF101311)),
         drawerContent = {
             UserSideDrawerSheet(
                 user = sessionUser,
+                onClose = { coroutineScope.launch { drawerState.close() } },
                 onProfileClick = {
                     coroutineScope.launch { drawerState.close() }
+                    if (isStrictGovernanceWorkspace) return@UserSideDrawerSheet
                     if (sessionUser != null) {
                         val fromRoute = navController.currentDestination?.route
                         if (fromRoute != AppDestination.Profile.route) {
@@ -654,6 +663,10 @@ internal fun GrandSoniqNavHost(
                     navController.navigate(AppDestination.Governance.route) {
                         launchSingleTop = true
                     }
+                },
+                onSignOutClick = {
+                    coroutineScope.launch { drawerState.close() }
+                    authViewModel.signOut()
                 }
             )
         }
@@ -984,6 +997,11 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.MusicDna.route) {
                                 launchSingleTop = true
                             }
+                        },
+                        onOpenAppSettings = {
+                            navController.navigate(AppDestination.Settings.route) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -1244,6 +1262,12 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenAccountDrawer = openUserDrawer,
                         onOpenNotifications = openNotificationsScreen,
+                        onOpenSettings = {
+                            navController.navigate(AppDestination.Settings.route) { launchSingleTop = true }
+                        },
+                        onOpenProfile = {
+                            navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                        },
                         unreadNotificationCount = unreadNotificationCount
                     )
                 }

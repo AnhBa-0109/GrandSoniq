@@ -114,6 +114,7 @@ fun ProfileRoute(
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenMusicDna: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
     onOpenFollowList: (User, Boolean) -> Unit = { _, _ -> },
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
@@ -146,6 +147,8 @@ fun ProfileRoute(
         viewModel.clearFeedback()
     }
 
+    val accessSummary = remember(state.user) { PermissionChecker.summarize(state.user) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -155,7 +158,13 @@ fun ProfileRoute(
             state = state,
             onBack = onBack,
             onEditProfileClick = { viewModel.setProfileSheet(ProfileSheet.EDIT) },
-            onSettingsClick = { viewModel.setProfileSheet(ProfileSheet.PRIVACY) },
+            onSettingsClick = {
+                if (accessSummary.isStrictGovernanceWorkspace) {
+                    onOpenAppSettings()
+                } else {
+                    viewModel.setProfileSheet(ProfileSheet.PRIVACY)
+                }
+            },
             onCreatePlaylistClick = { viewModel.setCreatePlaylistDialogVisible(true) },
             onPlaylistClick = onOpenPlaylist,
             onSelectRecentTab = viewModel::selectRecentTab,
@@ -212,6 +221,7 @@ internal fun ProfileScreenContent(
 ) {
     val user = state.user
     val accessSummary = remember(user) { PermissionChecker.summarize(user) }
+    val isStrictGovernance = accessSummary.isStrictGovernanceWorkspace
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
         ?: stringResource(R.string.settings_account_fallback)
     val followerCount = state.followerCount
@@ -336,24 +346,28 @@ internal fun ProfileScreenContent(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onOpenMusicDna,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.65f)),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.profile_music_dna),
-                        color = GrandSoniqAccent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (!isStrictGovernance) {
+                    OutlinedButton(
+                        onClick = onOpenMusicDna,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_music_dna),
+                            color = GrandSoniqAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 IconButton(onClick = onSettingsClick) {
                     Icon(
                         imageVector = GrandSoniqIcons.Settings,
-                        contentDescription = stringResource(R.string.profile_privacy_title),
+                        contentDescription = stringResource(
+                            if (isStrictGovernance) R.string.settings_title else R.string.profile_privacy_title
+                        ),
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
                     )
@@ -361,7 +375,7 @@ internal fun ProfileScreenContent(
             }
         }
 
-        if (state.visibility.playlists) {
+        if (!isStrictGovernance && state.visibility.playlists) {
             item {
                 Row(
                     modifier = Modifier
@@ -482,7 +496,9 @@ internal fun ProfileScreenContent(
             }
         }
 
-        profileRecentSection(state, onSelectRecentTab, onToggleShowAllRecent, onArtistClick, onPlayRecentSong)
+        if (!isStrictGovernance) {
+            profileRecentSection(state, onSelectRecentTab, onToggleShowAllRecent, onArtistClick, onPlayRecentSong)
+        }
     }
 }
 

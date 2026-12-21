@@ -23,6 +23,7 @@ import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.TierQuotaConfig
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
@@ -276,12 +277,13 @@ class AdminGovernanceService @Inject constructor(
                 }
 
                 val artistIds = artistDocs.map { it.id }.take(10)
-                val songDocs = firestore.collection("songs")
+                val rawSongDocs = firestore.collection("songs")
                     .whereIn("artist_id", artistIds)
                     .get()
                     .await()
                     .documents
                     .mapNotNull { it.toSongSafe() }
+                val songDocs = firestore.hydrateSongArtists(rawSongDocs)
                 val albumDocs = firestore.collection("albums")
                     .whereIn("artist_id", artistIds)
                     .get()
@@ -320,6 +322,7 @@ class AdminGovernanceService @Inject constructor(
                         publisherName = artistNames[s.artistId].orEmpty(),
                         artistId = s.artistId,
                         artistName = s.artistName.ifBlank { artistNames[s.artistId].orEmpty() },
+                        coverUrl = s.coverUrl,
                         submittedByUid = s.submittedByUid,
                         moderationStatus = s.moderationStatus,
                         reviewedBy = s.reviewedBy,
@@ -472,6 +475,7 @@ class AdminGovernanceService @Inject constructor(
             val namesById = resolveArtistNamesByIds(allArtistIds)
             val displayCredits = normalizedCredits.filter { it.role.isPerforming }.ifEmpty { normalizedCredits }
             val artistName = displayCredits.mapNotNull { namesById[it.artistId]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            val resolvedCoverUrl = coverUrl.trim().ifBlank { resolveArtistCoverUrl(allArtistIds) }
             assertNoDuplicateSong(
                 title = title.trim(),
                 targetArtistIds = allArtistIds,
@@ -494,7 +498,7 @@ class AdminGovernanceService @Inject constructor(
                         "album_id" to albumId.trim().ifBlank { null },
                         "track_number" to 0,
                         "publisher_id" to "",
-                        "cover_url" to coverUrl.trim().ifBlank { null },
+                        "cover_url" to resolvedCoverUrl.ifBlank { null },
                         "short_video_url" to cleanShortVideoUrl.ifBlank { null },
                         "duration_ms" to cleanDurationMs,
                         "play_count" to 0L,
@@ -614,8 +618,12 @@ class AdminGovernanceService @Inject constructor(
             }
 
             val now = Timestamp.now()
+            val targetArtistIdsForCover = allArtistIds ?: song.resolvedArtistIds()
+            val resolvedCoverUrl = coverUrl.trim().ifBlank {
+                song.coverUrl.trim().ifBlank { resolveArtistCoverUrl(targetArtistIdsForCover) }
+            }
             val updates = mutableMapOf<String, Any?>(
-                "cover_url" to coverUrl.trim().ifBlank { null },
+                "cover_url" to resolvedCoverUrl.ifBlank { null },
                 "lyrics" to lyrics,
                 "updated_at" to now
             )
@@ -1400,6 +1408,10 @@ class AdminGovernanceService @Inject constructor(
                 namesById[credit.artistId]?.takeIf(String::isNotBlank)
                     ?: resolvedPrimaryArtist?.takeIf { it.id == credit.artistId }?.name
             }.joinToString(", ")
+            val resolvedCoverUrl = coverUrl.trim().ifBlank {
+                resolvedPrimaryArtist?.avatarUrl?.trim()?.ifBlank { resolvedPrimaryArtist.coverUrl.trim() }.orEmpty()
+                    .ifBlank { resolveArtistCoverUrl(allArtistIds) }
+            }
             val docRef = firestore.collection("songs").document()
             val songId = docRef.id
             val now = Timestamp.now()
@@ -1419,7 +1431,7 @@ class AdminGovernanceService @Inject constructor(
                             "album_id" to null,
                             "track_number" to 0,
                             "publisher_id" to publisherId,
-                            "cover_url" to coverUrl.trim().ifBlank { null },
+                            "cover_url" to resolvedCoverUrl.ifBlank { null },
                             "short_video_url" to cleanShortVideoUrl.ifBlank { null },
                             "duration_ms" to cleanDurationMs,
                             "play_count" to 0L,
@@ -1588,12 +1600,13 @@ class AdminGovernanceService @Inject constructor(
                 }
 
                 val pubIds = publishers.map { it.id }.take(10)
-                val songDocs = firestore.collection("songs")
+                val rawSongDocs = firestore.collection("songs")
                     .whereIn("publisher_id", pubIds)
                     .get()
                     .await()
                     .documents
                     .mapNotNull { it.toSongSafe() }
+                val songDocs = firestore.hydrateSongArtists(rawSongDocs)
                 val albumDocs = firestore.collection("albums")
                     .whereIn("publisher_id", pubIds)
                     .get()
@@ -1629,6 +1642,7 @@ class AdminGovernanceService @Inject constructor(
                         publisherName = pubNames[s.publisherId].orEmpty(),
                         artistId = s.artistId,
                         artistName = s.artistName,
+                        coverUrl = s.coverUrl,
                         submittedByUid = s.submittedByUid,
                         moderationStatus = s.moderationStatus,
                         reviewedBy = s.reviewedBy,
@@ -2178,12 +2192,18 @@ class AdminGovernanceService @Inject constructor(
             val now = Timestamp.now()
 
             val songUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
-                mapOf(
-                    "artist_id" to mainArtistId,
-                    "artist_ids" to cleanArtistIds,
-                    "artist_name" to joinedNames,
-                    "updated_at" to now
-                ),
+                buildMap {
+                    put("artist_id", mainArtistId)
+                    put("artist_ids", cleanArtistIds)
+                    put("artist_name", joinedNames)
+                    if (song.coverUrl.isBlank()) {
+                        val fallbackCover = resolveArtistCoverUrl(cleanArtistIds)
+                        if (fallbackCover.isNotBlank()) {
+                            put("cover_url", fallbackCover)
+                        }
+                    }
+                    put("updated_at", now)
+                },
                 "songs/$cleanSongId"
             )
 
@@ -2346,6 +2366,31 @@ class AdminGovernanceService @Inject constructor(
             ids.mapNotNull { byId[it] }
         }
 
+    private suspend fun resolveArtistCoverUrl(artistIds: List<String>): String =
+        withContext(Dispatchers.IO) {
+            val cleanIds = artistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (cleanIds.isEmpty()) return@withContext ""
+            val byId = coroutineScope {
+                cleanIds.chunked(10).map { chunk ->
+                    async {
+                        runCatching {
+                            firestore.collection("artists")
+                                .whereIn(FieldPath.documentId(), chunk)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toArtistSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                }.flatMap { it.await() }.associateBy { it.id }
+            }
+            cleanIds.firstNotNullOfOrNull { aid ->
+                byId[aid]?.let { art ->
+                    art.avatarUrl.ifBlank { art.coverUrl }
+                }?.takeIf { it.isNotBlank() }
+            }.orEmpty()
+        }
+
     private suspend fun resolveArtistNamesByIds(artistIds: List<String>): Map<String, String> =
         withContext(Dispatchers.IO) {
             val ids = artistIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
@@ -2396,7 +2441,7 @@ class AdminGovernanceService @Inject constructor(
 
             val cleanSongIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
             val resolvedCoverUrl = coverUrl.trim().ifBlank {
-                resolveSongsByIds(cleanSongIds)
+                firestore.hydrateSongArtists(resolveSongsByIds(cleanSongIds))
                     .firstOrNull { it.coverUrl.isNotBlank() }
                     ?.coverUrl
                     .orEmpty()
@@ -3010,6 +3055,169 @@ class AdminGovernanceService @Inject constructor(
                 source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
             )
             Unit
+        }
+    }
+
+    suspend fun createManagedAccount(
+        email: String,
+        password: String,
+        displayName: String,
+        roles: Set<AdminRole>,
+        publisherName: String = "",
+        avatarUrl: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            when (val assignCheck = PermissionChecker.check(actor, AppPermission.ASSIGN_REVOKE_ROLES)) {
+                is ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Denied ->
+                    throw PermissionDeniedException(assignCheck)
+                ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
+            }
+
+            val cleanEmail = email.trim().lowercase()
+            val cleanPassword = password
+            val cleanName = displayName.trim().ifBlank { cleanEmail.substringBefore('@') }
+            require(cleanEmail.isNotBlank() && android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                appLocaleManager.getString(R.string.gov_err_invalid_email)
+            }
+            require(cleanPassword.length >= 6) {
+                appLocaleManager.getString(R.string.gov_err_password_short)
+            }
+
+            val roleKeys = roles.map { it.key }.sorted()
+            val isPublisher = AdminRole.PUBLISHER in roles
+            val cleanPubName = publisherName.trim().ifBlank { cleanName }
+            val effectiveDisplayName = if (isPublisher) cleanPubName else cleanName
+            val resolvedAvatarUrl = avatarUrl.trim().ifBlank {
+                "${GrandSoniqShareLinks.BASE_HTTPS_URL}/logo.svg"
+            }
+            val payload = JSONObject().apply {
+                put("email", cleanEmail)
+                put("password", cleanPassword)
+                put("displayName", effectiveDisplayName)
+                put("roles", JSONArray(roleKeys))
+                put("avatarUrl", resolvedAvatarUrl)
+                if (isPublisher) {
+                    put("publisherName", cleanPubName)
+                }
+            }
+            when (val res = callCloudFunctionOrCheckNotDeployed("adminCreateAccount", payload)) {
+                is CloudCallOutcome.Success -> {
+                    val uid = res.data.optString("uid")
+                    if (uid.isNotBlank()) return@runCatching uid
+                }
+                is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
+                CloudCallOutcome.NotDeployed -> Unit
+            }
+
+            val existing = firestore.collection("users")
+                .whereEqualTo("email", cleanEmail)
+                .limit(1)
+                .get()
+                .await()
+            require(existing.isEmpty) {
+                appLocaleManager.getString(R.string.gov_err_account_email_exists)
+            }
+
+            val primaryApp = auth.app
+            val tempAppName = "grandsoniq_provision_${System.currentTimeMillis()}"
+            var tempApp: FirebaseApp? = null
+            val newUid = try {
+                val createdApp = FirebaseApp.initializeApp(
+                    primaryApp.applicationContext,
+                    primaryApp.options,
+                    tempAppName
+                )
+                tempApp = createdApp
+                val tempAuth = FirebaseAuth.getInstance(createdApp)
+                val authResult = tempAuth.createUserWithEmailAndPassword(cleanEmail, cleanPassword).await()
+                val createdUser = authResult.user
+                    ?: error(appLocaleManager.getString(R.string.gov_err_missing_uid))
+                runCatching {
+                    createdUser.updateProfile(
+                        UserProfileChangeRequest.Builder()
+                            .setDisplayName(effectiveDisplayName)
+                            .setPhotoUri(Uri.parse(resolvedAvatarUrl))
+                            .build()
+                    ).await()
+                }
+                val createdUid = createdUser.uid
+                tempAuth.signOut()
+                createdUid
+            } finally {
+                runCatching { tempApp?.delete() }
+            }
+
+            val now = Timestamp.now()
+            val userPayload = FirestoreSchemaGuard.assertSnakeCasePayload(
+                mapOf(
+                    "id" to newUid,
+                    "uid" to newUid,
+                    "email" to cleanEmail,
+                    "display_name" to effectiveDisplayName,
+                    "avatar_url" to resolvedAvatarUrl,
+                    "listening_tier" to "free",
+                    "account_status" to "active",
+                    "email_verified" to true,
+                    "admin_roles" to roleKeys,
+                    "managed_artist_ids" to emptyList<String>(),
+                    "created_at" to now,
+                    "updated_at" to now
+                ),
+                "users/$newUid"
+            )
+
+            var createdPubId = ""
+            firestore.runBatch { batch ->
+                batch.set(firestore.collection("users").document(newUid), userPayload)
+                roles.forEach { role ->
+                    batch.set(
+                        firestore.collection("user_roles").document("${newUid}__${role.key}"),
+                        mapOf(
+                            "user_id" to newUid,
+                            "role_code" to role.key,
+                            "granted_by" to actor.uid,
+                            "granted_at" to now
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+                if (isPublisher) {
+                    val pubRef = firestore.collection("publishers").document()
+                    createdPubId = pubRef.id
+                    batch.set(
+                        pubRef,
+                        FirestoreSchemaGuard.assertSnakeCasePayload(
+                            mapOf(
+                                "id" to createdPubId,
+                                "name" to cleanPubName,
+                                "representative_uid" to newUid,
+                                "logo_url" to resolvedAvatarUrl,
+                                "is_verified" to true,
+                                "status" to PublisherStatus.ACTIVE.key,
+                                "created_at" to now,
+                                "updated_at" to now
+                            ),
+                            "publishers/$createdPubId"
+                        )
+                    )
+                }
+            }.await()
+
+            recordAuditLog(
+                actor = actor,
+                action = "ADMIN_CREATE_ACCOUNT",
+                targetType = "user",
+                targetId = newUid,
+                summary = "Admin tạo tài khoản $cleanEmail [${roleKeys.joinToString(",").ifBlank { "user" }}]",
+                details = buildMap {
+                    put("email", cleanEmail)
+                    put("roles", roleKeys.joinToString(","))
+                    if (createdPubId.isNotBlank()) put("publisher_id", createdPubId)
+                }
+            )
+            newUid
         }
     }
 

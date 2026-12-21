@@ -2247,4 +2247,24 @@
     <string name="gov_pub_sub_submissions">Submitted works</string>
     <string name="gov_sidebar_account_logout">Account &amp; Sign out</string>
     <string name="gov_type_to_suggest">Start typing in the search field to see suggestions.</string>
+    <string name="gov_create_account_card_title">Create new account</string>
+    <string name="gov_create_account_toggle_btn">Create account</string>
+    <string name="gov_create_account_type_label">Account type</string>
+    <string name="gov_account_type_user">User</string>
+    <string name="gov_account_type_publisher">Publisher</string>
+    <string name="gov_account_type_editor">Editor</string>
+    <string name="gov_create_account_name_label">Display name</string>
+    <string name="gov_create_account_email_label">Sign-in email</string>
+    <string name="gov_create_account_password_label">Password (min 6 characters)</string>
+    <string name="gov_create_account_submit_btn">Create account</string>
+    <string name="gov_account_created_msg">Created account \'%1$s\'</string>
+    <string name="gov_err_invalid_email">Invalid email address</string>
+    <string name="gov_err_password_short">Password must be at least 6 characters</string>
+    <string name="gov_err_account_email_exists">This email address is already in use</string>
+    <string name="gov_user_filter_listeners">Users</string>
+    <string name="gov_user_filter_admins">Admin</string>
+    <string name="gov_create_account_pub_display_label">Publisher name (Display name)</string>
+    <string name="gov_create_account_default_avatar_hint">Defaults to GrandSoniq logo if no photo selected</string>
+    <string name="gov_pub_linked_org_status">Publisher: %1$s · %2$s</string>
+    <string name="gov_empty_role_users">No accounts found in this category</string>
 </resources>

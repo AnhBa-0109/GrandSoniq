@@ -820,7 +820,7 @@ internal class DiscoverRepository @Inject constructor(
                     Triple(genreId, genreName, resolved)
                 } else {
                     // Chỉ lấy tối đa 5 bài đại diện thô để tìm cover, tránh hydrate 50 bài cho mỗi thể loại rỗng.
-                    val sampleSongs = runCatching {
+                    val rawSampleSongs = runCatching {
                         firestore.collection(Collections.SONGS)
                             .whereEqualTo(SongFields.GENRE_ID, genreId.trim().lowercase())
                             .limit(5)
@@ -829,6 +829,8 @@ internal class DiscoverRepository @Inject constructor(
                             .mapNotNull { it.toSongSafe() }
                             .filter { it.isPubliclyApproved }
                     }.getOrDefault(emptyList())
+                    val sampleSongs = catalogHydrator.hydrateSongs(rawSampleSongs, includeUnapproved = false)
+                        .ifEmpty { rawSampleSongs }
                     val sampleCover = sampleSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl?.trim().orEmpty()
                     val finalUrl = if (sampleCover.isNotBlank()) {
                         sampleCover

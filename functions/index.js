@@ -91,6 +91,29 @@ async function loadManagedArtistIds(uid, userData = {}) {
   return [...new Set([...fromUser, ...fromArtists].map((v) => String(v || "").trim()).filter(Boolean))];
 }
 
+function pickArtistImageFromData(data = {}) {
+  return String(data.avatar_url || data.cover_url || data.image_url || "").trim();
+}
+
+function resolveFallbackCoverFromArtistDocs(artistDocs = [], orderedArtistIds = []) {
+  const byId = new Map();
+  artistDocs.forEach((snap) => {
+    if (snap && snap.exists) byId.set(snap.id, snap.data() || {});
+  });
+  for (const aid of orderedArtistIds) {
+    const cover = pickArtistImageFromData(byId.get(aid));
+    if (cover) return cover;
+  }
+  return "";
+}
+
+async function resolveFallbackCoverFromArtistIds(artistIds = []) {
+  const cleanIds = [...new Set(artistIds.map((id) => String(id || "").trim()).filter(Boolean))];
+  if (cleanIds.length === 0) return "";
+  const snaps = await Promise.all(cleanIds.map((id) => db.collection("artists").doc(id).get()));
+  return resolveFallbackCoverFromArtistDocs(snaps, cleanIds);
+}
+
 async function loadRepresentedPublisherIds(uid) {
   const pubSnap = await db.collection("publishers").where("representative_uid", "==", uid).get();
   return [...new Set(pubSnap.docs.map((d) => d.id).filter(Boolean))];
@@ -219,8 +242,128 @@ exports.syncRoleClaimsOnWrite = onDocumentWritten("user_roles/{roleDocId}", asyn
   await syncCustomClaimsForUid(uid);
 });
 
+const DEFAULT_SYSTEM_AVATAR_URL = "https://grandsoniq.web.app/logo.svg";
+
 /**
- * 2. Chỉ Admin mới được cấp/thu hồi Role trong `user_roles`, đổi gói hoặc khóa/mở khóa tài khoản.
+ * 2. Chỉ Admin mới được tạo tài khoản mới (User / Publisher / Editor) và khởi tạo hồ sơ liên kết.
+ */
+exports.adminCreateAccount = onCall(async (request) => {
+  const caller = await requireAuthenticatedRole(request, ["admin"]);
+  const callerUid = caller.uid;
+
+  const {
+    email,
+    password,
+    displayName,
+    roles,
+    publisherName,
+    avatarUrl
+  } = request.data || {};
+
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const cleanPassword = String(password || "");
+  const cleanName = String(displayName || "").trim() || cleanEmail.split("@")[0] || "GrandSoniq Account";
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new HttpsError("invalid-argument", "Email không hợp lệ.");
+  }
+  if (cleanPassword.length < 6) {
+    throw new HttpsError("invalid-argument", "Mật khẩu phải có ít nhất 6 ký tự.");
+  }
+
+  const requestedRoles = Array.isArray(roles) ? roles : [];
+  const cleanRoles = [...new Set(
+    requestedRoles.map((r) => String(r || "").trim().toLowerCase()).filter((r) => VALID_ROLES.has(r))
+  )];
+  const isPublisherAccount = cleanRoles.includes("publisher");
+  const cleanPubName = String(publisherName || "").trim() || cleanName;
+  const effectiveDisplayName = isPublisherAccount ? cleanPubName : cleanName;
+  const resolvedAvatarUrl = String(avatarUrl || "").trim() || DEFAULT_SYSTEM_AVATAR_URL;
+
+  const existingAuth = await auth.getUserByEmail(cleanEmail).catch(() => null);
+  if (existingAuth) {
+    throw new HttpsError("already-exists", "Email này đã tồn tại trong hệ thống.");
+  }
+
+  const authUser = await auth.createUser({
+    email: cleanEmail,
+    password: cleanPassword,
+    displayName: effectiveDisplayName,
+    photoURL: resolvedAvatarUrl,
+    emailVerified: true
+  });
+
+  const newUid = authUser.uid;
+  const batch = db.batch();
+  const userDoc = assertSnakeCaseDocumentKeys({
+    id: newUid,
+    uid: newUid,
+    email: cleanEmail,
+    display_name: effectiveDisplayName,
+    avatar_url: resolvedAvatarUrl,
+    listening_tier: "free",
+    account_status: "active",
+    email_verified: true,
+    admin_roles: cleanRoles,
+    managed_artist_ids: [],
+    created_at: FieldValue.serverTimestamp(),
+    updated_at: FieldValue.serverTimestamp()
+  }, `users/${newUid}`);
+  batch.set(db.collection("users").doc(newUid), userDoc);
+
+  cleanRoles.forEach((roleCode) => {
+    const roleRef = db.collection("user_roles").doc(`${newUid}__${roleCode}`);
+    batch.set(roleRef, assertSnakeCaseDocumentKeys({
+      user_id: newUid,
+      role_code: roleCode,
+      granted_by: callerUid,
+      granted_at: FieldValue.serverTimestamp()
+    }, `user_roles/${newUid}__${roleCode}`));
+  });
+
+  let createdPublisherId = "";
+  if (isPublisherAccount) {
+    const pubRef = db.collection("publishers").doc();
+    createdPublisherId = pubRef.id;
+    batch.set(pubRef, assertSnakeCaseDocumentKeys({
+      id: createdPublisherId,
+      name: cleanPubName,
+      representative_uid: newUid,
+      logo_url: resolvedAvatarUrl,
+      is_verified: true,
+      status: "active",
+      created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp()
+    }, `publishers/${createdPublisherId}`));
+  }
+
+  await batch.commit();
+  await syncCustomClaimsForUid(newUid);
+  await writeAuditLog({
+    actorUid: callerUid,
+    actorEmail: caller.email || "",
+    actorRoles: caller.roles,
+    action: "ADMIN_CREATE_ACCOUNT",
+    targetType: "user",
+    targetId: newUid,
+    summary: `Admin tạo tài khoản ${cleanEmail} [${cleanRoles.length ? cleanRoles.join(",") : "user"}]`,
+    details: {
+      email: cleanEmail,
+      roles: cleanRoles.join(","),
+      publisher_id: createdPublisherId
+    }
+  });
+
+  return {
+    uid: newUid,
+    email: cleanEmail,
+    displayName: effectiveDisplayName,
+    roles: cleanRoles,
+    publisherId: createdPublisherId
+  };
+});
+
+/**
+ * 2b. Chỉ Admin mới được cấp/thu hồi Role trong `user_roles`, đổi gói hoặc khóa/mở khóa tài khoản.
  */
 exports.setAccountRoleAndTier = onCall(async (request) => {
   const callerUid = assertAuthenticated(request);
@@ -1131,6 +1274,9 @@ exports.submitPublisherSong = onCall(async (request) => {
   const performingCredits = finalCredits.filter((c) => c.role === "main" || c.role === "featured");
   const displayCredits = performingCredits.length > 0 ? performingCredits : finalCredits;
   const artistNames = displayCredits.map((c) => nameById.get(c.artistId)).filter(Boolean);
+  const resolvedSongCover = String(coverUrl || "").trim() ||
+    resolveFallbackCoverFromArtistDocs(artistDocs, normalizedArtistIds) ||
+    pickArtistImageFromData(resolvedArtist);
   const cleanShortVideo = String(shortVideoUrl || "").trim();
   const now = FieldValue.serverTimestamp();
 
@@ -1146,7 +1292,7 @@ exports.submitPublisherSong = onCall(async (request) => {
     album_id: null,
     track_number: 0,
     publisher_id: publisherId,
-    cover_url: String(coverUrl).trim() || null,
+    cover_url: resolvedSongCover || null,
     short_video_url: cleanShortVideo || null,
     duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
@@ -1742,6 +1888,8 @@ exports.submitArtistSong = onCall(async (request) => {
   }
   await assertNoDuplicateSong(cleanTitle, normalizedArtistIds, joinedArtistNames);
 
+  const resolvedSongCover = String(coverUrl || "").trim() ||
+    await resolveFallbackCoverFromArtistIds(normalizedArtistIds);
   const docRef = db.collection("songs").doc();
   const songId = docRef.id;
   const cleanShortVideo = String(shortVideoUrl || "").trim();
@@ -1758,7 +1906,7 @@ exports.submitArtistSong = onCall(async (request) => {
     album_id: String(albumId || "").trim() || null,
     track_number: 0,
     publisher_id: "",
-    cover_url: String(coverUrl || "").trim() || null,
+    cover_url: resolvedSongCover || null,
     short_video_url: cleanShortVideo || null,
     duration_ms: Number(durationMs) > 0 ? Math.round(Number(durationMs)) : 210000,
     play_count: 0,
@@ -1898,6 +2046,21 @@ exports.updateArtistSong = onCall(async (request) => {
           position: idx + 1
         }, { merge: true });
       });
+      if (!String(updates.cover_url || "").trim() && !String(songData.cover_url || songData.coverUrl || "").trim()) {
+        const artistFallback = resolveFallbackCoverFromArtistDocs(artistDocs, normalizedArtistIds);
+        if (artistFallback) updates.cover_url = artistFallback;
+      }
+    }
+  }
+  if ((typeof updates.cover_url === "undefined" || !updates.cover_url) && !Array.isArray(artistCredits) && !Array.isArray(artistIds)) {
+    const existingCover = String(songData.cover_url || songData.coverUrl || "").trim();
+    if (!existingCover) {
+      const existingArtistIds = [
+        ...(Array.isArray(songData.artist_ids) ? songData.artist_ids : []),
+        songArtistId
+      ];
+      const artistFallback = await resolveFallbackCoverFromArtistIds(existingArtistIds);
+      if (artistFallback) updates.cover_url = artistFallback;
     }
   }
   batch.update(songRef, updates);
@@ -1970,12 +2133,18 @@ exports.updateSongParticipatingArtists = onCall(async (request) => {
 
   const oldLinks = await db.collection("song_artists").where("song_id", "==", cleanSongId).get();
   const batch = db.batch();
-  batch.update(songRef, {
+  const existingSongCover = String(songData.cover_url || songData.coverUrl || "").trim();
+  const songUpdates = {
     artist_id: primaryArtistId,
     artist_ids: normalizedArtistIds,
     artist_name: joinedNames,
     updated_at: FieldValue.serverTimestamp()
-  });
+  };
+  if (!existingSongCover) {
+    const fallbackCover = resolveFallbackCoverFromArtistDocs(artistDocs, normalizedArtistIds);
+    if (fallbackCover) songUpdates.cover_url = fallbackCover;
+  }
+  batch.update(songRef, songUpdates);
   oldLinks.docs.forEach((docSnap) => {
     if (!normalizedArtistIds.includes(String(docSnap.get("artist_id") || ""))) {
       batch.delete(docSnap.ref);
@@ -2195,6 +2364,17 @@ exports.upsertEditorialPlaylist = onCall(async (request) => {
     const firstWithCover = songSnaps.find((s) => s.exists && String((s.data() || {}).cover_url || "").trim());
     if (firstWithCover) {
       resolvedCoverUrl = String((firstWithCover.data() || {}).cover_url || "").trim();
+    } else {
+      for (const s of songSnaps) {
+        if (!s.exists) continue;
+        const sData = s.data() || {};
+        const fallbackArtistIds = [
+          ...(Array.isArray(sData.artist_ids) ? sData.artist_ids : []),
+          String(sData.artist_id || "")
+        ];
+        resolvedCoverUrl = await resolveFallbackCoverFromArtistIds(fallbackArtistIds);
+        if (resolvedCoverUrl) break;
+      }
     }
   }
 
