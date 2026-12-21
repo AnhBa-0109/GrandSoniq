@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.integration.widget
 
+import ntu.ntth.grandsoniq.core.network.traceFirestoreRead
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
@@ -53,7 +55,8 @@ class WidgetSyncManager @Inject constructor(
     private var lastRenderedKey: RenderKey? = null
     private var lastQuickAccessFavIds: Set<String>? = null
     private var lastQuickAccessRefreshMs: Long = 0L
-    private var lastLoggedInState: Boolean? = null
+    private var quickAccessUid = ""
+    private var quickAccessJob: kotlinx.coroutines.Job? = null
     private var activeListeningSongId: String? = null
     private var activeListeningSessionId: Long = -1L
     private var lastPlayingTickElapsedMs: Long = 0L
@@ -72,7 +75,7 @@ class WidgetSyncManager @Inject constructor(
     )
 
     private data class AccountPrivacyState(
-        val isLoggedIn: Boolean,
+        val uid: String,
         val privateListeningEnabled: Boolean,
         val hideFriendsOnLockScreen: Boolean
     )
@@ -103,29 +106,27 @@ class WidgetSyncManager @Inject constructor(
                 settingsRepository.hideFriendsWidgetOnLockScreen.catch { emit(true) }
             ) { user, privateListening, hideFriendsOnLock ->
                 AccountPrivacyState(
-                    isLoggedIn = user != null,
+                    uid = user?.uid.orEmpty(),
                     privateListeningEnabled = privateListening,
                     hideFriendsOnLockScreen = hideFriendsOnLock
                 )
             }
                 .distinctUntilChanged()
                 .collect { accountPrivacy ->
+                    val changed = quickAccessUid != accountPrivacy.uid
+                    if (changed) {
+                        quickAccessJob?.cancel()
+                        lastQuickAccessFavIds = null
+                        quickAccessUid = accountPrivacy.uid
+                    }
+                    widgetPlaybackCache.selectQuickAccessAccount(quickAccessUid)
                     widgetPlaybackCache.saveAccountAndPrivacy(
-                        isLoggedIn = accountPrivacy.isLoggedIn,
+                        isLoggedIn = quickAccessUid.isNotBlank(),
                         privateListeningEnabled = accountPrivacy.privateListeningEnabled,
                         hideFriendsOnLockScreen = accountPrivacy.hideFriendsOnLockScreen
                     )
 
-                    val authChanged = lastLoggedInState != accountPrivacy.isLoggedIn
-                    lastLoggedInState = accountPrivacy.isLoggedIn
-                    val now = System.currentTimeMillis()
-                    if (accountPrivacy.isLoggedIn &&
-                        authChanged &&
-                        (lastQuickAccessRefreshMs == 0L || now - lastQuickAccessRefreshMs >= QUICK_ACCESS_REFRESH_TTL_MS)
-                    ) {
-                        lastQuickAccessRefreshMs = now
-                        refreshQuickAccessCollections()
-                    }
+                    if (changed) requestQuickAccessRefresh()
                     updateAllWidgets()
                 }
         }
@@ -280,8 +281,7 @@ class WidgetSyncManager @Inject constructor(
                     }
                     if (canRefreshByFav && widgetPlaybackCache.read().isLoggedIn) {
                         lastQuickAccessFavIds = favoriteIds
-                        lastQuickAccessRefreshMs = now
-                        refreshQuickAccessCollections()
+                        requestQuickAccessRefresh()
                     }
                 }
         }
@@ -313,6 +313,7 @@ class WidgetSyncManager @Inject constructor(
         hideFriendsOnLockScreen: Boolean? = null
     ) {
         widgetPlaybackCache.saveCustomization(config)
+        requestQuickAccessRefresh()
         if (hideFriendsOnLockScreen != null) {
             val currentState = widgetPlaybackCache.read()
             widgetPlaybackCache.saveAccountAndPrivacy(
@@ -336,55 +337,47 @@ class WidgetSyncManager @Inject constructor(
         MusicDnaAppWidget.updateAllWidgets(context)
     }
 
-    private suspend fun refreshQuickAccessCollections() {
-        if (!widgetPlaybackCache.read().isLoggedIn) return
+    fun requestQuickAccessRefresh() {
+        scope.launch {
+            val uid = quickAccessUid
+            if (uid.isBlank() || uid != libraryRepository.currentUid() || quickAccessJob?.isActive == true) return@launch
+            lastQuickAccessRefreshMs = widgetPlaybackCache.quickAccessUpdatedAt()
+            val type = GrandSoniqWidgetType.QUICK_ACCESS
+            val refresh = shouldRefreshQuickAccess(
+                context.activeWidgetCount(type), widgetPlaybackCache.readCustomization().isWidgetEnabled(type),
+                lastQuickAccessRefreshMs, System.currentTimeMillis()
+            )
+            if (!refresh) return@launch
+            quickAccessJob = scope.launch { refreshQuickAccessCollections(uid) }
+        }
+    }
+
+    private suspend fun refreshQuickAccessCollections(uid: String) {
         runCatching {
+            traceFirestoreRead("widget.quickAccess.overview")
             val overview = libraryRepository.loadLibraryOverview()
-            val topPlaylists = overview.playlists.take(4).mapNotNull { playlist ->
-                val songs = runCatching {
-                    libraryRepository.loadPlaylistDetail(playlist.id, includeAvailableSongs = false).songs
-                }.getOrDefault(emptyList())
-                if (playlist.id.isBlank() || playlist.name.isBlank()) {
-                    null
-                } else {
-                    WidgetQuickPlaylist(
-                        id = playlist.id,
-                        name = playlist.name,
-                        songs = songs
-                    )
-                }
-            }
-
-            val pinnedCandidate = overview.playlists.firstOrNull { it.id in overview.pinnedPlaylistIds }
-            val pinnedPlaylist = when {
-                pinnedCandidate != null -> {
-                    topPlaylists.firstOrNull { it.id == pinnedCandidate.id } ?: run {
-                        val songs = runCatching {
-                            libraryRepository.loadPlaylistDetail(pinnedCandidate.id, includeAvailableSongs = false).songs
-                        }.getOrDefault(emptyList())
-                        if (pinnedCandidate.id.isNotBlank() && pinnedCandidate.name.isNotBlank()) {
-                            WidgetQuickPlaylist(
-                                id = pinnedCandidate.id,
-                                name = pinnedCandidate.name,
-                                songs = songs
-                            )
-                        } else {
-                            null
-                        }
-                    }
-                }
-                else -> topPlaylists.firstOrNull { it.songs.isNotEmpty() } ?: topPlaylists.firstOrNull()
-            }
-
             val cachedHome = runCatching {
                 catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS)
             }.getOrDefault(emptyList())
             val cachedChart = runCatching {
                 catalogCacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART)
             }.getOrDefault(emptyList())
-            val songPool = (cachedHome + cachedChart + overview.favoriteSongs + overview.recentSongs + topPlaylists.flatMap { it.songs })
+            val songPool = (cachedHome + cachedChart + overview.favoriteSongs + overview.recentSongs)
                 .filter { it.id.isNotBlank() && it.isPubliclyApproved }
                 .distinctBy { it.id }
+            val localSongs = songPool.associateBy { it.id }
+            val summaries = overview.playlists.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                .map { playlist ->
+                    // A partial queue would silently skip songs. Let PlaybackService fetch it on tap instead.
+                    val local = if (playlist.songIds.size <= 20) {
+                        playlist.songIds.mapNotNull(localSongs::get).takeIf { it.size == playlist.songIds.size }
+                    } else null
+                    WidgetQuickPlaylist(playlist.id, playlist.name, local.orEmpty(), playlist.songIds.size)
+                }
+            val topPlaylists = summaries.take(4)
+            val pinnedPlaylist = summaries.firstOrNull { it.id in overview.pinnedPlaylistIds }
+                ?: topPlaylists.firstOrNull { it.songCount > 0 } ?: topPlaylists.firstOrNull()
+
             val dna = runCatching { musicDnaRepository.loadWeeklyMusicDna() }.getOrNull()
             val signals = HomePersonalizationSignals(
                 preferredArtistIds = (overview.followingArtists.map { it.id } + overview.user.preferredArtistIds).toSet(),
@@ -408,6 +401,9 @@ class WidgetSyncManager @Inject constructor(
                 limit = 15
             )
 
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive ||
+                uid != quickAccessUid || uid != libraryRepository.currentUid()
+            ) return
             widgetPlaybackCache.saveQuickAccess(
                 favoriteSongs = overview.favoriteSongs,
                 recentSongs = overview.recentSongs,
@@ -447,6 +443,10 @@ class WidgetSyncManager @Inject constructor(
         private const val PROGRESS_REFRESH_INTERVAL_MS = 3_000L
         private const val LISTENING_FLUSH_INTERVAL_MS = 15_000L
         private const val QUICK_ACCESS_REFRESH_TTL_MS = 5L * 60_000L
+
+        internal fun shouldRefreshQuickAccess(count: Int, enabled: Boolean, lastSuccess: Long, now: Long): Boolean =
+            count > 0 && enabled && (lastSuccess == 0L || now - lastSuccess !in 0 until QUICK_ACCESS_REFRESH_TTL_MS)
+
         private const val QUICK_ACCESS_FAV_COOLDOWN_MS = 5L * 60_000L
     }
 }

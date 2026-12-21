@@ -274,16 +274,6 @@ class AuthRepositoryImpl @Inject constructor(
                                 .distinct()
                         }.getOrDefault(emptyList())
                     }
-                    val publishersDeferred = async {
-                        runCatching {
-                            firestore.collection(COLLECTION_PUBLISHERS)
-                                .whereEqualTo("representative_uid", uid)
-                                .get()
-                                .await()
-                                .documents
-                                .mapNotNull { it.toPublisherSafe() }
-                        }.getOrDefault(emptyList())
-                    }
                     val ownedArtistsDeferred = async {
                         runCatching {
                             firestore.collection("artists")
@@ -295,13 +285,11 @@ class AuthRepositoryImpl @Inject constructor(
                         }.getOrDefault(emptyList())
                     }
                     val fetchedRoles = rolesDeferred.await()
-                    val fetchedPubs = publishersDeferred.await()
                     val fetchedArtistIds = ownedArtistsDeferred.await()
                     if (currentUid == uid &&
-                        (fetchedRoles != latestRoles || fetchedPubs != latestPublishers || fetchedArtistIds != latestArtistIds)
+                        (fetchedRoles != latestRoles || fetchedArtistIds != latestArtistIds)
                     ) {
                         latestRoles = fetchedRoles
-                        latestPublishers = fetchedPubs
                         latestArtistIds = fetchedArtistIds
                         emitMergedUser(firebaseUser, initialUser)
                     }

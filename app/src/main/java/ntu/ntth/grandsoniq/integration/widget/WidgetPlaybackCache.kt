@@ -18,7 +18,8 @@ import javax.inject.Singleton
 data class WidgetQuickPlaylist(
     val id: String,
     val name: String,
-    val songs: List<Song>
+    val songs: List<Song>,
+    val songCount: Int = songs.size
 )
 
 data class WidgetPlaybackState(
@@ -132,6 +133,22 @@ class WidgetPlaybackCache @Inject constructor(
         publishSnapshot()
     }
 
+    fun selectQuickAccessAccount(uid: String) {
+        if (prefs.getString("quick_uid", null) == uid) return
+        prefs.edit {
+            putString("quick_uid", uid)
+            remove("quick_updated_at")
+            remove(KEY_FAVORITE_SONGS)
+            remove(KEY_RECENT_SONGS)
+            remove(KEY_DAILY_MIX_SONGS)
+            remove(KEY_PINNED_PLAYLIST)
+            remove(KEY_LIBRARY_PLAYLISTS)
+        }
+        publishSnapshot()
+    }
+
+    fun quickAccessUpdatedAt(): Long = prefs.getLong("quick_updated_at", 0L)
+
     fun saveQuickAccess(
         favoriteSongs: List<Song>,
         recentSongs: List<Song>,
@@ -140,6 +157,7 @@ class WidgetPlaybackCache @Inject constructor(
         pinnedPlaylist: WidgetQuickPlaylist? = null
     ) {
         prefs.edit {
+            putLong("quick_updated_at", System.currentTimeMillis())
             putString(KEY_FAVORITE_SONGS, favoriteSongs.take(20).toJsonArray().toString())
             putString(KEY_RECENT_SONGS, recentSongs.take(20).toJsonArray().toString())
             putString(KEY_DAILY_MIX_SONGS, dailyMixSongs.take(20).toJsonArray().toString())
@@ -306,6 +324,7 @@ class WidgetPlaybackCache @Inject constructor(
     private fun WidgetQuickPlaylist.toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("name", name)
+        put("songCount", songCount)
         put("songs", songs.take(20).toJsonArray())
     }
 
@@ -322,7 +341,7 @@ class WidgetPlaybackCache @Inject constructor(
                 }
             }
         }
-        return WidgetQuickPlaylist(id = id, name = name, songs = songs)
+        return WidgetQuickPlaylist(id, name, songs, obj.optInt("songCount", songs.size))
     }
 
     private fun parseQuickPlaylists(raw: String?): List<WidgetQuickPlaylist> {

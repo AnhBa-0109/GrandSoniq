@@ -118,7 +118,8 @@ internal fun EditorGovernanceSection(
     onDeleteBanner: (id: String) -> Unit,
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport, String) -> Unit,
-    initialSubSection: EditorSubSection = EditorSubSection.QUEUE
+    initialSubSection: EditorSubSection = EditorSubSection.QUEUE,
+    onSectionChanged: (EditorSubSection) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -309,7 +310,10 @@ internal fun EditorGovernanceSection(
                 GovernanceChip(
                     label = stringResource(item.labelRes),
                     selected = subSection == item,
-                    onClick = { subSection = item }
+                    onClick = {
+                        subSection = item
+                        onSectionChanged(item)
+                    }
                 )
             }
         }
@@ -576,6 +580,7 @@ internal fun EditorGovernanceSection(
                                             onClick = {
                                                 preselectedSongIdForArtists = item.id
                                                 subSection = EditorSubSection.SONG_ARTISTS
+                                                onSectionChanged(subSection)
                                             },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {

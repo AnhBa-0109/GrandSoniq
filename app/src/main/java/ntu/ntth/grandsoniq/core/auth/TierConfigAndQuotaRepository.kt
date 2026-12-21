@@ -58,7 +58,6 @@ class TierConfigAndQuotaRepository @Inject constructor(
 
     init {
         attachPoliciesListener()
-        refreshPoliciesIfStale(force = true)
         auth.addAuthStateListener { firebaseAuth ->
             val uid = firebaseAuth.currentUser?.uid
             val todayKey = DailyQuotaUsage.currentUtcDateKey()
@@ -336,7 +335,11 @@ class TierConfigAndQuotaRepository @Inject constructor(
         policyListener?.remove()
         policyListener = firestore.collection(COLLECTION_TIER_POLICIES)
             .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || snapshot.isEmpty) return@addSnapshotListener
+                if (error != null) {
+                    refreshPoliciesIfStale()
+                    return@addSnapshotListener
+                }
+                if (snapshot == null || snapshot.isEmpty) return@addSnapshotListener
                 applyPolicySnapshot(snapshot)
             }
     }

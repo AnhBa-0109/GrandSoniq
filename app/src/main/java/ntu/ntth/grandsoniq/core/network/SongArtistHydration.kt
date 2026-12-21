@@ -10,7 +10,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.core.model.Song
 
-internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): List<Song> {
+internal suspend fun FirebaseFirestore.hydrateSongArtists(
+    songs: List<Song>,
+    knownNames: Map<String, String> = emptyMap()
+): List<Song> {
     val remoteSongs = songs.filter { it.id.isNotBlank() && !it.id.startsWith("local_") }
     if (remoteSongs.isEmpty()) return songs
 
@@ -28,7 +31,7 @@ internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): Li
     }
 
     val artistIds = links.map { it.artistId } + remoteSongs.flatMap { it.resolvedArtistIds() }
-    val names = readArtistBatches(artistIds) { ids ->
+    val names = knownNames + readArtistBatches(artistIds.filterNot(knownNames::containsKey)) { ids ->
         collection("artists").whereIn(FieldPath.documentId(), ids).get().await().documents
     }.mapNotNull { it.toArtistSafe() }.associate { it.id to it.name }
     return mergeSongArtists(songs, links, names)

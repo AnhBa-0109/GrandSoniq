@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.discover.data
 
+import ntu.ntth.grandsoniq.core.network.traceFirestoreRead
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -177,19 +178,38 @@ internal class DiscoverRepository @Inject constructor(
         Result.success(snapshot)
     }
 
-    suspend fun loadActiveHomeBanners(forceRefresh: Boolean = false): List<HomeBanner> =
-        runCatching {
+    private val bannersMutex = Mutex()
+    private var cachedBanners: List<HomeBanner>? = null
+    private var bannersLoadedAt = 0L
+
+    suspend fun loadActiveHomeBanners(forceRefresh: Boolean = false): List<HomeBanner> = bannersMutex.withLock {
+        if (!forceRefresh && System.currentTimeMillis() - bannersLoadedAt in 0 until HOME_CACHE_TTL_MS) {
+            cachedBanners?.let { return@withLock it }
+        }
+        try {
             val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
-            firestore.collection(Collections.HOME_BANNERS)
+            val snapshot = firestore.collection(Collections.HOME_BANNERS)
                 .whereEqualTo("is_active", true)
                 .limit(15)
                 .get(querySource)
                 .await()
-                .documents
+            traceFirestoreRead("home.banners", snapshot)
+            snapshot.documents
                 .mapNotNull { it.toHomeBannerSafe() }
                 .filter { it.isActive }
                 .sortedByDescending { it.priority }
-        }.getOrDefault(emptyList())
+                .also {
+                    if (!snapshot.metadata.isFromCache) {
+                        cachedBanners = it
+                        bannersLoadedAt = System.currentTimeMillis()
+                    }
+                }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            cachedBanners.orEmpty()
+        }
+    }
 
     suspend fun readCachedChart(): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART).filterPlayableOrEmpty()

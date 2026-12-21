@@ -90,7 +90,8 @@ internal fun AdminGovernanceSection(
     onCreatePublisher: (name: String, representativeUid: String, logoUrl: String) -> Unit,
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport) -> Unit,
-    initialSection: AdminSubSection = AdminSubSection.USERS
+    initialSection: AdminSubSection = AdminSubSection.USERS,
+    onSectionChanged: (AdminSubSection) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -112,7 +113,10 @@ internal fun AdminGovernanceSection(
                 GovernanceChip(
                     label = stringResource(item.labelRes),
                     selected = section == item,
-                    onClick = { section = item }
+                    onClick = {
+                        section = item
+                        onSectionChanged(item)
+                    }
                 )
             }
         }
