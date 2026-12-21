@@ -89,7 +89,8 @@ data class GovernanceCatalogOptions(
 
 data class BannerTargetStatus(
     val isAvailable: Boolean = true,
-    val displayName: String = ""
+    val displayName: String = "",
+    val imageUrl: String = ""
 )
 
 @Singleton
@@ -183,12 +184,49 @@ class AdminGovernanceService @Inject constructor(
                     )
                 }.distinctBy { it.first }
 
+                val loadedSongs = songsDeferred.await()
+                val songsById = loadedSongs.associateBy { it.id }
+                val rawPlaylists = playlistsDeferred.await()
+                val blankPlaylists = rawPlaylists.filter { it.coverUrl.isBlank() }
+                val playlistFirstSongIds = if (blankPlaylists.isNotEmpty()) {
+                    val linksMap = blankPlaylists.map { it.id }.chunked(10).map { chunk ->
+                        async {
+                            runCatching {
+                                firestore.collection("playlist_songs")
+                                    .whereIn("playlist_id", chunk)
+                                    .get()
+                                    .await()
+                                    .documents
+                                    .groupBy { it.getString("playlist_id").orEmpty() }
+                                    .mapValues { (_, docs) ->
+                                        docs.sortedBy { (it.get("position") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                                            .mapNotNull { it.getString("song_id")?.takeIf(String::isNotBlank) }
+                                    }
+                            }.getOrDefault(emptyMap())
+                        }
+                    }.awaitAll().fold(emptyMap<String, List<String>>()) { acc, m -> acc + m }
+
+                    blankPlaylists.associate { pl ->
+                        val orderedIds = linksMap[pl.id].orEmpty().ifEmpty { pl.songIds }
+                        val firstCover = orderedIds.firstNotNullOfOrNull { sid ->
+                            songsById[sid]?.coverUrl?.takeIf(String::isNotBlank)
+                        }.orEmpty()
+                        pl.id to firstCover
+                    }
+                } else {
+                    emptyMap()
+                }
+                val loadedPlaylists = rawPlaylists.map { pl ->
+                    if (pl.coverUrl.isNotBlank()) pl
+                    else pl.copy(coverUrl = playlistFirstSongIds[pl.id].orEmpty())
+                }
+
                 GovernanceCatalogOptions(
                     genres = loadedGenres,
                     artists = artistsDeferred.await(),
                     albums = albumsDeferred.await(),
-                    songs = songsDeferred.await(),
-                    playlists = playlistsDeferred.await()
+                    songs = loadedSongs,
+                    playlists = loadedPlaylists
                 )
             }
         }
@@ -1584,13 +1622,14 @@ class AdminGovernanceService @Inject constructor(
                 .associateBy { it.id }
 
             val pendingValues = listOf("pending", "pending_review", "rejected")
-            val pendingSongDocs = firestore.collection("songs")
+            val pendingSongDocsRaw = firestore.collection("songs")
                 .whereIn("moderation_status", pendingValues)
                 .limit(40)
                 .get()
                 .await()
                 .documents
                 .mapNotNull { it.toSongSafe() }
+            val pendingSongDocs = firestore.hydrateSongArtists(pendingSongDocsRaw)
 
             val pendingAlbumDocs = firestore.collection("albums")
                 .whereIn("moderation_status", pendingValues)
@@ -1601,7 +1640,7 @@ class AdminGovernanceService @Inject constructor(
                 .mapNotNull { it.toAlbumSafe() }
 
             val albumSongIds = pendingAlbumDocs.flatMap { it.songIds }.filter { it.isNotBlank() }.distinct()
-            val albumSongsList = resolveSongsByIds(albumSongIds)
+            val albumSongsList = firestore.hydrateSongArtists(resolveSongsByIds(albumSongIds))
             val allAudioSongIds = (pendingSongDocs.map { it.id } + albumSongsList.map { it.id }).distinct()
             val audioUrlsBySongId = fetchAudioUrlsBySongIds(allAudioSongIds)
             val albumSongsById = albumSongsList.associateBy { it.id }
@@ -2393,36 +2432,46 @@ class AdminGovernanceService @Inject constructor(
                 val albumDocs = albumsDeferred.await()
                 val artistDocs = artistsDeferred.await()
                 val songDocs = songsDeferred.await()
+                val parsedSongs = firestore.hydrateSongArtists(songDocs.values.mapNotNull { it.toSongSafe() })
+                    .associateBy { it.id }
 
                 linkedBanners.associate { banner ->
                     val tid = banner.targetId.trim()
                     val status = when (banner.normalizedTargetType) {
                         HomeBanner.TARGET_PLAYLIST -> {
                             val pl = playlistDocs[tid]?.toPlaylistSafe()
+                            val directCover = pl?.coverUrl.orEmpty()
+                            val resolvedCover = directCover.ifBlank {
+                                resolvePlaylistFirstSongCover(tid, pl?.songIds.orEmpty())
+                            }
                             BannerTargetStatus(
                                 isAvailable = pl != null && pl.isPublic,
-                                displayName = pl?.name.orEmpty()
+                                displayName = pl?.name.orEmpty(),
+                                imageUrl = resolvedCover
                             )
                         }
                         HomeBanner.TARGET_ALBUM -> {
                             val alb = albumDocs[tid]?.toAlbumSafe()
                             BannerTargetStatus(
                                 isAvailable = alb != null && alb.isPubliclyApproved,
-                                displayName = alb?.title.orEmpty()
+                                displayName = alb?.title.orEmpty(),
+                                imageUrl = alb?.coverUrl.orEmpty()
                             )
                         }
                         HomeBanner.TARGET_ARTIST -> {
                             val art = artistDocs[tid]?.toArtistSafe()
                             BannerTargetStatus(
                                 isAvailable = art != null && art.name.isNotBlank(),
-                                displayName = art?.name.orEmpty()
+                                displayName = art?.name.orEmpty(),
+                                imageUrl = art?.let { it.avatarUrl.ifBlank { it.coverUrl } }.orEmpty()
                             )
                         }
                         HomeBanner.TARGET_SONG -> {
-                            val song = songDocs[tid]?.toSongSafe()
+                            val song = parsedSongs[tid] ?: songDocs[tid]?.toSongSafe()
                             BannerTargetStatus(
                                 isAvailable = song != null && song.isPubliclyApproved,
-                                displayName = song?.title.orEmpty()
+                                displayName = song?.title.orEmpty(),
+                                imageUrl = song?.coverUrl.orEmpty()
                             )
                         }
                         else -> BannerTargetStatus(isAvailable = false)
@@ -2451,15 +2500,16 @@ class AdminGovernanceService @Inject constructor(
             val cleanDetailContent = if (normalizedType == HomeBanner.TARGET_NEWS) detailContent.trim() else ""
             val cleanTargetId = if (normalizedType == HomeBanner.TARGET_NEWS) "" else targetId.trim()
 
-            if (normalizedType == HomeBanner.TARGET_NEWS) {
+            val resolvedImageUrl = if (normalizedType == HomeBanner.TARGET_NEWS) {
                 require(cleanDetailContent.isNotBlank()) {
                     appLocaleManager.getString(R.string.gov_err_banner_detail_required)
                 }
+                imageUrl.trim()
             } else {
                 require(cleanTargetId.isNotBlank()) {
                     appLocaleManager.getString(R.string.gov_err_banner_target_required)
                 }
-                verifyBannerTargetExistsAndVisible(normalizedType, cleanTargetId)
+                verifyAndResolveBannerTargetImage(normalizedType, cleanTargetId).ifBlank { imageUrl.trim() }
             }
 
             val actor = accessControlManager.requireFresh(AppPermission.MANAGE_HOME_BANNERS)
@@ -2471,7 +2521,7 @@ class AdminGovernanceService @Inject constructor(
                 put("title", cleanTitle)
                 put("subtitle", cleanSubtitle)
                 put("detailContent", cleanDetailContent)
-                put("imageUrl", imageUrl.trim())
+                put("imageUrl", resolvedImageUrl)
                 put("targetType", normalizedType)
                 put("targetId", cleanTargetId)
                 put("priority", priority)
@@ -2497,7 +2547,7 @@ class AdminGovernanceService @Inject constructor(
                     "title" to cleanTitle,
                     "subtitle" to cleanSubtitle,
                     "detail_content" to cleanDetailContent,
-                    "image_url" to imageUrl.trim(),
+                    "image_url" to resolvedImageUrl,
                     "target_type" to normalizedType,
                     "target_id" to cleanTargetId,
                     "priority" to priority,
@@ -2518,7 +2568,7 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
-    private suspend fun verifyBannerTargetExistsAndVisible(targetType: String, targetId: String) {
+    private suspend fun verifyAndResolveBannerTargetImage(targetType: String, targetId: String): String {
         val collection = when (targetType) {
             HomeBanner.TARGET_ALBUM -> "albums"
             HomeBanner.TARGET_ARTIST -> "artists"
@@ -2529,16 +2579,55 @@ class AdminGovernanceService @Inject constructor(
         if (!doc.exists()) {
             throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_not_found))
         }
-        val available = when (targetType) {
-            HomeBanner.TARGET_ALBUM -> doc.toAlbumSafe()?.isPubliclyApproved == true
-            HomeBanner.TARGET_SONG -> doc.toSongSafe()?.isPubliclyApproved == true
-            HomeBanner.TARGET_PLAYLIST -> doc.toPlaylistSafe()?.isPublic == true
-            HomeBanner.TARGET_ARTIST -> doc.toArtistSafe()?.name?.isNotBlank() == true
-            else -> false
+        return when (targetType) {
+            HomeBanner.TARGET_ALBUM -> {
+                val alb = doc.toAlbumSafe()
+                if (alb == null || !alb.isPubliclyApproved) {
+                    throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
+                }
+                alb.coverUrl
+            }
+            HomeBanner.TARGET_SONG -> {
+                val rawSong = doc.toSongSafe()
+                if (rawSong == null || !rawSong.isPubliclyApproved) {
+                    throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
+                }
+                firestore.hydrateSongArtists(listOf(rawSong)).firstOrNull()?.coverUrl ?: rawSong.coverUrl
+            }
+            HomeBanner.TARGET_PLAYLIST -> {
+                val pl = doc.toPlaylistSafe()
+                if (pl == null || !pl.isPublic) {
+                    throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
+                }
+                pl.coverUrl.ifBlank { resolvePlaylistFirstSongCover(targetId, pl.songIds) }
+            }
+            HomeBanner.TARGET_ARTIST -> {
+                val art = doc.toArtistSafe()
+                if (art == null || art.name.isBlank()) {
+                    throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
+                }
+                art.avatarUrl.ifBlank { art.coverUrl }
+            }
+            else -> throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
         }
-        if (!available) {
-            throw IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_banner_target_unavailable))
-        }
+    }
+
+    private suspend fun resolvePlaylistFirstSongCover(playlistId: String, fallbackSongIds: List<String>): String {
+        val songIds = runCatching {
+            firestore.collection("playlist_songs")
+                .whereEqualTo("playlist_id", playlistId)
+                .get()
+                .await()
+                .documents
+                .sortedBy { (it.get("position") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                .mapNotNull { it.getString("song_id")?.takeIf(String::isNotBlank) }
+        }.getOrDefault(emptyList()).ifEmpty { fallbackSongIds }
+        val firstSongId = songIds.firstOrNull { it.isNotBlank() } ?: return ""
+        val song = runCatching {
+            firestore.collection("songs").document(firstSongId).get().await().toSongSafe()
+        }.getOrNull() ?: return ""
+        if (song.coverUrl.isNotBlank()) return song.coverUrl
+        return firestore.hydrateSongArtists(listOf(song)).firstOrNull()?.coverUrl.orEmpty()
     }
 
     suspend fun deleteHomeBanner(bannerId: String): Result<Unit> = withContext(Dispatchers.IO) {

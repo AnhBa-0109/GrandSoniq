@@ -394,21 +394,8 @@ internal fun HomeBannerPreviewCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.Bottom
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(GrandSoniqAccent)
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = typeBadgeLabel,
-                        color = GrandSoniqOnAccent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = title.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_title) },

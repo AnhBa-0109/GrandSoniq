@@ -5,11 +5,14 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
@@ -26,6 +29,7 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema.GenreFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.HomeBannerFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistFields
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema.PlaylistSongFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongArtistFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.SongFields
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.WHERE_IN_LIMIT
@@ -197,7 +201,7 @@ internal class DiscoverRepository @Inject constructor(
     suspend fun loadActiveHomeBanners(forceRefresh: Boolean = false): List<HomeBanner> =
         runCatching {
             val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
-            firestore.collection(Collections.HOME_BANNERS)
+            val raw = firestore.collection(Collections.HOME_BANNERS)
                 .whereEqualTo(HomeBannerFields.IS_ACTIVE, true)
                 .limit(20)
                 .get(querySource)
@@ -206,21 +210,106 @@ internal class DiscoverRepository @Inject constructor(
                 .mapNotNull { it.toHomeBannerSafe() }
                 .filter { it.isActive }
                 .sortedByDescending { it.priority }
+            hydrateBannerArtwork(raw)
         }.getOrDefault(emptyList())
 
     fun observeActiveHomeBanners(): Flow<List<HomeBanner>> = callbackFlow {
+        var hydrateJob: Job? = null
         val registration = firestore.collection(Collections.HOME_BANNERS)
             .whereEqualTo(HomeBannerFields.IS_ACTIVE, true)
             .limit(20)
             .addSnapshotListener { snap, error ->
                 if (error != null || snap == null) return@addSnapshotListener
-                val banners = snap.documents
+                val raw = snap.documents
                     .mapNotNull { it.toHomeBannerSafe() }
                     .filter { it.isActive }
                     .sortedByDescending { it.priority }
-                trySend(banners)
+                hydrateJob?.cancel()
+                hydrateJob = launch {
+                    val hydrated = runCatching { hydrateBannerArtwork(raw) }.getOrDefault(raw)
+                    trySend(hydrated)
+                }
             }
-        awaitClose { registration.remove() }
+        awaitClose {
+            hydrateJob?.cancel()
+            registration.remove()
+        }
+    }
+
+    /**
+     * Đồng bộ ảnh cho các banner liên kết Playlist / Album / Nghệ sĩ trực tiếp từ chính đối tượng đích.
+     */
+    private suspend fun hydrateBannerArtwork(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
+        val linked = banners.filter { !it.isNewsBanner && it.targetId.isNotBlank() }
+        if (linked.isEmpty()) return@coroutineScope banners
+
+        suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
+            ids.distinct().chunked(WHERE_IN_LIMIT).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(collection)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().associateBy { it.id }
+
+        val albumIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ALBUM }.map { it.targetId.trim() }
+        val artistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ARTIST }.map { it.targetId.trim() }
+        val playlistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_PLAYLIST }.map { it.targetId.trim() }
+        val songIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_SONG }.map { it.targetId.trim() }
+
+        val albumsDef = async { fetchDocsByIds(Collections.ALBUMS, albumIds) }
+        val artistsDef = async { catalogHydrator.fetchArtistsByIds(artistIds) }
+        val playlistsDef = async { fetchDocsByIds(Collections.PLAYLISTS, playlistIds) }
+        val songsDef = async { catalogHydrator.fetchApprovedSongsByIds(songIds).associateBy { it.id } }
+
+        val albumDocs = albumsDef.await()
+        val artistsById = artistsDef.await()
+        val playlistDocs = playlistsDef.await()
+        val songsById = songsDef.await()
+
+        val parsedPlaylists = playlistDocs.mapValues { (_, doc) -> doc.toPlaylistSafe() }
+        val blankCoverPlaylistIds = parsedPlaylists.values
+            .filterNotNull()
+            .filter { it.coverUrl.isBlank() }
+            .map { it.id }
+        val playlistFallbackCovers = if (blankCoverPlaylistIds.isNotEmpty()) {
+            val playlistSongIds = runCatching {
+                catalogHydrator.fetchPlaylistSongIds(blankCoverPlaylistIds)
+            }.getOrDefault(emptyMap())
+            val firstIds = blankCoverPlaylistIds.mapNotNull { pid ->
+                playlistSongIds[pid]?.firstOrNull()?.takeIf(String::isNotBlank)
+                    ?: parsedPlaylists[pid]?.songIds?.firstOrNull()?.takeIf(String::isNotBlank)
+            }.distinct()
+            val firstSongs = runCatching { catalogHydrator.fetchApprovedSongsByIds(firstIds) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+            blankCoverPlaylistIds.associateWith { pid ->
+                val orderedIds = playlistSongIds[pid].orEmpty().ifEmpty { parsedPlaylists[pid]?.songIds.orEmpty() }
+                orderedIds.firstNotNullOfOrNull { sid -> firstSongs[sid]?.coverUrl?.takeIf(String::isNotBlank) }.orEmpty()
+            }
+        } else {
+            emptyMap()
+        }
+
+        banners.map { banner ->
+            if (banner.isNewsBanner) return@map banner
+            val tid = banner.targetId.trim()
+            val targetImage = when (banner.normalizedTargetType) {
+                HomeBanner.TARGET_ALBUM -> albumDocs[tid]?.toAlbumSafe()?.coverUrl.orEmpty()
+                HomeBanner.TARGET_ARTIST -> artistsById[tid]?.let { it.avatarUrl.ifBlank { it.coverUrl } }.orEmpty()
+                HomeBanner.TARGET_PLAYLIST -> {
+                    val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
+                    direct.ifBlank { playlistFallbackCovers[tid].orEmpty() }
+                }
+                HomeBanner.TARGET_SONG -> songsById[tid]?.coverUrl.orEmpty()
+                else -> ""
+            }
+            if (targetImage.isNotBlank()) banner.copy(imageUrl = targetImage) else banner
+        }
     }
 
     /**

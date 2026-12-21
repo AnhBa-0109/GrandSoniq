@@ -957,6 +957,11 @@ internal fun EditorGovernanceSection(
                     targetOptions.firstOrNull { it.id == bannerTargetId }
                 }
                 val selectedTargetName = selectedTargetOption?.title.orEmpty()
+                val effectiveBannerImageUrl = if (isNewsBanner) {
+                    bannerImageUrl
+                } else {
+                    selectedTargetOption?.imageUrl?.ifBlank { bannerImageUrl } ?: bannerImageUrl
+                }
                 val resetBannerForm = {
                     editingBannerId = null
                     bannerTitle = ""
@@ -983,7 +988,7 @@ internal fun EditorGovernanceSection(
                     HomeBannerPreviewCard(
                         title = bannerTitle,
                         subtitle = bannerSubtitle,
-                        imageUrl = bannerImageUrl,
+                        imageUrl = effectiveBannerImageUrl,
                         targetType = bannerTargetType,
                         targetName = selectedTargetName,
                         detailContent = bannerDetailContent
@@ -1021,6 +1026,7 @@ internal fun EditorGovernanceSection(
                                     if (bannerTargetType != type) {
                                         bannerTargetType = type
                                         bannerTargetId = ""
+                                        bannerImageUrl = ""
                                     }
                                 }
                             )
@@ -1060,11 +1066,15 @@ internal fun EditorGovernanceSection(
                             selectedId = bannerTargetId,
                             onSelect = { option ->
                                 bannerTargetId = option.id
+                                bannerImageUrl = option.imageUrl
                                 if (bannerTitle.isBlank()) {
                                     bannerTitle = option.title
                                 }
                             },
-                            onClearSelection = { bannerTargetId = "" }
+                            onClearSelection = {
+                                bannerTargetId = ""
+                                bannerImageUrl = ""
+                            }
                         )
                         GovernanceField(
                             value = bannerTitle,
@@ -1078,44 +1088,34 @@ internal fun EditorGovernanceSection(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { bannerImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            enabled = !isUploadingImage,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                    if (isNewsBanner) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = stringResource(
-                                    if (bannerImageUrl.isBlank()) R.string.gov_pick_banner_image_btn
-                                    else R.string.gov_replace_banner_image_btn
-                                ),
-                                fontSize = 12.sp,
-                                color = GrandSoniqAccent
-                            )
-                        }
-                        if (!isNewsBanner &&
-                            selectedTargetOption != null &&
-                            selectedTargetOption.imageUrl.isNotBlank() &&
-                            bannerImageUrl != selectedTargetOption.imageUrl
-                        ) {
-                            TextButton(
-                                onClick = { bannerImageUrl = selectedTargetOption.imageUrl },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            OutlinedButton(
+                                onClick = { bannerImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                enabled = !isUploadingImage,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text(stringResource(R.string.gov_banner_use_target_art_btn), fontSize = 11.sp, color = GrandSoniqAccent)
+                                Text(
+                                    text = stringResource(
+                                        if (bannerImageUrl.isBlank()) R.string.gov_pick_banner_image_btn
+                                        else R.string.gov_replace_banner_image_btn
+                                    ),
+                                    fontSize = 12.sp,
+                                    color = GrandSoniqAccent
+                                )
                             }
-                        }
-                        if (bannerImageUrl.isNotBlank()) {
-                            TextButton(
-                                onClick = { bannerImageUrl = "" },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(stringResource(R.string.gov_banner_clear_image_btn), fontSize = 11.sp, color = GrandSoniqTextMuted)
+                            if (bannerImageUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = { bannerImageUrl = "" },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(stringResource(R.string.gov_banner_clear_image_btn), fontSize = 11.sp, color = GrandSoniqTextMuted)
+                                }
                             }
                         }
                     }
@@ -1168,7 +1168,7 @@ internal fun EditorGovernanceSection(
                                     bannerTitle,
                                     bannerSubtitle,
                                     bannerDetailContent,
-                                    bannerImageUrl,
+                                    effectiveBannerImageUrl,
                                     bannerTargetType,
                                     bannerTargetId,
                                     bannerIsActive
@@ -1226,8 +1226,13 @@ internal fun EditorGovernanceSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    val resolvedBannerImageUrl = if (banner.isNewsBanner) {
+                                        banner.imageUrl
+                                    } else {
+                                        statusFromServer?.imageUrl?.ifBlank { banner.imageUrl } ?: banner.imageUrl
+                                    }
                                     GrandSoniqArtwork(
-                                        url = banner.imageUrl,
+                                        url = resolvedBannerImageUrl,
                                         modifier = Modifier.size(48.dp),
                                         shape = RoundedCornerShape(8.dp),
                                         fallbackIcon = GrandSoniqIcons.Album

@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
 
 internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): List<Song> {
@@ -28,10 +29,10 @@ internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): Li
     }
 
     val artistIds = links.map { it.artistId } + remoteSongs.flatMap { it.resolvedArtistIds() }
-    val names = readArtistBatches(artistIds) { ids ->
+    val artistsById = readArtistBatches(artistIds) { ids ->
         collection("artists").whereIn(FieldPath.documentId(), ids).get().await().documents
-    }.mapNotNull { it.toArtistSafe() }.associate { it.id to it.name }
-    return mergeSongArtists(songs, links, names)
+    }.mapNotNull { it.toArtistSafe() }.associateBy { it.id }
+    return mergeSongArtists(songs, links, artistsById)
 }
 
 internal data class SongArtistLink(
@@ -44,7 +45,7 @@ internal data class SongArtistLink(
 internal fun mergeSongArtists(
     songs: List<Song>,
     links: List<SongArtistLink>,
-    namesById: Map<String, String>
+    artistsById: Map<String, Artist>
 ): List<Song> {
     val linksBySong = links.groupBy { it.songId }
     return songs.map { song ->
@@ -61,14 +62,24 @@ internal fun mergeSongArtists(
                 }
             }.thenBy { it.position ?: Long.MAX_VALUE })
             .map { it.artistId }.distinct().ifEmpty { legacyIds }
-        val names = ids.mapNotNull { namesById[it]?.trim()?.takeIf(String::isNotEmpty) ?: legacyById[it] }
+        val names = ids.mapNotNull { artistsById[it]?.name?.trim()?.takeIf(String::isNotEmpty) ?: legacyById[it] }
             .ifEmpty { legacyNames }
+        val resolvedCoverUrl = song.coverUrl.ifBlank {
+            ids.firstNotNullOfOrNull { id ->
+                artistsById[id]?.let { art ->
+                    art.avatarUrl.ifBlank { art.coverUrl }
+                }?.takeIf { it.isNotBlank() }
+            } ?: artistsById[song.artistId]?.let { art ->
+                art.avatarUrl.ifBlank { art.coverUrl }
+            }?.takeIf { it.isNotBlank() }.orEmpty()
+        }
 
-        if (ids.isEmpty() && names.isEmpty()) song else song.copy(
+        if (ids.isEmpty() && names.isEmpty() && resolvedCoverUrl == song.coverUrl) song else song.copy(
             artistId = ids.firstOrNull() ?: song.artistId,
             artistIds = ids,
             artistName = names.joinToString(", ").ifBlank { song.artistName },
-            artistNames = names
+            artistNames = names,
+            coverUrl = resolvedCoverUrl
         )
     }
 }

@@ -219,13 +219,34 @@ class CatalogHydrator @Inject constructor(
             async { runCatching { fetchPlaylistSongIds(chunk) }.getOrDefault(emptyMap()) }
         }.awaitAll().fold(emptyMap<String, List<String>>()) { merged, chunk -> merged + chunk }
 
-        parsed.map { playlist ->
+        val resolved = parsed.map { playlist ->
             val linkIds = songIdsByPlaylist[playlist.id].orEmpty()
             val resolvedOwnerName = resolvePlaylistDisplayOwnerName(playlist = playlist, appName = appName)
             playlist.copy(
                 ownerName = resolvedOwnerName,
                 songIds = if (linkIds.isNotEmpty()) linkIds else playlist.songIds
             )
+        }
+        val firstSongIdsForBlankCover = resolved
+            .filter { it.coverUrl.isBlank() }
+            .mapNotNull { it.songIds.firstOrNull { sid -> sid.isNotBlank() } }
+            .distinct()
+        val firstSongsById = if (firstSongIdsForBlankCover.isNotEmpty()) {
+            runCatching { fetchApprovedSongsByIds(firstSongIdsForBlankCover) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+        resolved.map { playlist ->
+            if (playlist.coverUrl.isNotBlank()) {
+                playlist
+            } else {
+                val fallbackCover = playlist.songIds
+                    .firstNotNullOfOrNull { sid -> firstSongsById[sid]?.coverUrl?.takeIf(String::isNotBlank) }
+                    .orEmpty()
+                if (fallbackCover.isNotBlank()) playlist.copy(coverUrl = fallbackCover) else playlist
+            }
         }
     }
 
@@ -499,12 +520,21 @@ class CatalogHydrator @Inject constructor(
             }.ifBlank { song.genreID }
 
             val resolvedPublisher = song.publisher ?: publishersById[song.publisherId.trim()]
+            val resolvedArtistCover = resolvedIds.firstNotNullOfOrNull { id ->
+                artistsById[id]?.let { artist ->
+                    artist.avatarUrl.ifBlank { artist.coverUrl }
+                }?.takeIf { it.isNotBlank() }
+            } ?: artistsById[resolvedPrimaryId]?.let { artist ->
+                artist.avatarUrl.ifBlank { artist.coverUrl }
+            }?.takeIf { it.isNotBlank() }
+            val resolvedCoverUrl = song.coverUrl.ifBlank { resolvedArtistCover.orEmpty() }
 
             song.copy(
                 artistId = resolvedPrimaryId,
                 artistIds = resolvedIds,
                 artistName = resolvedArtistName,
                 artistNames = resolvedNames,
+                coverUrl = resolvedCoverUrl,
                 genre = resolvedGenre,
                 audioUrls = mergedUrls,
                 audioUrl = fallbackAudioUrl,

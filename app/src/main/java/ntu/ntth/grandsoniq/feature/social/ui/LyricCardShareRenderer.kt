@@ -28,6 +28,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.net.toUri
 import coil.imageLoader
 import coil.request.ImageRequest
@@ -616,6 +617,8 @@ internal object LyricCardShareRenderer {
         val contentWidth = (innerRect.width() - contentPad * 2).toInt().coerceAtLeast(100)
         val safeTitle = request.songTitle.ifBlank { context.getString(R.string.share_song_fallback) }
         val safeArtist = request.artistName.ifBlank { context.getString(R.string.common_artist) }
+        val boldTypeface = montserratBold(context)
+        val regularTypeface = montserratRegular(context)
 
         if (request.mode == LyricCardMode.SONG) {
             val artSize = contentWidth.toFloat()
@@ -639,7 +642,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 32f,
                 maxLines = 2,
                 color = Color.WHITE,
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = boldTypeface
             )
             canvas.save()
             canvas.translate(contentLeft, titleTop)
@@ -656,7 +659,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 24f,
                 maxLines = 2,
                 color = Color.argb(205, 255, 255, 255),
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                typeface = regularTypeface
             )
             canvas.save()
             canvas.translate(contentLeft, artistTop)
@@ -681,7 +684,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 24f,
                 maxLines = 1,
                 color = Color.WHITE,
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = boldTypeface
             )
             canvas.save()
             canvas.translate(headerTextLeft, headerTop + 6f)
@@ -696,7 +699,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 20f,
                 maxLines = 1,
                 color = Color.argb(200, 255, 255, 255),
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                typeface = regularTypeface
             )
             canvas.save()
             canvas.translate(headerTextLeft, headerTop + 6f + titleLayout.height + 4f)
@@ -718,7 +721,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 30f,
                 maxLines = 10,
                 color = Color.WHITE,
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
+                typeface = boldTypeface,
                 lineSpacingMultiplier = 1.18f
             )
             val verticalOffset = lyricAreaTop + max(0f, (availableLyricHeight - lyricLayout.height) / 2f)
@@ -735,7 +738,8 @@ internal object LyricCardShareRenderer {
             centerY = innerRect.bottom - 52f,
             logoBitmap = logoBitmap,
             songId = request.songId,
-            qrSize = 104f
+            qrSize = 104f,
+            brandTypeface = boldTypeface
         )
     }
 
@@ -752,6 +756,8 @@ internal object LyricCardShareRenderer {
         val contentWidth = (cardRect.width() - pad * 2).toInt().coerceAtLeast(100)
         val safeTitle = request.songTitle.ifBlank { context.getString(R.string.share_song_fallback) }
         val safeArtist = request.artistName.ifBlank { context.getString(R.string.common_artist) }
+        val boldTypeface = montserratBold(context)
+        val regularTypeface = montserratRegular(context)
 
         // Accent hairline top mark for Editorial template
         if (request.template == LyricCardTemplate.EDITORIAL) {
@@ -783,7 +789,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 32f,
                 maxLines = 2,
                 color = Color.WHITE,
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
+                typeface = boldTypeface,
                 align = Layout.Alignment.ALIGN_CENTER
             )
             canvas.save()
@@ -800,7 +806,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 24f,
                 maxLines = 2,
                 color = Color.argb(210, 255, 255, 255),
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL),
+                typeface = regularTypeface,
                 align = Layout.Alignment.ALIGN_CENTER
             )
             canvas.save()
@@ -824,7 +830,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 24f,
                 maxLines = 1,
                 color = Color.WHITE,
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = boldTypeface
             )
             canvas.save()
             canvas.translate(headerTextLeft, headerTop + 8f)
@@ -839,7 +845,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 20f,
                 maxLines = 1,
                 color = Color.argb(205, 255, 255, 255),
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                typeface = regularTypeface
             )
             canvas.save()
             canvas.translate(headerTextLeft, headerTop + 8f + titleLayout.height + 6f)
@@ -861,7 +867,7 @@ internal object LyricCardShareRenderer {
                 minTextSize = 32f,
                 maxLines = 10,
                 color = Color.WHITE,
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD),
+                typeface = boldTypeface,
                 lineSpacingMultiplier = 1.2f
             )
             val verticalOffset = lyricAreaTop + max(0f, (availableLyricHeight - lyricLayout.height) / 2f)
@@ -878,9 +884,18 @@ internal object LyricCardShareRenderer {
             centerY = cardRect.bottom - 72f,
             logoBitmap = logoBitmap,
             songId = request.songId,
-            qrSize = 112f
+            qrSize = 112f,
+            brandTypeface = boldTypeface
         )
     }
+
+    private fun montserratBold(context: Context): Typeface =
+        ResourcesCompat.getFont(context, R.font.montserrat_bold)
+            ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+
+    private fun montserratRegular(context: Context): Typeface =
+        ResourcesCompat.getFont(context, R.font.montserrat_regular)
+            ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
 
     private fun drawBrandFooter(
         canvas: Canvas,
@@ -889,7 +904,8 @@ internal object LyricCardShareRenderer {
         centerY: Float,
         logoBitmap: Bitmap?,
         songId: String,
-        qrSize: Float
+        qrSize: Float,
+        brandTypeface: Typeface
     ) {
         val logoSize = 42f
         if (logoBitmap != null) {
@@ -899,7 +915,7 @@ internal object LyricCardShareRenderer {
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 31f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = brandTypeface
             letterSpacing = 0.03f
         }
         val fm = brandPaint.fontMetrics

@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -421,7 +422,7 @@ private fun EditProfileFields(
                 contentDescription = nameLabel
                 if (showError) error(errorMessage)
             },
-        textStyle = TextStyle(color = GrandSoniqTextPrimary, fontSize = 16.sp),
+        textStyle = TextStyle(color = GrandSoniqTextPrimary, fontSize = 16.sp, fontFamily = MontserratFontFamily),
         singleLine = true,
         cursorBrush = SolidColor(GrandSoniqAccent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

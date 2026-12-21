@@ -53,6 +53,7 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
+import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.rememberSongLongPressFeedback
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
@@ -151,7 +152,7 @@ internal fun SearchScreen(
                         value = state.query,
                         onValueChange = { viewModel.onQueryChange(it, openAllImmediately = false) },
                         singleLine = true,
-                        textStyle = TextStyle(color = Foreground, fontSize = 15.sp),
+                        textStyle = TextStyle(color = Foreground, fontSize = 15.sp, fontFamily = MontserratFontFamily),
                         cursorBrush = SolidColor(Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {

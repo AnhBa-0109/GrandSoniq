@@ -453,28 +453,8 @@ private fun HomeBannerCarousel(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.Bottom
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Accent)
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    ) {
-                        val badgeText = when (banner.normalizedTargetType) {
-                            HomeBanner.TARGET_NEWS -> stringResource(R.string.home_banner_badge_news)
-                            HomeBanner.TARGET_PLAYLIST -> stringResource(R.string.home_banner_badge_playlist)
-                            HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
-                            HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
-                            else -> stringResource(R.string.home_banners_badge)
-                        }
-                        Text(
-                            text = badgeText,
-                            color = Background,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = banner.title,
@@ -924,19 +904,6 @@ private fun HomeBannerDetailSheet(
                         .clip(RoundedCornerShape(16.dp))
                         .background(Background)
                         .border(1.dp, Divider, RoundedCornerShape(16.dp))
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Accent.copy(alpha = 0.16f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.home_banner_badge_news),
-                    color = Accent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
                 )
             }
             Text(

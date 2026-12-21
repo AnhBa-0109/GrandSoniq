@@ -2209,6 +2209,7 @@ exports.upsertHomeBanner = onCall(async (request) => {
 
   const cleanDetail = normalizedType === "news" ? String(detailContent || "").trim() : "";
   const cleanTargetId = normalizedType === "news" ? "" : String(targetId || "").trim();
+  let resolvedImageUrl = String(imageUrl || "").trim();
 
   if (normalizedType === "news") {
     if (!cleanDetail) {
@@ -2236,6 +2237,51 @@ exports.upsertHomeBanner = onCall(async (request) => {
     if (normalizedType === "playlist" && (targetData.is_public === false || targetData.isPublic === false)) {
       throw new HttpsError("failed-precondition", "Playlist liên kết đang ở chế độ riêng tư.");
     }
+
+    let entityImage = "";
+    if (normalizedType === "artist") {
+      entityImage = String(targetData.avatar_url || targetData.avatarUrl || targetData.cover_url || targetData.coverUrl || "").trim();
+    } else if (normalizedType === "album") {
+      entityImage = String(targetData.cover_url || targetData.coverUrl || "").trim();
+    } else if (normalizedType === "song") {
+      entityImage = String(targetData.cover_url || targetData.coverUrl || "").trim();
+      if (!entityImage) {
+        const artistId = String(targetData.artist_id || targetData.artistId || "").trim();
+        if (artistId) {
+          const artSnap = await db.collection("artists").doc(artistId).get();
+          const art = artSnap.data() || {};
+          entityImage = String(art.avatar_url || art.avatarUrl || art.cover_url || art.coverUrl || "").trim();
+        }
+      }
+    } else if (normalizedType === "playlist") {
+      entityImage = String(targetData.cover_url || targetData.coverUrl || "").trim();
+      if (!entityImage) {
+        const plSongsSnap = await db.collection("playlist_songs")
+          .where("playlist_id", "==", cleanTargetId)
+          .limit(5)
+          .get();
+        const sortedLinks = plSongsSnap.docs
+          .map((d) => d.data() || {})
+          .sort((a, b) => Number(a.position || 9999) - Number(b.position || 9999));
+        const firstSongId = String(sortedLinks[0]?.song_id || (Array.isArray(targetData.song_ids) ? targetData.song_ids[0] : "") || "").trim();
+        if (firstSongId) {
+          const songSnap = await db.collection("songs").doc(firstSongId).get();
+          const songData = songSnap.data() || {};
+          entityImage = String(songData.cover_url || songData.coverUrl || "").trim();
+          if (!entityImage) {
+            const songArtistId = String(songData.artist_id || songData.artistId || "").trim();
+            if (songArtistId) {
+              const artSnap = await db.collection("artists").doc(songArtistId).get();
+              const art = artSnap.data() || {};
+              entityImage = String(art.avatar_url || art.avatarUrl || art.cover_url || art.coverUrl || "").trim();
+            }
+          }
+        }
+      }
+    }
+    if (entityImage) {
+      resolvedImageUrl = entityImage;
+    }
   }
 
   const cleanId = String(bannerId || "").trim();
@@ -2245,7 +2291,7 @@ exports.upsertHomeBanner = onCall(async (request) => {
     title: cleanTitle,
     subtitle: String(subtitle || "").trim(),
     detail_content: cleanDetail,
-    image_url: String(imageUrl || "").trim(),
+    image_url: resolvedImageUrl,
     target_type: normalizedType,
     target_id: cleanTargetId,
     priority: Number(priority || 0),
