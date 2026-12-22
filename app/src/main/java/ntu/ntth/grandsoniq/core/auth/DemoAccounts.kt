@@ -10,7 +10,7 @@ import ntu.ntth.grandsoniq.R
 data class DemoRoleAccount(
     val id: String,
     @param:StringRes val labelRes: Int,
-    @param:StringRes val tierBadgeRes: Int,
+    @param:StringRes val tierBadgeRes: Int?,
     @param:StringRes val roleBadgeRes: Int?,
     @param:StringRes val statusBadgeRes: Int?,
     val email: String,
@@ -58,20 +58,29 @@ object DemoRoleAccounts {
             isPremiumBadge = true
         ),
         DemoRoleAccount(
+            id = "artist",
+            labelRes = R.string.demo_artist_label,
+            tierBadgeRes = null,
+            roleBadgeRes = R.string.demo_role_artist,
+            statusBadgeRes = null,
+            email = "artist@grandsoniq.demo",
+            password = DEMO_PASSWORD,
+            descriptionRes = R.string.demo_artist_desc
+        ),
+        DemoRoleAccount(
             id = "publisher_premium",
             labelRes = R.string.demo_publisher_label,
-            tierBadgeRes = R.string.demo_tier_premium,
+            tierBadgeRes = null,
             roleBadgeRes = R.string.demo_role_publisher,
             statusBadgeRes = null,
             email = "artist.premium@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            descriptionRes = R.string.demo_publisher_desc,
-            isPremiumBadge = true
+            descriptionRes = R.string.demo_publisher_desc
         ),
         DemoRoleAccount(
             id = "editor_free",
             labelRes = R.string.demo_editor_label,
-            tierBadgeRes = R.string.demo_tier_free,
+            tierBadgeRes = null,
             roleBadgeRes = R.string.demo_role_editor,
             statusBadgeRes = null,
             email = "editor@grandsoniq.demo",
@@ -81,13 +90,12 @@ object DemoRoleAccounts {
         DemoRoleAccount(
             id = "admin",
             labelRes = R.string.demo_admin_label,
-            tierBadgeRes = R.string.demo_tier_premium,
+            tierBadgeRes = null,
             roleBadgeRes = R.string.demo_role_admin,
             statusBadgeRes = null,
             email = "admin@grandsoniq.demo",
             password = DEMO_PASSWORD,
-            descriptionRes = R.string.demo_admin_desc,
-            isPremiumBadge = true
+            descriptionRes = R.string.demo_admin_desc
         ),
         DemoRoleAccount(
             id = "expired",

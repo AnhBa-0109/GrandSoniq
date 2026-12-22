@@ -4,9 +4,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,15 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,16 +59,20 @@ import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioTierUploadInput
+import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.PublisherAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
+import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
+import ntu.ntth.grandsoniq.core.network.UploadedVideoMedia
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
-import ntu.ntth.grandsoniq.feature.governance.data.ArtistSearchMatcher
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -69,6 +82,137 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val PUB_PAGE_SIZE = 10
+
+internal enum class PublisherSubSection(@param:StringRes val labelRes: Int) {
+    OVERVIEW(R.string.gov_pub_sub_overview),
+    SUBMIT_SONG(R.string.gov_artist_song_tab),
+    SUBMIT_ALBUM(R.string.gov_artist_album_tab),
+    SUBMISSIONS(R.string.gov_pub_sub_submissions)
+}
+
+@Stable
+private class PublisherGovernanceState(
+    initialPubName: String,
+    initialGenreId: String,
+    initialSongMode: Boolean
+) {
+    var pubNameInput by mutableStateOf(initialPubName)
+    var showRenameField by mutableStateOf(false)
+    var overviewCatalogTab by mutableStateOf("all")
+    var overviewPage by mutableIntStateOf(0)
+
+    var createdArtists by mutableStateOf<List<Artist>>(emptyList())
+    var createdAlbumSongs by mutableStateOf<List<Song>>(emptyList())
+    var songMode by mutableStateOf(initialSongMode)
+
+    // Tab Song state
+    var songTitle by mutableStateOf("")
+    var songLyrics by mutableStateOf("")
+    var lyricsLoadedFileName by mutableStateOf("")
+    var songArtistCredits by mutableStateOf<List<SongArtistCredit>>(emptyList())
+    var selectedGenreId by mutableStateOf(initialGenreId)
+    var normalAudioUrl by mutableStateOf("")
+    var normalAudioName by mutableStateOf("")
+    var highAudioUrl by mutableStateOf("")
+    var highAudioName by mutableStateOf("")
+    var losslessAudioUrl by mutableStateOf("")
+    var losslessAudioName by mutableStateOf("")
+    var activeAudioPickTier by mutableStateOf(AudioQuality.HIGH)
+    var audioDurationMs by mutableLongStateOf(0L)
+    var coverUrl by mutableStateOf("")
+    var shortVideoUrl by mutableStateOf("")
+    var shortVideoName by mutableStateOf("")
+    var shortVideoDurationMs by mutableLongStateOf(0L)
+    var isUploadingMedia by mutableStateOf(false)
+    var uploadingTier by mutableStateOf<AudioQuality?>(null)
+    var isUploadingVideo by mutableStateOf(false)
+    var isReadingLyrics by mutableStateOf(false)
+    var showMissingCoverConfirm by mutableStateOf(false)
+
+    // Tab Album state
+    var albumTitle by mutableStateOf("")
+    var albumArtistId by mutableStateOf("")
+    var albumCoverUrl by mutableStateOf("")
+    var albumSongIds by mutableStateOf<List<String>>(emptyList())
+    var showInlineTrackUploader by mutableStateOf(false)
+    var inlineTrackTitle by mutableStateOf("")
+    var inlineTrackLyrics by mutableStateOf("")
+    var inlineTrackLyricsFile by mutableStateOf("")
+    var inlineTrackGenreId by mutableStateOf(initialGenreId)
+    var inlineTrackCredits by mutableStateOf<List<SongArtistCredit>>(emptyList())
+    var inlineTrackCoverUrl by mutableStateOf("")
+    var inlineTrackVideoUrl by mutableStateOf("")
+    var inlineTrackVideoName by mutableStateOf("")
+    var inlineTrackVideoDurationMs by mutableLongStateOf(0L)
+    var inlineNormalUrl by mutableStateOf("")
+    var inlineNormalName by mutableStateOf("")
+    var inlineHighUrl by mutableStateOf("")
+    var inlineHighName by mutableStateOf("")
+    var inlineLosslessUrl by mutableStateOf("")
+    var inlineLosslessName by mutableStateOf("")
+    var inlineActiveAudioTier by mutableStateOf(AudioQuality.HIGH)
+    var inlineDurationMs by mutableLongStateOf(0L)
+    var inlineUploadingMedia by mutableStateOf(false)
+    var inlineUploadingTier by mutableStateOf<AudioQuality?>(null)
+    var inlineUploadingVideo by mutableStateOf(false)
+    var inlineReadingLyrics by mutableStateOf(false)
+
+    // Submissions tab state
+    var selectedSubmissionTab by mutableStateOf<ModerationStatus?>(null)
+    var submissionsPage by mutableIntStateOf(0)
+    var expandedOverviewId by mutableStateOf<String?>(null)
+    var pendingDeleteSong by mutableStateOf<Pair<String, String>?>(null)
+
+    fun resetSongForm() {
+        songTitle = ""
+        songLyrics = ""
+        lyricsLoadedFileName = ""
+        songArtistCredits = emptyList()
+        normalAudioUrl = ""
+        normalAudioName = ""
+        highAudioUrl = ""
+        highAudioName = ""
+        losslessAudioUrl = ""
+        losslessAudioName = ""
+        audioDurationMs = 0L
+        coverUrl = ""
+        shortVideoUrl = ""
+        shortVideoName = ""
+        shortVideoDurationMs = 0L
+    }
+
+    fun resetInlineTrackForm() {
+        inlineTrackTitle = ""
+        inlineTrackLyrics = ""
+        inlineTrackLyricsFile = ""
+        inlineTrackCoverUrl = ""
+        inlineTrackVideoUrl = ""
+        inlineTrackVideoName = ""
+        inlineTrackVideoDurationMs = 0L
+        inlineNormalUrl = ""
+        inlineNormalName = ""
+        inlineHighUrl = ""
+        inlineHighName = ""
+        inlineLosslessUrl = ""
+        inlineLosslessName = ""
+        inlineDurationMs = 0L
+        showInlineTrackUploader = false
+    }
+
+    fun resetAlbumForm() {
+        albumTitle = ""
+        albumArtistId = ""
+        albumCoverUrl = ""
+        albumSongIds = emptyList()
+        createdAlbumSongs = emptyList()
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,15 +223,20 @@ internal fun PublisherGovernanceSection(
     catalogOptions: GovernanceCatalogOptions,
     onUploadImage: suspend (Uri, String) -> Result<String>,
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
+    onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia> = { Result.failure(UnsupportedOperationException()) },
     onReadLyrics: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
-    onSubmitSong: suspend (publisherId: String, artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>) -> Result<String>,
+    onSubmitSong: suspend (publisherId: String, artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String>,
     onSubmitAlbum: suspend (publisherId: String, artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Result<String>,
     onUpdatePublisherName: (publisherId: String, newName: String) -> Unit,
+    onDeleteSong: suspend (songId: String, title: String) -> Result<Unit> = { _, _ ->
+        Result.failure(UnsupportedOperationException())
+    },
     onEnsurePublisherArtist: suspend (publisherId: String, customArtistName: String, fallbackCoverUrl: String) -> Result<Artist> = { _, _, _ ->
         Result.failure(UnsupportedOperationException())
     },
-    onOpenArtistProfile: (String) -> Unit = {},
-    initialSongMode: Boolean = true
+    @Suppress("UNUSED_PARAMETER") onOpenArtistProfile: (String) -> Unit = {},
+    initialSongMode: Boolean = true,
+    selectedSubSection: PublisherSubSection? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,648 +251,1785 @@ internal fun PublisherGovernanceSection(
     }
 
     val selectedPub = summaries.first()
-    var pubNameInput by remember(selectedPub.publisherId) { mutableStateOf(selectedPub.publisherName) }
-    var showRenameField by remember(selectedPub.publisherId) { mutableStateOf(false) }
-    var createdArtists by remember(selectedPub.publisherId) { mutableStateOf<List<Artist>>(emptyList()) }
-    var songMode by remember { mutableStateOf(initialSongMode) }
-    var songTitle by remember { mutableStateOf("") }
-    var songLyrics by remember { mutableStateOf("") }
-    var lyricsLoadedFileName by remember { mutableStateOf("") }
-    var albumTitle by remember { mutableStateOf("") }
-
-    val artistOptions = remember(catalogOptions.artists, createdArtists) {
-        (catalogOptions.artists + createdArtists).distinctBy { it.id }
-    }
-    val publisherArtist = remember(selectedPub.publisherName, user?.uid, artistOptions) {
-        ArtistSearchMatcher.findExactMatch(selectedPub.publisherName, artistOptions)
-            ?: user?.uid?.takeIf { it.isNotBlank() }?.let { uid ->
-                artistOptions.firstOrNull { it.ownerUid == uid }
-            }
-    }
-    var songArtistIds by remember(selectedPub.publisherId) { mutableStateOf<List<String>>(emptyList()) }
-    var albumArtistId by remember(selectedPub.publisherId) { mutableStateOf("") }
-    LaunchedEffect(publisherArtist?.id) {
-        val pubArtId = publisherArtist?.id ?: return@LaunchedEffect
-        if (songArtistIds.isEmpty()) {
-            songArtistIds = listOf(pubArtId)
-        }
-        if (albumArtistId.isBlank()) {
-            albumArtistId = pubArtId
-        }
-    }
-    var albumSongIds by remember(selectedPub.publisherId) { mutableStateOf<List<String>>(emptyList()) }
     val genreOptions = remember(catalogOptions.genres) {
         catalogOptions.genres.ifEmpty { DEFAULT_GENRES }
     }
-    var selectedGenreId by remember(genreOptions) { mutableStateOf(genreOptions.first().first) }
-    var normalAudioUrl by remember { mutableStateOf("") }
-    var normalAudioName by remember { mutableStateOf("") }
-    var highAudioUrl by remember { mutableStateOf("") }
-    var highAudioName by remember { mutableStateOf("") }
-    var losslessAudioUrl by remember { mutableStateOf("") }
-    var losslessAudioName by remember { mutableStateOf("") }
-    var activeAudioPickTier by remember { mutableStateOf(AudioQuality.HIGH) }
-    var audioDurationMs by remember { mutableLongStateOf(0L) }
-    var coverUrl by remember { mutableStateOf("") }
-    var isUploadingMedia by remember { mutableStateOf(false) }
-    var uploadingTier by remember { mutableStateOf<AudioQuality?>(null) }
-    var isReadingLyrics by remember { mutableStateOf(false) }
-    var showMissingCoverConfirm by remember { mutableStateOf(false) }
+    val state = remember(selectedPub.publisherId) {
+        PublisherGovernanceState(
+            initialPubName = selectedPub.publisherName,
+            initialGenreId = genreOptions.first().first,
+            initialSongMode = initialSongMode
+        )
+    }
+    val audioPreviewState = rememberGovernanceAudioPreviewState()
+    val artistOptions = remember(catalogOptions.artists, state.createdArtists) {
+        (catalogOptions.artists + state.createdArtists).distinctBy { it.id }
+    }
 
+    val handleCreateArtistFromQuery: (String, (Artist) -> Unit) -> Unit = { typedName, onCreated ->
+        scope.launch {
+            val activeCover = if (selectedSubSection == PublisherSubSection.SUBMIT_ALBUM) state.albumCoverUrl else state.coverUrl
+            onEnsurePublisherArtist(selectedPub.publisherId, typedName, activeCover).onSuccess { created ->
+                state.createdArtists = (state.createdArtists + created).distinctBy { it.id }
+                onCreated(created)
+            }
+        }
+    }
+
+    val showOverviewCard = selectedSubSection == null || selectedSubSection == PublisherSubSection.OVERVIEW
+    val showSubmitCard = selectedSubSection == null ||
+        selectedSubSection == PublisherSubSection.SUBMIT_SONG ||
+        selectedSubSection == PublisherSubSection.SUBMIT_ALBUM
+    val showSubmissionsCard = selectedSubSection == null || selectedSubSection == PublisherSubSection.SUBMISSIONS
+    val activeSongMode = when (selectedSubSection) {
+        PublisherSubSection.SUBMIT_SONG -> true
+        PublisherSubSection.SUBMIT_ALBUM -> false
+        else -> state.songMode
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (showOverviewCard) {
+            PublisherOverviewTabContent(
+                state = state,
+                selectedPub = selectedPub,
+                userUid = user?.uid.orEmpty(),
+                submissions = submissions,
+                catalogOptions = catalogOptions,
+                audioPreviewState = audioPreviewState,
+                onUpdatePublisherName = onUpdatePublisherName,
+                onRequestDeleteSong = { songId, title -> state.pendingDeleteSong = songId to title }
+            )
+        }
+
+        if (showSubmitCard) {
+            GovernanceSectionCard(title = stringResource(R.string.gov_pub_submit_header)) {
+                if (selectedSubSection == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GovernanceChip(
+                            label = stringResource(R.string.gov_artist_song_tab),
+                            selected = activeSongMode,
+                            onClick = { state.songMode = true }
+                        )
+                        GovernanceChip(
+                            label = stringResource(R.string.gov_artist_album_tab),
+                            selected = !activeSongMode,
+                            onClick = { state.songMode = false }
+                        )
+                    }
+                }
+                if (activeSongMode) {
+                    PublisherSubmitSongTabContent(
+                        state = state,
+                        selectedPub = selectedPub,
+                        artistOptions = artistOptions,
+                        genreOptions = genreOptions,
+                        onUploadImage = onUploadImage,
+                        onUploadAudio = onUploadAudio,
+                        onUploadShortVideo = onUploadShortVideo,
+                        onReadLyrics = onReadLyrics,
+                        onSubmitSong = onSubmitSong,
+                        onCreateArtistFromQuery = handleCreateArtistFromQuery
+                    )
+                } else {
+                    PublisherSubmitAlbumTabContent(
+                        state = state,
+                        selectedPub = selectedPub,
+                        artistOptions = artistOptions,
+                        genreOptions = genreOptions,
+                        submissions = submissions,
+                        catalogSongs = catalogOptions.songs,
+                        audioPreviewState = audioPreviewState,
+                        onUploadImage = onUploadImage,
+                        onUploadAudio = onUploadAudio,
+                        onUploadShortVideo = onUploadShortVideo,
+                        onReadLyrics = onReadLyrics,
+                        onSubmitSong = onSubmitSong,
+                        onSubmitAlbum = onSubmitAlbum,
+                        onCreateArtistFromQuery = handleCreateArtistFromQuery
+                    )
+                }
+            }
+        }
+
+        if (showSubmissionsCard) {
+            PublisherSubmissionsTabContent(
+                state = state,
+                selectedPub = selectedPub,
+                submissions = submissions,
+                genreOptions = genreOptions,
+                audioPreviewState = audioPreviewState,
+                onRequestDeleteSong = { songId, title -> state.pendingDeleteSong = songId to title }
+            )
+        }
+    }
+
+    state.pendingDeleteSong?.let { (songId, songTitle) ->
+        AlertDialog(
+            onDismissRequest = { state.pendingDeleteSong = null },
+            title = { Text(stringResource(R.string.gov_pub_delete_song_confirm_title), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.gov_pub_delete_song_confirm_body, songTitle)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.pendingDeleteSong = null
+                        scope.launch { onDeleteSong(songId, songTitle) }
+                    }
+                ) {
+                    Text(stringResource(R.string.gov_pub_delete_song_btn), color = GrandSoniqError, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.pendingDeleteSong = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+            containerColor = GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted
+        )
+    }
+}
+
+private data class PublisherCatalogOverviewRow(
+    val key: String,
+    val itemId: String,
+    val kind: String,
+    val title: String,
+    val subtitle: String,
+    val coverUrl: String,
+    val status: ModerationStatus,
+    val metric: Long,
+    val audioUrl: String = "",
+    val durationMs: Long = 0L,
+    val trackIds: List<String> = emptyList(),
+    val tracks: List<Song> = emptyList()
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PublisherOverviewTabContent(
+    state: PublisherGovernanceState,
+    selectedPub: PublisherAnalyticsSummary,
+    userUid: String,
+    submissions: List<CatalogSubmission>,
+    catalogOptions: GovernanceCatalogOptions,
+    audioPreviewState: GovernanceAudioPreviewState,
+    onUpdatePublisherName: (publisherId: String, newName: String) -> Unit,
+    onRequestDeleteSong: (songId: String, title: String) -> Unit
+) {
+    val songCoverLookup = remember(submissions, catalogOptions.songs) {
+        buildMap {
+            catalogOptions.songs.forEach { song ->
+                if (song.coverUrl.isNotBlank()) put(song.id, song.coverUrl)
+            }
+            submissions.filter { it.type == "song" && it.coverUrl.isNotBlank() }.forEach { sub ->
+                put(sub.id, sub.coverUrl)
+            }
+        }
+    }
+    val ownPlaylists = remember(catalogOptions.playlists, userUid) {
+        if (userUid.isBlank()) emptyList() else catalogOptions.playlists.filter { it.ownerId == userUid }
+    }
+    val ownAlbums = remember(submissions) { submissions.filter { it.type == "album" } }
+    val ownSongs = remember(submissions) { submissions.filter { it.type == "song" } }
+
+    GovernanceSectionCard(title = selectedPub.publisherName) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            StatusBadge(
+                label = stringResource(selectedPub.status.displayNameRes),
+                isPositive = selectedPub.status == PublisherStatus.ACTIVE,
+                isError = selectedPub.status != PublisherStatus.ACTIVE
+            )
+            TextButton(
+                onClick = { state.showRenameField = !state.showRenameField },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.gov_pub_rename_toggle),
+                    fontSize = 11.sp,
+                    color = GrandSoniqAccent
+                )
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GovernanceKpiTile(stringResource(R.string.gov_kpi_plays), selectedPub.totalSongPlays.toString(), Modifier.weight(1f))
+            GovernanceKpiTile(stringResource(R.string.gov_kpi_songs), selectedPub.totalSongs.toString(), Modifier.weight(1f))
+            GovernanceKpiTile(stringResource(R.string.gov_kpi_approved), selectedPub.approvedSongs.toString(), Modifier.weight(1f))
+            GovernanceKpiTile(stringResource(R.string.gov_kpi_pending), selectedPub.pendingSongs.toString(), Modifier.weight(1f))
+            GovernanceKpiTile(stringResource(R.string.gov_kpi_albums), selectedPub.totalAlbums.toString(), Modifier.weight(1f))
+        }
+        if (selectedPub.status != PublisherStatus.ACTIVE) {
+            RoleGateNotice(stringResource(R.string.gov_pub_suspended_notice))
+        }
+        if (state.showRenameField) {
+            GovernanceField(
+                value = state.pubNameInput,
+                onValueChange = { state.pubNameInput = it },
+                label = stringResource(R.string.gov_pub_name_label)
+            )
+            OutlinedButton(
+                onClick = {
+                    onUpdatePublisherName(selectedPub.publisherId, state.pubNameInput)
+                    state.showRenameField = false
+                },
+                enabled = selectedPub.status == PublisherStatus.ACTIVE && state.pubNameInput.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.gov_pub_update_btn), fontSize = 12.sp, color = GrandSoniqTextPrimary)
+            }
+        }
+    }
+
+    val overviewCount = ownAlbums.size + ownPlaylists.size + ownSongs.size
+    val numberFormatter = remember { NumberFormat.getNumberInstance(Locale.US) }
+
+    GovernanceSectionCard(title = stringResource(R.string.gov_pub_overview_catalog_title, overviewCount)) {
+        val allTabLabel = stringResource(R.string.gov_pub_catalog_all, overviewCount)
+        val albumTabLabel = stringResource(R.string.gov_pub_catalog_albums, ownAlbums.size)
+        val playlistTabLabel = stringResource(R.string.gov_pub_catalog_playlists, ownPlaylists.size)
+        val songTabLabel = stringResource(R.string.gov_pub_catalog_songs, ownSongs.size)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val tabs = listOf(
+                "all" to allTabLabel,
+                "album" to albumTabLabel,
+                "playlist" to playlistTabLabel,
+                "song" to songTabLabel
+            )
+            tabs.forEach { (key, label) ->
+                GovernanceChip(
+                    label = label,
+                    selected = state.overviewCatalogTab == key,
+                    onClick = {
+                        state.overviewCatalogTab = key
+                        state.overviewPage = 0
+                    }
+                )
+            }
+        }
+        val ownSongIds = remember(ownSongs) { ownSongs.mapTo(mutableSetOf()) { it.id } }
+        val songLookup = remember(submissions, catalogOptions.songs) {
+            buildMap {
+                catalogOptions.songs.forEach { song -> put(song.id, song) }
+                submissions.filter { it.type == "song" }.forEach { sub ->
+                    val existing = get(sub.id)
+                    put(
+                        sub.id,
+                        Song(
+                            id = sub.id,
+                            title = sub.title.ifBlank { existing?.title.orEmpty() },
+                            artistId = sub.artistId.ifBlank { existing?.artistId.orEmpty() },
+                            artistName = sub.artistName.ifBlank { existing?.artistName.orEmpty() },
+                            publisherId = sub.publisherId.ifBlank { existing?.publisherId.orEmpty() },
+                            coverUrl = sub.coverUrl.ifBlank { existing?.coverUrl.orEmpty() },
+                            audioUrl = sub.audioUrl.ifBlank { existing?.audioUrl.orEmpty() },
+                            audioUrls = if (sub.audioUrls.bestFallbackUrl().isNotBlank()) sub.audioUrls else (existing?.audioUrls ?: AudioUrls()),
+                            duration = if (sub.durationMs > 0L) sub.durationMs else (existing?.duration ?: 0L),
+                            moderationStatus = sub.moderationStatus
+                        )
+                    )
+                }
+            }
+        }
+        val combinedRows = remember(state.overviewCatalogTab, ownAlbums, ownPlaylists, ownSongs, songCoverLookup, songLookup) {
+            val songsByAlbumId = songLookup.values.filter { it.albumId.isNotBlank() }.groupBy { it.albumId }
+            buildList {
+                if (state.overviewCatalogTab == "all" || state.overviewCatalogTab == "album") {
+                    ownAlbums.forEach { alb ->
+                        val resolvedAlbumTracks = buildList {
+                            val seen = mutableSetOf<String>()
+                            alb.albumTracks.forEach { preview ->
+                                val base = songLookup[preview.id]
+                                val songObj = Song(
+                                    id = preview.id,
+                                    title = preview.title.ifBlank { base?.title.orEmpty() },
+                                    artistName = preview.artistName.ifBlank { base?.artistName.orEmpty() },
+                                    publisherId = base?.publisherId ?: alb.publisherId,
+                                    albumId = alb.id,
+                                    coverUrl = preview.coverUrl.ifBlank { base?.coverUrl.orEmpty() },
+                                    audioUrl = preview.audioUrl.ifBlank { base?.audioUrl.orEmpty() },
+                                    audioUrls = base?.audioUrls ?: AudioUrls(),
+                                    duration = if (preview.durationMs > 0L) preview.durationMs else (base?.duration ?: 0L),
+                                    moderationStatus = base?.moderationStatus ?: alb.moderationStatus
+                                )
+                                if (seen.add(songObj.id)) add(songObj)
+                            }
+                            alb.songIds.forEach { sid ->
+                                songLookup[sid]?.let { s -> if (seen.add(s.id)) add(s) }
+                            }
+                            songsByAlbumId[alb.id].orEmpty().forEach { s ->
+                                if (seen.add(s.id)) add(s)
+                            }
+                        }
+                        val fallbackAlbumCover = alb.coverUrl.ifBlank {
+                            resolvedAlbumTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+                                ?: alb.songIds.firstNotNullOfOrNull { songCoverLookup[it] }.orEmpty()
+                        }
+                        val trackCount = maxOf(alb.songIds.size, resolvedAlbumTracks.size)
+                        add(
+                            PublisherCatalogOverviewRow(
+                                key = "alb_${alb.id}",
+                                itemId = alb.id,
+                                kind = "ALBUM",
+                                title = alb.title,
+                                subtitle = alb.artistName,
+                                coverUrl = fallbackAlbumCover,
+                                status = alb.moderationStatus,
+                                metric = trackCount.toLong(),
+                                trackIds = alb.songIds.ifEmpty { resolvedAlbumTracks.map { it.id } },
+                                tracks = resolvedAlbumTracks
+                            )
+                        )
+                    }
+                }
+                if (state.overviewCatalogTab == "all" || state.overviewCatalogTab == "playlist") {
+                    ownPlaylists.forEach { pl ->
+                        val resolvedPlTracks = pl.songIds.mapNotNull { songLookup[it] }
+                        val fallbackPlaylistCover = pl.coverUrl.ifBlank {
+                            resolvedPlTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
+                                ?: pl.songIds.firstNotNullOfOrNull { songCoverLookup[it] }.orEmpty()
+                        }
+                        add(
+                            PublisherCatalogOverviewRow(
+                                key = "pl_${pl.id}",
+                                itemId = pl.id,
+                                kind = "PLAYLIST",
+                                title = pl.name,
+                                subtitle = "",
+                                coverUrl = fallbackPlaylistCover,
+                                status = ModerationStatus.APPROVED,
+                                metric = pl.songIds.size.toLong(),
+                                trackIds = pl.songIds,
+                                tracks = resolvedPlTracks
+                            )
+                        )
+                    }
+                }
+                if (state.overviewCatalogTab == "all" || state.overviewCatalogTab == "song") {
+                    ownSongs.forEach { s ->
+                        add(
+                            PublisherCatalogOverviewRow(
+                                key = "song_${s.id}",
+                                itemId = s.id,
+                                kind = "SONG",
+                                title = s.title,
+                                subtitle = s.artistName,
+                                coverUrl = s.coverUrl,
+                                status = s.moderationStatus,
+                                metric = s.playCount,
+                                audioUrl = s.audioUrls.bestFallbackUrl(s.audioUrl),
+                                durationMs = s.durationMs
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        val totalOverviewPages = ((combinedRows.size + PUB_PAGE_SIZE - 1) / PUB_PAGE_SIZE).coerceAtLeast(1)
+        val safeOverviewPage = state.overviewPage.coerceIn(0, totalOverviewPages - 1)
+        val pagedOverviewRows = remember(combinedRows, safeOverviewPage) {
+            combinedRows.drop(safeOverviewPage * PUB_PAGE_SIZE).take(PUB_PAGE_SIZE)
+        }
+        if (combinedRows.isEmpty()) {
+            Text(stringResource(R.string.gov_pub_catalog_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
+        }
+        pagedOverviewRows.forEach { row ->
+            val isSongRow = row.kind == "SONG"
+            val isContainerRow = row.kind == "ALBUM" || row.kind == "PLAYLIST"
+            val isExpanded = isContainerRow && state.expandedOverviewId == row.key
+            val rowAudioKey = "pub_ov_${row.key}"
+            val isRowActive = isSongRow && audioPreviewState.activeAudioKey == rowAudioKey
+            val isRowPlaying = isRowActive && audioPreviewState.isAudioPlaying
+            var rowMenuExpanded by remember(row.key) { mutableStateOf(false) }
+
+            GovernanceItemCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = if (isContainerRow) {
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    state.expandedOverviewId = if (isExpanded) null else row.key
+                                }
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
+                    ) {
+                        GrandSoniqArtwork(
+                            url = row.coverUrl,
+                            modifier = Modifier.size(46.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            fallbackIcon = when (row.kind) {
+                                "ALBUM" -> GrandSoniqIcons.Album
+                                "PLAYLIST" -> GrandSoniqIcons.QueueMusic
+                                else -> GrandSoniqIcons.MusicNote
+                            }
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = row.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GrandSoniqTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = buildList {
+                                if (row.subtitle.isNotBlank()) add(row.subtitle)
+                                when (row.kind) {
+                                    "PLAYLIST" -> add(stringResource(R.string.gov_editor_playlist_tracks_count, row.metric.toInt()))
+                                    "SONG" -> add(stringResource(R.string.gov_editor_plays_count, numberFormatter.format(row.metric)))
+                                    else -> {
+                                        add(stringResource(R.string.home_banner_badge_album))
+                                        if (row.metric > 0L) {
+                                            add(stringResource(R.string.gov_editor_album_tracks_count, row.metric.toInt()))
+                                        }
+                                    }
+                                }
+                            }.joinToString(" · ")
+                            Text(meta, fontSize = 11.sp, color = GrandSoniqTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (row.kind != "PLAYLIST") {
+                            StatusBadge(
+                                label = stringResource(row.status.displayNameRes),
+                                isPositive = row.status == ModerationStatus.APPROVED,
+                                isError = row.status == ModerationStatus.REJECTED || row.status == ModerationStatus.REMOVED
+                            )
+                        }
+                        if (isContainerRow) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.ChevronDown,
+                                contentDescription = null,
+                                tint = GrandSoniqTextMuted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .rotate(if (isExpanded) 180f else 0f)
+                            )
+                        }
+                        if (isSongRow) {
+                            IconButton(
+                                onClick = { audioPreviewState.toggle(rowAudioKey, row.audioUrl) },
+                                enabled = row.audioUrl.isNotBlank(),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isRowPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                    contentDescription = stringResource(
+                                        if (isRowPlaying) R.string.gov_editor_pause_audio else R.string.gov_editor_play_audio
+                                    ),
+                                    tint = if (row.audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { rowMenuExpanded = true },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.MoreVert,
+                                        contentDescription = stringResource(R.string.gov_pub_delete_song_btn),
+                                        tint = GrandSoniqTextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = rowMenuExpanded,
+                                    onDismissRequest = { rowMenuExpanded = false },
+                                    containerColor = GrandSoniqPanel
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.gov_pub_delete_song_btn),
+                                                color = GrandSoniqError,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        },
+                                        onClick = {
+                                            rowMenuExpanded = false
+                                            onRequestDeleteSong(row.itemId, row.title)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (isRowActive) {
+                        SubmissionAudioPreviewBar(
+                            audioUrl = row.audioUrl,
+                            durationMs = if (audioPreviewState.audioTotalMs > 0L) audioPreviewState.audioTotalMs else row.durationMs,
+                            positionMs = audioPreviewState.audioPosMs,
+                            isActive = true,
+                            isPlaying = audioPreviewState.isAudioPlaying,
+                            isPreparing = audioPreviewState.isAudioPreparing,
+                            hasError = audioPreviewState.audioPreviewFailedKey == rowAudioKey,
+                            onTogglePlay = { audioPreviewState.toggle(rowAudioKey, row.audioUrl) },
+                            onSeekTo = { audioPreviewState.seekTo(it) }
+                        )
+                    }
+                    if (isExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(GrandSoniqBackground)
+                                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(10.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (row.tracks.isEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        if (row.kind == "PLAYLIST") R.string.playlist_empty_songs else R.string.album_empty_songs
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = GrandSoniqTextMuted
+                                )
+                            } else {
+                                row.tracks.forEachIndexed { idx, track ->
+                                    val trackKey = "pub_ov_${row.key}_tr_${track.id}"
+                                    val trackAudioUrl = track.audioUrls.bestFallbackUrl(track.audioUrl)
+                                    val isTrackActive = audioPreviewState.activeAudioKey == trackKey
+                                    val isTrackPlaying = isTrackActive && audioPreviewState.isAudioPlaying
+                                    val canDeleteTrack = track.publisherId == selectedPub.publisherId || track.id in ownSongIds
+                                    var trackMenuExpanded by remember(trackKey) { mutableStateOf(false) }
+                                    if (idx > 0) HorizontalDivider(color = GrandSoniqDivider)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = trackAudioUrl.isNotBlank()) {
+                                                    audioPreviewState.toggle(trackKey, trackAudioUrl)
+                                                }
+                                        ) {
+                                            GrandSoniqArtwork(
+                                                url = track.coverUrl.ifBlank { row.coverUrl },
+                                                modifier = Modifier.size(34.dp),
+                                                shape = RoundedCornerShape(6.dp),
+                                                fallbackIcon = GrandSoniqIcons.MusicNote
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${idx + 1}. ${track.title}",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = GrandSoniqTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val trackMeta = buildList {
+                                                    if (track.artistName.isNotBlank()) add(track.artistName)
+                                                    if (track.duration > 0L) add(formatGovernanceDuration(track.duration))
+                                                }.joinToString(" · ")
+                                                if (trackMeta.isNotBlank()) {
+                                                    Text(
+                                                        text = trackMeta,
+                                                        fontSize = 10.sp,
+                                                        color = GrandSoniqTextMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (trackAudioUrl.isNotBlank()) {
+                                                IconButton(
+                                                    onClick = { audioPreviewState.toggle(trackKey, trackAudioUrl) },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isTrackPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                                        contentDescription = stringResource(
+                                                            if (isTrackPlaying) R.string.gov_editor_pause_audio else R.string.gov_editor_play_audio
+                                                        ),
+                                                        tint = GrandSoniqAccent,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                            if (canDeleteTrack) {
+                                                Box {
+                                                    IconButton(
+                                                        onClick = { trackMenuExpanded = true },
+                                                        modifier = Modifier.size(28.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = GrandSoniqIcons.MoreVert,
+                                                            contentDescription = stringResource(R.string.gov_pub_delete_song_btn),
+                                                            tint = GrandSoniqTextMuted,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                    DropdownMenu(
+                                                        expanded = trackMenuExpanded,
+                                                        onDismissRequest = { trackMenuExpanded = false },
+                                                        containerColor = GrandSoniqPanel
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = stringResource(R.string.gov_pub_delete_song_btn),
+                                                                    color = GrandSoniqError,
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                trackMenuExpanded = false
+                                                                onRequestDeleteSong(track.id, track.title)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (isTrackActive) {
+                                            SubmissionAudioPreviewBar(
+                                                audioUrl = trackAudioUrl,
+                                                durationMs = if (audioPreviewState.audioTotalMs > 0L) audioPreviewState.audioTotalMs else track.duration,
+                                                positionMs = audioPreviewState.audioPosMs,
+                                                isActive = true,
+                                                isPlaying = audioPreviewState.isAudioPlaying,
+                                                isPreparing = audioPreviewState.isAudioPreparing,
+                                                hasError = audioPreviewState.audioPreviewFailedKey == trackKey,
+                                                onTogglePlay = { audioPreviewState.toggle(trackKey, trackAudioUrl) },
+                                                onSeekTo = { audioPreviewState.seekTo(it) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        GovernancePaginationBar(
+            currentPage = safeOverviewPage,
+            totalPages = totalOverviewPages,
+            totalItems = combinedRows.size,
+            onPageChange = { state.overviewPage = it }
+        )
+    }
+}
+
+@Composable
+private fun PublisherSubmitSongTabContent(
+    state: PublisherGovernanceState,
+    selectedPub: PublisherAnalyticsSummary,
+    artistOptions: List<Artist>,
+    genreOptions: List<Pair<String, String>>,
+    onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
+    onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia>,
+    onReadLyrics: suspend (Uri) -> Result<String>,
+    onSubmitSong: suspend (publisherId: String, artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String>,
+    onCreateArtistFromQuery: (String, (Artist) -> Unit) -> Unit
+) {
+    val scope = rememberCoroutineScope()
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch {
-                isUploadingMedia = true
-                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { coverUrl = it }
-                isUploadingMedia = false
+                state.isUploadingMedia = true
+                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { state.coverUrl = it }
+                state.isUploadingMedia = false
+            }
+        }
+    }
+    val shortVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                state.isUploadingVideo = true
+                onUploadShortVideo(uri).onSuccess { media ->
+                    state.shortVideoUrl = media.url
+                    state.shortVideoName = media.displayName
+                    state.shortVideoDurationMs = media.durationMs
+                }
+                state.isUploadingVideo = false
             }
         }
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            val targetTier = activeAudioPickTier
+            val targetTier = state.activeAudioPickTier
             scope.launch {
-                isUploadingMedia = true
-                uploadingTier = targetTier
+                state.isUploadingMedia = true
+                state.uploadingTier = targetTier
                 onUploadAudio(uri).onSuccess { media ->
                     when (targetTier) {
                         AudioQuality.NORMAL -> {
-                            normalAudioUrl = media.url
-                            normalAudioName = media.displayName
+                            state.normalAudioUrl = media.url
+                            state.normalAudioName = media.displayName
                         }
                         AudioQuality.HIGH -> {
-                            highAudioUrl = media.url
-                            highAudioName = media.displayName
+                            state.highAudioUrl = media.url
+                            state.highAudioName = media.displayName
                         }
                         AudioQuality.LOSSLESS -> {
-                            losslessAudioUrl = media.url
-                            losslessAudioName = media.displayName
+                            state.losslessAudioUrl = media.url
+                            state.losslessAudioName = media.displayName
                         }
                     }
                     if (media.durationMs > 0L) {
-                        audioDurationMs = media.durationMs
+                        state.audioDurationMs = media.durationMs
                     }
                 }
-                uploadingTier = null
-                isUploadingMedia = false
+                state.uploadingTier = null
+                state.isUploadingMedia = false
             }
         }
     }
     val lyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                isReadingLyrics = true
+                state.isReadingLyrics = true
                 onReadLyrics(uri).onSuccess { loaded ->
-                    songLyrics = loaded
-                    lyricsLoadedFileName = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+                    state.songLyrics = loaded
+                    state.lyricsLoadedFileName = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
                 }
-                isReadingLyrics = false
+                state.isReadingLyrics = false
             }
         }
     }
 
-    val handleCreateArtistFromQuery: (String, (Artist) -> Unit) -> Unit = { typedName, onCreated ->
-        scope.launch {
-            onEnsurePublisherArtist(selectedPub.publisherId, typedName, coverUrl).onSuccess { created ->
-                createdArtists = (createdArtists + created).distinctBy { it.id }
-                onCreated(created)
-            }
-        }
-    }
-
-    val songArtistsDisplay = remember(songArtistIds, artistOptions, selectedPub.publisherName) {
-        songArtistIds.mapNotNull { aid -> artistOptions.firstOrNull { it.id == aid }?.name }
+    val currentAudioTiers = AudioTierUploadInput(
+        normalUrl = state.normalAudioUrl,
+        highUrl = state.highAudioUrl,
+        losslessUrl = state.losslessAudioUrl
+    )
+    val primaryAudioName = listOf(state.highAudioName, state.normalAudioName, state.losslessAudioName)
+        .firstOrNull { it.isNotBlank() }
+        .orEmpty()
+    val songArtistsDisplay = remember(state.songArtistCredits, artistOptions) {
+        val performing = state.songArtistCredits.filter { it.role.isPerforming }.ifEmpty { state.songArtistCredits }
+        performing.mapNotNull { c -> artistOptions.firstOrNull { it.id == c.artistId }?.name }
             .joinToString(", ")
-            .ifBlank { selectedPub.publisherName }
     }
-    val albumArtistName = remember(albumArtistId, artistOptions, selectedPub.publisherName) {
-        artistOptions.firstOrNull { it.id == albumArtistId }?.name
-            ?.ifBlank { selectedPub.publisherName }
-            ?: selectedPub.publisherName
-    }
-    val selectedGenreName = genreOptions.firstOrNull { it.first == selectedGenreId }?.second ?: selectedGenreId
+    val selectedGenreName = genreOptions.firstOrNull { it.first == state.selectedGenreId }?.second ?: state.selectedGenreId
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        GovernanceSectionCard(title = selectedPub.publisherName) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                StatusBadge(
-                    label = stringResource(selectedPub.status.displayNameRes),
-                    isPositive = selectedPub.status == PublisherStatus.ACTIVE,
-                    isError = selectedPub.status != PublisherStatus.ACTIVE
-                )
-                TextButton(
-                    onClick = { showRenameField = !showRenameField },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.gov_pub_rename_toggle),
-                        fontSize = 11.sp,
-                        color = GrandSoniqAccent
-                    )
-                }
-            }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_plays), selectedPub.totalSongPlays.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_songs), selectedPub.totalSongs.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_approved), selectedPub.approvedSongs.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_pending), selectedPub.pendingSongs.toString(), Modifier.weight(1f))
-                GovernanceKpiTile(stringResource(R.string.gov_kpi_albums), selectedPub.totalAlbums.toString(), Modifier.weight(1f))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(GrandSoniqBackground)
-                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GrandSoniqArtwork(
-                    url = publisherArtist?.avatarUrl.orEmpty(),
-                    modifier = Modifier.size(34.dp),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = publisherArtist?.name ?: selectedPub.publisherName,
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(R.string.gov_pub_auto_artist_badge),
-                        color = GrandSoniqTextMuted,
-                        fontSize = 11.sp
-                    )
-                }
-                if (publisherArtist != null) {
-                    TextButton(
-                        onClick = { onOpenArtistProfile(publisherArtist.id) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.gov_pub_open_artist_page),
-                            color = GrandSoniqAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+    SongSubmissionPreviewCard(
+        title = state.songTitle,
+        artistName = songArtistsDisplay,
+        genreName = selectedGenreName,
+        albumName = null,
+        coverUrl = state.coverUrl,
+        durationMs = state.audioDurationMs,
+        audioDisplayName = primaryAudioName,
+        hasShortVideo = state.shortVideoUrl.isNotBlank()
+    )
+    GovernanceField(
+        value = state.songTitle,
+        onValueChange = { state.songTitle = it },
+        label = stringResource(R.string.gov_song_title_label)
+    )
+    ParticipatingArtistsPicker(
+        label = stringResource(R.string.gov_participating_artists_label),
+        allArtists = artistOptions,
+        selectedArtistIds = state.songArtistCredits.map { it.artistId },
+        allowReorderPrimary = true,
+        onSelectedArtistIdsChange = {},
+        selectedCredits = state.songArtistCredits,
+        onSelectedCreditsChange = { state.songArtistCredits = it },
+        onCreateArtistFromQuery = { typedName ->
+            onCreateArtistFromQuery(typedName) { created ->
+                val role = if (state.songArtistCredits.none { it.role == SongArtistRole.MAIN }) {
+                    SongArtistRole.MAIN
                 } else {
-                    TextButton(
-                        onClick = {
-                            handleCreateArtistFromQuery("") { created ->
-                                if (songArtistIds.isEmpty()) songArtistIds = listOf(created.id)
-                                if (albumArtistId.isBlank()) albumArtistId = created.id
-                            }
-                        },
-                        enabled = selectedPub.status == PublisherStatus.ACTIVE,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.gov_pub_create_artist_page),
-                            color = GrandSoniqAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    SongArtistRole.FEATURED
                 }
-            }
-            if (selectedPub.status != PublisherStatus.ACTIVE) {
-                RoleGateNotice(stringResource(R.string.gov_pub_suspended_notice))
-            }
-            if (showRenameField) {
-                GovernanceField(
-                    value = pubNameInput,
-                    onValueChange = { pubNameInput = it },
-                    label = stringResource(R.string.gov_pub_name_label)
-                )
-                OutlinedButton(
-                    onClick = {
-                        onUpdatePublisherName(selectedPub.publisherId, pubNameInput)
-                        showRenameField = false
-                    },
-                    enabled = selectedPub.status == PublisherStatus.ACTIVE && pubNameInput.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.gov_pub_update_btn), fontSize = 12.sp, color = GrandSoniqTextPrimary)
+                if (state.songArtistCredits.none { it.artistId == created.id }) {
+                    state.songArtistCredits = state.songArtistCredits + SongArtistCredit(
+                        artistId = created.id,
+                        role = role,
+                        position = state.songArtistCredits.size + 1
+                    )
                 }
             }
         }
+    )
+    PickerLabelText(stringResource(R.string.gov_genre_picker_label))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(genreOptions, key = { it.first }) { (gid, gname) ->
+            GovernanceChip(
+                label = gname,
+                selected = state.selectedGenreId == gid,
+                onClick = { state.selectedGenreId = gid }
+            )
+        }
+    }
+    OutlinedButton(
+        onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        enabled = !state.isUploadingMedia && !state.isUploadingVideo,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+    }
+    ShortVideoCanvasPicker(
+        shortVideoUrl = state.shortVideoUrl,
+        durationMs = state.shortVideoDurationMs,
+        displayName = state.shortVideoName,
+        isUploading = state.isUploadingVideo,
+        onPickVideo = {
+            shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        },
+        onClearVideo = {
+            state.shortVideoUrl = ""
+            state.shortVideoName = ""
+            state.shortVideoDurationMs = 0L
+        }
+    )
+    AudioTierUploadSlots(
+        normalUrl = state.normalAudioUrl,
+        normalName = state.normalAudioName,
+        highUrl = state.highAudioUrl,
+        highName = state.highAudioName,
+        losslessUrl = state.losslessAudioUrl,
+        losslessName = state.losslessAudioName,
+        isUploading = state.isUploadingMedia,
+        uploadingTier = state.uploadingTier,
+        onPickTier = { tier ->
+            state.activeAudioPickTier = tier
+            audioPicker.launch("audio/*")
+        },
+        onClearTier = { tier ->
+            when (tier) {
+                AudioQuality.NORMAL -> { state.normalAudioUrl = ""; state.normalAudioName = "" }
+                AudioQuality.HIGH -> { state.highAudioUrl = ""; state.highAudioName = "" }
+                AudioQuality.LOSSLESS -> { state.losslessAudioUrl = ""; state.losslessAudioName = "" }
+            }
+        }
+    )
+    LyricsInputWithFileUpload(
+        lyrics = state.songLyrics,
+        onLyricsChange = {
+            state.songLyrics = it
+            if (it.isBlank()) state.lyricsLoadedFileName = ""
+        },
+        loadedFileName = state.lyricsLoadedFileName,
+        isReading = state.isReadingLyrics,
+        onPickLyricsFile = { lyricsPicker.launch(arrayOf("*/*")) }
+    )
+    val primaryArtist = remember(state.songArtistCredits, artistOptions) {
+        val mainId = state.songArtistCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId
+            ?: state.songArtistCredits.firstOrNull()?.artistId
+        mainId?.let { aid -> artistOptions.firstOrNull { it.id == aid } }
+    }
+    val primaryArtistName = primaryArtist?.name?.takeIf { it.isNotBlank() } ?: selectedPub.publisherName
+    val primaryArtistCoverFallback = remember(primaryArtist) {
+        primaryArtist?.avatarUrl?.trim()?.ifBlank { primaryArtist.coverUrl.trim() }.orEmpty()
+    }
+    val performSongSubmit: (String) -> Unit = { resolvedCover ->
+        scope.launch {
+            val submitCredits = state.songArtistCredits
+            val submitArtistIds = submitCredits.map { it.artistId }
+            val primaryId = submitCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId
+                ?: submitArtistIds.firstOrNull().orEmpty()
+            onSubmitSong(
+                selectedPub.publisherId,
+                primaryId,
+                state.songTitle,
+                state.selectedGenreId,
+                currentAudioTiers,
+                resolvedCover,
+                state.songLyrics,
+                state.audioDurationMs,
+                submitArtistIds,
+                state.shortVideoUrl,
+                submitCredits
+            ).onSuccess { state.resetSongForm() }
+        }
+    }
 
-        GovernanceSectionCard(title = stringResource(R.string.gov_pub_submit_header)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GovernanceChip(
-                    label = stringResource(R.string.gov_artist_song_tab),
-                    selected = songMode,
-                    onClick = { songMode = true }
+    PrimaryActionButton(
+        text = stringResource(R.string.gov_submit_song_btn),
+        enabled = selectedPub.status == PublisherStatus.ACTIVE &&
+            state.songTitle.isNotBlank() &&
+            currentAudioTiers.hasAnyUrl &&
+            !state.isUploadingMedia &&
+            !state.isUploadingVideo,
+        onClick = {
+            if (state.coverUrl.isBlank()) {
+                state.showMissingCoverConfirm = true
+            } else {
+                performSongSubmit(state.coverUrl)
+            }
+        }
+    )
+
+    if (state.showMissingCoverConfirm) {
+        AlertDialog(
+            onDismissRequest = { state.showMissingCoverConfirm = false },
+            containerColor = GrandSoniqPanel,
+            title = {
+                Text(
+                    text = stringResource(R.string.gov_missing_cover_confirm_title),
+                    color = GrandSoniqTextPrimary,
+                    fontWeight = FontWeight.Bold
                 )
-                GovernanceChip(
-                    label = stringResource(R.string.gov_artist_album_tab),
-                    selected = !songMode,
-                    onClick = { songMode = false }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (primaryArtistCoverFallback.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = primaryArtistCoverFallback,
+                                modifier = Modifier.size(48.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                fallbackIcon = GrandSoniqIcons.Person
+                            )
+                            Text(
+                                text = stringResource(R.string.gov_missing_cover_confirm_body, primaryArtistName),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.gov_missing_cover_no_artist_body),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.showMissingCoverConfirm = false
+                    performSongSubmit(primaryArtistCoverFallback)
+                }) {
+                    Text(
+                        text = stringResource(R.string.gov_confirm_ok),
+                        color = GrandSoniqAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.showMissingCoverConfirm = false }) {
+                    Text(
+                        text = stringResource(R.string.gov_confirm_cancel),
+                        color = GrandSoniqTextMuted
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PublisherSubmitAlbumTabContent(
+    state: PublisherGovernanceState,
+    selectedPub: PublisherAnalyticsSummary,
+    artistOptions: List<Artist>,
+    genreOptions: List<Pair<String, String>>,
+    submissions: List<CatalogSubmission>,
+    catalogSongs: List<Song>,
+    audioPreviewState: GovernanceAudioPreviewState,
+    onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
+    onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia>,
+    onReadLyrics: suspend (Uri) -> Result<String>,
+    onSubmitSong: suspend (publisherId: String, artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String>,
+    onSubmitAlbum: suspend (publisherId: String, artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Result<String>,
+    onCreateArtistFromQuery: (String, (Artist) -> Unit) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val albumCoverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                state.isUploadingMedia = true
+                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { state.albumCoverUrl = it }
+                state.isUploadingMedia = false
+            }
+        }
+    }
+    val inlineTrackCoverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                state.inlineUploadingMedia = true
+                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { state.inlineTrackCoverUrl = it }
+                state.inlineUploadingMedia = false
+            }
+        }
+    }
+    val inlineTrackVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                state.inlineUploadingVideo = true
+                onUploadShortVideo(uri).onSuccess { media ->
+                    state.inlineTrackVideoUrl = media.url
+                    state.inlineTrackVideoName = media.displayName
+                    state.inlineTrackVideoDurationMs = media.durationMs
+                }
+                state.inlineUploadingVideo = false
+            }
+        }
+    }
+    val inlineTrackAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val targetTier = state.inlineActiveAudioTier
+            scope.launch {
+                state.inlineUploadingMedia = true
+                state.inlineUploadingTier = targetTier
+                onUploadAudio(uri).onSuccess { media ->
+                    when (targetTier) {
+                        AudioQuality.NORMAL -> {
+                            state.inlineNormalUrl = media.url
+                            state.inlineNormalName = media.displayName
+                        }
+                        AudioQuality.HIGH -> {
+                            state.inlineHighUrl = media.url
+                            state.inlineHighName = media.displayName
+                        }
+                        AudioQuality.LOSSLESS -> {
+                            state.inlineLosslessUrl = media.url
+                            state.inlineLosslessName = media.displayName
+                        }
+                    }
+                    if (media.durationMs > 0L) state.inlineDurationMs = media.durationMs
+                }
+                state.inlineUploadingTier = null
+                state.inlineUploadingMedia = false
+            }
+        }
+    }
+    val inlineTrackLyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                state.inlineReadingLyrics = true
+                onReadLyrics(uri).onSuccess { loaded ->
+                    state.inlineTrackLyrics = loaded
+                    state.inlineTrackLyricsFile = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+                }
+                state.inlineReadingLyrics = false
+            }
+        }
+    }
+
+    val submittedOwnSongs = remember(submissions, selectedPub.publisherId) {
+        submissions
+            .filter { it.type == "song" }
+            .map { sub ->
+                Song(
+                    id = sub.id,
+                    title = sub.title,
+                    artistId = sub.artistId,
+                    artistName = sub.artistName,
+                    publisherId = sub.publisherId.ifBlank { selectedPub.publisherId },
+                    coverUrl = sub.coverUrl,
+                    audioUrl = sub.audioUrl,
+                    audioUrls = sub.audioUrls,
+                    duration = sub.durationMs,
+                    moderationStatus = sub.moderationStatus
                 )
             }
+    }
+    val publisherSongsForAlbum = remember(catalogSongs, submittedOwnSongs, state.createdAlbumSongs, selectedPub.publisherId) {
+        val combined = (state.createdAlbumSongs + submittedOwnSongs + catalogSongs).distinctBy { it.id }
+        val own = combined.filter { it.publisherId == selectedPub.publisherId }
+        val others = combined.filter { it.publisherId != selectedPub.publisherId }
+        own + others
+    }
+    val autoAlbumCover = remember(state.albumCoverUrl, state.albumSongIds, publisherSongsForAlbum) {
+        state.albumCoverUrl.ifBlank {
+            state.albumSongIds.firstNotNullOfOrNull { sid ->
+                publisherSongsForAlbum.firstOrNull { it.id == sid }?.coverUrl?.takeIf(String::isNotBlank)
+            }.orEmpty()
+        }
+    }
+    val albumArtistName = remember(state.albumArtistId, artistOptions) {
+        artistOptions.firstOrNull { it.id == state.albumArtistId }?.name.orEmpty()
+    }
 
-            if (songMode) {
-                val currentAudioTiers = AudioTierUploadInput(
-                    normalUrl = normalAudioUrl,
-                    highUrl = highAudioUrl,
-                    losslessUrl = losslessAudioUrl
-                )
-                val primaryAudioName = listOf(highAudioName, normalAudioName, losslessAudioName)
-                    .firstOrNull { it.isNotBlank() }
-                    .orEmpty()
-                SongSubmissionPreviewCard(
-                    title = songTitle,
-                    artistName = songArtistsDisplay,
-                    genreName = selectedGenreName,
-                    albumName = null,
-                    coverUrl = coverUrl,
-                    durationMs = audioDurationMs,
-                    audioDisplayName = primaryAudioName
-                )
+    AlbumSubmissionPreviewCard(
+        title = state.albumTitle,
+        artistName = albumArtistName,
+        coverUrl = autoAlbumCover
+    )
+    GovernanceField(
+        value = state.albumTitle,
+        onValueChange = { state.albumTitle = it },
+        label = stringResource(R.string.gov_album_title_label)
+    )
+    ArtistAutocompleteField(
+        artists = artistOptions,
+        label = stringResource(R.string.gov_artist_picker_label),
+        selectedArtistId = state.albumArtistId,
+        clearQueryOnPick = false,
+        showSelectedPreview = false,
+        showLeadingSearchIcon = false,
+        onSelectArtist = { art ->
+            state.albumArtistId = art.id
+            if (state.inlineTrackCredits.isEmpty()) {
+                state.inlineTrackCredits = listOf(SongArtistCredit(artistId = art.id, role = SongArtistRole.MAIN, position = 1))
+            }
+        },
+        onCreateArtistFromQuery = { typedName ->
+            onCreateArtistFromQuery(typedName) { created ->
+                state.albumArtistId = created.id
+                if (state.inlineTrackCredits.isEmpty()) {
+                    state.inlineTrackCredits = listOf(SongArtistCredit(artistId = created.id, role = SongArtistRole.MAIN, position = 1))
+                }
+            }
+        }
+    )
+    OutlinedButton(
+        onClick = { albumCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        enabled = !state.isUploadingMedia,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+    }
+    SongMultiPickerBlock(
+        label = stringResource(R.string.gov_album_song_picker_label, state.albumSongIds.size),
+        songs = publisherSongsForAlbum,
+        selectedSongIds = state.albumSongIds,
+        onSelectedSongIdsChange = { state.albumSongIds = it },
+        allowReorder = true,
+        audioPreviewState = audioPreviewState
+    )
+    OutlinedButton(
+        onClick = { state.showInlineTrackUploader = !state.showInlineTrackUploader },
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = stringResource(
+                if (state.showInlineTrackUploader) R.string.gov_album_upload_inline_close
+                else R.string.gov_album_upload_inline_toggle
+            ),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = GrandSoniqAccent
+        )
+    }
+    if (state.showInlineTrackUploader) {
+        val inlineTiers = AudioTierUploadInput(
+            normalUrl = state.inlineNormalUrl,
+            highUrl = state.inlineHighUrl,
+            losslessUrl = state.inlineLosslessUrl
+        )
+        GovernanceItemCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GovernanceField(
-                    value = songTitle,
-                    onValueChange = { songTitle = it },
+                    value = state.inlineTrackTitle,
+                    onValueChange = { state.inlineTrackTitle = it },
                     label = stringResource(R.string.gov_song_title_label)
                 )
                 ParticipatingArtistsPicker(
                     label = stringResource(R.string.gov_participating_artists_label),
                     allArtists = artistOptions,
-                    selectedArtistIds = songArtistIds,
+                    selectedArtistIds = state.inlineTrackCredits.map { it.artistId },
                     allowReorderPrimary = true,
-                    onSelectedArtistIdsChange = { songArtistIds = it },
+                    onSelectedArtistIdsChange = {},
+                    selectedCredits = state.inlineTrackCredits,
+                    onSelectedCreditsChange = { state.inlineTrackCredits = it },
                     onCreateArtistFromQuery = { typedName ->
-                        handleCreateArtistFromQuery(typedName) { created ->
-                            songArtistIds = (songArtistIds + created.id).distinct()
+                        onCreateArtistFromQuery(typedName) { created ->
+                            val role = if (state.inlineTrackCredits.none { it.role == SongArtistRole.MAIN }) {
+                                SongArtistRole.MAIN
+                            } else {
+                                SongArtistRole.FEATURED
+                            }
+                            if (state.inlineTrackCredits.none { it.artistId == created.id }) {
+                                state.inlineTrackCredits = state.inlineTrackCredits + SongArtistCredit(
+                                    artistId = created.id,
+                                    role = role,
+                                    position = state.inlineTrackCredits.size + 1
+                                )
+                            }
                         }
                     }
                 )
                 PickerLabelText(stringResource(R.string.gov_genre_picker_label))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(genreOptions, key = { it.first }) { (gid, gname) ->
+                    items(genreOptions, key = { "inline_${it.first}" }) { (gid, gname) ->
                         GovernanceChip(
                             label = gname,
-                            selected = selectedGenreId == gid,
-                            onClick = { selectedGenreId = gid }
+                            selected = state.inlineTrackGenreId == gid,
+                            onClick = { state.inlineTrackGenreId = gid }
                         )
                     }
                 }
                 OutlinedButton(
-                    onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !isUploadingMedia,
+                    onClick = { inlineTrackCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = !state.inlineUploadingMedia && !state.inlineUploadingVideo,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
+                ShortVideoCanvasPicker(
+                    shortVideoUrl = state.inlineTrackVideoUrl,
+                    durationMs = state.inlineTrackVideoDurationMs,
+                    displayName = state.inlineTrackVideoName,
+                    isUploading = state.inlineUploadingVideo,
+                    onPickVideo = {
+                        inlineTrackVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
+                    onClearVideo = {
+                        state.inlineTrackVideoUrl = ""
+                        state.inlineTrackVideoName = ""
+                        state.inlineTrackVideoDurationMs = 0L
+                    }
+                )
                 AudioTierUploadSlots(
-                    normalUrl = normalAudioUrl,
-                    normalName = normalAudioName,
-                    highUrl = highAudioUrl,
-                    highName = highAudioName,
-                    losslessUrl = losslessAudioUrl,
-                    losslessName = losslessAudioName,
-                    isUploading = isUploadingMedia,
-                    uploadingTier = uploadingTier,
+                    normalUrl = state.inlineNormalUrl,
+                    normalName = state.inlineNormalName,
+                    highUrl = state.inlineHighUrl,
+                    highName = state.inlineHighName,
+                    losslessUrl = state.inlineLosslessUrl,
+                    losslessName = state.inlineLosslessName,
+                    isUploading = state.inlineUploadingMedia,
+                    uploadingTier = state.inlineUploadingTier,
                     onPickTier = { tier ->
-                        activeAudioPickTier = tier
-                        audioPicker.launch("audio/*")
+                        state.inlineActiveAudioTier = tier
+                        inlineTrackAudioPicker.launch("audio/*")
                     },
                     onClearTier = { tier ->
                         when (tier) {
-                            AudioQuality.NORMAL -> {
-                                normalAudioUrl = ""
-                                normalAudioName = ""
-                            }
-                            AudioQuality.HIGH -> {
-                                highAudioUrl = ""
-                                highAudioName = ""
-                            }
-                            AudioQuality.LOSSLESS -> {
-                                losslessAudioUrl = ""
-                                losslessAudioName = ""
-                            }
+                            AudioQuality.NORMAL -> { state.inlineNormalUrl = ""; state.inlineNormalName = "" }
+                            AudioQuality.HIGH -> { state.inlineHighUrl = ""; state.inlineHighName = "" }
+                            AudioQuality.LOSSLESS -> { state.inlineLosslessUrl = ""; state.inlineLosslessName = "" }
                         }
                     }
                 )
                 LyricsInputWithFileUpload(
-                    lyrics = songLyrics,
+                    lyrics = state.inlineTrackLyrics,
                     onLyricsChange = {
-                        songLyrics = it
-                        if (it.isBlank()) lyricsLoadedFileName = ""
+                        state.inlineTrackLyrics = it
+                        if (it.isBlank()) state.inlineTrackLyricsFile = ""
                     },
-                    loadedFileName = lyricsLoadedFileName,
-                    isReading = isReadingLyrics,
-                    onPickLyricsFile = { lyricsPicker.launch(arrayOf("*/*")) }
+                    loadedFileName = state.inlineTrackLyricsFile,
+                    isReading = state.inlineReadingLyrics,
+                    onPickLyricsFile = { inlineTrackLyricsPicker.launch(arrayOf("*/*")) }
                 )
-                val primaryArtist = remember(songArtistIds, artistOptions, publisherArtist) {
-                    songArtistIds.firstOrNull()?.let { aid -> artistOptions.firstOrNull { it.id == aid } }
-                        ?: publisherArtist
-                }
-                val primaryArtistName = primaryArtist?.name?.takeIf { it.isNotBlank() }
-                    ?: selectedPub.publisherName
-                val primaryArtistCoverFallback = remember(primaryArtist) {
-                    primaryArtist?.avatarUrl?.trim()?.ifBlank { primaryArtist.coverUrl.trim() }.orEmpty()
-                }
-                val performSongSubmit: (String) -> Unit = { resolvedCover ->
-                    scope.launch {
-                        onSubmitSong(
-                            selectedPub.publisherId,
-                            songArtistIds.firstOrNull().orEmpty(),
-                            songTitle,
-                            selectedGenreId,
-                            currentAudioTiers,
-                            resolvedCover,
-                            songLyrics,
-                            audioDurationMs,
-                            songArtistIds
-                        ).onSuccess {
-                            songTitle = ""
-                            songLyrics = ""
-                            lyricsLoadedFileName = ""
-                            normalAudioUrl = ""
-                            normalAudioName = ""
-                            highAudioUrl = ""
-                            highAudioName = ""
-                            losslessAudioUrl = ""
-                            losslessAudioName = ""
-                            audioDurationMs = 0L
-                            coverUrl = ""
-                        }
-                    }
-                }
-
                 PrimaryActionButton(
-                    text = stringResource(R.string.gov_submit_song_btn),
+                    text = stringResource(R.string.gov_album_upload_add_btn),
                     enabled = selectedPub.status == PublisherStatus.ACTIVE &&
-                        songTitle.isNotBlank() &&
-                        currentAudioTiers.hasAnyUrl &&
-                        !isUploadingMedia,
+                        state.inlineTrackTitle.isNotBlank() &&
+                        inlineTiers.hasAnyUrl &&
+                        !state.inlineUploadingMedia &&
+                        !state.inlineUploadingVideo,
                     onClick = {
-                        if (coverUrl.isBlank()) {
-                            showMissingCoverConfirm = true
-                        } else {
-                            performSongSubmit(coverUrl)
+                        scope.launch {
+                            val creditsToSend = state.inlineTrackCredits.ifEmpty {
+                                state.albumArtistId.takeIf { it.isNotBlank() }?.let {
+                                    listOf(SongArtistCredit(artistId = it, role = SongArtistRole.MAIN, position = 1))
+                                }.orEmpty()
+                            }
+                            val artistIdsToSend = creditsToSend.map { it.artistId }
+                            val primaryId = creditsToSend.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId
+                                ?: artistIdsToSend.firstOrNull().orEmpty()
+                            val primaryArt = artistOptions.firstOrNull { it.id == primaryId }
+                            val resolvedTrackCover = state.inlineTrackCoverUrl.trim()
+                                .ifBlank { state.albumCoverUrl.trim() }
+                                .ifBlank {
+                                    primaryArt?.avatarUrl?.trim()?.ifBlank { primaryArt.coverUrl.trim() }.orEmpty()
+                                }
+                            val resolvedTrackArtistName = creditsToSend
+                                .filter { it.role.isPerforming }
+                                .ifEmpty { creditsToSend }
+                                .mapNotNull { c -> artistOptions.firstOrNull { it.id == c.artistId }?.name }
+                                .joinToString(", ")
+                                .ifBlank { albumArtistName }
+                            onSubmitSong(
+                                selectedPub.publisherId,
+                                primaryId,
+                                state.inlineTrackTitle.trim(),
+                                state.inlineTrackGenreId,
+                                inlineTiers,
+                                resolvedTrackCover,
+                                state.inlineTrackLyrics,
+                                state.inlineDurationMs,
+                                artistIdsToSend,
+                                state.inlineTrackVideoUrl,
+                                creditsToSend
+                            ).onSuccess { newSongId ->
+                                val newSong = Song(
+                                    id = newSongId,
+                                    title = state.inlineTrackTitle.trim(),
+                                    artistId = primaryId,
+                                    artistName = resolvedTrackArtistName,
+                                    publisherId = selectedPub.publisherId,
+                                    coverUrl = resolvedTrackCover,
+                                    duration = state.inlineDurationMs,
+                                    moderationStatus = ModerationStatus.PENDING
+                                )
+                                state.createdAlbumSongs = (state.createdAlbumSongs + newSong).distinctBy { it.id }
+                                if (newSongId.isNotBlank() && newSongId !in state.albumSongIds) {
+                                    state.albumSongIds = state.albumSongIds + newSongId
+                                }
+                                state.resetInlineTrackForm()
+                            }
                         }
                     }
                 )
+            }
+        }
+    }
+    if (state.isUploadingMedia) {
+        Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+    }
+    PrimaryActionButton(
+        text = stringResource(R.string.gov_submit_album_btn),
+        enabled = selectedPub.status == PublisherStatus.ACTIVE &&
+            state.albumTitle.isNotBlank() &&
+            !state.isUploadingMedia,
+        onClick = {
+            scope.launch {
+                onSubmitAlbum(
+                    selectedPub.publisherId,
+                    state.albumArtistId,
+                    state.albumTitle,
+                    state.albumCoverUrl,
+                    state.albumSongIds
+                ).onSuccess { state.resetAlbumForm() }
+            }
+        }
+    )
+}
 
-                if (showMissingCoverConfirm) {
-                    AlertDialog(
-                        onDismissRequest = { showMissingCoverConfirm = false },
-                        containerColor = GrandSoniqPanel,
-                        title = {
-                            Text(
-                                text = stringResource(R.string.gov_missing_cover_confirm_title),
-                                color = GrandSoniqTextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (primaryArtistCoverFallback.isNotBlank()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        GrandSoniqArtwork(
-                                            url = primaryArtistCoverFallback,
-                                            modifier = Modifier.size(48.dp),
-                                            shape = RoundedCornerShape(10.dp),
-                                            fallbackIcon = GrandSoniqIcons.Person
-                                        )
-                                        Text(
-                                            text = stringResource(
-                                                R.string.gov_missing_cover_confirm_body,
-                                                primaryArtistName
-                                            ),
-                                            color = GrandSoniqTextMuted,
-                                            fontSize = 13.sp,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = stringResource(R.string.gov_missing_cover_no_artist_body),
-                                        color = GrandSoniqTextMuted,
-                                        fontSize = 13.sp
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PublisherSubmissionsTabContent(
+    state: PublisherGovernanceState,
+    selectedPub: PublisherAnalyticsSummary,
+    submissions: List<CatalogSubmission>,
+    genreOptions: List<Pair<String, String>>,
+    audioPreviewState: GovernanceAudioPreviewState,
+    onRequestDeleteSong: (songId: String, title: String) -> Unit
+) {
+    val pendingSubmissions = remember(submissions) {
+        submissions.filter { it.moderationStatus == ModerationStatus.PENDING }
+    }
+    val approvedSubmissions = remember(submissions) {
+        submissions.filter { it.moderationStatus == ModerationStatus.APPROVED }
+    }
+    val rejectedSubmissions = remember(submissions) {
+        submissions.filter {
+            it.moderationStatus == ModerationStatus.REJECTED || it.moderationStatus == ModerationStatus.REMOVED
+        }
+    }
+    val visibleSubmissions = remember(
+        submissions,
+        pendingSubmissions,
+        approvedSubmissions,
+        rejectedSubmissions,
+        state.selectedSubmissionTab
+    ) {
+        when (state.selectedSubmissionTab) {
+            ModerationStatus.PENDING -> pendingSubmissions
+            ModerationStatus.APPROVED -> approvedSubmissions
+            ModerationStatus.REJECTED -> rejectedSubmissions
+            else -> submissions
+        }
+    }
+    val totalSubPages = ((visibleSubmissions.size + PUB_PAGE_SIZE - 1) / PUB_PAGE_SIZE).coerceAtLeast(1)
+    val safeSubPage = state.submissionsPage.coerceIn(0, totalSubPages - 1)
+    val pagedSubmissions = remember(visibleSubmissions, safeSubPage) {
+        visibleSubmissions.drop(safeSubPage * PUB_PAGE_SIZE).take(PUB_PAGE_SIZE)
+    }
+    val genreMap = remember(genreOptions) { genreOptions.toMap() }
+    val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
+
+    GovernanceSectionCard(title = stringResource(R.string.gov_submissions_header, submissions.size)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GovernanceChip(
+                label = stringResource(R.string.gov_submissions_all_filter, submissions.size),
+                selected = state.selectedSubmissionTab == null,
+                onClick = {
+                    state.selectedSubmissionTab = null
+                    state.submissionsPage = 0
+                }
+            )
+            GovernanceChip(
+                label = stringResource(R.string.gov_submissions_pending_header, pendingSubmissions.size),
+                selected = state.selectedSubmissionTab == ModerationStatus.PENDING,
+                onClick = {
+                    state.selectedSubmissionTab = ModerationStatus.PENDING
+                    state.submissionsPage = 0
+                }
+            )
+            GovernanceChip(
+                label = stringResource(R.string.gov_submissions_approved_header, approvedSubmissions.size),
+                selected = state.selectedSubmissionTab == ModerationStatus.APPROVED,
+                onClick = {
+                    state.selectedSubmissionTab = ModerationStatus.APPROVED
+                    state.submissionsPage = 0
+                }
+            )
+            GovernanceChip(
+                label = stringResource(R.string.gov_submissions_rejected_header, rejectedSubmissions.size),
+                selected = state.selectedSubmissionTab == ModerationStatus.REJECTED,
+                onClick = {
+                    state.selectedSubmissionTab = ModerationStatus.REJECTED
+                    state.submissionsPage = 0
+                }
+            )
+        }
+        if (visibleSubmissions.isEmpty()) {
+            Text(
+                text = if (state.selectedSubmissionTab == ModerationStatus.PENDING) {
+                    stringResource(R.string.gov_submissions_pending_empty)
+                } else {
+                    stringResource(R.string.gov_queue_empty)
+                },
+                fontSize = 12.sp,
+                color = GrandSoniqTextMuted
+            )
+        }
+        pagedSubmissions.forEach { sub ->
+            PublisherSubmissionDetailCard(
+                sub = sub,
+                publisherFallbackName = selectedPub.publisherName,
+                genreLabel = genreMap[sub.genreId].orEmpty().ifBlank { sub.genreId },
+                dateFormat = dateFormat,
+                audioPreviewState = audioPreviewState,
+                onRequestDeleteSong = onRequestDeleteSong
+            )
+        }
+        GovernancePaginationBar(
+            currentPage = safeSubPage,
+            totalPages = totalSubPages,
+            totalItems = visibleSubmissions.size,
+            onPageChange = { state.submissionsPage = it }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PublisherSubmissionDetailCard(
+    sub: CatalogSubmission,
+    publisherFallbackName: String,
+    genreLabel: String,
+    dateFormat: SimpleDateFormat,
+    audioPreviewState: GovernanceAudioPreviewState,
+    onRequestDeleteSong: (songId: String, title: String) -> Unit
+) {
+    val typeBadgeLabel = stringResource(
+        if (sub.type == "album") R.string.home_banner_badge_album else R.string.search_badge_song
+    )
+    var menuExpanded by remember(sub.id) { mutableStateOf(false) }
+    GovernanceItemCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GrandSoniqArtwork(
+                    url = sub.coverUrl.ifBlank { sub.albumTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() },
+                    modifier = Modifier.size(56.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    fallbackIcon = if (sub.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = sub.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GrandSoniqTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusBadge(
+                            label = stringResource(sub.moderationStatus.displayNameRes),
+                            isPositive = sub.moderationStatus == ModerationStatus.APPROVED,
+                            isError = sub.moderationStatus == ModerationStatus.REJECTED || sub.moderationStatus == ModerationStatus.REMOVED
+                        )
+                        if (sub.type == "song") {
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.MoreVert,
+                                        contentDescription = stringResource(R.string.gov_pub_delete_song_btn),
+                                        tint = GrandSoniqTextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    containerColor = GrandSoniqPanel
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.gov_pub_delete_song_btn),
+                                                color = GrandSoniqError,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onRequestDeleteSong(sub.id, sub.title)
+                                        }
                                     )
                                 }
                             }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                showMissingCoverConfirm = false
-                                performSongSubmit(primaryArtistCoverFallback)
-                            }) {
-                                Text(
-                                    text = stringResource(R.string.gov_confirm_ok),
-                                    color = GrandSoniqAccent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showMissingCoverConfirm = false }) {
-                                Text(
-                                    text = stringResource(R.string.gov_confirm_cancel),
-                                    color = GrandSoniqTextMuted
-                                )
-                            }
                         }
+                    }
+                    val metaParts = buildList {
+                        add(typeBadgeLabel)
+                        if (sub.type == "song" && genreLabel.isNotBlank()) add(genreLabel)
+                        if (sub.type == "song" && sub.durationMs > 0L) add(formatGovernanceDuration(sub.durationMs))
+                        if (sub.type == "album") add(stringResource(R.string.gov_editor_album_tracks_count, sub.albumTracks.size.coerceAtLeast(sub.songIds.size)))
+                        if (sub.playCount > 0L) add(stringResource(R.string.gov_editor_plays_count, sub.playCount))
+                        if (sub.createdAt > 0L) add(dateFormat.format(Date(sub.createdAt)))
+                    }
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        fontSize = 11.sp,
+                        color = GrandSoniqTextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
-            } else {
-                val publisherSongsForAlbum = remember(catalogOptions.songs, selectedPub.publisherId) {
-                    val own = catalogOptions.songs.filter { it.publisherId == selectedPub.publisherId }
-                    val others = catalogOptions.songs.filter { it.publisherId != selectedPub.publisherId }
-                    own + others
-                }
-                val autoAlbumCover = remember(coverUrl, albumSongIds, catalogOptions.songs) {
-                    coverUrl.ifBlank {
-                        albumSongIds.firstNotNullOfOrNull { sid ->
-                            catalogOptions.songs.firstOrNull { it.id == sid }?.coverUrl?.takeIf(String::isNotBlank)
-                        }.orEmpty()
+                    val cleanArtistLine = sub.artistName.takeIf { it.isNotBlank() && !it.equals(publisherFallbackName, ignoreCase = true) }.orEmpty()
+                    if (cleanArtistLine.isNotBlank() && sub.artistCredits.isEmpty()) {
+                        Text(
+                            text = cleanArtistLine,
+                            fontSize = 12.sp,
+                            color = GrandSoniqTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                AlbumSubmissionPreviewCard(
-                    title = albumTitle,
-                    artistName = albumArtistName,
-                    coverUrl = autoAlbumCover
-                )
-                GovernanceField(
-                    value = albumTitle,
-                    onValueChange = { albumTitle = it },
-                    label = stringResource(R.string.gov_album_title_label)
-                )
-                SongMultiPickerBlock(
-                    label = stringResource(R.string.gov_album_song_picker_label, albumSongIds.size),
-                    songs = publisherSongsForAlbum,
-                    selectedSongIds = albumSongIds,
-                    onSelectedSongIdsChange = { albumSongIds = it }
-                )
-                ArtistAutocompleteField(
-                    artists = artistOptions,
-                    label = stringResource(R.string.gov_artist_picker_label),
-                    selectedArtistId = albumArtistId,
-                    clearQueryOnPick = true,
-                    onSelectArtist = { art -> albumArtistId = art.id },
-                    onCreateArtistFromQuery = { typedName ->
-                        handleCreateArtistFromQuery(typedName) { created ->
-                            albumArtistId = created.id
-                        }
-                    }
-                )
-                OutlinedButton(
-                    onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !isUploadingMedia,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+            }
+
+            if (sub.artistCredits.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                    sub.artistCredits.forEach { credit ->
+                        val artistName = sub.artistCreditNames[credit.artistId]?.takeIf { it.isNotBlank() } ?: credit.artistId
+                        val roleLabel = stringResource(credit.role.labelRes())
+                        StatusBadge(
+                            label = "$artistName · $roleLabel",
+                            isPositive = credit.role == SongArtistRole.MAIN
+                        )
+                    }
                 }
-                if (isUploadingMedia) {
-                    Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+            }
+
+            if (sub.type == "song") {
+                val availableTiers = remember(sub.id, sub.audioUrl, sub.audioUrls) {
+                    buildList {
+                        if (sub.audioUrls.normal.isNotBlank()) add(AudioQuality.NORMAL to sub.audioUrls.normal)
+                        val high = sub.audioUrls.high.ifBlank { sub.audioUrl }
+                        if (high.isNotBlank()) add(AudioQuality.HIGH to high)
+                        if (sub.audioUrls.lossless.isNotBlank()) add(AudioQuality.LOSSLESS to sub.audioUrls.lossless)
+                    }
                 }
-                PrimaryActionButton(
-                    text = stringResource(R.string.gov_submit_album_btn),
-                    enabled = selectedPub.status == PublisherStatus.ACTIVE &&
-                        albumTitle.isNotBlank() &&
-                        !isUploadingMedia,
-                    onClick = {
-                        scope.launch {
-                            onSubmitAlbum(selectedPub.publisherId, albumArtistId, albumTitle, coverUrl, albumSongIds)
-                                .onSuccess {
-                                    albumTitle = ""
-                                    coverUrl = ""
-                                    albumSongIds = emptyList()
+                var selectedTier by remember(sub.id, availableTiers) {
+                    mutableStateOf(
+                        availableTiers.firstOrNull { it.first == AudioQuality.HIGH }?.first
+                            ?: availableTiers.firstOrNull()?.first
+                            ?: AudioQuality.HIGH
+                    )
+                }
+                val previewAudioUrl = availableTiers.firstOrNull { it.first == selectedTier }?.second ?: sub.audioUrl
+                val songAudioKey = "pub_sub_${sub.id}_${selectedTier.name}"
+
+                if (availableTiers.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(availableTiers, key = { it.first.name }) { (tier, _) ->
+                            val tierLabel = when (tier) {
+                                AudioQuality.NORMAL -> stringResource(R.string.gov_tier_normal_short)
+                                AudioQuality.HIGH -> stringResource(R.string.gov_tier_high_short)
+                                AudioQuality.LOSSLESS -> stringResource(R.string.gov_tier_lossless_short)
+                            }
+                            GovernanceChip(
+                                label = tierLabel,
+                                selected = selectedTier == tier,
+                                onClick = {
+                                    val wasPlayingThis = audioPreviewState.activeAudioKey?.startsWith("pub_sub_${sub.id}_") == true
+                                    selectedTier = tier
+                                    val tierUrl = availableTiers.firstOrNull { it.first == tier }?.second.orEmpty()
+                                    if (wasPlayingThis && tierUrl.isNotBlank()) {
+                                        audioPreviewState.toggle("pub_sub_${sub.id}_${tier.name}", tierUrl)
+                                    }
                                 }
+                            )
                         }
                     }
-                )
-            }
-        }
+                }
 
-        val pendingSubmissions = remember(submissions) {
-            submissions.filter { it.moderationStatus == ModerationStatus.PENDING }
-        }
-        val approvedSubmissions = remember(submissions) {
-            submissions.filter { it.moderationStatus == ModerationStatus.APPROVED }
-        }
-        val rejectedSubmissions = remember(submissions) {
-            submissions.filter {
-                it.moderationStatus == ModerationStatus.REJECTED || it.moderationStatus == ModerationStatus.REMOVED
-            }
-        }
-        var selectedSubmissionTab by remember(selectedPub.publisherId) {
-            mutableStateOf<ModerationStatus?>(ModerationStatus.PENDING)
-        }
-        val visibleSubmissions = remember(
-            submissions,
-            pendingSubmissions,
-            approvedSubmissions,
-            rejectedSubmissions,
-            selectedSubmissionTab
-        ) {
-            when (selectedSubmissionTab) {
-                ModerationStatus.PENDING -> pendingSubmissions
-                ModerationStatus.APPROVED -> approvedSubmissions
-                ModerationStatus.REJECTED -> rejectedSubmissions
-                else -> submissions
-            }
-        }
-
-        GovernanceSectionCard(title = stringResource(R.string.gov_submissions_header, submissions.size)) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    GovernanceChip(
-                        label = stringResource(R.string.gov_submissions_pending_header, pendingSubmissions.size),
-                        selected = selectedSubmissionTab == ModerationStatus.PENDING,
-                        onClick = { selectedSubmissionTab = ModerationStatus.PENDING }
-                    )
-                }
-                item {
-                    GovernanceChip(
-                        label = stringResource(R.string.gov_submissions_approved_header, approvedSubmissions.size),
-                        selected = selectedSubmissionTab == ModerationStatus.APPROVED,
-                        onClick = { selectedSubmissionTab = ModerationStatus.APPROVED }
-                    )
-                }
-                item {
-                    GovernanceChip(
-                        label = stringResource(R.string.gov_submissions_rejected_header, rejectedSubmissions.size),
-                        selected = selectedSubmissionTab == ModerationStatus.REJECTED,
-                        onClick = { selectedSubmissionTab = ModerationStatus.REJECTED }
-                    )
-                }
-                item {
-                    GovernanceChip(
-                        label = stringResource(R.string.gov_submissions_all_filter, submissions.size),
-                        selected = selectedSubmissionTab == null,
-                        onClick = { selectedSubmissionTab = null }
-                    )
-                }
-            }
-            if (visibleSubmissions.isEmpty()) {
-                Text(
-                    text = if (selectedSubmissionTab == ModerationStatus.PENDING) {
-                        stringResource(R.string.gov_submissions_pending_empty)
+                SubmissionAudioPreviewBar(
+                    audioUrl = previewAudioUrl,
+                    durationMs = if (audioPreviewState.activeAudioKey == songAudioKey && audioPreviewState.audioTotalMs > 0L) {
+                        audioPreviewState.audioTotalMs
                     } else {
-                        stringResource(R.string.gov_queue_empty)
+                        sub.durationMs
                     },
-                    fontSize = 12.sp,
+                    positionMs = if (audioPreviewState.activeAudioKey == songAudioKey) audioPreviewState.audioPosMs else 0L,
+                    isActive = audioPreviewState.activeAudioKey == songAudioKey,
+                    isPlaying = audioPreviewState.activeAudioKey == songAudioKey && audioPreviewState.isAudioPlaying,
+                    isPreparing = audioPreviewState.activeAudioKey == songAudioKey && audioPreviewState.isAudioPreparing,
+                    hasError = audioPreviewState.audioPreviewFailedKey == songAudioKey,
+                    onTogglePlay = { audioPreviewState.toggle(songAudioKey, previewAudioUrl) },
+                    onSeekTo = { audioPreviewState.seekTo(it) }
+                )
+
+                if (sub.lyrics.isNotBlank()) {
+                    var showLyrics by remember(sub.id) { mutableStateOf(false) }
+                    TextButton(
+                        onClick = { showLyrics = !showLyrics },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_editor_lyrics_toggle),
+                            color = GrandSoniqAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (showLyrics) {
+                        Text(
+                            text = sub.lyrics,
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(GrandSoniqBackground)
+                                .padding(8.dp)
+                        )
+                    }
+                }
+            } else if (sub.albumTracks.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GrandSoniqBackground)
+                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(10.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    sub.albumTracks.forEachIndexed { idx, track ->
+                        val trackKey = "pub_alb_${sub.id}_${track.id}"
+                        val isTrackActive = audioPreviewState.activeAudioKey == trackKey
+                        val isTrackPlaying = isTrackActive && audioPreviewState.isAudioPlaying
+                        if (idx > 0) HorizontalDivider(color = GrandSoniqDivider)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                GrandSoniqArtwork(
+                                    url = track.coverUrl.ifBlank { sub.coverUrl },
+                                    modifier = Modifier.size(34.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    fallbackIcon = GrandSoniqIcons.MusicNote
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${idx + 1}. ${track.title}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = GrandSoniqTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val trackMeta = buildList {
+                                        if (track.artistName.isNotBlank()) add(track.artistName)
+                                        if (track.durationMs > 0L) add(formatGovernanceDuration(track.durationMs))
+                                    }.joinToString(" · ")
+                                    if (trackMeta.isNotBlank()) {
+                                        Text(
+                                            text = trackMeta,
+                                            fontSize = 10.sp,
+                                            color = GrandSoniqTextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (track.audioUrl.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { audioPreviewState.toggle(trackKey, track.audioUrl) },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isTrackPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                            contentDescription = stringResource(if (isTrackPlaying) R.string.gov_editor_pause_audio else R.string.gov_editor_play_audio),
+                                            tint = GrandSoniqAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (isTrackActive) {
+                                SubmissionAudioPreviewBar(
+                                    audioUrl = track.audioUrl,
+                                    durationMs = if (audioPreviewState.audioTotalMs > 0L) audioPreviewState.audioTotalMs else track.durationMs,
+                                    positionMs = audioPreviewState.audioPosMs,
+                                    isActive = true,
+                                    isPlaying = audioPreviewState.isAudioPlaying,
+                                    isPreparing = audioPreviewState.isAudioPreparing,
+                                    hasError = audioPreviewState.audioPreviewFailedKey == trackKey,
+                                    onTogglePlay = { audioPreviewState.toggle(trackKey, track.audioUrl) },
+                                    onSeekTo = { audioPreviewState.seekTo(it) }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (sub.type == "album") {
+                Text(
+                    text = stringResource(R.string.album_empty_songs),
+                    fontSize = 11.sp,
                     color = GrandSoniqTextMuted
                 )
             }
-            visibleSubmissions.forEach { sub ->
-                GovernanceItemCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "[${sub.type.uppercase()}] ${sub.title}",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GrandSoniqTextPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatusBadge(
-                                label = stringResource(sub.moderationStatus.displayNameRes),
-                                isPositive = sub.moderationStatus == ModerationStatus.APPROVED,
-                                isError = sub.moderationStatus == ModerationStatus.REJECTED || sub.moderationStatus == ModerationStatus.REMOVED
-                            )
-                        }
-                        if (sub.artistName.isNotBlank()) {
-                            Text(
-                                text = sub.artistName,
-                                fontSize = 11.sp,
-                                color = GrandSoniqTextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (sub.reviewNote.isNotBlank()) {
-                            Text(stringResource(R.string.gov_review_note_format, sub.reviewNote), fontSize = 11.sp, color = GrandSoniqError)
-                        }
-                    }
-                }
+
+            if (sub.moderationStatus != ModerationStatus.APPROVED && sub.reviewNote.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.gov_review_note_format, sub.reviewNote),
+                    fontSize = 11.sp,
+                    color = GrandSoniqError
+                )
             }
         }
     }
@@ -780,6 +2066,15 @@ private fun PublisherGovernanceSectionPreview() {
                         type = "song",
                         title = "Chúng Ta Của Tương Lai",
                         artistName = "Sơn Tùng M-TP",
+                        genreId = "vpop",
+                        durationMs = 248_000L,
+                        audioUrls = AudioUrls(high = "https://example.com/demo.mp3"),
+                        lyrics = "Liệu mai sau phai nhòa dần...",
+                        artistCredits = listOf(
+                            SongArtistCredit(artistId = "a1", role = SongArtistRole.MAIN),
+                            SongArtistCredit(artistId = "a2", role = SongArtistRole.PRODUCER)
+                        ),
+                        artistCreditNames = mapOf("a1" to "Sơn Tùng M-TP", "a2" to "Onionn"),
                         moderationStatus = ModerationStatus.PENDING
                     ),
                     CatalogSubmission(
@@ -801,7 +2096,7 @@ private fun PublisherGovernanceSectionPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> Result.success("preview_song") },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> Result.success("preview_song") },
                 onSubmitAlbum = { _, _, _, _, _ -> Result.success("preview_album") },
                 onUpdatePublisherName = { _, _ -> }
             )
@@ -833,7 +2128,7 @@ private fun PublisherGovernanceAlbumPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> Result.success("preview_song") },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> Result.success("preview_song") },
                 onSubmitAlbum = { _, _, _, _, _ -> Result.success("preview_album") },
                 onUpdatePublisherName = { _, _ -> },
                 initialSongMode = false
@@ -866,7 +2161,7 @@ private fun PublisherGovernanceSuspendedPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 0L, "")) },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _ -> Result.success("") },
+                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> Result.success("") },
                 onSubmitAlbum = { _, _, _, _, _ -> Result.success("") },
                 onUpdatePublisherName = { _, _ -> }
             )

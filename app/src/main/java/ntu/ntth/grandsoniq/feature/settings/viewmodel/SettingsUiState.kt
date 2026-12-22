@@ -23,6 +23,7 @@ data class SettingsUiState(
     val notifPremiumUpdatesEnabled: Boolean = true,
     val notifSystemAnnouncementsEnabled: Boolean = true,
     val isSignedIn: Boolean = false,
+    val isStrictGovernanceWorkspace: Boolean = false,
     val userName: String = "",
     val userEmail: String = "",
     val userAvatarUrl: String = "",

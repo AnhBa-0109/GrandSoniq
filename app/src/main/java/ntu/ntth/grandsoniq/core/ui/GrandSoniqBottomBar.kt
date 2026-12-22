@@ -49,7 +49,7 @@ internal fun GrandSoniqBottomBar(
             Modifier.fillMaxWidth().heightIn(min = tabHeight)
                 .padding(horizontal = 8.dp).selectableGroup()
         ) {
-            MainTab.entries.forEach { tab ->
+            MainTab.entries.filter { it in enabledTabs }.forEach { tab ->
                 val selected = tab == selectedTab
                 val color = if (selected) selectedColor else unselectedColor
                 Column(

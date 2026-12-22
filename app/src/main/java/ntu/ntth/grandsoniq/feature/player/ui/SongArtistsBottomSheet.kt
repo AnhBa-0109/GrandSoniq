@@ -52,6 +52,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -77,7 +78,10 @@ fun SongArtistsBottomSheet(
     onToggleFollow: (Artist) -> Unit,
     onDismiss: () -> Unit,
     publisher: Publisher? = song.publisher,
-    showPublisher: Boolean = publisher != null
+    showPublisher: Boolean = publisher != null,
+    followingPublisherIds: Set<String> = emptySet(),
+    onSelectPublisherProfile: ((String) -> Unit)? = null,
+    onToggleFollowPublisher: ((Publisher) -> Unit)? = null
 ) {
     var selectedPublisherForInfo by remember(song.id, publisher?.id) {
         mutableStateOf<Publisher?>(null)
@@ -90,11 +94,19 @@ fun SongArtistsBottomSheet(
             artists = artists,
             isLoading = isLoading,
             followingArtistIds = followingArtistIds,
+            followingPublisherIds = followingPublisherIds,
             validPublisher = validPublisher,
             showPublisher = showPublisher,
             onSelectArtist = onSelectArtist,
             onToggleFollow = onToggleFollow,
-            onSelectPublisher = { selectedPublisherForInfo = it }
+            onSelectPublisher = { pub ->
+                if (pub.id.isNotBlank() && onSelectPublisherProfile != null) {
+                    onSelectPublisherProfile(pub.id)
+                } else {
+                    selectedPublisherForInfo = pub
+                }
+            },
+            onToggleFollowPublisher = onToggleFollowPublisher
         )
     }
 
@@ -112,11 +124,13 @@ internal fun SongArtistsBottomSheetContent(
     artists: List<Artist>,
     isLoading: Boolean,
     followingArtistIds: Set<String>,
+    followingPublisherIds: Set<String> = emptySet(),
     validPublisher: Publisher? = null,
     showPublisher: Boolean = validPublisher != null,
     onSelectArtist: (String) -> Unit = {},
     onToggleFollow: (Artist) -> Unit = {},
-    onSelectPublisher: (Publisher) -> Unit = {}
+    onSelectPublisher: (Publisher) -> Unit = {},
+    onToggleFollowPublisher: ((Publisher) -> Unit)? = null
 ) {
     Column(Modifier.fillMaxWidth().testTag("song_artists_sheet")) {
         SongSheetHeader(song, stringResource(R.string.song_artists_sheet_title))
@@ -125,6 +139,9 @@ internal fun SongArtistsBottomSheetContent(
                 color = GrandSoniqAccent, trackColor = SongSheetDivider,
                 modifier = Modifier.fillMaxWidth().height(2.dp)
             )
+        }
+        val creditsByArtistId = remember(song.id, song.artistCredits) {
+            song.resolvedArtistCredits().associateBy { it.artistId }
         }
         LazyColumn(
             contentPadding = PaddingValues(top = 8.dp),
@@ -148,8 +165,10 @@ internal fun SongArtistsBottomSheetContent(
                 ) { _, artist ->
                     val canNavigate = artist.id.isNotBlank()
                     val isFollowing = canNavigate && artist.id in followingArtistIds
+                    val artistRole = artist.id.takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }
                     SongArtistSheetRow(
                         artist = artist,
+                        role = artistRole,
                         canNavigate = canNavigate,
                         isFollowing = isFollowing,
                         onClick = {
@@ -172,7 +191,13 @@ internal fun SongArtistsBottomSheetContent(
                     )
                 }
                 item(key = "publisher_row") {
-                    SongPublisherSheetRow(validPublisher) { onSelectPublisher(validPublisher) }
+                    SongPublisherSheetRow(
+                        publisher = validPublisher,
+                        canFollow = validPublisher.id.isNotBlank() && onToggleFollowPublisher != null,
+                        isFollowing = validPublisher.id in followingPublisherIds,
+                        onClick = { onSelectPublisher(validPublisher) },
+                        onToggleFollow = { onToggleFollowPublisher?.invoke(validPublisher) }
+                    )
                 }
             }
         }
@@ -182,12 +207,20 @@ internal fun SongArtistsBottomSheetContent(
 @Composable
 private fun SongArtistSheetRow(
     artist: Artist,
+    role: SongArtistRole? = null,
     canNavigate: Boolean,
     isFollowing: Boolean,
     onClick: () -> Unit,
     onToggleFollow: () -> Unit
 ) {
     val displayName = artist.name.ifBlank { stringResource(R.string.common_artist) }
+    val roleLabelRes = when (role) {
+        SongArtistRole.MAIN -> R.string.gov_artist_role_primary
+        SongArtistRole.FEATURED -> R.string.gov_artist_role_featured
+        SongArtistRole.COMPOSER -> R.string.gov_artist_role_composer
+        SongArtistRole.PRODUCER -> R.string.gov_artist_role_producer
+        null -> null
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -236,6 +269,16 @@ private fun SongArtistSheetRow(
                     )
                 }
             }
+            if (roleLabelRes != null) {
+                Text(
+                    text = stringResource(roleLabelRes),
+                    color = if (role == SongArtistRole.MAIN) GrandSoniqAccent else SongSheetMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         if (canNavigate) {
@@ -277,7 +320,10 @@ private fun SongArtistSheetRow(
 @Composable
 private fun SongPublisherSheetRow(
     publisher: Publisher,
-    onClick: () -> Unit
+    canFollow: Boolean = false,
+    isFollowing: Boolean = false,
+    onClick: () -> Unit,
+    onToggleFollow: () -> Unit = {}
 ) {
     val displayName = publisher.name.ifBlank { publisher.id }
     Row(
@@ -286,17 +332,60 @@ private fun SongPublisherSheetRow(
             .songSheetClick(onClick).padding(horizontal = 20.dp)
             .testTag("song_publisher_row_${publisher.id.ifBlank { displayName }}")
     ) {
-        Box(
-            Modifier.size(40.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(GrandSoniqIcons.Album, null, Modifier.size(24.dp), tint = Color.White)
-        }
-        Spacer(Modifier.width(16.dp))
-        Text(
-            displayName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+        GrandSoniqArtwork(
+            url = publisher.logoUrl,
+            modifier = Modifier.size(40.dp),
+            shape = RoundedCornerShape(12.dp),
+            fallbackIcon = GrandSoniqIcons.Album,
+            iconSizeFraction = 0.56f
         )
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                displayName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.song_credits_publisher_role),
+                color = SongSheetMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (canFollow) {
+            Spacer(modifier = Modifier.width(10.dp))
+            OutlinedButton(
+                onClick = onToggleFollow,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isFollowing) GrandSoniqAccent.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.28f)
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (isFollowing) GrandSoniqAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
+                    contentColor = if (isFollowing) GrandSoniqAccent else Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.heightIn(min = 48.dp).padding(vertical = 2.dp).height(44.dp)
+            ) {
+                Icon(
+                    imageVector = if (isFollowing) GrandSoniqIcons.Check else GrandSoniqIcons.PersonAdd,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(
+                        if (isFollowing) R.string.now_playing_following else R.string.now_playing_follow
+                    ),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 
@@ -343,28 +432,14 @@ fun PublisherInfoDialog(
                         iconSizeFraction = 0.52f
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                text = displayName,
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (publisher.isVerified) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Verified,
-                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
-                                    tint = GrandSoniqAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = displayName,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = stringResource(R.string.song_credits_publisher_role),
@@ -375,15 +450,6 @@ fun PublisherInfoDialog(
                 }
 
                 HorizontalDivider(color = GrandSoniqDivider)
-
-                PublisherDetailRow(
-                    label = stringResource(R.string.song_credits_publisher_verified_label),
-                    value = stringResource(
-                        if (publisher.isVerified) R.string.song_credits_publisher_verified_yes
-                        else R.string.song_credits_publisher_verified_no
-                    ),
-                    valueColor = if (publisher.isVerified) GrandSoniqAccent else GrandSoniqTextPrimary
-                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

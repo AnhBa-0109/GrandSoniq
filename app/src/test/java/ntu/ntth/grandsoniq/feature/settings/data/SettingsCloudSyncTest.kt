@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -35,8 +36,10 @@ import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.SettingsViewModel
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.UserSettingsFields
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyMap
@@ -51,7 +54,20 @@ import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SettingsCloudSyncTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     @Test
     fun `buildUserSettingsCloudMap produces exact 10 snake_case fields including language_code for table 03`() {
@@ -89,66 +105,60 @@ class SettingsCloudSyncTest {
         assertFalse(payload.containsKey("hide_friends_widget_on_lock_screen"))
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `one new releases toggle writes user settings once and keeps the other flags`() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        try {
-            val initial = NotificationPreferences(
-                accountSecurityEnabled = false,
-                newReleasesEnabled = true,
-                premiumUpdatesEnabled = true,
-                systemAnnouncementsEnabled = false
-            )
-            val notifications = MutableStateFlow(initial)
-            val preferences = mock(UserPreferences::class.java)
-            `when`(preferences.audioQualityKey).thenReturn(flowOf("high"))
-            `when`(preferences.downloadAudioQualityKey).thenReturn(flowOf("high"))
-            `when`(preferences.wifiOnlyDownload).thenReturn(flowOf(true))
-            `when`(preferences.dataSaver).thenReturn(flowOf(false))
-            `when`(preferences.notificationPreferences).thenReturn(notifications)
-            doAnswer {
-                notifications.value = notifications.value.copy(newReleasesEnabled = false)
-                Unit
-            }.`when`(preferences).updateNotificationSettings(newReleasesEnabled = false)
-            val locale = mock(AppLocaleManager::class.java)
-            `when`(locale.currentLanguage).thenReturn(MutableStateFlow(AppLanguage.VI))
-            `when`(locale.currentLanguageValue()).thenReturn(AppLanguage.VI)
-            `when`(locale.getString(anyInt())).thenReturn("Notifications")
-            `when`(locale.getString(anyInt(), anyString())).thenReturn("Saved")
-            val firestore = mock(FirebaseFirestore::class.java)
-            val settingsDoc = stubDocument(firestore, "user_settings", "user_01")
-            val playerPreferences = mock(PlayerPreferencesDao::class.java)
-            `when`(playerPreferences.observePreferences()).thenReturn(flowOf(null))
-            val repository = SettingsRepositoryImpl(
-                preferences, playerPreferences, mock(PlaybackCacheDao::class.java),
-                signedInAuth(), firestore, locale, mock(NetworkMonitor::class.java)
-            )
-            val authRepository = mock(AuthRepository::class.java)
-            `when`(authRepository.observeCurrentUser()).thenReturn(flowOf(null))
-            val viewModel = SettingsViewModel(
-                repository, authRepository, mock(PlaybackController::class.java),
-                mock(AccessControlManager::class.java), mock(AudioEngineHost::class.java), locale
-            )
+    fun `one new releases toggle writes user settings once and keeps the other flags`() = runTest(testDispatcher) {
+        val initial = NotificationPreferences(
+            accountSecurityEnabled = false,
+            newReleasesEnabled = true,
+            premiumUpdatesEnabled = true,
+            systemAnnouncementsEnabled = false
+        )
+        val notifications = MutableStateFlow(initial)
+        val preferences = mock(UserPreferences::class.java)
+        `when`(preferences.audioQualityKey).thenReturn(flowOf("high"))
+        `when`(preferences.downloadAudioQualityKey).thenReturn(flowOf("high"))
+        `when`(preferences.wifiOnlyDownload).thenReturn(flowOf(true))
+        `when`(preferences.dataSaver).thenReturn(flowOf(false))
+        `when`(preferences.notificationPreferences).thenReturn(notifications)
+        doAnswer {
+            notifications.value = notifications.value.copy(newReleasesEnabled = false)
+            Unit
+        }.`when`(preferences).updateNotificationSettings(newReleasesEnabled = false)
+        val locale = mock(AppLocaleManager::class.java)
+        `when`(locale.currentLanguage).thenReturn(MutableStateFlow(AppLanguage.VI))
+        `when`(locale.currentLanguageValue()).thenReturn(AppLanguage.VI)
+        `when`(locale.getString(anyInt())).thenReturn("Notifications")
+        `when`(locale.getString(anyInt(), anyString())).thenReturn("Saved")
+        val firestore = mock(FirebaseFirestore::class.java)
+        val settingsDoc = stubDocument(firestore, "user_settings", "user_01")
+        val playerPreferences = mock(PlayerPreferencesDao::class.java)
+        `when`(playerPreferences.observePreferences()).thenReturn(flowOf(null))
+        val repository = SettingsRepositoryImpl(
+            preferences, playerPreferences, mock(PlaybackCacheDao::class.java),
+            signedInAuth(), firestore, locale, mock(NetworkMonitor::class.java)
+        )
+        val authRepository = mock(AuthRepository::class.java)
+        `when`(authRepository.observeCurrentUser()).thenReturn(flowOf(null))
+        val viewModel = SettingsViewModel(
+            repository, authRepository, mock(PlaybackController::class.java),
+            mock(AccessControlManager::class.java), mock(AudioEngineHost::class.java), locale
+        )
 
-            val saved = async(start = CoroutineStart.UNDISPATCHED) { viewModel.events.first() }
-            viewModel.setNewReleaseNotifications(false)
-            saved.await()
+        val saved = async(start = CoroutineStart.UNDISPATCHED) { viewModel.events.first() }
+        viewModel.setNewReleaseNotifications(false)
+        saved.await()
+        advanceUntilIdle()
 
-            verify(preferences).updateNotificationSettings(newReleasesEnabled = false)
-            assertEquals(false, settingsDoc.writes.single()["notif_new_releases"])
-            assertEquals(initial.accountSecurityEnabled, settingsDoc.writes.single()["notif_account_security"])
-            assertEquals(initial.premiumUpdatesEnabled, settingsDoc.writes.single()["notif_premium_updates"])
-            assertEquals(initial.systemAnnouncementsEnabled, settingsDoc.writes.single()["notif_system_announcements"])
-            verify(firestore, times(1)).collection("user_settings")
-        } finally {
-            Dispatchers.resetMain()
-        }
+        verify(preferences).updateNotificationSettings(newReleasesEnabled = false)
+        assertEquals(false, settingsDoc.writes.single()["notif_new_releases"])
+        assertEquals(initial.accountSecurityEnabled, settingsDoc.writes.single()["notif_account_security"])
+        assertEquals(initial.premiumUpdatesEnabled, settingsDoc.writes.single()["notif_premium_updates"])
+        assertEquals(initial.systemAnnouncementsEnabled, settingsDoc.writes.single()["notif_system_announcements"])
+        verify(firestore, times(1)).collection("user_settings")
     }
 
     @Test
-    fun `device registration still writes user devices before syncing preferences`() = runTest {
+    fun `device registration still writes user devices before syncing preferences`() = runTest(testDispatcher) {
         val context = mock(Context::class.java)
         val sharedPreferences = mock(SharedPreferences::class.java)
         val editor = mock(SharedPreferences.Editor::class.java, RETURNS_SELF)

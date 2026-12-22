@@ -350,7 +350,8 @@ internal fun mapToPublisher(docId: String, data: Map<String, Any?>): Publisher =
     logoUrl = (data.schemaValue("logo_url", "logoUrl") as? String).orEmpty(),
     isVerified = data.schemaBool("is_verified", "isVerified"),
     status = PublisherStatus.fromKey(data.str("status", "active")),
-    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
+    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
+    followerCount = data.schemaNumLong("follower_count", "followerCount")
 )
 
 internal fun mapToUserRoleAssignment(docId: String, data: Map<String, Any?>): UserRoleAssignment? {
@@ -469,8 +470,9 @@ internal fun mapToHomeBanner(docId: String, data: Map<String, Any?>): HomeBanner
     id = data.str("id", docId),
     title = data.str("title"),
     subtitle = data.str("subtitle"),
+    detailContent = data.schemaStr("detail_content", "detailContent", "content"),
     imageUrl = data.schemaStr("image_url", "imageUrl"),
-    targetType = data.schemaStr("target_type", "targetType", "playlist"),
+    targetType = HomeBanner.normalizeTargetType(data.schemaStr("target_type", "targetType", HomeBanner.TARGET_PLAYLIST)),
     targetId = data.schemaStr("target_id", "targetId"),
     priority = data.numLong("priority").toInt(),
     isActive = data.schemaBool("is_active", "isActive", true),

@@ -43,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -729,7 +730,8 @@ private fun AiPromptEditorialSection(
                     color = if (canSubmit) HomeDesign.Text else HomeDesign.Muted,
                     fontSize = 21.sp,
                     lineHeight = 29.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = MontserratFontFamily
                 ),
                 cursorBrush = SolidColor(HomeDesign.Lime),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -948,7 +950,8 @@ private fun AiResultHeaderSection(
                         color = HomeDesign.Text,
                         fontSize = 24.sp,
                         lineHeight = 30.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = MontserratFontFamily
                     ),
                     cursorBrush = SolidColor(HomeDesign.Lime),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
