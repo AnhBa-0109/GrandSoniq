@@ -15,6 +15,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.database.UserPreferences
@@ -84,87 +88,61 @@ class FollowedArtistReleaseMonitor @Inject constructor(
         }
     }
 
-    fun refreshIfNeeded() {
+    fun refreshIfNeeded(retry: Boolean = false) {
         scope.launch {
-            val user = authRepository.observeCurrentUser().let { flow ->
-                var latest: ntu.ntth.grandsoniq.core.model.User? = null
-                runCatching {
-                    kotlinx.coroutines.withTimeoutOrNull(1_500L) {
-                        flow.collect {
-                            latest = it
-                            throw kotlinx.coroutines.CancellationException("got_user")
-                        }
-                    }
-                }
-                latest
+            val user = kotlinx.coroutines.withTimeoutOrNull(1_500L) {
+                authRepository.observeCurrentUser().catch { emit(null) }.firstOrNull()
             } ?: return@launch
-            val prefsEnabled = runCatching {
-                var enabled = true
-                kotlinx.coroutines.withTimeoutOrNull(1_000L) {
-                    userPreferences.notificationPreferences.collect {
-                        enabled = it.newReleasesEnabled
-                        throw kotlinx.coroutines.CancellationException("got_pref")
-                    }
-                }
-                enabled
-            }.getOrDefault(true)
+            val prefsEnabled = kotlinx.coroutines.withTimeoutOrNull(1_000L) {
+                userPreferences.notificationPreferences.catch { return@catch }.firstOrNull()?.newReleasesEnabled
+            } ?: return@launch
             val artistIds = user.preferredArtistIds.toSet()
             if (prefsEnabled && user.uid.isNotBlank() && artistIds.isNotEmpty()) {
-                checkReleasesIfNeeded(
-                    MonitorSession(uid = user.uid, artistIds = artistIds, enabled = true),
-                    forceIfStale = true
-                )
+                checkReleasesIfNeeded(MonitorSession(uid = user.uid, artistIds = artistIds, enabled = true), retry)
             }
         }
     }
 
+    private val releaseMutex = Mutex()
+
     private suspend fun checkReleasesIfNeeded(
         session: MonitorSession,
         forceIfStale: Boolean = false
-    ) {
+    ) = releaseMutex.withLock {
         val now = System.currentTimeMillis()
-        val lastCheckedAt = prefs.getLong(lastCheckKey(session.uid), 0L)
-        val minInterval = if (forceIfStale) QUICK_REFRESH_DEBOUNCE_MS else RELEASE_CHECK_COOLDOWN_MS
-        if (lastCheckedAt > 0L && (now - lastCheckedAt) < minInterval) {
-            return
+        suspend fun check(
+            collection: String, orderBy: String, limit: Long, baseline: String, seen: String,
+            parse: (DocumentSnapshot) -> ReleaseCandidate?
+        ): BatchUpdate? {
+            val key = "${lastCheckKey(session.uid)}_$collection"
+            val attemptKey = "attempt_$key"
+            if (now - prefs.getLong(key, 0L) in 0 until RELEASE_CHECK_COOLDOWN_MS) return null
+            val retryDelay = if (forceIfStale) QUICK_REFRESH_DEBOUNCE_MS else RELEASE_CHECK_COOLDOWN_MS
+            if (now - prefs.getLong(attemptKey, 0L) in 0 until retryDelay) return null
+            prefs.edit { putLong(attemptKey, now) }
+            val snapshot = try {
+                firestore.collection(collection).orderBy(orderBy, Query.Direction.DESCENDING)
+                    .limit(limit).get().await()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                return null
+            }
+            if (snapshot.metadata.isFromCache) return null
+            val update = BatchUpdate(baseline, seen, snapshot.documents.mapNotNull(parse))
+            prefs.edit { putLong(key, now) }
+            return update
         }
-        prefs.edit { putLong(lastCheckKey(session.uid), now) }
-
         val batches = coroutineScope {
-            val songsDeferred = async {
-                runCatching {
-                    firestore.collection(COLLECTION_SONGS)
-                        .orderBy(FIELD_SONG_CREATED_AT, Query.Direction.DESCENDING)
-                        .limit(SONGS_QUERY_LIMIT)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull(::toSongCandidate)
-                }.getOrDefault(emptyList())
+            val songs = async {
+                check(COLLECTION_SONGS, FIELD_SONG_CREATED_AT, SONGS_QUERY_LIMIT,
+                    songBaselineKey(session.uid), songSeenKey(session.uid), ::toSongCandidate)
             }
-            val albumsDeferred = async {
-                runCatching {
-                    firestore.collection(COLLECTION_ALBUMS)
-                        .orderBy(FIELD_ALBUM_RELEASE_DATE, Query.Direction.DESCENDING)
-                        .limit(ALBUMS_QUERY_LIMIT)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull(::toAlbumCandidate)
-                }.getOrDefault(emptyList())
+            val albums = async {
+                check(COLLECTION_ALBUMS, FIELD_ALBUM_RELEASE_DATE, ALBUMS_QUERY_LIMIT,
+                    albumBaselineKey(session.uid), albumSeenKey(session.uid), ::toAlbumCandidate)
             }
-            listOf(
-                BatchUpdate(
-                    baselineKey = songBaselineKey(session.uid),
-                    seenKey = songSeenKey(session.uid),
-                    candidates = songsDeferred.await()
-                ),
-                BatchUpdate(
-                    baselineKey = albumBaselineKey(session.uid),
-                    seenKey = albumSeenKey(session.uid),
-                    candidates = albumsDeferred.await()
-                )
-            )
+            listOfNotNull(songs.await(), albums.await())
         }
 
         batches.forEach { batch ->

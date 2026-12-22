@@ -82,6 +82,8 @@ private open class QuickAccessGlanceWidget(
     override val sizeMode: SizeMode = SizeMode.Responsive(setOf(SIZE_4X2, SIZE_4X4))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        (context.applicationContext as? ntu.ntth.grandsoniq.GrandSoniqApp)
+            ?.widgetSyncManager?.requestQuickAccessRefresh()
         val initialState = WidgetPlaybackCache(context).read()
         val openAuth = openAuthAction(context, uriSuffix = "quick_auth")
         val openWidgets = openWidgetManagerAction(context, uriSuffix = "quick_widgets")
@@ -158,14 +160,14 @@ private open class QuickAccessGlanceWidget(
             )
 
             val resolvedPinnedPlaylist = state.pinnedPlaylist
-                ?: state.libraryPlaylists.firstOrNull { it.songs.isNotEmpty() }
+                ?: state.libraryPlaylists.firstOrNull { it.songCount > 0 }
                 ?: state.libraryPlaylists.firstOrNull()
             val pinnedPlaylistTile = if (resolvedPinnedPlaylist != null) {
-                val hasPinnedSongs = resolvedPinnedPlaylist.songs.isNotEmpty()
+                val hasPinnedSongs = resolvedPinnedPlaylist.songCount > 0
                 QuickTileItem(
                     title = resolvedPinnedPlaylist.name,
                     subtitle = if (hasPinnedSongs) {
-                        context.getString(R.string.widget_song_count_format, resolvedPinnedPlaylist.songs.size)
+                        context.getString(R.string.widget_song_count_format, resolvedPinnedPlaylist.songCount)
                     } else {
                         context.getString(R.string.widget_quick_empty)
                     },
@@ -202,11 +204,11 @@ private open class QuickAccessGlanceWidget(
 
             val baseTiles = listOf(favoritesTile, recentsTile, dailyMixTile, pinnedPlaylistTile)
             val extraPlaylistTiles = state.libraryPlaylists.take(4).mapIndexed { index, playlist ->
-                val hasSongs = playlist.songs.isNotEmpty()
+                val hasSongs = playlist.songCount > 0
                 QuickTileItem(
                     title = playlist.name,
                     subtitle = if (hasSongs) {
-                        context.getString(R.string.widget_song_count_format, playlist.songs.size)
+                        context.getString(R.string.widget_song_count_format, playlist.songCount)
                     } else {
                         context.getString(R.string.widget_quick_empty)
                     },

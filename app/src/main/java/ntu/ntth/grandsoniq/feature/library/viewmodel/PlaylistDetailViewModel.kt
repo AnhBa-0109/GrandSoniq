@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +51,8 @@ class PlaylistDetailViewModel @Inject constructor(
 
     private var observeJob: Job? = null
     private var joinHandled = false
+    private var pickerJob: Job? = null
+    private var pickerCatalog: List<Song>? = null
     private val inFlightAddSongIds = mutableSetOf<String>()
     private var preDragSongsSnapshot: List<Song>? = null
     private var preDragExpectedVersion: Long = 0L
@@ -73,6 +76,8 @@ class PlaylistDetailViewModel @Inject constructor(
     fun load(id: String = playlistId) {
         if (id.isBlank()) return
         observeJob?.cancel()
+        pickerJob?.cancel()
+        pickerCatalog = null
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         observeJob = viewModelScope.launch {
             if (isCollabInvite && !joinHandled) {
@@ -93,8 +98,10 @@ class PlaylistDetailViewModel @Inject constructor(
             repository.observePlaylistDetail(id)
                 .catch { err ->
                     if (err is CancellationException) throw err
+                    pickerJob?.cancel()
+                    pickerCatalog = null
                     _uiState.update {
-                        it.copy(
+                        PlaylistDetailUiState(
                             isLoading = false,
                             errorMessage = err.localizedMessage
                                 ?: appLocaleManager.getString(R.string.playlist_err_load)
@@ -150,7 +157,7 @@ class PlaylistDetailViewModel @Inject constructor(
                                 playlist = data.playlist,
                                 ownerAvatarUrl = data.ownerAvatarUrl,
                                 songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
-                                availableSongsToAdd = data.availableSongs.filterNot { s -> s.id in existingIds },
+                                availableSongsToAdd = (pickerCatalog ?: data.availableSongs).filterNot { s -> s.id in existingIds },
                                 favoriteSongIds = data.favoriteSongIds,
                                 members = data.members,
                                 currentUserUid = uid,
@@ -619,6 +626,22 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         _uiState.update { it.copy(showAddSongsSheet = visible) }
+        if (!visible || pickerJob?.isActive == true || pickerCatalog != null) return
+        pickerJob = viewModelScope.launch {
+            try {
+                val catalog = repository.loadSongPickerCatalog()
+                if (!isActive || !_uiState.value.canEdit) return@launch
+                pickerCatalog = catalog
+                _uiState.update { state ->
+                    val existing = state.playlist.songIds.toSet() + state.songs.map { it.id } + inFlightAddSongIds
+                    state.copy(availableSongsToAdd = catalog.filterNot { it.id in existing })
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _uiState.update { it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_err_load)) }
+            }
+        }
     }
 
     fun addSongToPlaylist(song: Song) {

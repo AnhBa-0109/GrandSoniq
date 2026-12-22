@@ -143,7 +143,7 @@ internal class NotificationsViewModel @Inject constructor(
 
     fun retry() {
         repository.retry()
-        releaseMonitor.refreshIfNeeded()
+        releaseMonitor.refreshIfNeeded(retry = true)
     }
 
     fun enterSelectionMode(initialId: String? = null) {
