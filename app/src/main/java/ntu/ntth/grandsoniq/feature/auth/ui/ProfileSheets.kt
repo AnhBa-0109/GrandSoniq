@@ -228,7 +228,7 @@ private fun EditProfileSheet(
 }
 
 @Composable
-private fun AvatarCropEditor(
+internal fun AvatarCropEditor(
     bitmap: Bitmap?,
     loadFailed: Boolean,
     onCancel: () -> Unit,

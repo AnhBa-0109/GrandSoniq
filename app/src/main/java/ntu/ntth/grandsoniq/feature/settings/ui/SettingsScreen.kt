@@ -89,6 +89,7 @@ import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 fun SettingsRoute(
     onBack: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenPersonalInfo: () -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -161,6 +162,7 @@ fun SettingsRoute(
                 viewModel.setSystemNotifications(enabled)
             },
             onOpenAuth = onOpenAuth,
+            onOpenPersonalInfo = onOpenPersonalInfo,
             onOpenPersonalData = onOpenPersonalData,
             onSignOut = viewModel::signOut
         )
@@ -205,6 +207,7 @@ fun SettingsScreen(
     onToggleNewReleaseNotif: (Boolean) -> Unit = {},
     onTogglePremiumNotif: (Boolean) -> Unit = {},
     onToggleSystemNotif: (Boolean) -> Unit = {},
+    onOpenPersonalInfo: () -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
@@ -232,7 +235,9 @@ fun SettingsScreen(
                     isSignedIn = state.isSignedIn,
                     userName = state.userName,
                     userEmail = state.userEmail,
-                    onOpenAuth = onOpenAuth,
+                    onOpenAuth = {
+                        if (state.isSignedIn) onOpenPersonalInfo() else onOpenAuth()
+                    },
                     onOpenPersonalData = onOpenPersonalData
                 )
             }
