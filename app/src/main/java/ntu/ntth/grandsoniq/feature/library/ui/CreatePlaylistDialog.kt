@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -160,6 +161,7 @@ private fun CreatePlaylistOverlayContent(
                     color = GrandSoniqTextPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = MontserratFontFamily,
                     textAlign = TextAlign.Center
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

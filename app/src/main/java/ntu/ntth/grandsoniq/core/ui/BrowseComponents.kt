@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,7 +106,7 @@ internal fun BrowseSearchField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth().browseSurface(CircleShape, BrowseDesign.Surface2),
         singleLine = true,
-        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+        textStyle = TextStyle(color = Color.White, fontSize = 15.sp, fontFamily = MontserratFontFamily),
         cursorBrush = SolidColor(BrowseDesign.Lime),
         keyboardOptions = keyboardOptions
     ) { field ->

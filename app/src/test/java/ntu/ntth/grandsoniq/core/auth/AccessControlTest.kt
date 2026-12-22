@@ -518,4 +518,101 @@ class AccessControlTest {
         assertFalse(premiumAiDenied.allowUpgradeAction)
         assertEquals(ntu.ntth.grandsoniq.R.string.denial_msg_quota_reached, premiumAiDenied.messageRes)
     }
+
+    @Test
+    fun strictGovernanceRolesBlockListenerFeaturesWhileArtistEditorAndUserKeepAccess() {
+        val listener = User(uid = "u_user", listeningTier = "free")
+        val artistOnly = User(uid = "u_artist", adminRoles = listOf(AdminRole.ARTIST), managedArtistIds = listOf("a1"))
+        val publisher = User(uid = "u_pub", adminRoles = listOf(AdminRole.PUBLISHER))
+        val editor = User(uid = "u_editor", adminRoles = listOf(AdminRole.EDITOR))
+        val admin = User(uid = "u_admin", adminRoles = listOf(AdminRole.ADMIN))
+
+        assertEquals(AppWorkspaceMode.LISTENER, PermissionChecker.summarize(listener, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.LISTENER, PermissionChecker.summarize(artistOnly, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.PUBLISHER, PermissionChecker.summarize(publisher, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.EDITOR, PermissionChecker.summarize(editor, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.ADMIN, PermissionChecker.summarize(admin, nowMs).workspaceMode)
+
+        assertFalse(PermissionChecker.summarize(editor, nowMs).isStrictGovernanceWorkspace)
+        assertTrue(PermissionChecker.summarize(publisher, nowMs).isStrictGovernanceWorkspace)
+        assertTrue(PermissionChecker.summarize(admin, nowMs).isStrictGovernanceWorkspace)
+
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(null, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(listener, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(artistOnly, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(editor, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(publisher, nowMs).isAllowed)
+        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(admin, nowMs).isAllowed)
+    }
+
+    @Test
+    fun demoRoleAccountsIncludeArtistPreset() {
+        val artistPreset = DemoRoleAccounts.presets.firstOrNull { it.id == "artist" }
+        assertTrue(artistPreset != null)
+        assertEquals("artist@grandsoniq.demo", artistPreset!!.email)
+        assertEquals(DemoRoleAccounts.DEMO_PASSWORD, artistPreset.password)
+        assertEquals(ntu.ntth.grandsoniq.R.string.demo_role_artist, artistPreset.roleBadgeRes)
+        assertFalse(artistPreset.isGuestMode)
+    }
+
+    @Test
+    fun `artist is exempt from premium keeps listening and follow but cannot use friends blend or live jam`() {
+        val artistFree = User(
+            uid = "u_artist_only",
+            listeningTier = "free",
+            isPremium = false,
+            adminRoles = listOf(AdminRole.ARTIST),
+            managedArtistIds = listOf("art_own")
+        )
+        val summary = PermissionChecker.summarize(artistFree, nowMs)
+
+        // Nghệ sĩ không cần nâng cấp Premium vẫn mở khóa toàn bộ quyền nghe nhạc chuẩn Premium
+        assertTrue(AdminRole.ARTIST.isExemptFromPremium)
+        assertTrue(summary.isPremiumRoleExempt)
+        assertEquals(ListeningTier.PREMIUM, summary.effectiveTier)
+        assertTrue(summary.hasEffectivePremium)
+        assertFalse(summary.requiresPremiumUpgrade)
+        assertTrue(summary.isArtistRestrictedFromFriendsAndLiveJam)
+        assertFalse(summary.isStrictGovernanceWorkspace)
+
+        // Nghe nhạc & tương tác Follow vẫn hoạt động bình thường
+        listOf(
+            AppPermission.STREAM_FULL_TRACK,
+            AppPermission.PLAY_PREMIUM_SONGS,
+            AppPermission.STREAM_HIGH_QUALITY,
+            AppPermission.STREAM_LOSSLESS,
+            AppPermission.DOWNLOAD_OFFLINE,
+            AppPermission.REORDER_QUEUE,
+            AppPermission.UNLIMITED_SKIPS,
+            AppPermission.MANAGE_PERSONAL_LIBRARY,
+            AppPermission.USE_MUSIC_DNA,
+            AppPermission.SOCIAL_INTERACT
+        ).forEach { allowedPerm ->
+            assertTrue(
+                "Artist should retain listening/follow permission $allowedPerm without Premium",
+                PermissionChecker.check(artistFree, allowedPerm, config = customConfig, nowMs = nowMs).isAllowed
+            )
+        }
+
+        // Bị chặn Live Jam và Blend (không hiện nút nâng cấp Premium)
+        listOf(
+            AppPermission.USE_BLEND,
+            AppPermission.JOIN_LIVE_JAM,
+            AppPermission.CREATE_LIVE_JAM
+        ).forEach { blockedPerm ->
+            val denied = PermissionChecker.check(artistFree, blockedPerm, config = customConfig, nowMs = nowMs)
+            assertTrue("Artist must be blocked from $blockedPerm", denied is PermissionCheckResult.Denied)
+            val result = denied as PermissionCheckResult.Denied
+            assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, result.reason)
+            assertFalse(result.allowUpgradeAction)
+        }
+
+        // Admin kiêm Artist vẫn không bị khóa Live Jam
+        val adminAlsoArtist = User(
+            uid = "u_admin_artist",
+            adminRoles = listOf(AdminRole.ADMIN, AdminRole.ARTIST)
+        )
+        assertFalse(PermissionChecker.summarize(adminAlsoArtist, nowMs).isArtistRestrictedFromFriendsAndLiveJam)
+        assertTrue(PermissionChecker.check(adminAlsoArtist, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+    }
 }

@@ -18,6 +18,7 @@ import android.net.Uri
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -213,20 +214,23 @@ internal object MusicDnaShareCardRenderer {
         val accentPeach = Color.parseColor("#F49C84")
         val accentLime = Color.parseColor("#D5F47A")
 
+        val boldTypeface = ResourcesCompat.getFont(context, R.font.montserrat_bold)
+            ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+
         val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = labelColor
             textSize = 31f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldTypeface
         }
         val itemPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentPeach
             textSize = 40f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldTypeface
         }
         val metricValuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentPeach
             textSize = 66f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldTypeface
         }
 
         val leftX = 76f
@@ -296,7 +300,7 @@ internal object MusicDnaShareCardRenderer {
             color = accentPeach
             textSize = 34f
             letterSpacing = 0.08f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldTypeface
             textAlign = Paint.Align.RIGHT
         }
         val brandLine = if (dna.weekRangeLabel.isNotBlank()) {

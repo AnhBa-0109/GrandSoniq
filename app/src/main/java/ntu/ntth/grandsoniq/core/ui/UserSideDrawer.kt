@@ -37,6 +37,8 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import androidx.compose.ui.tooling.preview.Preview
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 private val DrawerBackground = Color(0xFF1A1E1B)
 private val DrawerDivider = Color(0xFF2D332E)
@@ -158,16 +160,18 @@ internal fun UserSideDrawerSheet(
             )
 
             DrawerAction(GrandSoniqIcons.Settings, stringResource(R.string.settings_title), onSettingsClick)
-            DrawerAction(GrandSoniqIcons.Widget, stringResource(R.string.widget_manager_title), onWidgetsClick)
+            if (!summary.isStrictGovernanceWorkspace) {
+                DrawerAction(GrandSoniqIcons.Widget, stringResource(R.string.widget_manager_title), onWidgetsClick)
+            }
             if (!summary.isLocked && summary.adminRoles.isNotEmpty()) {
-                val govTitleRes = if (summary.adminRoles.size > 1) {
+                val govTitleRes = if (summary.adminRoles.size > 1 && !summary.isStrictGovernanceWorkspace) {
                     R.string.drawer_governance_title
                 } else {
-                    when (summary.adminRoles.first()) {
-                        AdminRole.ADMIN -> R.string.drawer_governance_admin_title
-                        AdminRole.EDITOR -> R.string.drawer_governance_editor_title
-                        AdminRole.ARTIST -> R.string.drawer_governance_artist_title
-                        AdminRole.PUBLISHER -> R.string.drawer_governance_publisher_title
+                    when (summary.workspaceMode) {
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ADMIN -> R.string.drawer_governance_admin_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.EDITOR -> R.string.drawer_governance_editor_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.PUBLISHER -> R.string.drawer_governance_publisher_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> R.string.drawer_governance_artist_title
                     }
                 }
                 val rolesSubtitle = summary.adminRoles.map { stringResource(it.displayNameRes) }.joinToString(" · ")
@@ -178,7 +182,7 @@ internal fun UserSideDrawerSheet(
                     subtitle = rolesSubtitle
                 )
             }
-            if (!summary.isPremiumRoleExempt) {
+            if (!summary.isStrictGovernanceWorkspace && !summary.isPremiumRoleExempt) {
                 DrawerAction(
                     GrandSoniqIcons.Premium,
                     stringResource(if (summary.hasEffectivePremium) R.string.premium_already_active else R.string.premium_upgrade),
@@ -227,5 +231,40 @@ private fun DrawerAction(
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121212, name = "Guest User")
+@Composable
+private fun UserSideDrawerSheetGuestPreview() {
+    GrandSoniqTheme {
+        UserSideDrawerSheet(
+            user = null,
+            onProfileClick = {},
+            onSettingsClick = {},
+            onUpgradeClick = {},
+            onWidgetsClick = {},
+            onGovernanceClick = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121212, name = "Logged In User")
+@Composable
+private fun UserSideDrawerSheetUserPreview() {
+    GrandSoniqTheme {
+        UserSideDrawerSheet(
+            user = User(
+                // Bỏ id = "1", và nhấn Ctrl+Space để điền đúng các trường bắt buộc của User
+                displayName = "Nguyễn Văn A",
+                email = "nguyenvana@example.com",
+                avatarUrl = ""
+            ),
+            onProfileClick = {},
+            onSettingsClick = {},
+            onUpgradeClick = {},
+            onWidgetsClick = {},
+            onGovernanceClick = {}
+        )
     }
 }

@@ -253,135 +253,137 @@ fun SettingsScreen(
                 }
             }
 
-            item {
-                SettingsSection(title = stringResource(R.string.settings_quality_section)) {
-                    val streamQualityLabel = stringResource(state.audioQuality.labelRes)
-                    val streamQualityDesc = stringResource(state.audioQuality.descriptionRes)
-                    val streamSubtitle = if (state.dataSaverEnabled) {
-                        stringResource(R.string.settings_stream_quality_datasaver_subtitle, streamQualityLabel)
-                    } else {
-                        streamQualityDesc
+            if (!state.isStrictGovernanceWorkspace) {
+                item {
+                    SettingsSection(title = stringResource(R.string.settings_quality_section)) {
+                        val streamQualityLabel = stringResource(state.audioQuality.labelRes)
+                        val streamQualityDesc = stringResource(state.audioQuality.descriptionRes)
+                        val streamSubtitle = if (state.dataSaverEnabled) {
+                            stringResource(R.string.settings_stream_quality_datasaver_subtitle, streamQualityLabel)
+                        } else {
+                            streamQualityDesc
+                        }
+                        SettingsActionRow(
+                            icon = GrandSoniqIcons.AudioWave,
+                            iconTint = GrandSoniqAccent,
+                            title = stringResource(R.string.settings_stream_quality_title),
+                            subtitle = streamSubtitle,
+                            valueBadge = streamQualityLabel,
+                            accentBadge = true,
+                            onClick = onOpenQualityDialog
+                        )
+                        SectionDivider()
+                        SettingsActionRow(
+                            icon = GrandSoniqIcons.CloudDownload,
+                            iconTint = Color(0xFF6EE7B7),
+                            title = stringResource(R.string.settings_download_quality_title),
+                            subtitle = stringResource(state.downloadAudioQuality.descriptionRes),
+                            valueBadge = stringResource(state.downloadAudioQuality.labelRes),
+                            onClick = onOpenDownloadQualityDialog
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.Speed,
+                            title = stringResource(R.string.settings_data_saver_title),
+                            subtitle = stringResource(R.string.settings_data_saver_subtitle),
+                            checked = state.dataSaverEnabled,
+                            onCheckedChange = onToggleDataSaver
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.Wifi,
+                            title = stringResource(R.string.settings_wifi_only_title),
+                            subtitle = stringResource(R.string.settings_wifi_only_subtitle),
+                            checked = state.wifiOnlyDownload,
+                            onCheckedChange = onToggleWifiOnlyDownload
+                        )
                     }
-                    SettingsActionRow(
-                        icon = GrandSoniqIcons.AudioWave,
-                        iconTint = GrandSoniqAccent,
-                        title = stringResource(R.string.settings_stream_quality_title),
-                        subtitle = streamSubtitle,
-                        valueBadge = streamQualityLabel,
-                        accentBadge = true,
-                        onClick = onOpenQualityDialog
-                    )
-                    SectionDivider()
-                    SettingsActionRow(
-                        icon = GrandSoniqIcons.CloudDownload,
-                        iconTint = Color(0xFF6EE7B7),
-                        title = stringResource(R.string.settings_download_quality_title),
-                        subtitle = stringResource(state.downloadAudioQuality.descriptionRes),
-                        valueBadge = stringResource(state.downloadAudioQuality.labelRes),
-                        onClick = onOpenDownloadQualityDialog
-                    )
-                    SectionDivider()
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.Speed,
-                        title = stringResource(R.string.settings_data_saver_title),
-                        subtitle = stringResource(R.string.settings_data_saver_subtitle),
-                        checked = state.dataSaverEnabled,
-                        onCheckedChange = onToggleDataSaver
-                    )
-                    SectionDivider()
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.Wifi,
-                        title = stringResource(R.string.settings_wifi_only_title),
-                        subtitle = stringResource(R.string.settings_wifi_only_subtitle),
-                        checked = state.wifiOnlyDownload,
-                        onCheckedChange = onToggleWifiOnlyDownload
-                    )
                 }
-            }
 
-            item {
-                SettingsSection(title = stringResource(R.string.settings_playback_section)) {
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.Sparkle,
-                        title = stringResource(R.string.settings_autoplay_title),
-                        subtitle = stringResource(R.string.settings_autoplay_subtitle),
-                        checked = state.autoplayEnabled,
-                        onCheckedChange = onToggleAutoplay
-                    )
-                    SectionDivider()
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.Infinity,
-                        title = stringResource(R.string.settings_gapless_title),
-                        subtitle = if (state.crossfadeSeconds > 0) {
-                            stringResource(R.string.settings_gapless_crossfade_subtitle, state.crossfadeSeconds)
-                        } else {
-                            stringResource(R.string.settings_gapless_subtitle)
-                        },
-                        checked = state.gaplessEnabled,
-                        onCheckedChange = onToggleGapless
-                    )
-                    SectionDivider()
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.VolumeUp,
-                        title = stringResource(R.string.settings_replaygain_title),
-                        subtitle = stringResource(R.string.settings_replaygain_subtitle),
-                        checked = state.replayGainEnabled,
-                        onCheckedChange = onToggleReplayGain
-                    )
-                    SectionDivider()
-                    SettingsActionRow(
-                        icon = GrandSoniqIcons.Equalizer,
-                        iconTint = Color(0xFFC4B5FD),
-                        title = stringResource(R.string.settings_eq_title),
-                        valueBadge = if (state.equalizerEnabled) {
-                            stringResource(R.string.settings_eq_on_subtitle, state.eqPreset)
-                        } else {
-                            stringResource(R.string.settings_eq_off_subtitle, state.eqPreset)
-                        },
-                        onClick = onOpenEqDialog
-                    )
-                    SectionDivider()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                item {
+                    SettingsSection(title = stringResource(R.string.settings_playback_section)) {
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.Sparkle,
+                            title = stringResource(R.string.settings_autoplay_title),
+                            subtitle = stringResource(R.string.settings_autoplay_subtitle),
+                            checked = state.autoplayEnabled,
+                            onCheckedChange = onToggleAutoplay
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.Infinity,
+                            title = stringResource(R.string.settings_gapless_title),
+                            subtitle = if (state.crossfadeSeconds > 0) {
+                                stringResource(R.string.settings_gapless_crossfade_subtitle, state.crossfadeSeconds)
+                            } else {
+                                stringResource(R.string.settings_gapless_subtitle)
+                            },
+                            checked = state.gaplessEnabled,
+                            onCheckedChange = onToggleGapless
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.VolumeUp,
+                            title = stringResource(R.string.settings_replaygain_title),
+                            subtitle = stringResource(R.string.settings_replaygain_subtitle),
+                            checked = state.replayGainEnabled,
+                            onCheckedChange = onToggleReplayGain
+                        )
+                        SectionDivider()
+                        SettingsActionRow(
+                            icon = GrandSoniqIcons.Equalizer,
+                            iconTint = Color(0xFFC4B5FD),
+                            title = stringResource(R.string.settings_eq_title),
+                            valueBadge = if (state.equalizerEnabled) {
+                                stringResource(R.string.settings_eq_on_subtitle, state.eqPreset)
+                            } else {
+                                stringResource(R.string.settings_eq_off_subtitle, state.eqPreset)
+                            },
+                            onClick = onOpenEqDialog
+                        )
+                        SectionDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.settings_crossfade_title),
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (state.crossfadeSeconds == 0) {
-                                    stringResource(R.string.settings_crossfade_off)
-                                } else {
-                                    stringResource(R.string.settings_crossfade_seconds, state.crossfadeSeconds)
-                                },
-                                color = GrandSoniqAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(GrandSoniqAccent.copy(alpha = 0.14f))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_crossfade_title),
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (state.crossfadeSeconds == 0) {
+                                        stringResource(R.string.settings_crossfade_off)
+                                    } else {
+                                        stringResource(R.string.settings_crossfade_seconds, state.crossfadeSeconds)
+                                    },
+                                    color = GrandSoniqAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(GrandSoniqAccent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            Slider(
+                                value = state.crossfadeSeconds.toFloat(),
+                                onValueChange = { onCrossfadeChange(it.roundToInt()) },
+                                valueRange = 0f..12f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = GrandSoniqAccent,
+                                    activeTrackColor = GrandSoniqAccent,
+                                    inactiveTrackColor = GrandSoniqElevated
+                                )
                             )
                         }
-                        Slider(
-                            value = state.crossfadeSeconds.toFloat(),
-                            onValueChange = { onCrossfadeChange(it.roundToInt()) },
-                            valueRange = 0f..12f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = GrandSoniqAccent,
-                                activeTrackColor = GrandSoniqAccent,
-                                inactiveTrackColor = GrandSoniqElevated
-                            )
-                        )
                     }
                 }
             }
@@ -395,22 +397,24 @@ fun SettingsScreen(
                         checked = state.notifAccountSecurityEnabled,
                         onCheckedChange = onToggleAccountSecurityNotif
                     )
-                    SectionDivider()
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.LibraryMusic,
-                        title = stringResource(R.string.settings_notif_releases_title),
-                        subtitle = stringResource(R.string.settings_notif_releases_subtitle),
-                        checked = state.notifNewReleasesEnabled,
-                        onCheckedChange = onToggleNewReleaseNotif
-                    )
-                    SectionDivider()
-                    SettingsSwitchRow(
-                        icon = GrandSoniqIcons.Premium,
-                        title = stringResource(R.string.settings_notif_premium_title),
-                        subtitle = stringResource(R.string.settings_notif_premium_subtitle),
-                        checked = state.notifPremiumUpdatesEnabled,
-                        onCheckedChange = onTogglePremiumNotif
-                    )
+                    if (!state.isStrictGovernanceWorkspace) {
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.LibraryMusic,
+                            title = stringResource(R.string.settings_notif_releases_title),
+                            subtitle = stringResource(R.string.settings_notif_releases_subtitle),
+                            checked = state.notifNewReleasesEnabled,
+                            onCheckedChange = onToggleNewReleaseNotif
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            icon = GrandSoniqIcons.Premium,
+                            title = stringResource(R.string.settings_notif_premium_title),
+                            subtitle = stringResource(R.string.settings_notif_premium_subtitle),
+                            checked = state.notifPremiumUpdatesEnabled,
+                            onCheckedChange = onTogglePremiumNotif
+                        )
+                    }
                     SectionDivider()
                     SettingsSwitchRow(
                         icon = GrandSoniqIcons.Campaign,

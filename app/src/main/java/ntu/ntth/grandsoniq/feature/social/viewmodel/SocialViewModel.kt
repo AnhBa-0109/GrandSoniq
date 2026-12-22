@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.auth.AppPermission
+import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.social.data.BlendSession
@@ -92,7 +95,8 @@ internal class SocialViewModel private constructor(
     privateListeningFlow: Flow<Boolean>,
     private val onUpdatePrivateListening: suspend (Boolean) -> Unit,
     private val collabRepository: SocialCollabRepository = SocialCollabRepository(),
-    private val appLocaleManager: AppLocaleManager? = null
+    private val appLocaleManager: AppLocaleManager? = null,
+    private val accessControlManager: AccessControlManager? = null
 ) : ViewModel() {
 
     @Inject
@@ -101,7 +105,8 @@ internal class SocialViewModel private constructor(
         libraryRepository: LibraryRepository,
         socialRepository: SocialRepository,
         userNotificationRepository: UserNotificationRepository,
-        appLocaleManager: AppLocaleManager
+        appLocaleManager: AppLocaleManager,
+        accessControlManager: AccessControlManager
     ) : this(
         privacyLookup = object : SocialPrivacyLookup {
             override suspend fun loadPrivacy(uid: String): ProfilePrivacy =
@@ -131,7 +136,8 @@ internal class SocialViewModel private constructor(
             userNotificationRepository = userNotificationRepository,
             appLocaleManager = appLocaleManager
         ),
-        appLocaleManager = appLocaleManager
+        appLocaleManager = appLocaleManager,
+        accessControlManager = accessControlManager
     )
 
     internal constructor() : this(
@@ -392,8 +398,20 @@ internal class SocialViewModel private constructor(
         viewModelScope.launch { _listenTogetherEvents.emit(person) }
     }
 
+    private fun artistCollabRestrictionMessage(permission: AppPermission): String? {
+        val manager = accessControlManager ?: return null
+        if (!manager.currentAccessSummary().isArtistRestrictedFromFriendsAndLiveJam) return null
+        val denied = manager.check(permission) as? PermissionCheckResult.Denied
+        return denied?.message ?: appLocaleManager?.getString(R.string.denial_msg_artist_no_friends_livejam)
+            ?: "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam."
+    }
+
     // --- HÀM MỞ & ĐÓNG BLEND ---
     fun openBlendWith(friend: FriendProfile, context: Context? = null) {
+        artistCollabRestrictionMessage(AppPermission.USE_BLEND)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         _blendTargetFriend.value = friend
         _blendSession.value = null
         _blendError.value = null
@@ -427,6 +445,10 @@ internal class SocialViewModel private constructor(
 
     /** Tạo phòng mới: người tạo vào phòng một mình, sau đó chia sẻ mã phòng cho bạn bè. */
     fun createLiveJam() {
+        artistCollabRestrictionMessage(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         viewModelScope.launch {
             collabRepository.createLiveJamRoom()
                 .onSuccess { room -> observeRoom(room.roomId) }
@@ -438,6 +460,10 @@ internal class SocialViewModel private constructor(
     }
 
     fun startLiveJamWith(friend: FriendProfile) {
+        artistCollabRestrictionMessage(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         viewModelScope.launch {
             collabRepository.createLiveJamRoom(
                 initialTrackId = friend.currentSongId.orEmpty(),
@@ -451,6 +477,10 @@ internal class SocialViewModel private constructor(
 
     /** Vào một phòng bất kỳ còn chỗ trống. */
     fun joinRandomLiveJam(context: Context) {
+        artistCollabRestrictionMessage(AppPermission.JOIN_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         viewModelScope.launch {
             val roomId = collabRepository.findRandomOpenLiveJamRoomId().getOrElse {
                 _messages.tryEmit(errorText(it, context))
@@ -466,6 +496,10 @@ internal class SocialViewModel private constructor(
 
     /** Vào phòng bằng mã phòng hoặc liên kết mời (grandsoniq://livejam/<mã>). */
     fun joinLiveJamByCode(rawCode: String, context: Context) {
+        artistCollabRestrictionMessage(AppPermission.JOIN_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         val roomId = rawCode.trim().substringAfterLast('/').trim()
         if (roomId.isBlank()) {
             _messages.tryEmit("Vui lòng nhập mã phòng")

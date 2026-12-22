@@ -10,6 +10,13 @@ import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 
+enum class AppWorkspaceMode {
+    LISTENER,
+    PUBLISHER,
+    EDITOR,
+    ADMIN
+}
+
 /**
  * Gói dịch vụ nghe nhạc (tách biệt hoàn toàn với Role quản trị).
  * Nguồn dữ liệu: `users.listening_tier`, `tier_policies.tier_code`, `subscriptions`.
@@ -48,7 +55,7 @@ enum class AdminRole(
     ADMIN("admin", "Quản trị viên", R.string.role_admin);
 
     val isExemptFromPremium: Boolean
-        get() = this == PUBLISHER || this == EDITOR || this == ADMIN
+        get() = this == ARTIST || this == PUBLISHER || this == EDITOR || this == ADMIN
 
     companion object {
         fun fromKey(raw: String?): AdminRole? = when (raw?.trim()?.lowercase()) {
@@ -280,9 +287,25 @@ data class AccountAccessSummary(
     val isFree: Boolean get() = effectiveTier == ListeningTier.FREE
     val isLocked: Boolean get() = accountStatus == AccountStatus.LOCKED
     val isPremiumRoleExempt: Boolean get() = adminRoles.any { it.isExemptFromPremium }
+    val isArtistRestrictedFromFriendsAndLiveJam: Boolean
+        get() = AdminRole.ARTIST in adminRoles && AdminRole.ADMIN !in adminRoles
     val hasEffectivePremium: Boolean get() = !isLocked && effectiveTier == ListeningTier.PREMIUM
     val hasElevatedRoles: Boolean get() = adminRoles.isNotEmpty()
     val requiresPremiumUpgrade: Boolean get() = !isGuest && !isLocked && !isPremiumRoleExempt && !hasEffectivePremium
+
+    /** Không gian làm việc chính theo role (Artist vẫn giữ trải nghiệm Listener + Studio Nghệ sĩ). */
+    val workspaceMode: AppWorkspaceMode
+        get() = when {
+            isLocked -> AppWorkspaceMode.LISTENER
+            AdminRole.ADMIN in adminRoles -> AppWorkspaceMode.ADMIN
+            AdminRole.EDITOR in adminRoles -> AppWorkspaceMode.EDITOR
+            AdminRole.PUBLISHER in adminRoles -> AppWorkspaceMode.PUBLISHER
+            else -> AppWorkspaceMode.LISTENER
+        }
+
+    /** Chỉ Publisher và Admin bị tách sang Workspace riêng và chặn tính năng người nghe; User, Artist và Editor giữ trải nghiệm nghe nhạc. */
+    val isStrictGovernanceWorkspace: Boolean
+        get() = workspaceMode == AppWorkspaceMode.ADMIN || workspaceMode == AppWorkspaceMode.PUBLISHER
 }
 
 /**
@@ -331,6 +354,32 @@ object PermissionChecker {
         if (user == null) AccountStatus.ACTIVE else AccountStatus.fromKey(user.accountStatus)
 
     fun isLocked(user: User?): Boolean = resolveAccountStatus(user) == AccountStatus.LOCKED
+
+    /**
+     * Bảo vệ lớp người nghe (Protected Route & Playback Gate):
+     * Tài khoản User, Artist và Editor được truy cập giao diện/luồng nghe nhạc;
+     * Publisher và Admin bị chặn các tính năng người nghe.
+     */
+    fun checkCanAccessListenerFeatures(
+        user: User?,
+        nowMs: Long = System.currentTimeMillis()
+    ): PermissionCheckResult {
+        if (user != null && isLocked(user)) {
+            return lockedDenial(summarize(user, nowMs))
+        }
+        val summary = summarize(user, nowMs)
+        if (summary.isStrictGovernanceWorkspace) {
+            val roleLabel = summary.workspaceMode.name.lowercase().replaceFirstChar { it.uppercase() }
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Tài khoản $roleLabel chỉ sử dụng không gian quản trị/phát hành, không dùng tính năng nghe nhạc.",
+                messageRes = R.string.denial_msg_governance_no_listener_access,
+                messageArgs = listOf(roleLabel),
+                allowUpgradeAction = false
+            )
+        }
+        return PermissionCheckResult.Allowed
+    }
 
     fun summarize(user: User?, nowMs: Long = System.currentTimeMillis()): AccountAccessSummary {
         val publishers = user?.representedPublishers.orEmpty()
@@ -528,29 +577,56 @@ object PermissionChecker {
                 enabledForPremium = true
             )
 
-            AppPermission.USE_BLEND -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanUseBlend,
-                enabledForPremium = true
-            )
+            AppPermission.USE_BLEND -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanUseBlend,
+                    enabledForPremium = true
+                )
+            }
 
-            AppPermission.JOIN_LIVE_JAM -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanJoinLiveJam,
-                enabledForPremium = config.premiumCanJoinLiveJam
-            )
+            AppPermission.JOIN_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanJoinLiveJam,
+                    enabledForPremium = config.premiumCanJoinLiveJam
+                )
+            }
 
-            AppPermission.CREATE_LIVE_JAM -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanCreateLiveJam,
-                enabledForPremium = config.premiumCanCreateLiveJam
-            )
+            AppPermission.CREATE_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanCreateLiveJam,
+                    enabledForPremium = config.premiumCanCreateLiveJam
+                )
+            }
 
             AppPermission.USE_MUSIC_DNA -> checkTierPolicyFlag(
                 user = user,

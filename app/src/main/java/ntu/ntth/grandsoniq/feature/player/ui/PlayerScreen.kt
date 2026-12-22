@@ -149,6 +149,7 @@ fun PlayerRoute(
     onOpenLyrics: () -> Unit,
     onNavigateArtist: (String) -> Unit,
     onNavigateAlbum: (String) -> Unit,
+    onNavigatePublisher: (String) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -264,7 +265,13 @@ fun PlayerRoute(
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
-            onPublisherClick = { selectedPublisherForDialog = it },
+            onPublisherClick = { publisher ->
+                if (publisher.id.isNotBlank()) {
+                    onNavigatePublisher(publisher.id)
+                } else {
+                    selectedPublisherForDialog = publisher
+                }
+            },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
             onToggleFollowArtist = viewModel::toggleFollowArtist,
@@ -442,13 +449,20 @@ fun PlayerRoute(
         SongArtistsBottomSheet(
             song = currentSong,
             artists = state.songArtists,
+            publisher = state.songPublisher ?: currentSong.publisher,
             isLoading = state.isLoadingSongArtists,
             followingArtistIds = state.followingArtistIds,
+            followingPublisherIds = state.followingPublisherIds,
             onSelectArtist = { artistId ->
                 showArtistsSheet = false
                 onNavigateArtist(artistId)
             },
+            onSelectPublisherProfile = { publisherId ->
+                showArtistsSheet = false
+                onNavigatePublisher(publisherId)
+            },
             onToggleFollow = viewModel::toggleFollowArtist,
+            onToggleFollowPublisher = viewModel::toggleFollowPublisher,
             onDismiss = { showArtistsSheet = false }
         )
     }
@@ -1437,29 +1451,15 @@ private fun PlayerCreditsCard(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = publisher.name,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (publisher.isVerified) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Verified,
-                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
-                                    tint = PlayerDesign.Progress,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = publisher.name,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = stringResource(R.string.song_credits_publisher_section),
                             color = PlayerDesign.CreditsMuted,

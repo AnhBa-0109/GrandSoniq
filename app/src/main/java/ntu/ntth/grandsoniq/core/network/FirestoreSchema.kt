@@ -37,6 +37,7 @@ object FirestoreSchema {
         const val USER_FAVORITE_SONGS = "user_favorite_songs"
         const val USER_RECENT_PLAYS = "user_recent_plays"
         const val USER_FOLLOWING_ARTISTS = "user_following_artists"
+        const val USER_FOLLOWING_PUBLISHERS = "user_following_publishers"
         const val USER_FOLLOWING_USERS = "user_following_users"
         const val USER_SAVED_ALBUMS = "user_saved_albums"
         const val USER_SAVED_PLAYLISTS = "user_saved_playlists"
@@ -172,6 +173,7 @@ object FirestoreSchema {
         const val TRACK_NUMBER = "track_number"
         const val PUBLISHER_ID = "publisher_id"
         const val COVER_URL = "cover_url"
+        const val SHORT_VIDEO_URL = "short_video_url"
         const val DURATION_MS = "duration_ms"
         const val PLAY_COUNT = "play_count"
         const val LYRICS = "lyrics"
@@ -188,6 +190,8 @@ object FirestoreSchema {
         const val SONG_ID = "song_id"
         const val ARTIST_ID = "artist_id"
         const val ARTIST_ROLE = "artist_role"
+        const val ROLE = "role"
+        const val POSITION = "position"
     }
 
     object SongAudioTierFields {
@@ -231,6 +235,7 @@ object FirestoreSchema {
         const val USER_ID = "user_id"
         const val SONG_ID = "song_id"
         const val ARTIST_ID = "artist_id"
+        const val PUBLISHER_ID = "publisher_id"
         const val ALBUM_ID = "album_id"
         const val PLAYLIST_ID = "playlist_id"
         const val FOLLOWER_UID = "follower_uid"
@@ -239,5 +244,19 @@ object FirestoreSchema {
         const val PLAYED_AT = "played_at"
         const val PLAY_COUNT_BY_USER = "play_count_by_user"
         const val CREATED_AT = "created_at"
+    }
+
+    object HomeBannerFields {
+        const val ID = "id"
+        const val TITLE = "title"
+        const val SUBTITLE = "subtitle"
+        const val DETAIL_CONTENT = "detail_content"
+        const val IMAGE_URL = "image_url"
+        const val TARGET_TYPE = "target_type"
+        const val TARGET_ID = "target_id"
+        const val PRIORITY = "priority"
+        const val IS_ACTIVE = "is_active"
+        const val UPDATED_BY = "updated_by"
+        const val UPDATED_AT = "updated_at"
     }
 }

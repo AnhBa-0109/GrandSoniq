@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -328,7 +329,7 @@ private fun FollowSearch(value: String, onChange: (String) -> Unit, modifier: Mo
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        textStyle = TextStyle(color = HomeDesign.Text, fontSize = 14.sp),
+        textStyle = TextStyle(color = HomeDesign.Text, fontSize = 14.sp, fontFamily = MontserratFontFamily),
         cursorBrush = SolidColor(HomeDesign.Lime),
         modifier = modifier.fillMaxWidth().clip(CircleShape).background(HomeDesign.Surface)
             .border(1.dp, HomeDesign.Outline, CircleShape).semantics { contentDescription = label },
