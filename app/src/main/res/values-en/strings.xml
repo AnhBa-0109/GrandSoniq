@@ -440,7 +440,7 @@
     <string name="profile_hidden_list_description">%1$s doesn\'t share their followers and following lists.</string>
     <string name="profile_switch_account">Switch / Sign in to another account</string>
     <string name="profile_avatar_crop_title">Crop profile photo</string>
-    <string name="profile_avatar_crop_hint">Drag the circle to choose a crop. Pinch to zoom.</string>
+    <string name="profile_avatar_crop_hint">Drag the photo to position it in the circle. Pinch to zoom.</string>
     <string name="common_confirm">Confirm</string>
     <string name="profile_edit_saving">Saving...</string>
     <string name="profile_updated_msg">Profile updated</string>

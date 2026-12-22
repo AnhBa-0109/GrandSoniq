@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.locale.AppLanguage
@@ -235,6 +237,7 @@ fun SettingsScreen(
                     isSignedIn = state.isSignedIn,
                     userName = state.userName,
                     userEmail = state.userEmail,
+                    userAvatarUrl = state.userAvatarUrl,
                     onOpenAuth = {
                         if (state.isSignedIn) onOpenPersonalInfo() else onOpenAuth()
                     },
@@ -590,6 +593,7 @@ private fun AccountHeroCard(
     isSignedIn: Boolean,
     userName: String,
     userEmail: String,
+    userAvatarUrl: String,
     onOpenAuth: () -> Unit,
     onOpenPersonalData: () -> Unit
 ) {
@@ -655,6 +659,14 @@ private fun AccountHeroCard(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+                if (isSignedIn && userAvatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = userAvatarUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

@@ -25,6 +25,7 @@ data class SettingsUiState(
     val isSignedIn: Boolean = false,
     val userName: String = "",
     val userEmail: String = "",
+    val userAvatarUrl: String = "",
     val showLanguageDialog: Boolean = false,
     val showQualityDialog: Boolean = false,
     val showDownloadQualityDialog: Boolean = false,

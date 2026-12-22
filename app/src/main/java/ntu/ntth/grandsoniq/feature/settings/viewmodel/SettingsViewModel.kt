@@ -114,6 +114,7 @@ class SettingsViewModel @Inject constructor(
             isSignedIn = user != null,
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
+            userAvatarUrl = user?.avatarUrl.orEmpty(),
             showLanguageDialog = dialogs.languageDialog,
             showQualityDialog = dialogs.streamQualityDialog,
             showDownloadQualityDialog = dialogs.downloadQualityDialog,
