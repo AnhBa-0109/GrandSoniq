@@ -121,7 +121,6 @@ private val Muted = HomeDesign.Muted
 private val Accent = HomeDesign.Lime
 private val Divider = HomeDesign.Outline
 private val SidePadding = HomeDesign.Gutter
-private const val MAX_LATEST_SONGS = 9
 private const val MAX_FEATURED_ITEMS = 5
 private const val MAX_FEATURED_ALBUMS = 10
 
@@ -145,8 +144,7 @@ internal fun HomeScreen(
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     onOpenMusicDna: () -> Unit = {},
-    onAddToQueue: ((Song) -> Unit)? = null,
-    onRecommendationsDisplayed: (List<String>) -> Unit = {}
+    onAddToQueue: ((Song) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -154,18 +152,7 @@ internal fun HomeScreen(
             listState.animateScrollToItem(0)
         }
     }
-    val recommendedSongs = remember(state.songs, state.personalizationSignals) {
-        HomePersonalization.selectPersonalizedSongs(
-            songs = state.songs,
-            signals = state.personalizationSignals,
-            limit = MAX_LATEST_SONGS
-        )
-    }
-    LaunchedEffect(recommendedSongs) {
-        if (recommendedSongs.isNotEmpty()) {
-            onRecommendationsDisplayed(recommendedSongs.map { it.id })
-        }
-    }
+    val recommendedSongs = state.recommendedSongs
     val featuredPlaylists = remember(
         state.playlists,
         state.songs,
@@ -1180,6 +1167,7 @@ private fun HomeScreenPreview() {
     val sampleState = HomeUiState(
         isLoading = false,
         songs = sampleSongs,
+        recommendedSongs = sampleSongs,
         playlists = listOf(
             Playlist(
                 id = "pl_1",

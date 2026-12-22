@@ -77,6 +77,7 @@ interface SettingsRepository {
         premiumUpdatesEnabled: Boolean? = null,
         systemAnnouncementsEnabled: Boolean? = null
     )
+    suspend fun syncNotificationsOnDeviceRegistration(uid: String, preferences: NotificationPreferences)
     suspend fun savePlayerPreferences(preferences: PlayerPreferences)
     suspend fun updatePlayerPreferences(transform: (PlayerPreferences) -> PlayerPreferences)
     suspend fun updatePlaybackModes(repeatMode: String, isShuffle: Boolean)
@@ -338,6 +339,23 @@ class SettingsRepositoryImpl @Inject constructor(
             systemAnnouncementsEnabled = systemAnnouncementsEnabled
         )
         pushLocalCloudSettings()
+    }
+
+    override suspend fun syncNotificationsOnDeviceRegistration(uid: String, preferences: NotificationPreferences) {
+        firestore.collection(Collections.USER_SETTINGS)
+            .document(uid)
+            .set(
+                mapOf(
+                    UserSettingsFields.USER_ID to uid,
+                    UserSettingsFields.NOTIF_ACCOUNT_SECURITY to preferences.accountSecurityEnabled,
+                    UserSettingsFields.NOTIF_NEW_RELEASES to preferences.newReleasesEnabled,
+                    UserSettingsFields.NOTIF_PREMIUM_UPDATES to preferences.premiumUpdatesEnabled,
+                    UserSettingsFields.NOTIF_SYSTEM_ANNOUNCEMENTS to preferences.systemAnnouncementsEnabled,
+                    UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            )
+            .await()
     }
 
     override suspend fun savePlayerPreferences(preferences: PlayerPreferences) {

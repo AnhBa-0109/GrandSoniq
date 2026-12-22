@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.governance.data
 
+import ntu.ntth.grandsoniq.core.network.traceFirestoreRead
 import android.net.Uri
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
@@ -126,12 +127,22 @@ class AdminGovernanceService @Inject constructor(
         lyricsUri: Uri
     ): Result<String> = cloudinaryImageUploader.readLyricsFile(uri = lyricsUri)
 
-    suspend fun loadGovernanceCatalogOptions(): Result<GovernanceCatalogOptions> = withContext(Dispatchers.IO) {
+    private suspend fun catalogDocuments(collection: String, limit: Long) =
+        firestore.collection(collection).limit(limit).get().await()
+            .also { traceFirestoreRead("governance.$collection", it) }.documents
+
+    suspend fun loadGovernanceCatalogOptions(
+        includeGenres: Boolean = true,
+        includeAlbums: Boolean = true,
+        includePlaylists: Boolean = true,
+        includeAudio: Boolean = true
+    ): Result<GovernanceCatalogOptions> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
                 val genresDeferred = async {
+                    if (!includeGenres) return@async emptyList()
                     runCatching {
-                        firestore.collection("genres").limit(40).get().await().documents.mapNotNull { doc ->
+                        catalogDocuments("genres", 40).mapNotNull { doc ->
                             val id = (doc.getString("id") ?: doc.id).trim().lowercase()
                             val name = doc.getString("name")?.trim().orEmpty().ifBlank { id }
                             id.takeIf { it.isNotBlank() }?.let { it to name }
@@ -140,24 +151,26 @@ class AdminGovernanceService @Inject constructor(
                 }
                 val artistsDeferred = async {
                     runCatching {
-                        firestore.collection("artists").limit(150).get().await().documents
+                        catalogDocuments("artists", 150)
                             .mapNotNull { it.toArtistSafe() }
                             .sortedBy { it.name.lowercase() }
                     }.getOrDefault(emptyList())
                 }
                 val albumsDeferred = async {
+                    if (!includeAlbums) return@async emptyList()
                     runCatching {
-                        firestore.collection("albums").limit(100).get().await().documents
+                        catalogDocuments("albums", 60)
                             .mapNotNull { it.toAlbumSafe() }
                             .sortedBy { it.title.lowercase() }
                     }.getOrDefault(emptyList())
                 }
                 val songsDeferred = async {
                     runCatching {
-                        val rawSongs = firestore.collection("songs").limit(80).get().await().documents
+                        val rawSongs = catalogDocuments("songs", 80)
                             .mapNotNull { it.toSongSafe() }
-                        val audioUrlsById = fetchAudioUrlsBySongIds(rawSongs.map { it.id })
-                        firestore.hydrateSongArtists(rawSongs)
+                        val audioUrlsById = if (includeAudio) fetchAudioUrlsBySongIds(rawSongs.map { it.id }) else emptyMap()
+                        val names = artistsDeferred.await().associate { it.id to it.name }
+                        firestore.hydrateSongArtists(rawSongs, names)
                             .map { song ->
                                 val fetchedTiers = audioUrlsById[song.id]
                                 if (fetchedTiers != null) {
@@ -174,8 +187,9 @@ class AdminGovernanceService @Inject constructor(
                     }.getOrDefault(emptyList())
                 }
                 val playlistsDeferred = async {
+                    if (!includePlaylists) return@async emptyList()
                     runCatching {
-                        firestore.collection("playlists").limit(80).get().await().documents
+                        catalogDocuments("playlists", 40)
                             .mapNotNull { it.toPlaylistSafe() }
                             .sortedBy { it.name.lowercase() }
                     }.getOrDefault(emptyList())
@@ -2978,6 +2992,14 @@ class AdminGovernanceService @Inject constructor(
     // endregion
 
     // region Admin Operations
+
+    // Publisher pickers and payment rows only display user identity, not role assignments.
+    suspend fun loadUserDirectory(): Result<List<User>> = withContext(Dispatchers.IO) {
+        runCatching {
+            accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
+            firestore.collection("users").limit(60).get().await().documents.mapNotNull { it.toUserSafe() }
+        }
+    }
 
     suspend fun loadManagedUsers(): Result<List<User>> = withContext(Dispatchers.IO) {
         runCatching {

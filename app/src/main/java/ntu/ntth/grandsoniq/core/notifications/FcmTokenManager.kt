@@ -12,8 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import ntu.ntth.grandsoniq.core.database.NotificationPreferences
 import ntu.ntth.grandsoniq.core.database.UserPreferences
+import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +27,8 @@ class FcmTokenManager @Inject constructor(
     @ApplicationContext context: Context,
     private val firebaseAuth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
-    private val userPreferences: UserPreferences
+    private val userPreferences: UserPreferences,
+    private val settingsRepository: SettingsRepository
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -75,32 +76,11 @@ class FcmTokenManager @Inject constructor(
                         SetOptions.merge()
                     )
                     .await()
-                firestore.collection(COLLECTION_USER_SETTINGS)
-                    .document(uid)
-                    .set(
-                        notifPrefs.toUserSettingsMap(uid),
-                        SetOptions.merge()
-                    )
-                    .await()
+                settingsRepository.syncNotificationsOnDeviceRegistration(uid, notifPrefs)
                 prefs.edit {
                     putString(KEY_SYNCED_UID, uid)
                     putString(KEY_SYNCED_TOKEN, token)
                 }
-            }
-        }
-    }
-
-    suspend fun syncNotificationPreferences(notifPrefs: NotificationPreferences) {
-        withContext(Dispatchers.IO) {
-            val uid = firebaseAuth.currentUser?.uid ?: return@withContext
-            runCatching {
-                firestore.collection(COLLECTION_USER_SETTINGS)
-                    .document(uid)
-                    .set(
-                        notifPrefs.toUserSettingsMap(uid),
-                        SetOptions.merge()
-                    )
-                    .await()
             }
         }
     }
@@ -138,18 +118,8 @@ class FcmTokenManager @Inject constructor(
         }
     }
 
-    private fun NotificationPreferences.toUserSettingsMap(uid: String): Map<String, Any> = mapOf(
-        "user_id" to uid,
-        "notif_account_security" to accountSecurityEnabled,
-        "notif_new_releases" to newReleasesEnabled,
-        "notif_premium_updates" to premiumUpdatesEnabled,
-        "notif_system_announcements" to systemAnnouncementsEnabled,
-        "updated_at" to FieldValue.serverTimestamp()
-    )
-
     private companion object {
         const val COLLECTION_USER_DEVICES = "user_devices"
-        const val COLLECTION_USER_SETTINGS = "user_settings"
         const val PREFS_NAME = "grandsoniq_fcm_sync"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_CACHED_TOKEN = "cached_fcm_token"

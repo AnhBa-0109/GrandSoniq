@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -178,34 +179,58 @@ fun GovernanceScreen(
         statusMessage = null
     }
 
-    var catalogOptions by remember { mutableStateOf(GovernanceCatalogOptions()) }
-    var artistSummaries by remember { mutableStateOf<List<ArtistAnalyticsSummary>>(emptyList()) }
-    var artistSubmissions by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
-    var publisherSummaries by remember { mutableStateOf<List<PublisherAnalyticsSummary>>(emptyList()) }
-    var publisherSubmissions by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
-    var moderationQueue by remember { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
-    var managedArtists by remember { mutableStateOf<List<Artist>>(emptyList()) }
-    var editorCatalogSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var editorCatalogAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
-    var editorialPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
-    var homeBanners by remember { mutableStateOf<List<HomeBanner>>(emptyList()) }
-    var bannerTargetStatuses by remember { mutableStateOf<Map<String, BannerTargetStatus>>(emptyMap()) }
-    var feedbackReports by remember { mutableStateOf<List<FeedbackReport>>(emptyList()) }
-    var managedUsers by remember { mutableStateOf<List<User>>(emptyList()) }
-    var allPublishers by remember { mutableStateOf<List<Publisher>>(emptyList()) }
-    var subscriptions by remember { mutableStateOf<List<Subscription>>(emptyList()) }
-    var paymentOrders by remember { mutableStateOf<List<PaymentOrderRecord>>(emptyList()) }
-    var auditLogs by remember { mutableStateOf<List<AuditLogEntry>>(emptyList()) }
+    var catalogOptions by remember(user?.uid, summary) { mutableStateOf(GovernanceCatalogOptions()) }
+    var artistSummaries by remember(user?.uid, summary) { mutableStateOf<List<ArtistAnalyticsSummary>>(emptyList()) }
+    var artistSubmissions by remember(user?.uid, summary) { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
+    var publisherSummaries by remember(user?.uid, summary) { mutableStateOf<List<PublisherAnalyticsSummary>>(emptyList()) }
+    var publisherSubmissions by remember(user?.uid, summary) { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
+    var moderationQueue by remember(user?.uid, summary) { mutableStateOf<List<CatalogSubmission>>(emptyList()) }
+    var managedArtists by remember(user?.uid, summary) { mutableStateOf<List<Artist>>(emptyList()) }
+    var editorCatalogSongs by remember(user?.uid, summary) { mutableStateOf<List<Song>>(emptyList()) }
+    var editorCatalogAlbums by remember(user?.uid, summary) { mutableStateOf<List<Album>>(emptyList()) }
+    var editorialPlaylists by remember(user?.uid, summary) { mutableStateOf<List<Playlist>>(emptyList()) }
+    var homeBanners by remember(user?.uid, summary) { mutableStateOf<List<HomeBanner>>(emptyList()) }
+    var bannerTargetStatuses by remember(user?.uid, summary) { mutableStateOf<Map<String, BannerTargetStatus>>(emptyMap()) }
+    var feedbackReports by remember(user?.uid, summary) { mutableStateOf<List<FeedbackReport>>(emptyList()) }
+    var managedUsers by remember(user?.uid, summary) { mutableStateOf<List<User>>(emptyList()) }
+    var allPublishers by remember(user?.uid, summary) { mutableStateOf<List<Publisher>>(emptyList()) }
+    var subscriptions by remember(user?.uid, summary) { mutableStateOf<List<Subscription>>(emptyList()) }
+    var paymentOrders by remember(user?.uid, summary) { mutableStateOf<List<PaymentOrderRecord>>(emptyList()) }
+    var auditLogs by remember(user?.uid, summary) { mutableStateOf<List<AuditLogEntry>>(emptyList()) }
     var refreshNonce by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(selectedTab, user?.uid, refreshNonce) {
-        isBusy = true
-        governanceService.loadGovernanceCatalogOptions()
-            .onSuccess { catalogOptions = it }
+    val catalogCache = remember(user?.uid, summary) {
+        mutableMapOf<Pair<GovernanceTab, EditorSubSection?>, Pair<Long, GovernanceCatalogOptions>>()
+    }
+    suspend fun loadOptions() {
+        val key = selectedTab to editorSection.takeIf {
+            selectedTab == GovernanceTab.EDITOR && (it == EditorSubSection.CURATION || it == EditorSubSection.ARTISTS)
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val cached = catalogCache[key]
+        if (cached != null && now - cached.first < 300_000L) {
+            catalogOptions = cached.second
+            return
+        }
+        val result = governanceService.loadGovernanceCatalogOptions(
+            includeGenres = selectedTab != GovernanceTab.EDITOR,
+            includeAlbums = selectedTab == GovernanceTab.ARTIST || key.second == EditorSubSection.CURATION,
+            includePlaylists = key.second == EditorSubSection.CURATION,
+            includeAudio = selectedTab == GovernanceTab.ARTIST
+        )
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        result.onSuccess {
+            catalogOptions = it
+            catalogCache[key] = now to it
+        }
+    }
 
+    LaunchedEffect(selectedTab, user?.uid, summary, refreshNonce, adminSection, editorSection) {
+        isBusy = true
         when (selectedTab) {
             GovernanceTab.ARTIST -> {
                 if (PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
+                    loadOptions()
                     governanceService.loadMyArtistOverview()
                         .onSuccess { (sums, subs) ->
                             artistSummaries = sums
@@ -222,6 +247,7 @@ fun GovernanceScreen(
 
             GovernanceTab.PUBLISHER -> {
                 if (PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS).isAllowed) {
+                    loadOptions()
                     governanceService.loadMyPublisherOverview()
                         .onSuccess { (sums, subs) ->
                             publisherSummaries = sums
@@ -238,16 +264,28 @@ fun GovernanceScreen(
 
             GovernanceTab.EDITOR -> {
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
-                    governanceService.loadModerationQueue().onSuccess { moderationQueue = it }
-                    governanceService.loadCatalogSongsForEditor().onSuccess { editorCatalogSongs = it }
-                    governanceService.loadCatalogAlbumsForEditor().onSuccess { editorCatalogAlbums = it }
-                    governanceService.loadArtists().onSuccess { managedArtists = it }
-                    governanceService.loadEditorialPlaylists().onSuccess { editorialPlaylists = it }
-                    governanceService.loadHomeBanners().onSuccess { loadedBanners ->
-                        homeBanners = loadedBanners
-                        bannerTargetStatuses = governanceService.resolveBannerTargets(loadedBanners)
+                    when (editorSection) {
+                        EditorSubSection.MODERATION -> {
+                            governanceService.loadModerationQueue().onSuccess { moderationQueue = it }
+                            governanceService.loadCatalogSongsForEditor().onSuccess { editorCatalogSongs = it }
+                            governanceService.loadCatalogAlbumsForEditor().onSuccess { editorCatalogAlbums = it }
+                        }
+                        EditorSubSection.ARTISTS -> {
+                            loadOptions()
+                            governanceService.loadArtists().onSuccess { managedArtists = it }
+                        }
+                        EditorSubSection.CURATION -> {
+                            loadOptions()
+                            governanceService.loadEditorialPlaylists().onSuccess { editorialPlaylists = it }
+                            governanceService.loadHomeBanners().onSuccess { loadedBanners ->
+                                homeBanners = loadedBanners
+                                bannerTargetStatuses = governanceService.resolveBannerTargets(loadedBanners)
+                            }
+                        }
+                        EditorSubSection.OPERATIONS -> {
+                            governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
+                        }
                     }
-                    governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
                 } else {
                     moderationQueue = emptyList()
                     editorCatalogSongs = emptyList()
@@ -257,14 +295,21 @@ fun GovernanceScreen(
 
             GovernanceTab.ADMIN -> {
                 if (PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES).isAllowed) {
-                    governanceService.loadManagedUsers().onSuccess { managedUsers = it }
-                    governanceService.loadAllPublishers().onSuccess { allPublishers = it }
-                    governanceService.loadArtists().onSuccess { managedArtists = it }
-                    governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
-                    governanceService.loadAuditLogs().onSuccess { auditLogs = it }
-                    governanceService.loadSubscriptionsAndOrders().onSuccess { (subs, orders) ->
-                        subscriptions = subs
-                        paymentOrders = orders
+                    when (adminSection) {
+                        AdminSubSection.USERS -> {
+                            governanceService.loadManagedUsers().onSuccess { managedUsers = it }
+                            governanceService.loadAllPublishers().onSuccess { allPublishers = it }
+                        }
+                        AdminSubSection.ORDERS_FEEDBACK -> {
+                            governanceService.loadUserDirectory().onSuccess { managedUsers = it }
+                            governanceService.loadFeedbackReports().onSuccess { feedbackReports = it }
+                            governanceService.loadSubscriptionsAndOrders().onSuccess { (subs, orders) ->
+                                subscriptions = subs
+                                paymentOrders = orders
+                            }
+                        }
+                        AdminSubSection.AUDIT_LOGS -> governanceService.loadAuditLogs().onSuccess { auditLogs = it }
+                        AdminSubSection.TIER_POLICIES -> Unit
                     }
                 } else {
                     managedUsers = emptyList()
@@ -272,6 +317,22 @@ fun GovernanceScreen(
             }
         }
         isBusy = false
+    }
+
+    fun markReportResolved(reportId: String, note: String) {
+        feedbackReports = feedbackReports.map { report ->
+            if (report.id != reportId) report else report.copy(
+                status = ReportStatus.RESOLVED,
+                resolutionNote = note.trim(),
+                handledBy = user?.uid.orEmpty(),
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun refreshCatalog() {
+        catalogCache.clear()
+        refreshNonce++
     }
 
     GovernanceScreenScaffold(
@@ -298,7 +359,7 @@ fun GovernanceScreen(
         onBack = onBack,
         onRefresh = {
             statusMessage = null
-            refreshNonce++
+            refreshCatalog()
         },
         onSelectTab = { tab ->
             statusMessage = null
@@ -333,7 +394,7 @@ fun GovernanceScreen(
                         governanceService.updateOwnArtistProfile(artistId, bio, avatarUrl, coverUrl)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_artist_profile_updated)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         isBusy = false
@@ -358,7 +419,7 @@ fun GovernanceScreen(
                         )
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_song_submitted, title)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
                         isBusy = false
@@ -382,7 +443,7 @@ fun GovernanceScreen(
                         )
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_artist_song_updated, title)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         isBusy = false
@@ -394,7 +455,7 @@ fun GovernanceScreen(
                         governanceService.submitArtistAlbum(artistId, title, coverUrl, songIds)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_album_submitted, title)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_album_failed)) }
                         isBusy = false
@@ -441,7 +502,7 @@ fun GovernanceScreen(
                     )
                         .onSuccess {
                             statusMessage = true to resources.getString(R.string.gov_song_submitted, title)
-                            refreshNonce++
+                            refreshCatalog()
                         }
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
                         .also { isBusy = false }
@@ -451,7 +512,7 @@ fun GovernanceScreen(
                     governanceService.submitAlbumForReview(pubId, artistId, title, coverUrl, songIds)
                         .onSuccess {
                             statusMessage = true to resources.getString(R.string.gov_album_submitted, title)
-                            refreshNonce++
+                            refreshCatalog()
                         }
                         .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_album_failed)) }
                         .also { isBusy = false }
@@ -462,7 +523,7 @@ fun GovernanceScreen(
                         governanceService.updatePublisherProfile(pubId, newName)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_pub_updated)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         isBusy = false
@@ -475,7 +536,7 @@ fun GovernanceScreen(
                         fallbackCoverUrl = fallbackCover
                     ).onSuccess { created ->
                         statusMessage = true to resources.getString(R.string.gov_pub_artist_created_msg, created.name)
-                        refreshNonce++
+                        refreshCatalog()
                     }.onFailure {
                         statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed))
                     }
@@ -485,6 +546,8 @@ fun GovernanceScreen(
             )
 
             GovernanceTab.EDITOR -> EditorGovernanceSection(
+                initialSubSection = editorSection,
+                onSectionChanged = { editorSection = it },
                 user = user,
                 tierConfig = tierConfig,
                 queue = moderationQueue,
@@ -510,7 +573,7 @@ fun GovernanceScreen(
                                     sub.title,
                                     resources.getString(status.displayNameRes)
                                 )
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
                         isBusy = false
@@ -546,7 +609,7 @@ fun GovernanceScreen(
                         governanceService.upsertArtist(id, name, bio, avatarUrl, coverUrl, verified)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_artist_saved, name)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                         isBusy = false
@@ -558,7 +621,7 @@ fun GovernanceScreen(
                         governanceService.deleteArtist(id)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_artist_deleted, name)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         isBusy = false
@@ -570,7 +633,7 @@ fun GovernanceScreen(
                         governanceService.updateSongParticipatingArtists(songId, artistIds, artistCredits)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_song_artists_saved, songTitle)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         isBusy = false
@@ -582,7 +645,7 @@ fun GovernanceScreen(
                         governanceService.upsertEditorialPlaylist(id, name, desc, coverUrl, true, songIds)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_editorial_saved, name)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                         isBusy = false
@@ -594,7 +657,7 @@ fun GovernanceScreen(
                         governanceService.deleteEditorialPlaylist(id)
                             .onSuccess {
                                 statusMessage = true to resources.getString(R.string.gov_editorial_deleted)
-                                refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         isBusy = false
@@ -655,7 +718,7 @@ fun GovernanceScreen(
                                     R.string.gov_report_resolved,
                                     rep.title.ifBlank { rep.targetType }
                                 )
-                                refreshNonce++
+                                markReportResolved(rep.id, note)
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
                         isBusy = false
@@ -667,6 +730,8 @@ fun GovernanceScreen(
             )
 
             GovernanceTab.ADMIN -> AdminGovernanceSection(
+                initialSection = adminSection,
+                onSectionChanged = { adminSection = it },
                 user = user,
                 tierConfig = tierConfig,
                 managedUsers = managedUsers,
@@ -793,7 +858,7 @@ fun GovernanceScreen(
                                     R.string.gov_report_resolved,
                                     rep.title.ifBlank { rep.targetType }
                                 )
-                                refreshNonce++
+                                markReportResolved(rep.id, resources.getString(R.string.gov_resolve_default_note))
                             }
                             .onFailure { statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
                         isBusy = false

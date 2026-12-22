@@ -135,7 +135,8 @@ internal fun EditorGovernanceSection(
     initialInnerMode: String = "",
     selectedSubSection: EditorSubSection? = null,
     onSelectSubSection: ((EditorSubSection) -> Unit)? = null,
-    showSectionTabs: Boolean = true
+    showSectionTabs: Boolean = true,
+    onSectionChanged: (EditorSubSection) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -149,6 +150,7 @@ internal fun EditorGovernanceSection(
     val subSection = selectedSubSection ?: localSubSection
     val setSubSection: (EditorSubSection) -> Unit = { next ->
         if (onSelectSubSection != null) onSelectSubSection(next) else localSubSection = next
+        onSectionChanged(next)
     }
     var rejectNoteInput by remember { mutableStateOf("") }
     var moderationTab by remember(initialInnerMode) {

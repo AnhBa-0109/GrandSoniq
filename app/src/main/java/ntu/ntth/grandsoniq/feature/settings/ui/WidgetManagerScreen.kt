@@ -1143,7 +1143,7 @@ private fun QuickAccessWidgetPreview(
         stringResource(R.string.widget_quick_recents) to liveState.recentSongs.size.coerceAtLeast(18),
         stringResource(R.string.widget_quick_daily_mix) to liveState.dailyMixSongs.size.coerceAtLeast(15),
         (liveState.pinnedPlaylist?.name ?: stringResource(R.string.widget_quick_pinned_playlist)) to
-            (liveState.pinnedPlaylist?.songs?.size ?: 9)
+            (liveState.pinnedPlaylist?.songCount ?: 9)
     )
     val tiles = if (expanded) {
         baseTiles + listOf("Chill Night" to 14, "Focus Flow" to 11)

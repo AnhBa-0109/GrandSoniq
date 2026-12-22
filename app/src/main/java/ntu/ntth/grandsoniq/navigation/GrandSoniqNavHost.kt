@@ -794,8 +794,7 @@ internal fun GrandSoniqNavHost(
                                     playbackController.removeLastFromQueueIfMatches(song.id)
                                 }
                             }
-                        },
-                        onRecommendationsDisplayed = home::onRecommendationsDisplayed
+                        }
                     )
                 }
 

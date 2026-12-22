@@ -4,6 +4,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
@@ -352,39 +354,24 @@ class CatalogHydrator @Inject constructor(
         return fetchSongArtistCreditRows(listOf(cleanId))[cleanId].orEmpty().map { it.artistId }
     }
 
-    private suspend fun fetchSongArtistCreditRows(songIds: List<String>): Map<String, List<SongArtistCredit>> = coroutineScope {
-        if (songIds.isEmpty()) return@coroutineScope emptyMap()
-        val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(Collections.SONG_ARTISTS)
-                        .whereIn(SongArtistFields.SONG_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten()
+    private val songLinks = SongRelationCache<List<SongArtistCredit>>(CACHE_TTL_MS, WHERE_IN_LIMIT)
+    private val audioLinks = SongRelationCache<AudioUrls>(CACHE_TTL_MS, WHERE_IN_LIMIT)
 
-        extractArtistCreditsBySong(docs.map { it.data.orEmpty() })
-    }
+    private suspend fun fetchSongArtistCreditRows(songIds: List<String>): Map<String, List<SongArtistCredit>> =
+        songLinks.resolve(songIds) { missing ->
+            val docs = firestore.collection(Collections.SONG_ARTISTS)
+                .whereIn(SongArtistFields.SONG_ID, missing).get().await().documents
+            traceFirestoreRead("catalog.songArtists documents=${docs.size}")
+            extractArtistCreditsBySong(docs.map { it.data.orEmpty() })
+        }
 
-    private suspend fun fetchAudioTierUrls(songIds: List<String>): Map<String, AudioUrls> = coroutineScope {
-        if (songIds.isEmpty()) return@coroutineScope emptyMap()
-        val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(Collections.SONG_AUDIO_TIERS)
-                        .whereIn(SongAudioTierFields.SONG_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten()
-
-        extractAudioUrlsBySong(docs.map { it.id to it.data.orEmpty() })
-    }
+    private suspend fun fetchAudioTierUrls(songIds: List<String>): Map<String, AudioUrls> =
+        audioLinks.resolve(songIds) { missing ->
+            val docs = firestore.collection(Collections.SONG_AUDIO_TIERS)
+                .whereIn(SongAudioTierFields.SONG_ID, missing).get().await().documents
+            traceFirestoreRead("catalog.audioTiers documents=${docs.size}")
+            extractAudioUrlsBySong(docs.map { it.id to it.data.orEmpty() })
+        }
 
     private suspend fun fetchSongIdsByAlbumIds(albumIds: List<String>): Map<String, List<String>> = coroutineScope {
         if (albumIds.isEmpty()) return@coroutineScope emptyMap()
@@ -649,5 +636,42 @@ class CatalogHydrator @Inject constructor(
             val resolvedOwner = resolvePlaylistDisplayOwnerName(promoted, appName = appName)
             return if (resolvedOwner != promoted.ownerName) promoted.copy(ownerName = resolvedOwner) else promoted
         }
+    }
+}
+
+/** Only public song relations are shared. Failed batches stay eligible for retry. */
+internal class SongRelationCache<T : Any>(
+    private val ttlMs: Long,
+    private val batchSize: Int,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private val mutex = Mutex()
+    private val entries = mutableMapOf<String, Pair<Long, T>>()
+
+    suspend fun resolve(
+        ids: List<String>,
+        fetch: suspend (List<String>) -> Map<String, T>
+    ): Map<String, T> = mutex.withLock {
+        val now = clock()
+        entries.entries.removeAll { now - it.value.first !in 0 until ttlMs }
+        val missing = ids.distinct().filterNot(entries::containsKey)
+        val batches = coroutineScope {
+            missing.chunked(batchSize).map { chunk ->
+                async {
+                    try {
+                        fetch(chunk)
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (_: com.google.firebase.firestore.FirebaseFirestoreException) {
+                        emptyMap()
+                    }
+                }
+            }.awaitAll()
+        }
+        val loadedAt = clock()
+        for (batch in batches) {
+            batch.forEach { (id, value) -> entries[id] = loadedAt to value }
+        }
+        ids.mapNotNull { id -> entries[id]?.let { id to it.second } }.toMap()
     }
 }

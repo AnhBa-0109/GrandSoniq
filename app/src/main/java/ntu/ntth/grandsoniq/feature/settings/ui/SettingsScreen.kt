@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -29,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
@@ -41,11 +45,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -70,6 +77,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
@@ -200,39 +208,35 @@ fun SettingsScreen(
     onOpenPersonalData: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
-    Column(
+    val listState = rememberLazyListState()
+    val headerAlpha by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 120f).coerceIn(0f, 1f)
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(GrandSoniqBackground)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = GrandSoniqIcons.Back,
-                    contentDescription = stringResource(R.string.common_back),
-                    tint = GrandSoniqTextPrimary
+            item {
+                AccountHeroCard(
+                    isSignedIn = state.isSignedIn,
+                    userName = state.userName,
+                    userEmail = state.userEmail,
+                    onOpenAuth = onOpenAuth,
+                    onOpenPersonalData = onOpenPersonalData
                 )
             }
-            Text(
-                text = stringResource(R.string.settings_title),
-                color = GrandSoniqTextPrimary,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
 
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
             item {
                 SettingsSection(title = stringResource(R.string.settings_language_section)) {
                     val currentLanguageName = stringResource(
@@ -241,8 +245,9 @@ fun SettingsScreen(
                     )
                     SettingsActionRow(
                         icon = GrandSoniqIcons.Language,
+                        iconTint = Color(0xFF7DD3FC),
                         title = stringResource(R.string.settings_language_title),
-                        subtitle = currentLanguageName,
+                        valueBadge = currentLanguageName,
                         onClick = onOpenLanguageDialog
                     )
                 }
@@ -256,19 +261,24 @@ fun SettingsScreen(
                         val streamSubtitle = if (state.dataSaverEnabled) {
                             stringResource(R.string.settings_stream_quality_datasaver_subtitle, streamQualityLabel)
                         } else {
-                            "$streamQualityLabel · $streamQualityDesc"
+                            streamQualityDesc
                         }
                         SettingsActionRow(
                             icon = GrandSoniqIcons.AudioWave,
+                            iconTint = GrandSoniqAccent,
                             title = stringResource(R.string.settings_stream_quality_title),
                             subtitle = streamSubtitle,
+                            valueBadge = streamQualityLabel,
+                            accentBadge = true,
                             onClick = onOpenQualityDialog
                         )
                         SectionDivider()
                         SettingsActionRow(
                             icon = GrandSoniqIcons.CloudDownload,
+                            iconTint = Color(0xFF6EE7B7),
                             title = stringResource(R.string.settings_download_quality_title),
-                            subtitle = "${stringResource(state.downloadAudioQuality.labelRes)} · ${stringResource(state.downloadAudioQuality.descriptionRes)}",
+                            subtitle = stringResource(state.downloadAudioQuality.descriptionRes),
+                            valueBadge = stringResource(state.downloadAudioQuality.labelRes),
                             onClick = onOpenDownloadQualityDialog
                         )
                         SectionDivider()
@@ -322,8 +332,9 @@ fun SettingsScreen(
                         SectionDivider()
                         SettingsActionRow(
                             icon = GrandSoniqIcons.Equalizer,
+                            iconTint = Color(0xFFC4B5FD),
                             title = stringResource(R.string.settings_eq_title),
-                            subtitle = if (state.equalizerEnabled) {
+                            valueBadge = if (state.equalizerEnabled) {
                                 stringResource(R.string.settings_eq_on_subtitle, state.eqPreset)
                             } else {
                                 stringResource(R.string.settings_eq_off_subtitle, state.eqPreset)
@@ -334,7 +345,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -354,15 +365,18 @@ fun SettingsScreen(
                                         stringResource(R.string.settings_crossfade_seconds, state.crossfadeSeconds)
                                     },
                                     color = GrandSoniqAccent,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(GrandSoniqAccent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                             Slider(
                                 value = state.crossfadeSeconds.toFloat(),
                                 onValueChange = { onCrossfadeChange(it.roundToInt()) },
                                 valueRange = 0f..12f,
-                                steps = 11,
                                 colors = SliderDefaults.colors(
                                     thumbColor = GrandSoniqAccent,
                                     activeTrackColor = GrandSoniqAccent,
@@ -413,85 +427,52 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSection(title = stringResource(R.string.settings_account_section)) {
-                    SettingsActionRow(
-                        icon = GrandSoniqIcons.PersonOutline,
-                        title = if (state.isSignedIn) {
-                            state.userName.ifBlank { stringResource(R.string.settings_account_fallback) }
-                        } else {
-                            stringResource(R.string.settings_account_switch_title)
-                        },
-                        subtitle = if (state.isSignedIn) {
-                            state.userEmail.ifBlank { stringResource(R.string.settings_account_signed_in_fallback) }
-                        } else {
-                            stringResource(R.string.settings_account_signed_out_subtitle)
-                        },
-                        onClick = onOpenAuth
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.settings_app_version_title)} · ${stringResource(R.string.settings_app_version_value)}",
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
                     )
-                    if (!state.isStrictGovernanceWorkspace) {
-                        SectionDivider()
-                        SettingsActionRow(
-                            icon = GrandSoniqIcons.ManageAccounts,
-                            title = stringResource(R.string.settings_personal_data_title),
-                            subtitle = stringResource(R.string.settings_personal_data_subtitle),
-                            onClick = onOpenPersonalData
-                        )
-                    }
-                    SectionDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.Info,
-                            contentDescription = null,
-                            tint = GrandSoniqTextMuted,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_app_version_title),
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
+                    if (state.isSignedIn) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, GrandSoniqError.copy(alpha = 0.35f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = GrandSoniqError.copy(alpha = 0.10f),
+                                contentColor = GrandSoniqError
                             )
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.settings_app_version_value),
-                                color = GrandSoniqTextMuted,
-                                fontSize = 13.sp
+                                text = stringResource(R.string.common_sign_out),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
             }
 
-            if (state.isSignedIn) {
-                item {
-                    Button(
-                        onClick = onSignOut,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GrandSoniqError,
-                            contentColor = GrandSoniqBackground
-                        )
-                    ) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.common_sign_out), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-
             item { Spacer(Modifier.height(16.dp)) }
         }
+
+        SettingsTopBar(
+            title = stringResource(R.string.settings_title),
+            headerAlpha = headerAlpha,
+            onBack = onBack,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 
     if (state.showLanguageDialog) {
@@ -543,24 +524,215 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsTopBar(
+    title: String,
+    headerAlpha: Float,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgTop = GrandSoniqBackground.copy(alpha = 0.96f * headerAlpha)
+    val bgMid = GrandSoniqBackground.copy(alpha = 0.78f * headerAlpha)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (headerAlpha > 0.01f) {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            0f to bgTop,
+                            0.65f to bgMid,
+                            1f to Color.Transparent
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .padding(bottom = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.Back,
+                    contentDescription = stringResource(R.string.common_back),
+                    tint = GrandSoniqTextPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = title,
+                color = GrandSoniqTextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountHeroCard(
+    isSignedIn: Boolean,
+    userName: String,
+    userEmail: String,
+    onOpenAuth: () -> Unit,
+    onOpenPersonalData: () -> Unit
+) {
+    val displayName = if (isSignedIn) {
+        userName.ifBlank { stringResource(R.string.settings_account_fallback) }
+    } else {
+        stringResource(R.string.settings_account_switch_title)
+    }
+    val displaySubtitle = if (isSignedIn) {
+        userEmail.ifBlank { stringResource(R.string.settings_account_signed_in_fallback) }
+    } else {
+        stringResource(R.string.settings_account_signed_out_subtitle)
+    }
+    val initials = remember(displayName) {
+        displayName.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "G" }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.08f),
+                        GrandSoniqPanel.copy(alpha = 0.90f)
+                    )
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onOpenAuth)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(GrandSoniqAccent, Color(0xFF2FBF71))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initials,
+                    color = GrandSoniqOnAccent,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = displayName,
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = displaySubtitle,
+                    color = GrandSoniqTextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = GrandSoniqIcons.ChevronRight,
+                contentDescription = null,
+                tint = GrandSoniqTextMuted
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(16.dp))
+                .clickable(onClick = onOpenPersonalData)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = GrandSoniqIcons.ManageAccounts,
+                contentDescription = null,
+                tint = GrandSoniqAccent,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = stringResource(R.string.settings_personal_data_title),
+                color = GrandSoniqTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = GrandSoniqIcons.ChevronRight,
+                contentDescription = null,
+                tint = GrandSoniqTextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsSection(
     title: String,
     content: @Composable () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = title,
-            color = GrandSoniqAccent,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 4.dp)
+            text = title.uppercase(),
+            color = GrandSoniqTextMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.7.sp,
+            modifier = Modifier.padding(horizontal = 6.dp)
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(GrandSoniqPanel)
-                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(GrandSoniqPanel.copy(alpha = 0.85f))
+                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(24.dp))
         ) {
             content()
         }
@@ -568,10 +740,31 @@ private fun SettingsSection(
 }
 
 @Composable
+private fun SettingsIconBadge(
+    icon: ImageVector,
+    tint: Color
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(tint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
 private fun SectionDivider() {
     HorizontalDivider(
-        color = GrandSoniqDivider,
-        modifier = Modifier.padding(horizontal = 14.dp)
+        color = Color.White.copy(alpha = 0.05f),
+        modifier = Modifier.padding(horizontal = 16.dp)
     )
 }
 
@@ -579,23 +772,21 @@ private fun SectionDivider() {
 private fun SettingsActionRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
+    valueBadge: String? = null,
+    accentBadge: Boolean = false,
+    iconTint: Color = GrandSoniqTextPrimary,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = GrandSoniqTextPrimary,
-            modifier = Modifier.size(22.dp)
-        )
+        SettingsIconBadge(icon = icon, tint = iconTint)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -605,19 +796,50 @@ private fun SettingsActionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = subtitle,
-                color = GrandSoniqTextMuted,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = GrandSoniqTextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (!valueBadge.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (accentBadge) GrandSoniqAccent.copy(alpha = 0.14f)
+                        else Color.White.copy(alpha = 0.08f)
+                    )
+                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = valueBadge,
+                    color = if (accentBadge) GrandSoniqAccent else GrandSoniqTextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = GrandSoniqIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = if (accentBadge) GrandSoniqAccent else GrandSoniqTextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            Icon(
+                imageVector = GrandSoniqIcons.ChevronRight,
+                contentDescription = null,
+                tint = GrandSoniqTextMuted
             )
         }
-        Icon(
-            imageVector = GrandSoniqIcons.ChevronRight,
-            contentDescription = null,
-            tint = GrandSoniqTextMuted
-        )
     }
 }
 
@@ -633,15 +855,13 @@ private fun SettingsSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (checked) GrandSoniqAccent else GrandSoniqTextPrimary,
-            modifier = Modifier.size(22.dp)
+        SettingsIconBadge(
+            icon = icon,
+            tint = if (checked) GrandSoniqAccent else GrandSoniqTextMuted
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(

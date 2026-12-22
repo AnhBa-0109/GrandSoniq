@@ -119,7 +119,8 @@ internal fun AdminGovernanceSection(
     initialUserRoleFilter: String = "all",
     selectedSection: AdminSubSection? = null,
     onSelectSection: ((AdminSubSection) -> Unit)? = null,
-    showSectionTabs: Boolean = true
+    showSectionTabs: Boolean = true,
+    onSectionChanged: (AdminSubSection) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,6 +134,7 @@ internal fun AdminGovernanceSection(
     val section = selectedSection ?: localSection
     val setSection: (AdminSubSection) -> Unit = { next ->
         if (onSelectSection != null) onSelectSection(next) else localSection = next
+        onSectionChanged(next)
     }
     var userSearchQuery by remember { mutableStateOf("") }
     var userRoleFilter by remember { mutableStateOf(initialUserRoleFilter) }

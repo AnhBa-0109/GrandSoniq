@@ -13,7 +13,10 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
 
-internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): List<Song> {
+internal suspend fun FirebaseFirestore.hydrateSongArtists(
+    songs: List<Song>,
+    knownNames: Map<String, String> = emptyMap()
+): List<Song> {
     val remoteSongs = songs.filter { it.id.isNotBlank() && !it.id.startsWith("local_") }
     if (remoteSongs.isEmpty()) return songs
 
@@ -31,9 +34,10 @@ internal suspend fun FirebaseFirestore.hydrateSongArtists(songs: List<Song>): Li
     }
 
     val artistIds = links.map { it.artistId } + remoteSongs.flatMap { it.resolvedArtistIds() }
-    val artistsById = readArtistBatches(artistIds) { ids ->
+    val fetchedArtistsById = readArtistBatches(artistIds.filterNot(knownNames::containsKey)) { ids ->
         collection("artists").whereIn(FieldPath.documentId(), ids).get().await().documents
     }.mapNotNull { it.toArtistSafe() }.associateBy { it.id }
+    val artistsById = knownNames.mapValues { (id, name) -> Artist(id = id, name = name) } + fetchedArtistsById
     return mergeSongArtists(songs, links, artistsById)
 }
 

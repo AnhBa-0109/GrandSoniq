@@ -1,16 +1,21 @@
 package ntu.ntth.grandsoniq.feature.discover.viewmodel
 
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.model.UserSettings
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -18,6 +23,7 @@ import ntu.ntth.grandsoniq.core.network.NetworkStatus
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.discover.data.DnaRankedArtist
+import ntu.ntth.grandsoniq.feature.discover.data.HomeCatalogSnapshot
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
@@ -127,6 +133,50 @@ class HomeViewModelQuotaTest {
         advanceUntilIdle()
 
         verify(repository, times(2)).loadUserPersonalizationSignals("u_1")
+    }
+
+    @Test
+    fun `recommendations keep their order until the refresh interval expires`() = runTest(testDispatcher) {
+        val repository = mock(DiscoverRepository::class.java)
+        val networkMonitor = mock(NetworkMonitor::class.java)
+        val offlineRepository = mock(OfflineRepository::class.java)
+        val authRepository = mock(AuthRepository::class.java)
+        val musicDnaRepository = mock(MusicDnaRepository::class.java)
+        val user = User(uid = "u_1")
+        val users = MutableStateFlow<User?>(user)
+        val offline = NetworkStatus(isOnline = false, isWifi = false)
+        val first = Song(id = "first", playCount = 30L)
+        val second = Song(id = "second")
+
+        `when`(repository.loadCachedHome()).thenReturn(HomeCatalogSnapshot(songs = listOf(first, second)))
+        `when`(repository.loadUserPersonalizationSignals(user.uid)).thenReturn(UserPersonalizationSnapshot())
+        `when`(networkMonitor.currentStatus()).thenReturn(offline)
+        `when`(networkMonitor.status).thenReturn(MutableStateFlow(offline))
+        `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
+        `when`(authRepository.observeCurrentUser()).thenReturn(users)
+        `when`(musicDnaRepository.observeWeeklyMusicDna(anyLong())).thenReturn(flowOf(WeeklyMusicDna()))
+
+        val vm = HomeViewModel(
+            repository, networkMonitor, offlineRepository, authRepository,
+            musicDnaRepository, PlaylistSyncCoordinator(), mock(AppLocaleManager::class.java)
+        )
+        try {
+            runCurrent()
+            assertEquals(listOf(first.id, second.id), vm.state.recommendedSongs.map { it.id })
+
+            users.value = user.copy(recentSongIds = listOf(first.id))
+            vm.reload()
+            advanceTimeBy(HOME_RECOMMENDATION_REFRESH_INTERVAL_MS - 1)
+            assertEquals(listOf(first.id), vm.state.personalizationSignals.recentSongIds)
+            assertEquals(listOf(first.id, second.id), vm.state.recommendedSongs.map { it.id })
+
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf(second.id, first.id), vm.state.recommendedSongs.map { it.id })
+            verify(repository, times(2)).loadUserPersonalizationSignals(user.uid)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 
     @Test

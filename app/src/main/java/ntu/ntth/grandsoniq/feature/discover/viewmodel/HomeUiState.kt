@@ -23,7 +23,8 @@ internal data class HomeUiState(
     val isShowingCachedData: Boolean = false,
     val downloadedSongIds: Set<String> = emptySet(),
     val personalizationSignals: HomePersonalizationSignals = HomePersonalizationSignals(),
-    val musicDnaSummary: WeeklyMusicDna? = null
+    val musicDnaSummary: WeeklyMusicDna? = null,
+    val recommendedSongs: List<Song> = emptyList()
 ) {
     val hasAnyContent: Boolean
         get() = songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty() || playlists.isNotEmpty()
