@@ -46,6 +46,7 @@ sealed class AppDestination(val route: String) {
     data object Governance : AppDestination("governance")
     data object PersonalData : AppDestination("personal_data")
     data object PersonalInfo : AppDestination("personal_info")
+    data object ChangeEmail : AppDestination("change_email")
     data object Offline : AppDestination("offline")
     data object MusicDna : AppDestination("music_dna")
     data object AiPlaylist : AppDestination("ai_playlist")

@@ -2203,4 +2203,25 @@
     <string name="personal_info_password_mismatch_err">Mật khẩu xác nhận không khớp.</string>
     <string name="personal_info_password_updated_msg">Đã đổi mật khẩu thành công.</string>
     <string name="personal_info_password_failed_msg">Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.</string>
+    <string name="change_email_title">Đổi Email</string>
+    <string name="change_email_verify_title">Xác thực Email mới</string>
+    <string name="change_email_subtitle">Nhập địa chỉ email mới và mật khẩu hiện tại. Chúng tôi sẽ gửi mã xác nhận 6 số đến email mới để hoàn tất thay đổi.</string>
+    <string name="change_email_new_label">Email mới</string>
+    <string name="change_email_new_placeholder">nhapemailmoi@gmail.com</string>
+    <string name="change_email_password_label">Mật khẩu hiện tại</string>
+    <string name="change_email_password_placeholder">Nhập mật khẩu để xác nhận</string>
+    <string name="change_email_send_code_btn">Gửi mã xác nhận</string>
+    <string name="change_email_check_inbox_title">Kiểm tra hộp thư của bạn</string>
+    <string name="change_email_check_inbox_subtitle">Nhập mã gồm 6 chữ số vừa được gửi đến</string>
+    <string name="change_email_otp_expiry">Mã có hiệu lực trong 10 phút</string>
+    <string name="change_email_resend_countdown">Gửi lại mã (%1$ds)</string>
+    <string name="change_email_resend_action">Gửi lại mã</string>
+    <string name="change_email_confirm_btn">Xác nhận đổi Email</string>
+    <string name="change_email_success_title">Đổi Email thành công</string>
+    <string name="change_email_success_prefix">Tài khoản này từ bây giờ sẽ dùng email</string>
+    <string name="change_email_success_suffix">để đăng nhập.</string>
+    <string name="change_email_old_label">Email cũ</string>
+    <string name="change_email_new_summary_label">Email mới</string>
+    <string name="change_email_done_btn">Quay lại Thông tin cá nhân</string>
+    <string name="personal_info_change_email_btn">Đổi Email</string>
 </resources>

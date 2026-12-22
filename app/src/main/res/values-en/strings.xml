@@ -2203,4 +2203,25 @@
     <string name="personal_info_password_mismatch_err">Password confirmation does not match.</string>
     <string name="personal_info_password_updated_msg">Password updated successfully.</string>
     <string name="personal_info_password_failed_msg">Could not update password. Please check your current password.</string>
+    <string name="change_email_title">Change Email</string>
+    <string name="change_email_verify_title">Verify new Email</string>
+    <string name="change_email_subtitle">Enter your new email address and current password. We will send a 6-digit verification code to your new email to complete the change.</string>
+    <string name="change_email_new_label">New email</string>
+    <string name="change_email_new_placeholder">newemail@gmail.com</string>
+    <string name="change_email_password_label">Current password</string>
+    <string name="change_email_password_placeholder">Enter password to confirm</string>
+    <string name="change_email_send_code_btn">Send verification code</string>
+    <string name="change_email_check_inbox_title">Check your inbox</string>
+    <string name="change_email_check_inbox_subtitle">Enter the 6-digit code sent to</string>
+    <string name="change_email_otp_expiry">Code is valid for 10 minutes</string>
+    <string name="change_email_resend_countdown">Resend code (%1$ds)</string>
+    <string name="change_email_resend_action">Resend code</string>
+    <string name="change_email_confirm_btn">Confirm Email change</string>
+    <string name="change_email_success_title">Email changed successfully</string>
+    <string name="change_email_success_prefix">From now on, this account will use</string>
+    <string name="change_email_success_suffix">to sign in.</string>
+    <string name="change_email_old_label">Previous email</string>
+    <string name="change_email_new_summary_label">New email</string>
+    <string name="change_email_done_btn">Back to Personal info</string>
+    <string name="personal_info_change_email_btn">Change Email</string>
 </resources>

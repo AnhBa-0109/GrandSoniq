@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
 import android.content.Context
+import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -105,6 +106,22 @@ class AuthViewModelGoogleTest {
         assertEquals(1, fixture.googleCalls)
     }
 
+    @Test
+    fun blockingFunctionConflictShowsLocalizedProviderMessage() = runTest {
+        val error = mock(FirebaseException::class.java).apply {
+            `when`(message).thenReturn("BLOCKING_FUNCTION_ERROR_RESPONSE: GRANDSONIQ_EMAIL_PROVIDER_CONFLICT")
+        }
+        val fixture = Fixture(error = error)
+
+        assertTrue(fixture.viewModel.onGoogleLoginStarted())
+        fixture.viewModel.onGoogleTokenReceived("token")
+        advanceUntilIdle()
+
+        assertFalse(fixture.viewModel.uiState.value.isLoading)
+        assertEquals(COLLISION_MESSAGE, fixture.viewModel.uiState.value.errorMessage)
+        assertEquals(1, fixture.googleCalls)
+    }
+
     private class Fixture(
         var isOnline: Boolean = true,
         error: Throwable = IllegalStateException("Unexpected sign in")
@@ -139,6 +156,7 @@ class AuthViewModelGoogleTest {
         private val appLocaleManager = mock(AppLocaleManager::class.java).apply {
             `when`(getString(R.string.auth_login_network_required)).thenReturn(OFFLINE_MESSAGE)
             `when`(getString(R.string.auth_google_network_error)).thenReturn(NETWORK_ERROR)
+            `when`(getString(R.string.auth_google_collision)).thenReturn(COLLISION_MESSAGE)
             `when`(getString(R.string.auth_google_sign_in_failed))
                 .thenReturn("Không đăng nhập được bằng Google. Hãy thử lại.")
         }
@@ -154,6 +172,7 @@ class AuthViewModelGoogleTest {
     }
 
     private companion object {
+        const val COLLISION_MESSAGE = "Email này đã được đăng ký bằng phương thức khác."
         const val OFFLINE_MESSAGE = "Cần kết nối mạng để đăng nhập."
         const val NETWORK_ERROR = "Không thể kết nối. Hãy kiểm tra mạng và thử lại."
     }

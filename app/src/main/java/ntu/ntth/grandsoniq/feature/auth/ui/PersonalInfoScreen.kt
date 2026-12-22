@@ -105,6 +105,7 @@ private val PersonalGenderOptions = listOf(
 internal fun PersonalInfoRoute(
     onBack: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenChangeEmail: () -> Unit = {},
     viewModel: PersonalInfoViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -357,6 +358,47 @@ internal fun PersonalInfoRoute(
                                 },
                                 color = GrandSoniqTextMuted,
                                 fontSize = 12.sp
+                            )
+                        }
+
+                        HorizontalDivider(
+                            color = Color.White.copy(alpha = 0.05f),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenChangeEmail)
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(GrandSoniqAccent.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Email,
+                                    contentDescription = null,
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.personal_info_change_email_btn),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = GrandSoniqIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = GrandSoniqTextMuted
                             )
                         }
 

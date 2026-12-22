@@ -9,6 +9,7 @@ import com.facebook.FacebookSdk
 import com.facebook.GraphRequest
 import com.facebook.Profile
 import com.facebook.login.LoginManager
+import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -61,6 +62,10 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal fun Throwable.isEmailProviderConflict(): Boolean =
+    (this is FirebaseAuthException && errorCode == "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL") ||
+        (this is FirebaseException && message.orEmpty().contains("GRANDSONIQ_EMAIL_PROVIDER_CONFLICT"))
 
 data class UserSnapshotSyncState(
     val uid: String,
@@ -860,6 +865,9 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     private fun mapAuthException(error: Throwable): IllegalStateException {
+        if (error.isEmailProviderConflict()) {
+            return IllegalStateException(appLocaleManager.getString(R.string.auth_err_different_credential), error)
+        }
         val message = when (error) {
             is FirebaseAuthUserCollisionException ->
                 appLocaleManager.getString(R.string.auth_err_user_collision)
@@ -877,9 +885,6 @@ class AuthRepositoryImpl @Inject constructor(
                 appLocaleManager.getString(R.string.auth_err_network)
 
             is FirebaseAuthException -> when (error.errorCode) {
-                "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
-                    appLocaleManager.getString(R.string.auth_err_different_credential)
-
                 "ERROR_OPERATION_NOT_ALLOWED" ->
                     appLocaleManager.getString(R.string.auth_err_operation_not_allowed)
 
