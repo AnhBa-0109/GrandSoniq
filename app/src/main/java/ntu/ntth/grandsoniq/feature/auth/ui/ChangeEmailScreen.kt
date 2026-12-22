@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +52,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.feature.auth.viewmodel.ChangeEmailViewModel
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -77,6 +83,35 @@ data class ChangeEmailUiState(
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null
 )
+
+@Composable
+internal fun ChangeEmailRoute(
+    profileEmail: String,
+    onExit: () -> Unit,
+    viewModel: ChangeEmailViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(profileEmail) {
+        viewModel.onProfileEmailChanged(profileEmail)
+    }
+    val goBack: () -> Unit = {
+        if (!state.isSubmitting) {
+            if (state.step == ChangeEmailStep.VERIFY_OTP) viewModel.backToEmail() else onExit()
+        }
+    }
+    BackHandler(enabled = state.isSubmitting || state.step == ChangeEmailStep.VERIFY_OTP, onBack = goBack)
+    ChangeEmailScreen(
+        state = state,
+        onBack = goBack,
+        onNewEmailChange = viewModel::onNewEmailChange,
+        onCurrentPasswordChange = viewModel::onCurrentPasswordChange,
+        onSendCode = viewModel::sendCode,
+        onOtpCodeChange = viewModel::onOtpCodeChange,
+        onResendCode = viewModel::resendCode,
+        onConfirmOtp = viewModel::confirmCode,
+        onDone = onExit
+    )
+}
 
 @Composable
 fun ChangeEmailScreen(
@@ -232,6 +267,7 @@ private fun ChangeEmailInputStep(
                 OutlinedTextField(
                     value = newEmail,
                     onValueChange = onNewEmailChange,
+                    enabled = !isSubmitting,
                     label = { Text(stringResource(R.string.change_email_new_label)) },
                     placeholder = { Text(stringResource(R.string.change_email_new_placeholder)) },
                     singleLine = true,
@@ -249,6 +285,8 @@ private fun ChangeEmailInputStep(
                         placeholder = { Text(stringResource(R.string.change_email_password_placeholder)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        enabled = !isSubmitting,
                         colors = fieldColors,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -401,7 +439,7 @@ private fun OtpSixDigitField(
     BasicTextField(
         value = code,
         onValueChange = { raw ->
-            val digits = raw.filter(Char::isDigit).take(6)
+            val digits = raw.filter { it in '0'..'9' }.take(6)
             onCodeChange(digits)
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),

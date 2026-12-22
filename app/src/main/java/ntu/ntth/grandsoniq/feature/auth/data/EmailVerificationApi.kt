@@ -20,7 +20,39 @@ internal class EmailVerificationApi @Inject constructor(private val auth: Fireba
         post(uid, "verify-code", JSONObject().put("code", code))
     }
 
-    private suspend fun post(uid: String, path: String, body: JSONObject? = null): JSONObject {
+    suspend fun sendChangeEmailCode(uid: String, newEmail: String): ChangeEmailChallenge {
+        val response = post(
+            uid,
+            "send-change-email-code",
+            JSONObject().put("newEmail", newEmail),
+            passwordOnly = false
+        )
+        val challengeId = response.optString("challengeId")
+        val resendAfterSeconds = response.optInt("resendAfterSeconds")
+        if (challengeId.isBlank() || resendAfterSeconds <= 0) {
+            throw EmailVerificationFailure("INTERNAL_ERROR")
+        }
+        return ChangeEmailChallenge(challengeId, resendAfterSeconds)
+    }
+
+    suspend fun confirmChangeEmail(uid: String, challengeId: String, newEmail: String, code: String) {
+        val response = post(
+            uid,
+            "confirm-change-email",
+            JSONObject().put("challengeId", challengeId).put("code", code),
+            passwordOnly = false
+        )
+        if (!newEmail.equals(response.optString("email"), ignoreCase = true)) {
+            throw EmailVerificationFailure("INTERNAL_ERROR")
+        }
+    }
+
+    private suspend fun post(
+        uid: String,
+        path: String,
+        body: JSONObject? = null,
+        passwordOnly: Boolean = true
+    ): JSONObject {
         Log.i(TAG, "step=$path phase=start")
         val user = auth.currentUser?.takeIf { it.uid == uid }
             ?: rejectLocally(path, "SESSION_UNAVAILABLE")
@@ -34,7 +66,9 @@ internal class EmailVerificationApi @Inject constructor(private val auth: Fireba
             Log.w(TAG, "step=$path phase=token code=TOKEN_FAILED")
             throw error
         }
-        if (tokenResult.signInProvider != "password") rejectLocally(path, "PROVIDER_NOT_ALLOWED")
+        if (passwordOnly && tokenResult.signInProvider != "password") {
+            rejectLocally(path, "PROVIDER_NOT_ALLOWED")
+        }
         val token = tokenResult.token?.takeIf { it.isNotBlank() }
             ?: rejectLocally(path, "TOKEN_UNAVAILABLE")
         if (auth.currentUser?.uid != uid) rejectLocally(path, "SESSION_CHANGED")
@@ -93,10 +127,13 @@ internal class EmailVerificationApi @Inject constructor(private val auth: Fireba
         val BackendErrorCodes = setOf(
             "INVALID_FORMAT", "CODE_NOT_FOUND", "CODE_EXPIRED", "INVALID_CODE", "ALREADY_VERIFIED",
             "UNAUTHENTICATED", "METHOD_NOT_ALLOWED", "RATE_LIMITED", "TOO_MANY_ATTEMPTS",
-            "INTERNAL_ERROR", "EMAIL_SEND_FAILED"
+            "INTERNAL_ERROR", "EMAIL_SEND_FAILED", "INVALID_EMAIL", "EMAIL_UNCHANGED",
+            "EMAIL_IN_USE", "RECENT_LOGIN_REQUIRED"
         )
     }
 }
+
+internal data class ChangeEmailChallenge(val id: String, val resendAfterSeconds: Int)
 
 internal class EmailVerificationFailure(
     val code: String,

@@ -1,4 +1,5 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { beforeUserCreated, beforeUserSignedIn } = require("firebase-functions/v2/identity");
 const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const crypto = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
@@ -17,6 +18,40 @@ initializeApp();
 
 const db = getFirestore();
 const auth = getAuth();
+
+async function findAccountByEmail(email) {
+  if (!email) return null;
+  try {
+    return await auth.getUserByEmail(email);
+  } catch (error) {
+    if (error.code === "auth/user-not-found") return null;
+    throw error;
+  }
+}
+
+function rejectEmailProviderConflict() {
+  throw new HttpsError("already-exists", "GRANDSONIQ_EMAIL_PROVIDER_CONFLICT");
+}
+
+exports.preventDuplicateEmailOnCreate = beforeUserCreated(async (event) => {
+  if (await findAccountByEmail(event.data?.email)) rejectEmailProviderConflict();
+});
+
+exports.preventCrossProviderSignIn = beforeUserSignedIn(async (event) => {
+  const providerId = event.additionalUserInfo?.providerId || event.eventType.split(":").pop();
+  if (providerId !== "google.com" && providerId !== "facebook.com") return;
+
+  const incomingUser = event.data;
+  const incomingProvider = incomingUser?.providerData?.find((provider) => provider.providerId === providerId);
+  const existingUser = await findAccountByEmail(incomingUser?.email || incomingProvider?.email);
+  if (!existingUser) return;
+
+  // The event can contain proposed provider changes. Compare against the saved account.
+  const matchesSavedProvider = incomingProvider?.uid && existingUser.providerData.some(
+    (provider) => provider.providerId === providerId && provider.uid === incomingProvider.uid
+  );
+  if (existingUser.uid !== incomingUser.uid || !matchesSavedProvider) rejectEmailProviderConflict();
+});
 
 async function deleteFollowRelations(collection, field, id) {
   const query = db.collection(collection).where(field, "==", id).select().limit(400);

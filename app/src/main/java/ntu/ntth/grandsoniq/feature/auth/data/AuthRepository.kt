@@ -766,8 +766,8 @@ class AuthRepositoryImpl @Inject constructor(
                 }
             }
         }
-        val resolvedEmail = explicitEmail.ifBlank {
-            firebaseUser.email.orEmpty().ifBlank { existingUser?.email.orEmpty() }
+        val resolvedEmail = firebaseUser.email.orEmpty().ifBlank {
+            explicitEmail.ifBlank { existingUser?.email.orEmpty() }
         }
         val resolvedAvatar = choosePreferredAvatar(
             primary = existingUser?.avatarUrl.orEmpty(),

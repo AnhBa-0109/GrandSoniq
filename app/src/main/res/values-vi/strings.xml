@@ -2205,7 +2205,7 @@
     <string name="personal_info_password_failed_msg">Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.</string>
     <string name="change_email_title">Đổi Email</string>
     <string name="change_email_verify_title">Xác thực Email mới</string>
-    <string name="change_email_subtitle">Nhập địa chỉ email mới và mật khẩu hiện tại. Chúng tôi sẽ gửi mã xác nhận 6 số đến email mới để hoàn tất thay đổi.</string>
+    <string name="change_email_subtitle">Nhập địa chỉ email mới để nhận mã xác nhận 6 số.</string>
     <string name="change_email_new_label">Email mới</string>
     <string name="change_email_new_placeholder">nhapemailmoi@gmail.com</string>
     <string name="change_email_password_label">Mật khẩu hiện tại</string>
@@ -2218,8 +2218,12 @@
     <string name="change_email_resend_action">Gửi lại mã</string>
     <string name="change_email_confirm_btn">Xác nhận đổi Email</string>
     <string name="change_email_success_title">Đổi Email thành công</string>
-    <string name="change_email_success_prefix">Tài khoản này từ bây giờ sẽ dùng email</string>
-    <string name="change_email_success_suffix">để đăng nhập.</string>
+    <string name="change_email_success_prefix">Địa chỉ email chính</string>
+    <string name="change_email_success_suffix">đã được xác minh.</string>
+    <string name="change_email_err_unchanged">Email mới phải khác email hiện tại.</string>
+    <string name="change_email_err_in_use">Email này đã được dùng cho một tài khoản khác.</string>
+    <string name="change_email_err_reenter_password">Xác thực đã hết hạn. Hãy quay lại và nhập lại mật khẩu hiện tại.</string>
+    <string name="change_email_err_recent_login">Hãy đăng nhập lại bằng Google hoặc Facebook rồi thử lại.</string>
     <string name="change_email_old_label">Email cũ</string>
     <string name="change_email_new_summary_label">Email mới</string>
     <string name="change_email_done_btn">Quay lại Thông tin cá nhân</string>

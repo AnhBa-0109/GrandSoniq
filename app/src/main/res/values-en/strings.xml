@@ -2205,7 +2205,7 @@
     <string name="personal_info_password_failed_msg">Could not update password. Please check your current password.</string>
     <string name="change_email_title">Change Email</string>
     <string name="change_email_verify_title">Verify new Email</string>
-    <string name="change_email_subtitle">Enter your new email address and current password. We will send a 6-digit verification code to your new email to complete the change.</string>
+    <string name="change_email_subtitle">Enter your new email address to receive a six-digit verification code.</string>
     <string name="change_email_new_label">New email</string>
     <string name="change_email_new_placeholder">newemail@gmail.com</string>
     <string name="change_email_password_label">Current password</string>
@@ -2218,8 +2218,12 @@
     <string name="change_email_resend_action">Resend code</string>
     <string name="change_email_confirm_btn">Confirm Email change</string>
     <string name="change_email_success_title">Email changed successfully</string>
-    <string name="change_email_success_prefix">From now on, this account will use</string>
-    <string name="change_email_success_suffix">to sign in.</string>
+    <string name="change_email_success_prefix">The primary email address</string>
+    <string name="change_email_success_suffix">has been verified.</string>
+    <string name="change_email_err_unchanged">Enter an email address different from your current one.</string>
+    <string name="change_email_err_in_use">This email address is already used by another account.</string>
+    <string name="change_email_err_reenter_password">Your confirmation expired. Go back and enter your current password again.</string>
+    <string name="change_email_err_recent_login">Sign in again with Google or Facebook, then try again.</string>
     <string name="change_email_old_label">Previous email</string>
     <string name="change_email_new_summary_label">New email</string>
     <string name="change_email_done_btn">Back to Personal info</string>

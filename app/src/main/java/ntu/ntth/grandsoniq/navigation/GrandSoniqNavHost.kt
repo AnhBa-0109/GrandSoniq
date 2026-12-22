@@ -97,8 +97,7 @@ import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.aiplaylist.ui.AiPlaylistRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
-import ntu.ntth.grandsoniq.feature.auth.ui.ChangeEmailScreen
-import ntu.ntth.grandsoniq.feature.auth.ui.ChangeEmailUiState
+import ntu.ntth.grandsoniq.feature.auth.ui.ChangeEmailRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PersonalInfoRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
@@ -1161,31 +1160,9 @@ internal fun GrandSoniqNavHost(
                 }
 
                 composable(AppDestination.ChangeEmail.route) {
-                    // UI-only placeholder state; processing flow left for Codex integration.
-                    val hasPasswordProvider = remember(sessionUser?.uid) {
-                        com.google.firebase.auth.FirebaseAuth.getInstance()
-                            .currentUser
-                            ?.providerData
-                            ?.any { it.providerId == com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID } == true
-                    }
-                    var emailUiState by remember {
-                        mutableStateOf(
-                            ChangeEmailUiState(
-                                oldEmail = sessionUser?.email.orEmpty(),
-                                requiresCurrentPassword = hasPasswordProvider
-                            )
-                        )
-                    }
-                    ChangeEmailScreen(
-                        state = emailUiState,
-                        onBack = { navController.popBackStack() },
-                        onNewEmailChange = { emailUiState = emailUiState.copy(newEmail = it) },
-                        onCurrentPasswordChange = { emailUiState = emailUiState.copy(currentPassword = it) },
-                        onSendCode = {},
-                        onOtpCodeChange = { emailUiState = emailUiState.copy(otpCode = it) },
-                        onResendCode = {},
-                        onConfirmOtp = {},
-                        onDone = { navController.popBackStack() }
+                    ChangeEmailRoute(
+                        profileEmail = sessionUser?.email.orEmpty(),
+                        onExit = { navController.popBackStack() }
                     )
                 }
 
