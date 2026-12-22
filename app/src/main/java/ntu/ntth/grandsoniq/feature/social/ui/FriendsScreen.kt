@@ -133,6 +133,7 @@ internal fun FriendsScreen(
     profileUid: String? = null,
     onProfileBack: () -> Unit = {},
     onOpenFollowList: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    showCollabActions: Boolean = true,
     pendingLiveJamRoomId: String? = null,
     onPendingLiveJamHandled: () -> Unit = {}
 ) {
@@ -314,7 +315,8 @@ internal fun FriendsScreen(
                                 onPlayRecentSong(song, pool)
                             },
                             onStartBlend = { selectedPerson?.let { viewModel.openBlendWith(it, context) } },
-                            onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) }
+                            onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) },
+                            showCollabActions = showCollabActions
                         )
                     }
                 }
@@ -846,6 +848,7 @@ private fun FriendProfileContent(
     onToggleFollow: () -> Unit,
     onStartBlend: () -> Unit = {},
     onStartLiveJam: () -> Unit = {},
+    showCollabActions: Boolean = true,
     viewed: ViewedFriendProfile? = null,
     isPreview: Boolean = true,
     onRetry: () -> Unit = {},
@@ -953,7 +956,7 @@ private fun FriendProfileContent(
                         Text(stringResource(R.string.publisher_open_profile), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if(isFriend) {
+                if (isFriend && showCollabActions) {
                     OutlinedButton(
                         onClick = onStartBlend,
                         shape = RoundedCornerShape(50),

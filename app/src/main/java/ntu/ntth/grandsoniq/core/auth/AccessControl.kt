@@ -55,7 +55,7 @@ enum class AdminRole(
     ADMIN("admin", "Quản trị viên", R.string.role_admin);
 
     val isExemptFromPremium: Boolean
-        get() = this == PUBLISHER || this == EDITOR || this == ADMIN
+        get() = this == ARTIST || this == PUBLISHER || this == EDITOR || this == ADMIN
 
     companion object {
         fun fromKey(raw: String?): AdminRole? = when (raw?.trim()?.lowercase()) {
@@ -287,6 +287,8 @@ data class AccountAccessSummary(
     val isFree: Boolean get() = effectiveTier == ListeningTier.FREE
     val isLocked: Boolean get() = accountStatus == AccountStatus.LOCKED
     val isPremiumRoleExempt: Boolean get() = adminRoles.any { it.isExemptFromPremium }
+    val isArtistRestrictedFromFriendsAndLiveJam: Boolean
+        get() = AdminRole.ARTIST in adminRoles && AdminRole.ADMIN !in adminRoles
     val hasEffectivePremium: Boolean get() = !isLocked && effectiveTier == ListeningTier.PREMIUM
     val hasElevatedRoles: Boolean get() = adminRoles.isNotEmpty()
     val requiresPremiumUpgrade: Boolean get() = !isGuest && !isLocked && !isPremiumRoleExempt && !hasEffectivePremium
@@ -575,29 +577,56 @@ object PermissionChecker {
                 enabledForPremium = true
             )
 
-            AppPermission.USE_BLEND -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanUseBlend,
-                enabledForPremium = true
-            )
+            AppPermission.USE_BLEND -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanUseBlend,
+                    enabledForPremium = true
+                )
+            }
 
-            AppPermission.JOIN_LIVE_JAM -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanJoinLiveJam,
-                enabledForPremium = config.premiumCanJoinLiveJam
-            )
+            AppPermission.JOIN_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanJoinLiveJam,
+                    enabledForPremium = config.premiumCanJoinLiveJam
+                )
+            }
 
-            AppPermission.CREATE_LIVE_JAM -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanCreateLiveJam,
-                enabledForPremium = config.premiumCanCreateLiveJam
-            )
+            AppPermission.CREATE_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanCreateLiveJam,
+                    enabledForPremium = config.premiumCanCreateLiveJam
+                )
+            }
 
             AppPermission.USE_MUSIC_DNA -> checkTierPolicyFlag(
                 user = user,

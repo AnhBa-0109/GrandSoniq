@@ -271,10 +271,39 @@ class AdminGovernanceService @Inject constructor(
                     }
                 }
 
+                val loadedAlbums = if (!includeAlbums) {
+                    emptyList()
+                } else {
+                    val rawAlbums = albumsDeferred.await()
+                    val loadedByAlbumId = loadedSongs
+                        .filter { it.albumId.isNotBlank() }
+                        .groupBy { it.albumId }
+                    rawAlbums.map { alb ->
+                        val resolvedTracks = buildList {
+                            val byIds = alb.songIds.mapNotNull { sid -> songsById[sid] }
+                            addAll(byIds)
+                            val seen = byIds.mapTo(mutableSetOf()) { it.id }
+                            loadedByAlbumId[alb.id].orEmpty()
+                                .filter { it.id !in seen }
+                                .sortedWith(compareBy<Song> { it.createdAt }.thenBy { it.title.lowercase() })
+                                .forEach { add(it) }
+                        }
+                        val mergedSongIds = alb.songIds.ifEmpty { resolvedTracks.map { it.id } }
+                        val resolvedCover = alb.coverUrl.ifBlank {
+                            resolvedTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                        }
+                        alb.copy(
+                            coverUrl = resolvedCover,
+                            songIds = mergedSongIds,
+                            tracks = resolvedTracks
+                        )
+                    }
+                }
+
                 GovernanceCatalogOptions(
                     genres = loadedGenres,
                     artists = artistsDeferred.await(),
-                    albums = albumsDeferred.await(),
+                    albums = loadedAlbums,
                     songs = loadedSongs,
                     playlists = loadedPlaylists
                 )
@@ -486,7 +515,9 @@ class AdminGovernanceService @Inject constructor(
                 rawCredits = artistCredits
             )
             val allArtistIds = normalizedCredits.map { it.artistId }
-            val mainArtistId = normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId ?: cleanArtistId
+            val mainArtistId = cleanArtistId.takeIf { id ->
+                normalizedCredits.any { it.artistId == id && it.role == SongArtistRole.MAIN }
+            } ?: normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId ?: cleanArtistId
             val payload = JSONObject().apply {
                 put("artistId", mainArtistId)
                 put("artistIds", JSONArray(allArtistIds))
@@ -685,8 +716,6 @@ class AdminGovernanceService @Inject constructor(
                 val namesById = resolveArtistNamesByIds(allArtistIds)
                 val displayCredits = normalizedCredits.filter { it.role.isPerforming }.ifEmpty { normalizedCredits }
                 val joinedNames = displayCredits.mapNotNull { namesById[it.artistId]?.takeIf(String::isNotBlank) }.joinToString(", ")
-                val mainId = normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId ?: allArtistIds.first()
-                updates["artist_id"] = mainId
                 updates["artist_ids"] = allArtistIds
                 if (joinedNames.isNotBlank()) {
                     updates["artist_name"] = joinedNames
@@ -1737,11 +1766,8 @@ class AdminGovernanceService @Inject constructor(
                     .documents
                     .mapNotNull { it.toAlbumSafe() }
 
-                val albumSongIds = albumDocs.flatMap { it.songIds }.filter { it.isNotBlank() }.distinct()
-                val albumSongsList = firestore.hydrateSongArtists(resolveSongsByIds(albumSongIds))
-                val albumSongsById = albumSongsList.associateBy { it.id }
-                val allAudioSongIds = (songDocs.map { it.id } + albumSongsList.map { it.id }).distinct()
-                val audioUrlsBySongId = fetchAudioUrlsBySongIds(allAudioSongIds)
+                val tracksByAlbumId = resolveTracksByAlbum(albumDocs, seedSongs = songDocs)
+                val albumSongsList = tracksByAlbumId.values.flatten().distinctBy { it.id }
 
                 val allCreditArtistIds = (songDocs + albumSongsList)
                     .flatMap { song ->
@@ -1771,6 +1797,7 @@ class AdminGovernanceService @Inject constructor(
                     }.awaitAll().fold(emptyMap<String, String>()) { acc, m -> acc + m }
                 }
 
+                val audioUrlsBySongId = fetchAudioUrlsBySongIds(songDocs.map { it.id })
                 val pubNames = publishers.associate { it.id to it.name }
                 val summaries = publishers.map { pub ->
                     val pubSongs = songDocs.filter { it.publisherId == pub.id }
@@ -1842,21 +1869,19 @@ class AdminGovernanceService @Inject constructor(
                         shortVideoUrl = s.shortVideoUrl
                     )
                 } + albumDocs.map { a ->
-                    val tracks = a.songIds.mapNotNull { sid ->
-                        albumSongsById[sid]?.let { track ->
-                            val tierUrls = audioUrlsBySongId[track.id] ?: track.audioUrls
-                            val trackAudio = tierUrls.high.ifBlank {
-                                tierUrls.normal.ifBlank { tierUrls.lossless.ifBlank { track.audioUrl } }
-                            }
-                            SubmissionTrackPreview(
-                                id = track.id,
-                                title = track.title,
-                                artistName = track.artistName,
-                                coverUrl = track.coverUrl,
-                                audioUrl = trackAudio,
-                                durationMs = track.duration
-                            )
+                    val albumSongs = tracksByAlbumId[a.id].orEmpty()
+                    val tracks = albumSongs.map { track ->
+                        val trackAudio = track.audioUrls.high.ifBlank {
+                            track.audioUrls.normal.ifBlank { track.audioUrls.lossless.ifBlank { track.audioUrl } }
                         }
+                        SubmissionTrackPreview(
+                            id = track.id,
+                            title = track.title,
+                            artistName = track.artistName,
+                            coverUrl = track.coverUrl,
+                            audioUrl = trackAudio,
+                            durationMs = track.duration
+                        )
                     }
                     val resolvedCover = a.coverUrl.ifBlank {
                         tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
@@ -1873,14 +1898,14 @@ class AdminGovernanceService @Inject constructor(
                         artistId = a.artistId,
                         artistName = resolvedArtistName,
                         coverUrl = resolvedCover,
-                        songIds = a.songIds,
+                        songIds = a.songIds.ifEmpty { tracks.map { it.id } },
                         albumTracks = tracks,
                         submittedByUid = a.submittedByUid,
                         moderationStatus = a.moderationStatus,
                         reviewedBy = a.reviewedBy,
                         reviewedAt = a.reviewedAt,
                         reviewNote = a.reviewNote,
-                        playCount = tracks.sumOf { track -> albumSongsById[track.id]?.playCount ?: 0L },
+                        playCount = albumSongs.sumOf { it.playCount },
                         createdAt = a.createdAt
                     )
                 }).sortedByDescending { it.createdAt }
@@ -1922,11 +1947,8 @@ class AdminGovernanceService @Inject constructor(
                 .documents
                 .mapNotNull { it.toAlbumSafe() }
 
-            val albumSongIds = pendingAlbumDocs.flatMap { it.songIds }.filter { it.isNotBlank() }.distinct()
-            val albumSongsList = firestore.hydrateSongArtists(resolveSongsByIds(albumSongIds))
-            val allAudioSongIds = (pendingSongDocs.map { it.id } + albumSongsList.map { it.id }).distinct()
-            val audioUrlsBySongId = fetchAudioUrlsBySongIds(allAudioSongIds)
-            val albumSongsById = albumSongsList.associateBy { it.id }
+            val tracksByAlbumId = resolveTracksByAlbum(pendingAlbumDocs)
+            val audioUrlsBySongId = fetchAudioUrlsBySongIds(pendingSongDocs.map { it.id })
 
             val pendingSongs = pendingSongDocs.map { s ->
                 val tierUrls = audioUrlsBySongId[s.id] ?: s.audioUrls
@@ -1963,21 +1985,21 @@ class AdminGovernanceService @Inject constructor(
             }
 
             val pendingAlbums = pendingAlbumDocs.map { a ->
-                val tracks = a.songIds.mapNotNull { sid ->
-                    albumSongsById[sid]?.let { track ->
-                        val tierUrls = audioUrlsBySongId[track.id] ?: track.audioUrls
-                        val trackAudio = tierUrls.high.ifBlank {
-                            tierUrls.normal.ifBlank { tierUrls.lossless.ifBlank { track.audioUrl } }
-                        }
-                        SubmissionTrackPreview(
-                            id = track.id,
-                            title = track.title,
-                            artistName = track.artistName,
-                            coverUrl = track.coverUrl,
-                            audioUrl = trackAudio,
-                            durationMs = track.duration
-                        )
+                val tracks = tracksByAlbumId[a.id].orEmpty().map { track ->
+                    val trackAudio = track.audioUrls.high.ifBlank {
+                        track.audioUrls.normal.ifBlank { track.audioUrls.lossless.ifBlank { track.audioUrl } }
                     }
+                    SubmissionTrackPreview(
+                        id = track.id,
+                        title = track.title,
+                        artistName = track.artistName,
+                        coverUrl = track.coverUrl,
+                        audioUrl = trackAudio,
+                        durationMs = track.duration
+                    )
+                }
+                val resolvedCover = a.coverUrl.ifBlank {
+                    tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
                 }
                 CatalogSubmission(
                     id = a.id,
@@ -1987,8 +2009,8 @@ class AdminGovernanceService @Inject constructor(
                     publisherName = publishers[a.publisherId]?.name ?: a.publisherId,
                     artistId = a.artistId,
                     artistName = a.artistName,
-                    coverUrl = a.coverUrl,
-                    songIds = a.songIds,
+                    coverUrl = resolvedCover,
+                    songIds = a.songIds.ifEmpty { tracks.map { it.id } },
                     albumTracks = tracks,
                     submittedByUid = a.submittedByUid,
                     moderationStatus = a.moderationStatus,
@@ -2386,11 +2408,97 @@ class AdminGovernanceService @Inject constructor(
                 .await()
                 .documents
                 .mapNotNull { it.toAlbumSafe() }
-            rawAlbums.sortedWith(
+            val tracksByAlbumId = resolveTracksByAlbum(rawAlbums)
+            rawAlbums.map { album ->
+                val albumTracks = tracksByAlbumId[album.id].orEmpty()
+                album.copy(
+                    coverUrl = album.coverUrl.ifBlank {
+                        albumTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                    },
+                    songIds = album.songIds.ifEmpty { albumTracks.map { it.id } },
+                    tracks = albumTracks
+                )
+            }.sortedWith(
                 compareBy<Album> { it.moderationStatus == ModerationStatus.REMOVED }
                     .thenByDescending { it.createdAt }
                     .thenBy { it.title.lowercase() }
             )
+        }
+    }
+
+    /**
+     * Thu thập đầy đủ bài hát thuộc mỗi album theo cả `album.song_ids` và truy vấn `songs.album_id`,
+     * đồng thời nạp sẵn thông tin nghệ sĩ và liên kết âm thanh để Editor/Publisher xem và phát trực tiếp.
+     */
+    private suspend fun resolveTracksByAlbum(
+        albums: List<Album>,
+        seedSongs: List<Song> = emptyList()
+    ): Map<String, List<Song>> = withContext(Dispatchers.IO) {
+        if (albums.isEmpty()) return@withContext emptyMap()
+        val albumIds = albums.mapNotNull { it.id.trim().takeIf(String::isNotBlank) }.distinct()
+        val explicitSongIds = albums.flatMap { it.songIds }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val seedById = seedSongs.associateBy { it.id }
+        val missingExplicitIds = explicitSongIds.filter { it !in seedById }
+
+        val (explicitSongs, byAlbumIdSongs) = coroutineScope {
+            val explicitDeferred = async {
+                if (missingExplicitIds.isEmpty()) emptyList() else resolveSongsByIds(missingExplicitIds)
+            }
+            val byAlbumDeferred = albumIds.chunked(10).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection("songs")
+                            .whereIn("album_id", chunk)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toSongSafe() }
+                    }.getOrDefault(emptyList())
+                }
+            }
+            explicitDeferred.await() to byAlbumDeferred.awaitAll().flatten()
+        }
+
+        val combinedUnhydrated = (seedSongs + explicitSongs + byAlbumIdSongs).distinctBy { it.id }
+        if (combinedUnhydrated.isEmpty()) return@withContext emptyMap()
+
+        val hydratedSongs = firestore.hydrateSongArtists(combinedUnhydrated)
+        val audioUrlsById = fetchAudioUrlsBySongIds(hydratedSongs.map { it.id })
+        val enrichedSongs = hydratedSongs.map { song ->
+            val fetchedTiers = audioUrlsById[song.id]
+            if (fetchedTiers != null) {
+                val mergedTiers = AudioUrls(
+                    normal = fetchedTiers.normal.ifBlank { song.audioUrls.normal },
+                    high = fetchedTiers.high.ifBlank { song.audioUrls.high },
+                    lossless = fetchedTiers.lossless.ifBlank { song.audioUrls.lossless }
+                )
+                val resolvedUrl = mergedTiers.high.ifBlank {
+                    mergedTiers.normal.ifBlank { mergedTiers.lossless.ifBlank { song.audioUrl } }
+                }
+                song.copy(audioUrls = mergedTiers, audioUrl = resolvedUrl)
+            } else {
+                song
+            }
+        }
+        val songMap = enrichedSongs.associateBy { it.id }
+        val byAlbumMap = enrichedSongs.filter { it.albumId.isNotBlank() }.groupBy { it.albumId }
+
+        albums.associate { album ->
+            val ordered = buildList {
+                val seen = mutableSetOf<String>()
+                album.songIds.forEach { sid ->
+                    songMap[sid]?.let { track ->
+                        if (seen.add(track.id)) add(track)
+                    }
+                }
+                byAlbumMap[album.id].orEmpty()
+                    .filter { it.id !in seen }
+                    .sortedWith(compareBy<Song> { it.createdAt }.thenBy { it.title.lowercase() })
+                    .forEach { track ->
+                        if (seen.add(track.id)) add(track)
+                    }
+            }
+            album.id to ordered
         }
     }
 

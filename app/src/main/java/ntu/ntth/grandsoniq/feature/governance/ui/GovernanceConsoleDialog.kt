@@ -60,6 +60,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.DocumentSnapshot
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AdminRole
@@ -314,14 +316,24 @@ fun GovernanceScreen(
             GovernanceTab.EDITOR -> {
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
                     when (state.editorSection) {
-                        EditorSubSection.MODERATION -> {
-                            governanceService.loadModerationQueue().onSuccess { state.moderationQueue = it }
-                            governanceService.loadCatalogSongsForEditor().onSuccess { state.editorCatalogSongs = it }
-                            governanceService.loadCatalogAlbumsForEditor().onSuccess { state.editorCatalogAlbums = it }
+                        EditorSubSection.MODERATION -> coroutineScope {
+                            val queueTask = async { governanceService.loadModerationQueue() }
+                            val songsTask = async { governanceService.loadCatalogSongsForEditor() }
+                            val albumsTask = async { governanceService.loadCatalogAlbumsForEditor() }
+                            val playlistsTask = async { governanceService.loadEditorialPlaylists() }
+                            val reportsTask = async { governanceService.loadFeedbackReports() }
+                            queueTask.await().onSuccess { state.moderationQueue = it }
+                            songsTask.await().onSuccess { state.editorCatalogSongs = it }
+                            albumsTask.await().onSuccess { state.editorCatalogAlbums = it }
+                            playlistsTask.await().onSuccess { state.editorialPlaylists = it }
+                            reportsTask.await().onSuccess { state.feedbackReports = it }
                         }
                         EditorSubSection.ARTISTS -> {
                             loadOptions()
                             governanceService.loadArtists().onSuccess { state.managedArtists = it }
+                            if (state.editorCatalogSongs.isEmpty()) {
+                                governanceService.loadCatalogSongsForEditor().onSuccess { state.editorCatalogSongs = it }
+                            }
                         }
                         EditorSubSection.CURATION -> {
                             loadOptions()

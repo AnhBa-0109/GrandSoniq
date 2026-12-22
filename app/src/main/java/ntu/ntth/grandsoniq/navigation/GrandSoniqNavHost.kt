@@ -203,6 +203,7 @@ internal fun GrandSoniqNavHost(
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val accessSummary = remember(sessionUser) { PermissionChecker.summarize(sessionUser) }
     val isStrictGovernanceWorkspace = accessSummary.isStrictGovernanceWorkspace
+    val isArtistRestrictedFromFriendsAndLiveJam = accessSummary.isArtistRestrictedFromFriendsAndLiveJam
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
     val openNotificationsScreen: () -> Unit = {
@@ -296,7 +297,7 @@ internal fun GrandSoniqNavHost(
         else openPaymentOrigin(origin)
     }
 
-    LaunchedEffect(isStrictGovernanceWorkspace, currentRoute, sessionUser?.uid) {
+    LaunchedEffect(isStrictGovernanceWorkspace, isArtistRestrictedFromFriendsAndLiveJam, currentRoute, sessionUser?.uid) {
         if (isStrictGovernanceWorkspace) {
             playbackController.stopPlayback()
             if (currentRoute == null || currentRoute in ListenerProtectedRoutes) {
@@ -306,6 +307,13 @@ internal fun GrandSoniqNavHost(
                     }
                     launchSingleTop = true
                 }
+            }
+        } else if (isArtistRestrictedFromFriendsAndLiveJam && currentRoute == AppDestination.Friends.route) {
+            navController.navigate(AppDestination.Home.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    inclusive = false
+                }
+                launchSingleTop = true
             }
         } else if (sessionUser == null && currentRoute == AppDestination.Governance.route) {
             navController.navigate(AppDestination.Home.route) {
@@ -341,11 +349,20 @@ internal fun GrandSoniqNavHost(
                 discoverRecognitionTrigger++
                 AppDestination.Discover.route
             }
-            WidgetDeepLinks.DEST_FRIENDS -> if (accountUid != null) {
-                AppDestination.Friends.route
-            } else {
-                askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
-                null
+            WidgetDeepLinks.DEST_FRIENDS -> when {
+                isArtistRestrictedFromFriendsAndLiveJam -> {
+                    activePermissionDenial = PermissionCheckResult.Denied(
+                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                        message = resources.getString(R.string.denial_msg_artist_no_friends_livejam),
+                        allowUpgradeAction = false
+                    )
+                    AppDestination.Home.route
+                }
+                accountUid != null -> AppDestination.Friends.route
+                else -> {
+                    askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
+                    null
+                }
             }
             WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
             WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
@@ -395,14 +412,22 @@ internal fun GrandSoniqNavHost(
             navController.navigate(governanceAllowedTarget) { launchSingleTop = true }
         } else when {
             route.startsWith("livejam/") -> {
-                val roomId = route.removePrefix("livejam/").trim()
-                if (roomId.isNotBlank()) {
-                    pendingLiveJamRoomId = roomId
-                }
-                if (accountUid != null) {
-                    navigateToMainTab(navController, AppDestination.Friends.route)
+                if (isArtistRestrictedFromFriendsAndLiveJam) {
+                    activePermissionDenial = PermissionCheckResult.Denied(
+                        reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                        message = resources.getString(R.string.denial_msg_artist_no_friends_livejam),
+                        allowUpgradeAction = false
+                    )
                 } else {
-                    askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
+                    val roomId = route.removePrefix("livejam/").trim()
+                    if (roomId.isNotBlank()) {
+                        pendingLiveJamRoomId = roomId
+                    }
+                    if (accountUid != null) {
+                        navigateToMainTab(navController, AppDestination.Friends.route)
+                    } else {
+                        askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
+                    }
                 }
             }
             route.startsWith("user-profile/") -> {
@@ -947,6 +972,7 @@ internal fun GrandSoniqNavHost(
                         profileUid = entry.arguments?.getString("uid").orEmpty(),
                         onProfileBack = { navController.popBackStack() },
                         onOpenFollowList = openFollowLists,
+                        showCollabActions = !isArtistRestrictedFromFriendsAndLiveJam,
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
@@ -1425,7 +1451,11 @@ internal fun GrandSoniqNavHost(
         ) {
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
-                enabledTabs = AvailableTabs,
+                enabledTabs = if (isArtistRestrictedFromFriendsAndLiveJam) {
+                    AvailableTabs - MainTab.Friends
+                } else {
+                    AvailableTabs
+                },
                 selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
                 unselectedColor = if (usesBrowsePalette) BrowseDesign.Muted else HomeDesign.Muted,
                 onTabSelected = { tab ->

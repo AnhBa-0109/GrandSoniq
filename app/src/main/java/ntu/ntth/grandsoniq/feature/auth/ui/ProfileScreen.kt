@@ -45,9 +45,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -527,15 +528,25 @@ internal fun ProfileScreenContent(
                                             val artistLabel = album.artistName.takeIf {
                                                 it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
                                             }.orEmpty()
-                                            val trackCount = album.songIds.size
+                                            val isExpanded = expandedAlbumId == album.id
+                                            val albumTracks = remember(album.id, album.songIds, album.tracks, songsById, state.publishedSongs) {
+                                                buildList {
+                                                    val seen = mutableSetOf<String>()
+                                                    album.tracks.forEach { t -> if (seen.add(t.id)) add(t) }
+                                                    album.songIds.forEach { sid ->
+                                                        songsById[sid]?.let { t -> if (seen.add(t.id)) add(t) }
+                                                    }
+                                                    state.publishedSongs
+                                                        .filter { it.albumId == album.id && it.id !in seen }
+                                                        .sortedBy { it.title.lowercase() }
+                                                        .forEach { t -> if (seen.add(t.id)) add(t) }
+                                                }
+                                            }
+                                            val trackCount = maxOf(album.songIds.size, albumTracks.size)
                                             val subtitle = buildList {
                                                 if (artistLabel.isNotBlank()) add(artistLabel)
                                                 if (trackCount > 0) add(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
                                             }.joinToString(" · ")
-                                            val isExpanded = expandedAlbumId == album.id
-                                            val albumTracks = remember(album.id, album.songIds, songsById) {
-                                                album.songIds.mapNotNull { songsById[it] }
-                                            }
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Row(
                                                     modifier = Modifier
@@ -544,7 +555,7 @@ internal fun ProfileScreenContent(
                                                         .clickable {
                                                             if (canOpenPlaylists) {
                                                                 onAlbumClick(album.id)
-                                                            } else if (albumTracks.isNotEmpty()) {
+                                                            } else {
                                                                 expandedAlbumId = if (isExpanded) null else album.id
                                                             }
                                                         }
@@ -570,14 +581,31 @@ internal fun ProfileScreenContent(
                                                             )
                                                         }
                                                     }
+                                                    if (!canOpenPlaylists) {
+                                                        Icon(
+                                                            imageVector = GrandSoniqIcons.ChevronDown,
+                                                            contentDescription = null,
+                                                            tint = GrandSoniqTextMuted,
+                                                            modifier = Modifier
+                                                                .size(18.dp)
+                                                                .rotate(if (isExpanded) 180f else 0f)
+                                                        )
+                                                    }
                                                 }
-                                                if (!canOpenPlaylists && isExpanded && albumTracks.isNotEmpty()) {
+                                                if (!canOpenPlaylists && isExpanded) {
                                                     Column(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .padding(start = 12.dp, bottom = 6.dp),
                                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
+                                                        if (albumTracks.isEmpty()) {
+                                                            Text(
+                                                                text = stringResource(R.string.album_empty_songs),
+                                                                color = GrandSoniqTextMuted,
+                                                                fontSize = 12.sp
+                                                            )
+                                                        }
                                                         albumTracks.forEach { track ->
                                                             val audioUrl = track.audioUrls.high
                                                                 .ifBlank { track.audioUrls.normal }
