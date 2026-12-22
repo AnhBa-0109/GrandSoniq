@@ -1096,7 +1096,8 @@ private fun AdminAuditLogsTabContent(
     auditCurrentPage: Int,
     auditHasNextPage: Boolean,
     isAuditLoading: Boolean,
-    onAuditPageChange: ((Int) -> Unit)?
+    onAuditPageChange: ((Int) -> Unit)?,
+    auditTotalCount: Int? = null,
 ) {
     var logSearchQuery by remember { mutableStateOf("") }
     val auditMeta = auditLogs.map { log ->
@@ -1129,7 +1130,9 @@ private fun AdminAuditLogsTabContent(
         }
     }
 
-    GovernanceSectionCard(title = stringResource(R.string.gov_audit_logs_header, filteredLogs.size)) {
+    val totalLogsCount = auditTotalCount ?: filteredLogs.size
+
+    GovernanceSectionCard(title = stringResource(R.string.gov_audit_logs_header, totalLogsCount)) {
         GovernanceField(
             value = logSearchQuery,
             onValueChange = { logSearchQuery = it },
@@ -1238,7 +1241,12 @@ private fun AdminAuditLogsTabContent(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.gov_audit_page_indicator, auditCurrentPage + 1, visibleLogs.size),
+                        text = stringResource(
+                            R.string.gov_audit_page_indicator,
+                            auditCurrentPage + 1,
+                            visibleLogs.size,
+                            totalLogsCount
+                        ),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = GrandSoniqTextMuted
@@ -1262,7 +1270,7 @@ private fun AdminAuditLogsTabContent(
             GovernancePaginationBar(
                 currentPage = safeLocalAuditPage,
                 totalPages = totalLocalAuditPages,
-                totalItems = filteredLogs.size,
+                totalItems = totalLogsCount,
                 onPageChange = { localAuditPage = it }
             )
         }

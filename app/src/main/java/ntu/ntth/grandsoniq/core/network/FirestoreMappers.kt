@@ -350,7 +350,8 @@ internal fun mapToPublisher(docId: String, data: Map<String, Any?>): Publisher =
     logoUrl = (data.schemaValue("logo_url", "logoUrl") as? String).orEmpty(),
     isVerified = data.schemaBool("is_verified", "isVerified"),
     status = PublisherStatus.fromKey(data.str("status", "active")),
-    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis()
+    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
+    followerCount = data.schemaNumLong("follower_count", "followerCount")
 )
 
 internal fun mapToUserRoleAssignment(docId: String, data: Map<String, Any?>): UserRoleAssignment? {

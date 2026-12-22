@@ -287,8 +287,8 @@ internal fun CatalogStickyHeader(
     modifier: Modifier = Modifier,
     headerState: CollapsingHeaderState? = null,
     centerTitleFixed: Boolean = false,
-    trailingIcon: ImageVector = GrandSoniqIcons.MoreVert,
-    trailingContentDescription: String = ""
+    trailingIcon: ImageVector? = GrandSoniqIcons.MoreVert,
+    trailingContentDescription: String? = ""
 ) {
     val barProgress = maxOf(titleProgress, playProgress).coerceIn(0f, 1f)
     val topColor = lerp(accent, CatalogDetailDesign.Background, 0.32f).copy(alpha = 0.96f * barProgress)
@@ -356,11 +356,13 @@ internal fun CatalogStickyHeader(
                             onClick = onPlayClick
                         )
                     }
-                    CatalogGlassIconButton(
-                        icon = trailingIcon,
-                        contentDescription = trailingContentDescription,
-                        onClick = onTrailingClick
-                    )
+                    if (trailingIcon != null) {
+                        CatalogGlassIconButton(
+                            icon = trailingIcon,
+                            contentDescription = trailingContentDescription.orEmpty(),
+                            onClick = onTrailingClick
+                        )
+                    }
                 }
             }
         } else {
@@ -407,11 +409,13 @@ internal fun CatalogStickyHeader(
                     )
                 }
 
-                CatalogGlassIconButton(
-                    icon = trailingIcon,
-                    contentDescription = trailingContentDescription,
-                    onClick = onTrailingClick
-                )
+                if (trailingIcon != null) {
+                    CatalogGlassIconButton(
+                        icon = trailingIcon,
+                        contentDescription = trailingContentDescription.orEmpty(),
+                        onClick = onTrailingClick
+                    )
+                }
             }
         }
     }

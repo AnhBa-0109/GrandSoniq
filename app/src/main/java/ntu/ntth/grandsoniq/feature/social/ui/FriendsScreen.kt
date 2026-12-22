@@ -126,6 +126,9 @@ internal fun FriendsScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onArtistClick: (String) -> Unit = {},
+    onPublisherClick: (String) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {},
     onPlayRecentSong: (Song, List<Song>) -> Unit = { _, _ -> },
     profileUid: String? = null,
     onProfileBack: () -> Unit = {},
@@ -302,8 +305,13 @@ internal fun FriendsScreen(
                                 }
                             },
                             onArtistClick = onArtistClick,
+                            onPublisherClick = onPublisherClick,
+                            onAlbumClick = onAlbumClick,
+                            onPlaylistClick = onPlaylistClick,
                             onPlayRecentSong = { song ->
-                                onPlayRecentSong(song, viewedProfile?.overview?.recentSongs.orEmpty())
+                                val pool = viewedProfile?.overview?.publishedSongs.orEmpty()
+                                    .ifEmpty { viewedProfile?.overview?.recentSongs.orEmpty() }
+                                onPlayRecentSong(song, pool)
                             },
                             onStartBlend = { selectedPerson?.let { viewModel.openBlendWith(it, context) } },
                             onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) }
@@ -843,6 +851,9 @@ private fun FriendProfileContent(
     onRetry: () -> Unit = {},
     onOpenFollowList: (Boolean) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
+    onPublisherClick: (String) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {},
     onPlayRecentSong: (Song) -> Unit = {}
 ) {
     if (person == null) {
@@ -930,6 +941,18 @@ private fun FriendProfileContent(
                     connections = connections,
                     onToggleFollow = { onToggleFollow() }
                 )
+                val linkedPublisher = viewed?.overview?.user?.representedPublishers?.firstOrNull { it.id.isNotBlank() }
+                if (linkedPublisher != null) {
+                    OutlinedButton(
+                        onClick = { onPublisherClick(linkedPublisher.id) },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Accent.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Panel, contentColor = Accent),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(stringResource(R.string.publisher_open_profile), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 if(isFriend) {
                     OutlinedButton(
                         onClick = onStartBlend,
@@ -979,7 +1002,14 @@ private fun FriendProfileContent(
             }
             items(playlists) { playlist ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val rawPl = viewed?.overview?.myPlaylists?.firstOrNull { it.name == playlist.title }
+                            if (rawPl != null && rawPl.id.isNotBlank()) onPlaylistClick(rawPl.id)
+                        }
+                        .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -990,6 +1020,74 @@ private fun FriendProfileContent(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         FriendName(playlist.title)
                         FriendsMessage(stringResource(R.string.friends_playlist_song_count, playlist.songCount))
+                    }
+                }
+            }
+        }
+        val pubAlbums = viewed?.overview?.publishedAlbums.orEmpty()
+        val pubSongs = viewed?.overview?.publishedSongs.orEmpty()
+        if (!isPreview && pubAlbums.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.publisher_albums_title),
+                    Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+                    color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            items(pubAlbums, key = { "friend_alb_${it.id}" }) { album ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onAlbumClick(album.id) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(
+                        model = album.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FriendName(album.title)
+                        val trackCount = album.songIds.size
+                        if (trackCount > 0) {
+                            FriendsMessage(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
+                        }
+                    }
+                }
+            }
+        }
+        if (!isPreview && pubSongs.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.publisher_songs_title),
+                    Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+                    color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            items(pubSongs, key = { "friend_song_${it.id}" }) { song ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onPlayRecentSong(song) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(
+                        model = song.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FriendName(song.title)
+                        val artistSub = song.artistName.takeIf {
+                            it.isNotBlank() && !it.equals(person.name, ignoreCase = true)
+                        }.orEmpty()
+                        if (artistSub.isNotBlank()) {
+                            FriendsMessage(artistSub)
+                        }
                     }
                 }
             }

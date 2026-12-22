@@ -766,7 +766,7 @@
     <string name="gov_tiers_skip_limit">Free skips / day</string>
     <string name="gov_tiers_free_ai">Free AI Playlists</string>
     <string name="gov_tiers_prem_ai">Premium AI Playlists</string>
-    <string name="gov_tiers_free_dna_toggle">Free Music DNA: %1$s</string>
+    <string name="gov_tiers_free_dna_toggle">Free Music DNA:</string>
     <string name="gov_tiers_save_btn">Save policies</string>
     <string name="gov_orders_header">Orders (%1$d · %2$d)</string>
     <string name="gov_reports_admin_header">Reports (%1$d)</string>
@@ -2205,6 +2205,10 @@
     <string name="gov_delete_item_btn">Delete</string>
     <string name="gov_banner_delete_confirm_title">Delete banner?</string>
     <string name="gov_banner_delete_confirm_body">Are you sure you want to remove banner \'%1$s\' from Home?</string>
+    <string name="gov_editorial_delete_confirm_title">Delete playlist?</string>
+    <string name="gov_editorial_delete_confirm_body">Are you sure you want to delete playlist \'%1$s\'? This action cannot be undone.</string>
+    <string name="gov_item_actions_desc">Actions</string>
+    <string name="gov_search_no_results">No matching results found</string>
     <string name="cloudinary_err_video_format">Canvas video must be in MP4, MOV, or WebM format</string>
     <string name="cloudinary_err_video_too_large">Short video exceeds the 25 MB limit</string>
     <string name="cloudinary_err_video_too_long">Short video exceeds the 30-second duration limit</string>
@@ -2417,4 +2421,20 @@
     <string name="gov_notif_account_suspended_body_reason">Your GrandSoniq account has been temporarily suspended: %1$s</string>
     <string name="gov_notif_account_unsuspended_title">Account reactivated</string>
     <string name="gov_notif_account_unsuspended_body">Your GrandSoniq account has been reactivated.</string>
+    <string name="publisher_err_not_found">Publisher not found.</string>
+    <string name="publisher_load_failed">Unable to load publisher profile.</string>
+    <string name="publisher_followed_msg">Followed publisher %1$s</string>
+    <string name="publisher_unfollowed_msg">Unfollowed publisher %1$s</string>
+    <string name="publisher_follow_failed_msg">Unable to update publisher follow status</string>
+    <string name="notif_publisher_follow_title">%1$s followed %2$s</string>
+    <string name="notif_publisher_follow_body">Your publisher channel gained a new follower.</string>
+    <string name="publisher_open_profile">View publisher profile</string>
+    <string name="publisher_playlists_title">Playlists</string>
+    <string name="publisher_albums_title">Released Albums</string>
+    <string name="publisher_songs_title">Released Songs</string>
+    <string name="publisher_empty_catalog">No public releases from this publisher yet.</string>
+    <string name="search_tab_publishers">Publishers</string>
+    <string name="search_no_publishers">No publishers found for \'%1$s\'.</string>
+    <string name="artist_albums_title">Albums</string>
+    <string name="artist_playlists_title">Related Playlists</string>
 </resources>

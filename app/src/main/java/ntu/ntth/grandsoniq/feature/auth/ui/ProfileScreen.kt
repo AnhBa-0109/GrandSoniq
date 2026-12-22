@@ -118,6 +118,7 @@ fun ProfileRoute(
     onOpenMusicDna: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onOpenFollowList: (User, Boolean) -> Unit = { _, _ -> },
+    onOpenAlbum: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -176,6 +177,10 @@ fun ProfileRoute(
             onOpenMusicDna = onOpenMusicDna,
             onOpenFollowers = { state.user?.let { onOpenFollowList(it, true) } },
             onOpenFollowing = { state.user?.let { onOpenFollowList(it, false) } },
+            onAlbumClick = { albumId ->
+                if (!accessSummary.isStrictGovernanceWorkspace) onOpenAlbum(albumId)
+            },
+            canOpenPlaylists = !accessSummary.isStrictGovernanceWorkspace,
             modifier = Modifier.homeScrollBlur(blurTop = false),
             contentBottomPadding = HomeDesign.DockContentPadding
         )
@@ -219,7 +224,9 @@ internal fun ProfileScreenContent(
     modifier: Modifier = Modifier,
     contentBottomPadding: Dp = 28.dp,
     onOpenFollowers: () -> Unit = {},
-    onOpenFollowing: () -> Unit = {}
+    onOpenFollowing: () -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    canOpenPlaylists: Boolean = true
 ) {
     val user = state.user
     val accessSummary = remember(user) { PermissionChecker.summarize(user) }
@@ -307,12 +314,19 @@ internal fun ProfileScreenContent(
                                 ProfileFollowCount(count = totalFollowingCount.toLong(), label = stringResource(R.string.profile_following_label))
                             }
                         }
+                    } else if (accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER) {
+                        ProfileFollowCount(
+                            count = followerCount.toLong(),
+                            label = stringResource(R.string.profile_followers_label)
+                        )
                     }
                     if (accessSummary.adminRoles.isNotEmpty() || accessSummary.representedPublishers.isNotEmpty()) {
                         val roleBadgeText = buildList {
                             accessSummary.adminRoles.forEach { add(stringResource(it.displayNameRes)) }
                             accessSummary.representedPublishers.forEach { pub ->
-                                add(pub.name)
+                                if (!pub.name.equals(displayName, ignoreCase = true)) {
+                                    add(pub.name)
+                                }
                             }
                         }.distinct().joinToString(" · ")
                         if (roleBadgeText.isNotBlank()) {
@@ -504,8 +518,20 @@ internal fun ProfileScreenContent(
                                         Text(stringResource(R.string.profile_pub_albums_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
                                     } else {
                                         state.publishedAlbums.forEach { album ->
+                                            val artistLabel = album.artistName.takeIf {
+                                                it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
+                                            }.orEmpty()
+                                            val trackCount = album.songIds.size
+                                            val subtitle = buildList {
+                                                if (artistLabel.isNotBlank()) add(artistLabel)
+                                                if (trackCount > 0) add(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
+                                            }.joinToString(" · ")
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable(enabled = canOpenPlaylists) { onAlbumClick(album.id) }
+                                                    .padding(vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
@@ -517,13 +543,15 @@ internal fun ProfileScreenContent(
                                                 )
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(album.title, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(
-                                                        "${album.artistName.ifBlank { displayName }} · ${stringResource(album.moderationStatus.displayNameRes)}",
-                                                        color = GrandSoniqTextMuted,
-                                                        fontSize = 12.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                                    if (subtitle.isNotBlank()) {
+                                                        Text(
+                                                            subtitle,
+                                                            color = GrandSoniqTextMuted,
+                                                            fontSize = 12.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -535,7 +563,11 @@ internal fun ProfileScreenContent(
                                     } else {
                                         state.myPlaylists.forEach { playlist ->
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable(enabled = canOpenPlaylists) { onPlaylistClick(playlist.id) }
+                                                    .padding(vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
@@ -563,8 +595,19 @@ internal fun ProfileScreenContent(
                                     } else {
                                         val locale = LocalConfiguration.current.locales[0]
                                         state.publishedSongs.forEach { song ->
+                                            val artistLabel = song.artistName.takeIf {
+                                                it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
+                                            }.orEmpty()
+                                            val subtitle = buildList {
+                                                if (artistLabel.isNotBlank()) add(artistLabel)
+                                                add(stringResource(R.string.gov_editor_plays_count, formatCount(locale, song.playCount)))
+                                            }.joinToString(" · ")
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable(enabled = canOpenPlaylists) { onPlayRecentSong(song) }
+                                                    .padding(vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
@@ -577,7 +620,7 @@ internal fun ProfileScreenContent(
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(song.title, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     Text(
-                                                        "${song.artistName.ifBlank { displayName }} · ${stringResource(song.moderationStatus.displayNameRes)} · ${stringResource(R.string.gov_editor_plays_count, formatCount(locale, song.playCount))}",
+                                                        subtitle,
                                                         color = GrandSoniqTextMuted,
                                                         fontSize = 12.sp,
                                                         maxLines = 1,

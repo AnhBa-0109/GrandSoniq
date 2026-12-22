@@ -759,6 +759,16 @@ service cloud.firestore {
       allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
     }
 
+    match /user_following_publishers/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() && hasUserDoc() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('publisher_id', '') is string &&
+        request.resource.data.get('publisher_id', '') != '' &&
+        exists(/databases/$(database)/documents/publishers/$(request.resource.data.publisher_id));
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
     match /user_following_users/{docId} {
       allow read: if isSignedIn();
 

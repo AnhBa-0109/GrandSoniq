@@ -241,17 +241,33 @@ class AdminGovernanceService @Inject constructor(
 
                     blankPlaylists.associate { pl ->
                         val orderedIds = linksMap[pl.id].orEmpty().ifEmpty { pl.songIds }
-                        val firstCover = orderedIds.firstNotNullOfOrNull { sid ->
+                        val firstSongId = orderedIds.firstOrNull { it.isNotBlank() }
+                        val cachedCover = orderedIds.firstNotNullOfOrNull { sid ->
                             songsById[sid]?.coverUrl?.takeIf(String::isNotBlank)
                         }.orEmpty()
-                        pl.id to firstCover
+                        pl.id to (cachedCover to firstSongId)
                     }
+                } else {
+                    emptyMap()
+                }
+                val missingCoverSongIds = playlistFirstSongIds.values
+                    .filter { (cover, firstId) -> cover.isBlank() && !firstId.isNullOrBlank() }
+                    .mapNotNull { it.second }
+                    .distinct()
+                val fetchedCoverSongsById = if (missingCoverSongIds.isNotEmpty()) {
+                    firestore.hydrateSongArtists(resolveSongsByIds(missingCoverSongIds)).associateBy { it.id }
                 } else {
                     emptyMap()
                 }
                 val loadedPlaylists = rawPlaylists.map { pl ->
                     if (pl.coverUrl.isNotBlank()) pl
-                    else pl.copy(coverUrl = playlistFirstSongIds[pl.id].orEmpty())
+                    else {
+                        val (cachedCover, firstId) = playlistFirstSongIds[pl.id] ?: ("" to null)
+                        val resolvedCover = cachedCover.ifBlank {
+                            firstId?.let { fetchedCoverSongsById[it]?.coverUrl.orEmpty() }.orEmpty()
+                        }
+                        pl.copy(coverUrl = resolvedCover)
+                    }
                 }
 
                 GovernanceCatalogOptions(
@@ -1279,7 +1295,7 @@ class AdminGovernanceService @Inject constructor(
                 "bio" to bio,
                 "avatar_url" to avatarUrl.ifBlank { null },
                 "cover_url" to coverUrl.ifBlank { null },
-                "is_verified" to (isPublisherIdentityArtist && publisher.isVerified),
+                "is_verified" to false,
                 "follower_count" to 0L,
                 "owner_uid" to ownerUid,
                 "publisher_id" to publisher.id,
@@ -1297,7 +1313,7 @@ class AdminGovernanceService @Inject constructor(
             coverUrl = coverUrl,
             bio = bio,
             followerCount = 0L,
-            isVerified = isPublisherIdentityArtist && publisher.isVerified,
+            isVerified = false,
             ownerUid = ownerUid
         )
     }
@@ -1638,6 +1654,40 @@ class AdminGovernanceService @Inject constructor(
                     .documents
                     .mapNotNull { it.toAlbumSafe() }
 
+                val albumSongIds = albumDocs.flatMap { it.songIds }.filter { it.isNotBlank() }.distinct()
+                val albumSongsList = firestore.hydrateSongArtists(resolveSongsByIds(albumSongIds))
+                val albumSongsById = albumSongsList.associateBy { it.id }
+                val allAudioSongIds = (songDocs.map { it.id } + albumSongsList.map { it.id }).distinct()
+                val audioUrlsBySongId = fetchAudioUrlsBySongIds(allAudioSongIds)
+
+                val allCreditArtistIds = (songDocs + albumSongsList)
+                    .flatMap { song ->
+                        song.artistCredits.map { it.artistId } + song.resolvedArtistIds()
+                    }
+                    .plus(albumDocs.map { it.artistId })
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                val artistNamesById = if (allCreditArtistIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    allCreditArtistIds.chunked(10).map { chunk ->
+                        async {
+                            runCatching {
+                                firestore.collection("artists")
+                                    .whereIn(FieldPath.documentId(), chunk)
+                                    .get()
+                                    .await()
+                                    .documents
+                                    .mapNotNull { doc ->
+                                        val artistName = doc.getString("name")?.trim().orEmpty()
+                                        if (artistName.isNotBlank()) doc.id to artistName else null
+                                    }
+                                    .toMap()
+                            }.getOrDefault(emptyMap())
+                        }
+                    }.awaitAll().fold(emptyMap<String, String>()) { acc, m -> acc + m }
+                }
+
                 val pubNames = publishers.associate { it.id to it.name }
                 val summaries = publishers.map { pub ->
                     val pubSongs = songDocs.filter { it.publisherId == pub.id }
@@ -1658,6 +1708,31 @@ class AdminGovernanceService @Inject constructor(
                 }
 
                 val submissions = (songDocs.map { s ->
+                    val tierUrls = audioUrlsBySongId[s.id] ?: s.audioUrls
+                    val mergedTiers = AudioUrls(
+                        normal = tierUrls.normal.ifBlank { s.audioUrls.normal },
+                        high = tierUrls.high.ifBlank { s.audioUrls.high },
+                        lossless = tierUrls.lossless.ifBlank { s.audioUrls.lossless }
+                    )
+                    val resolvedAudio = mergedTiers.high.ifBlank {
+                        mergedTiers.normal.ifBlank { mergedTiers.lossless.ifBlank { s.audioUrl } }
+                    }
+                    val credits = s.artistCredits.ifEmpty {
+                        s.resolvedArtistIds().mapIndexed { idx, id ->
+                            SongArtistCredit(
+                                artistId = id,
+                                role = if (idx == 0) SongArtistRole.MAIN else SongArtistRole.FEATURED
+                            )
+                        }
+                    }
+                    val creditNames = credits.associate { credit ->
+                        val fallbackPosName = s.resolvedArtistIds().indexOf(credit.artistId)
+                            .takeIf { it >= 0 }
+                            ?.let { s.resolvedArtistNames().getOrNull(it) }
+                            .orEmpty()
+                        credit.artistId to (artistNamesById[credit.artistId]
+                            ?: fallbackPosName.ifBlank { credit.artistId })
+                    }
                     CatalogSubmission(
                         id = s.id,
                         type = "song",
@@ -1667,15 +1742,45 @@ class AdminGovernanceService @Inject constructor(
                         artistId = s.artistId,
                         artistName = s.artistName,
                         coverUrl = s.coverUrl,
+                        audioUrl = resolvedAudio,
+                        audioUrls = mergedTiers,
+                        lyrics = s.lyrics,
+                        durationMs = s.duration,
+                        genreId = s.genreID,
                         submittedByUid = s.submittedByUid,
                         moderationStatus = s.moderationStatus,
                         reviewedBy = s.reviewedBy,
                         reviewedAt = s.reviewedAt,
                         reviewNote = s.reviewNote,
                         playCount = s.playCount,
-                        createdAt = s.createdAt
+                        createdAt = s.createdAt,
+                        artistCredits = credits,
+                        artistCreditNames = creditNames,
+                        shortVideoUrl = s.shortVideoUrl
                     )
                 } + albumDocs.map { a ->
+                    val tracks = a.songIds.mapNotNull { sid ->
+                        albumSongsById[sid]?.let { track ->
+                            val tierUrls = audioUrlsBySongId[track.id] ?: track.audioUrls
+                            val trackAudio = tierUrls.high.ifBlank {
+                                tierUrls.normal.ifBlank { tierUrls.lossless.ifBlank { track.audioUrl } }
+                            }
+                            SubmissionTrackPreview(
+                                id = track.id,
+                                title = track.title,
+                                artistName = track.artistName,
+                                coverUrl = track.coverUrl,
+                                audioUrl = trackAudio,
+                                durationMs = track.duration
+                            )
+                        }
+                    }
+                    val resolvedCover = a.coverUrl.ifBlank {
+                        tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                    }
+                    val resolvedArtistName = a.artistName.ifBlank {
+                        artistNamesById[a.artistId].orEmpty()
+                    }
                     CatalogSubmission(
                         id = a.id,
                         type = "album",
@@ -1683,13 +1788,16 @@ class AdminGovernanceService @Inject constructor(
                         publisherId = a.publisherId,
                         publisherName = pubNames[a.publisherId].orEmpty(),
                         artistId = a.artistId,
-                        artistName = a.artistName,
+                        artistName = resolvedArtistName,
+                        coverUrl = resolvedCover,
+                        songIds = a.songIds,
+                        albumTracks = tracks,
                         submittedByUid = a.submittedByUid,
                         moderationStatus = a.moderationStatus,
                         reviewedBy = a.reviewedBy,
                         reviewedAt = a.reviewedAt,
                         reviewNote = a.reviewNote,
-                        playCount = 0L,
+                        playCount = tracks.sumOf { track -> albumSongsById[track.id]?.playCount ?: 0L },
                         createdAt = a.createdAt
                     )
                 }).sortedByDescending { it.createdAt }

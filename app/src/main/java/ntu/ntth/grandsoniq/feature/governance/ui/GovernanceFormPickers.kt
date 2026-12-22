@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,10 +30,16 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,13 +79,24 @@ internal fun ArtistAutocompleteField(
     selectedArtistId: String? = null,
     excludeIds: Set<String> = emptySet(),
     clearQueryOnPick: Boolean = false,
+    showSelectedPreview: Boolean = false,
+    showLeadingSearchIcon: Boolean = false,
     onSelectArtist: (Artist) -> Unit,
     onCreateArtistFromQuery: ((String) -> Unit)? = null
 ) {
-    var query by remember { mutableStateOf("") }
     val selectedArtist = remember(selectedArtistId, artists) {
         selectedArtistId?.takeIf { it.isNotBlank() }?.let { id -> artists.firstOrNull { it.id == id } }
     }
+    var query by remember { mutableStateOf(if (!clearQueryOnPick) selectedArtist?.name.orEmpty() else "") }
+    var isEditingQuery by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedArtist?.id, clearQueryOnPick) {
+        if (!clearQueryOnPick) {
+            query = selectedArtist?.name.orEmpty()
+            isEditingQuery = false
+        }
+    }
+
     val suggestions = remember(query, artists, excludeIds) {
         ArtistSearchMatcher.suggestArtists(
             query = query,
@@ -88,7 +107,7 @@ internal fun ArtistAutocompleteField(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (selectedArtist != null) {
+        if (showSelectedPreview && selectedArtist != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -120,15 +139,25 @@ internal fun ArtistAutocompleteField(
 
         OutlinedTextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = {
+                query = it
+                isEditingQuery = true
+            },
             label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
-            leadingIcon = {
-                Icon(GrandSoniqIcons.Search, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(18.dp))
+            leadingIcon = if (showLeadingSearchIcon) {
+                {
+                    Icon(GrandSoniqIcons.Search, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(18.dp))
+                }
+            } else {
+                null
             },
             trailingIcon = if (query.isNotEmpty()) {
                 {
-                    IconButton(onClick = { query = "" }) {
+                    IconButton(onClick = {
+                        query = ""
+                        isEditingQuery = true
+                    }) {
                         Icon(GrandSoniqIcons.Close, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(16.dp))
                     }
                 }
@@ -154,7 +183,9 @@ internal fun ArtistAutocompleteField(
         val canCreateCustom = onCreateArtistFromQuery != null &&
             trimmedQuery.length >= 2 &&
             ArtistSearchMatcher.findExactMatch(trimmedQuery, artists) == null
-        if (query.isNotBlank()) {
+        val shouldShowSuggestions = query.isNotBlank() &&
+            (clearQueryOnPick || isEditingQuery || selectedArtist == null || !trimmedQuery.equals(selectedArtist.name.trim(), ignoreCase = true))
+        if (shouldShowSuggestions) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -178,6 +209,7 @@ internal fun ArtistAutocompleteField(
                                 .clickable {
                                     onSelectArtist(art)
                                     query = if (clearQueryOnPick) "" else art.name
+                                    isEditingQuery = false
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -223,7 +255,8 @@ internal fun ArtistAutocompleteField(
                                 .fillMaxWidth()
                                 .clickable {
                                     onCreateArtistFromQuery.invoke(trimmedQuery)
-                                    query = ""
+                                    query = if (clearQueryOnPick) "" else trimmedQuery
+                                    isEditingQuery = false
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -249,6 +282,118 @@ internal fun ArtistAutocompleteField(
             }
         }
     }
+}
+
+@Stable
+internal class GovernanceAudioPreviewState {
+    var activeAudioKey by mutableStateOf<String?>(null)
+    var isAudioPreparing by mutableStateOf(false)
+    var isAudioPlaying by mutableStateOf(false)
+    var audioPosMs by mutableLongStateOf(0L)
+    var audioTotalMs by mutableLongStateOf(0L)
+    var audioPreviewFailedKey by mutableStateOf<String?>(null)
+    private var mediaPlayer: MediaPlayer? = null
+
+    fun stop() {
+        runCatching {
+            mediaPlayer?.let { mp ->
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            }
+        }
+        mediaPlayer = null
+        activeAudioKey = null
+        isAudioPreparing = false
+        isAudioPlaying = false
+        audioPosMs = 0L
+        audioTotalMs = 0L
+    }
+
+    fun syncProgress() {
+        runCatching {
+            mediaPlayer?.let { mp ->
+                if (mp.isPlaying) {
+                    audioPosMs = mp.currentPosition.toLong().coerceAtLeast(0L)
+                    if (mp.duration > 0) audioTotalMs = mp.duration.toLong()
+                }
+            }
+        }
+    }
+
+    fun toggle(key: String, url: String) {
+        val cleanUrl = url.trim()
+        if (activeAudioKey == key) {
+            val mp = mediaPlayer
+            if (mp != null && !isAudioPreparing) {
+                runCatching {
+                    if (mp.isPlaying) {
+                        mp.pause()
+                        isAudioPlaying = false
+                    } else {
+                        mp.start()
+                        isAudioPlaying = true
+                    }
+                }
+            } else {
+                stop()
+            }
+        } else if (cleanUrl.isNotBlank()) {
+            stop()
+            activeAudioKey = key
+            isAudioPreparing = true
+            audioPreviewFailedKey = null
+            runCatching {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(cleanUrl)
+                    setOnPreparedListener { prepared ->
+                        isAudioPreparing = false
+                        audioTotalMs = prepared.duration.toLong().coerceAtLeast(0L)
+                        prepared.start()
+                        isAudioPlaying = true
+                    }
+                    setOnCompletionListener { completed ->
+                        isAudioPlaying = false
+                        audioPosMs = 0L
+                        runCatching { completed.seekTo(0) }
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        isAudioPreparing = false
+                        isAudioPlaying = false
+                        audioPreviewFailedKey = key
+                        true
+                    }
+                    prepareAsync()
+                }
+                mediaPlayer = mp
+            }.onFailure {
+                isAudioPreparing = false
+                isAudioPlaying = false
+                audioPreviewFailedKey = key
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberGovernanceAudioPreviewState(isVisible: Boolean = true): GovernanceAudioPreviewState {
+    val state = remember { GovernanceAudioPreviewState() }
+    DisposableEffect(isVisible) {
+        if (!isVisible) state.stop()
+        onDispose { state.stop() }
+    }
+    LaunchedEffect(state.activeAudioKey, state.isAudioPlaying) {
+        while (state.activeAudioKey != null && state.isAudioPlaying) {
+            state.syncProgress()
+            delay(300L)
+        }
+    }
+    return state
 }
 
 @Composable
@@ -629,15 +774,25 @@ internal fun SongParticipatingArtistsEditorCard(
     }
 
     val filteredSongs = remember(songs, songQuery) {
-        val normQuery = songQuery.normalizeForMatching().trim()
         val rawQuery = songQuery.trim().lowercase()
-        if (normQuery.isEmpty()) emptyList()
+        val normQuery = rawQuery.normalizeForMatching()
+        if (rawQuery.isEmpty()) emptyList()
         else songs.filter {
             it.title.lowercase().contains(rawQuery) ||
                 it.artistName.lowercase().contains(rawQuery) ||
-                it.title.normalizeForMatching().contains(normQuery) ||
-                it.artistName.normalizeForMatching().contains(normQuery)
-        }.take(15)
+                (normQuery.isNotEmpty() && (
+                    it.title.normalizeForMatching().contains(normQuery) ||
+                        it.artistName.normalizeForMatching().contains(normQuery)
+                    ))
+        }
+    }
+    var songsPage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(songQuery) { songsPage = 0 }
+    val songPageSize = 10
+    val totalSongPages = ((filteredSongs.size + songPageSize - 1) / songPageSize).coerceAtLeast(1)
+    val safeSongsPage = songsPage.coerceIn(0, totalSongPages - 1)
+    val pagedFilteredSongs = remember(filteredSongs, safeSongsPage) {
+        filteredSongs.drop(safeSongsPage * songPageSize).take(songPageSize)
     }
 
     GovernanceSectionCard(title = stringResource(R.string.gov_song_artists_editor_header, songs.size)) {
@@ -646,23 +801,94 @@ internal fun SongParticipatingArtistsEditorCard(
             value = songQuery,
             onValueChange = { songQuery = it },
             label = stringResource(R.string.gov_search_songs_hint),
-            leadingIcon = GrandSoniqIcons.Search
+            leadingIcon = GrandSoniqIcons.Search,
+            trailingIcon = if (songQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { songQuery = "" }) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = null,
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            } else {
+                null
+            }
         )
         if (songQuery.isNotBlank()) {
             if (filteredSongs.isEmpty()) {
-                Text(stringResource(R.string.gov_banner_target_no_match), fontSize = 11.sp, color = GrandSoniqTextMuted)
+                GovernanceItemCard {
+                    Text(
+                        text = stringResource(R.string.gov_search_no_results),
+                        fontSize = 12.sp,
+                        color = GrandSoniqTextMuted
+                    )
+                }
             } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(filteredSongs, key = { it.id }) { song ->
-                        GovernanceChip(
-                            label = if (song.artistName.isNotBlank()) "${song.title} · ${song.artistName}" else song.title,
-                            selected = song.id == selectedSongId,
-                            onClick = {
-                                selectedSongId = song.id
-                                songQuery = ""
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    pagedFilteredSongs.forEach { song ->
+                        val isSelected = song.id == selectedSongId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) GrandSoniqAccent.copy(alpha = 0.12f)
+                                    else GrandSoniqBackground
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isSelected) GrandSoniqAccent.copy(alpha = 0.55f) else GrandSoniqDivider,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { selectedSongId = song.id }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = song.coverUrl,
+                                modifier = Modifier.size(38.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                fallbackIcon = GrandSoniqIcons.MusicNote
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = song.title,
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (song.artistName.isNotBlank()) {
+                                    Text(
+                                        text = song.artistName,
+                                        color = GrandSoniqTextMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                        )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.CheckCircle,
+                                    contentDescription = null,
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
+                    GovernancePaginationBar(
+                        currentPage = safeSongsPage,
+                        totalPages = totalSongPages,
+                        totalItems = filteredSongs.size,
+                        onPageChange = { songsPage = it }
+                    )
                 }
             }
         } else if (selectedSong == null) {
@@ -956,9 +1182,7 @@ internal fun TierPoliciesEditorCard(
         ) {
             Text(
                 text = stringResource(
-                    R.string.gov_tiers_free_dna_toggle,
-                    stringResource(if (freeMusicDna) R.string.common_on else R.string.common_off)
-                ),
+                    R.string.gov_tiers_free_dna_toggle),
                 fontSize = 13.sp,
                 color = GrandSoniqTextPrimary
             )

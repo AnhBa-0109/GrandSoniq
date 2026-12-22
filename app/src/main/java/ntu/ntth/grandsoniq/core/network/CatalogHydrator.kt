@@ -575,7 +575,7 @@ class CatalogHydrator @Inject constructor(
                 Publisher(
                     id = publisherId.trim().ifBlank { "pub_grandsoniq" },
                     name = cleanAppName,
-                    isVerified = true
+                    isVerified = false
                 )
             }
         }

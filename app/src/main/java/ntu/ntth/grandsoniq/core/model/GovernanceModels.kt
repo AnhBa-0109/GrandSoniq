@@ -61,7 +61,8 @@ data class Publisher(
     val logoUrl: String = "",
     val isVerified: Boolean = false,
     val status: PublisherStatus = PublisherStatus.ACTIVE,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val followerCount: Long = 0L
 ) {
     val isActive: Boolean get() = status == PublisherStatus.ACTIVE
 }
@@ -170,7 +171,10 @@ data class CatalogSubmission(
     val reviewedAt: Long? = null,
     val reviewNote: String = "",
     val playCount: Long = 0L,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val artistCredits: List<SongArtistCredit> = emptyList(),
+    val artistCreditNames: Map<String, String> = emptyMap(),
+    val shortVideoUrl: String = ""
 )
 
 /**

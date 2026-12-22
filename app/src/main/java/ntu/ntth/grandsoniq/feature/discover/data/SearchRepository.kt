@@ -14,12 +14,14 @@ import kotlinx.coroutines.withContext
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
+import ntu.ntth.grandsoniq.core.network.toPublisherSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import java.text.Normalizer
 import java.util.regex.Pattern
@@ -30,7 +32,8 @@ internal data class SearchCatalogPool(
     val songs: List<Song> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val albums: List<Album> = emptyList(),
-    val playlists: List<Playlist> = emptyList()
+    val playlists: List<Playlist> = emptyList(),
+    val publishers: List<Publisher> = emptyList()
 )
 
 @Singleton
@@ -68,11 +71,17 @@ internal class SearchRepository @Inject constructor(
                 if (!forceRefresh) {
                     val roomSearch = catalogCacheStore.readSearchSnapshotIfFresh(SEARCH_POOL_TTL_MS, currentNow)
                     if (roomSearch != null) {
+                        val publishers = runCatching {
+                            firestore.collection("publishers").limit(50L).get().await().documents
+                                .mapNotNull { it.toPublisherSafe() }
+                                .filter { it.isActive }
+                        }.getOrDefault(emptyList())
                         val pool = SearchCatalogPool(
                             songs = roomSearch.songs,
                             artists = roomSearch.artists,
                             albums = roomSearch.albums,
-                            playlists = roomSearch.playlists
+                            playlists = roomSearch.playlists,
+                            publishers = publishers
                         )
                         memoryPool = pool
                         memoryPoolUpdatedMs = currentNow
@@ -152,12 +161,17 @@ internal class SearchRepository @Inject constructor(
                 val playlists = snapshots.getOrNull(3)?.documents
                     ?.mapNotNull { it.toPlaylistSafe() }
                     .orEmpty()
+                val publishers = snapshots.getOrNull(4)?.documents
+                    ?.mapNotNull { it.toPublisherSafe() }
+                    ?.filter { it.isActive }
+                    .orEmpty()
 
                 val pool = SearchCatalogPool(
                     songs = hydratedSongs,
                     artists = artists,
                     albums = albums,
-                    playlists = playlists
+                    playlists = playlists,
+                    publishers = publishers
                 )
                 memoryPool = pool
                 memoryPoolUpdatedMs = System.currentTimeMillis()
@@ -195,8 +209,9 @@ internal class SearchRepository @Inject constructor(
         val artistsTask = queryCollectionWithFallback("artists", 50L, preferredSource)
         val albumsTask = queryCollectionWithFallback("albums", 50L, preferredSource)
         val playlistsTask = queryCollectionWithFallback("playlists", 50L, preferredSource)
+        val publishersTask = queryCollectionWithFallback("publishers", 50L, preferredSource)
 
-        return Tasks.whenAllSuccess(songsTask, artistsTask, albumsTask, playlistsTask)
+        return Tasks.whenAllSuccess(songsTask, artistsTask, albumsTask, playlistsTask, publishersTask)
     }
 
     private fun queryCollectionWithFallback(

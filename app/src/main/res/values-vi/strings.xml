@@ -766,7 +766,7 @@
     <string name="gov_tiers_skip_limit">Số lượt chuyển bài mỗi ngày (Miễn phí)</string>
     <string name="gov_tiers_free_ai">Tạo playlist AI mỗi ngày (Miễn phí)</string>
     <string name="gov_tiers_prem_ai">Tạo playlist AI mỗi ngày (Premium)</string>
-    <string name="gov_tiers_free_dna_toggle">Cho phép gói miễn phí dùng Music DNA: %1$s</string>
+    <string name="gov_tiers_free_dna_toggle">Cho phép gói thường dùng Music DNA:</string>
     <string name="gov_tiers_save_btn">Lưu gói</string>
     <string name="gov_orders_header">Giao dịch (%1$d · %2$d)</string>
     <string name="gov_reports_admin_header">Báo cáo (%1$d)</string>
@@ -2205,6 +2205,10 @@
     <string name="gov_delete_item_btn">Xóa</string>
     <string name="gov_banner_delete_confirm_title">Xóa banner?</string>
     <string name="gov_banner_delete_confirm_body">Bạn có chắc muốn xóa banner \'%1$s\' khỏi trang chủ?</string>
+    <string name="gov_editorial_delete_confirm_title">Xóa playlist?</string>
+    <string name="gov_editorial_delete_confirm_body">Bạn có chắc muốn xóa playlist \'%1$s\'? Thao tác này không thể hoàn tác.</string>
+    <string name="gov_item_actions_desc">Thao tác</string>
+    <string name="gov_search_no_results">Không tìm thấy kết quả phù hợp</string>
     <string name="cloudinary_err_video_format">Video Canvas phải là định dạng MP4, MOV hoặc WebM</string>
     <string name="cloudinary_err_video_too_large">Video ngắn vượt quá dung lượng tối đa 25 MB</string>
     <string name="cloudinary_err_video_too_long">Video ngắn vượt quá thời lượng tối đa 30 giây</string>
@@ -2417,4 +2421,20 @@
     <string name="gov_notif_account_suspended_body_reason">Tài khoản GrandSoniq của bạn đã bị tạm đình chỉ: %1$s</string>
     <string name="gov_notif_account_unsuspended_title">Tài khoản đã được kích hoạt lại</string>
     <string name="gov_notif_account_unsuspended_body">Tài khoản GrandSoniq của bạn đã được kích hoạt trở lại bình thường.</string>
+    <string name="publisher_err_not_found">Không tìm thấy nhà phát hành.</string>
+    <string name="publisher_load_failed">Không thể tải hồ sơ nhà phát hành.</string>
+    <string name="publisher_followed_msg">Đã theo dõi nhà phát hành %1$s</string>
+    <string name="publisher_unfollowed_msg">Đã bỏ theo dõi nhà phát hành %1$s</string>
+    <string name="publisher_follow_failed_msg">Không thể cập nhật theo dõi nhà phát hành</string>
+    <string name="notif_publisher_follow_title">%1$s đã theo dõi %2$s</string>
+    <string name="notif_publisher_follow_body">Lượt theo dõi kênh phát hành của bạn vừa tăng thêm.</string>
+    <string name="publisher_open_profile">Xem hồ sơ nhà phát hành</string>
+    <string name="publisher_playlists_title">Danh sách phát</string>
+    <string name="publisher_albums_title">Album đã phát hành</string>
+    <string name="publisher_songs_title">Bài hát đã phát hành</string>
+    <string name="publisher_empty_catalog">Chưa có nội dung công khai nào từ nhà phát hành này.</string>
+    <string name="search_tab_publishers">Nhà phát hành</string>
+    <string name="search_no_publishers">Không tìm thấy nhà phát hành nào cho \'%1$s\'.</string>
+    <string name="artist_albums_title">Album</string>
+    <string name="artist_playlists_title">Danh sách phát liên quan</string>
 </resources>

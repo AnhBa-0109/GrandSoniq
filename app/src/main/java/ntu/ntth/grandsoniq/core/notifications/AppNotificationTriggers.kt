@@ -73,6 +73,45 @@ internal object AppNotificationTriggers {
         }
     }
 
+    suspend fun notifyPublisherOwnerOnFollow(
+        firestore: FirebaseFirestore,
+        auth: FirebaseAuth,
+        userNotificationRepository: UserNotificationRepository?,
+        appLocaleManager: AppLocaleManager?,
+        followerUid: String,
+        publisherId: String
+    ) {
+        if (userNotificationRepository == null || followerUid.isBlank() || publisherId.isBlank()) return
+        runCatching {
+            val pubSnap = firestore.collection(FirestoreSchema.Collections.PUBLISHERS)
+                .document(publisherId)
+                .get()
+                .await()
+            val ownerUid = (pubSnap.getString("representative_uid") ?: pubSnap.getString("representativeUid"))
+                .orEmpty()
+                .trim()
+            if (ownerUid.isBlank() || ownerUid == followerUid) return@runCatching
+            val publisherName = (pubSnap.getString("name") ?: "").trim().ifBlank { publisherId }
+            val followerName = resolveDisplayName(firestore, auth, followerUid, appLocaleManager)
+            val title = appLocaleManager?.getString(R.string.notif_publisher_follow_title, followerName, publisherName)
+                ?: "$followerName đã theo dõi nhà phát hành $publisherName"
+            val body = appLocaleManager?.getString(R.string.notif_publisher_follow_body)
+                ?: "Lượt theo dõi kênh phát hành của bạn vừa tăng thêm."
+            userNotificationRepository.recordNotification(
+                uid = ownerUid,
+                request = PushNavigationRequest(
+                    notificationId = "publisher_follow_${publisherId}_$followerUid",
+                    category = PushNotificationCategory.SOCIAL,
+                    title = title,
+                    body = body,
+                    actorUid = followerUid,
+                    targetRoute = AppDestination.PublisherDetail.createRoute(publisherId)
+                ),
+                source = FirestoreSchema.NotificationSources.SOCIAL
+            )
+        }
+    }
+
     suspend fun notifySafely(
         userNotificationRepository: UserNotificationRepository?,
         targetUid: String,

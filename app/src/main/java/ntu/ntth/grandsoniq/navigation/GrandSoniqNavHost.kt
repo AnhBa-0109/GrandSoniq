@@ -114,6 +114,7 @@ import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.HomeScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.MusicDnaStoryRoute
+import ntu.ntth.grandsoniq.feature.discover.ui.PublisherDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceScreen
@@ -157,6 +158,7 @@ private val ListenerProtectedRoutes = setOf(
     AppDestination.PlaylistDetail.route,
     AppDestination.AlbumDetail.route,
     AppDestination.ArtistDetail.route,
+    AppDestination.PublisherDetail.route,
     AppDestination.Premium.route,
     AppDestination.PremiumManagement.route,
     AppDestination.Player.route,
@@ -670,7 +672,8 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Offline.route ||
             currentRoute == AppDestination.AiPlaylist.route
         val isCatalogDetail = currentRoute == AppDestination.AlbumDetail.route ||
-            currentRoute == AppDestination.ArtistDetail.route
+            currentRoute == AppDestination.ArtistDetail.route ||
+            currentRoute == AppDestination.PublisherDetail.route
         val isPlaylistDetail = currentRoute == AppDestination.PlaylistDetail.route
         val usesOverlayDock = isMainTab || isCatalogDetail || profileEntry != null
         val backdrop = when {
@@ -824,6 +827,9 @@ internal fun GrandSoniqNavHost(
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
+                        onPublisherClick = { publisherId ->
+                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                        },
                         userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
@@ -914,6 +920,15 @@ internal fun GrandSoniqNavHost(
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
+                        onPublisherClick = { publisherId ->
+                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                        },
+                        onAlbumClick = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onPlaylistClick = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        },
                         onPlayRecentSong = { song, songs ->
                             playerViewModel.playQueue(
                                 songs = songs.ifEmpty { listOf(song) },
@@ -934,6 +949,15 @@ internal fun GrandSoniqNavHost(
                         onOpenFollowList = openFollowLists,
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onPublisherClick = { publisherId ->
+                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                        },
+                        onAlbumClick = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onPlaylistClick = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
                         },
                         onPlayRecentSong = { song, songs ->
                             playerViewModel.playQueue(
@@ -995,6 +1019,11 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Settings.route) {
                                 launchSingleTop = true
                             }
+                        },
+                        onOpenAlbum = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId)) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -1033,6 +1062,9 @@ internal fun GrandSoniqNavHost(
                         onBack = { navController.popBackStack() },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                        },
+                        onNavigatePublisher = { publisherId ->
+                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
                         }
                     )
                 }
@@ -1045,7 +1077,31 @@ internal fun GrandSoniqNavHost(
                         onOpenSongMenu = { songMenuRequest = it },
                         playbackSnapshot = playbackSnapshot,
                         onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onAlbumClick = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onPlaylistClick = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        }
+                    )
+                }
+
+                composable(
+                    route = AppDestination.PublisherDetail.route,
+                    arguments = listOf(navArgument("publisherId") { type = NavType.StringType })
+                ) {
+                    PublisherDetailScreen(
+                        onOpenSongMenu = { songMenuRequest = it },
+                        playbackSnapshot = playbackSnapshot,
+                        onPremiumRequired = openPremium,
+                        onBack = { navController.popBackStack() },
+                        onAlbumClick = { albumId ->
+                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onPlaylistClick = { playlistId ->
+                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                        }
                     )
                 }
 
@@ -1096,6 +1152,9 @@ internal fun GrandSoniqNavHost(
                         },
                         onNavigateAlbum = { albumId ->
                             navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                        },
+                        onNavigatePublisher = { publisherId ->
+                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
                         },
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this
@@ -1534,11 +1593,17 @@ internal fun GrandSoniqNavHost(
             publisher = inspectedCredits.publisher ?: creditsSong.publisher,
             isLoading = inspectedCredits.isLoading,
             followingArtistIds = playerUiState.followingArtistIds,
+            followingPublisherIds = playerUiState.followingPublisherIds,
             onSelectArtist = { artistId ->
                 playerViewModel.closeCreditsSheetForSong()
                 navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
             },
+            onSelectPublisherProfile = { publisherId ->
+                playerViewModel.closeCreditsSheetForSong()
+                navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+            },
             onToggleFollow = playerViewModel::toggleFollowArtist,
+            onToggleFollowPublisher = playerViewModel::toggleFollowPublisher,
             onDismiss = playerViewModel::closeCreditsSheetForSong
         )
     }

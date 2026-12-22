@@ -6,6 +6,7 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 
 enum class SearchResultTab(@param:StringRes val labelRes: Int) {
@@ -13,6 +14,7 @@ enum class SearchResultTab(@param:StringRes val labelRes: Int) {
     LOCAL(R.string.search_tab_local),
     SONGS(R.string.search_tab_songs),
     ARTISTS(R.string.search_tab_artists),
+    PUBLISHERS(R.string.search_tab_publishers),
     ALBUMS(R.string.search_tab_albums),
     PLAYLISTS(R.string.search_tab_playlists)
 }
@@ -35,6 +37,13 @@ sealed interface QuickEntityItem {
         override val title: String = artist.name
         override val secondaryText: String = ""
         override val imageUrl: String = artist.avatarUrl
+    }
+
+    data class PublisherItem(val publisher: Publisher) : QuickEntityItem {
+        override val id: String = "publisher_${publisher.id}"
+        override val title: String = publisher.name
+        override val secondaryText: String = ""
+        override val imageUrl: String = publisher.logoUrl
     }
 
     data class AlbumItem(val album: Album) : QuickEntityItem {
@@ -66,6 +75,7 @@ data class SearchUiState(
     val matchedLyricsSnippets: Map<String, String> = emptyMap(),
     val songs: List<Song> = emptyList(),
     val artists: List<Artist> = emptyList(),
+    val publishers: List<Publisher> = emptyList(),
     val albums: List<Album> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val localSongs: List<LocalDeviceSong> = emptyList(),
@@ -73,6 +83,6 @@ data class SearchUiState(
 ) {
     val isEmptyResult: Boolean
         get() = query.isNotBlank() && !isLoading &&
-            songs.isEmpty() && artists.isEmpty() && albums.isEmpty() &&
+            songs.isEmpty() && artists.isEmpty() && publishers.isEmpty() && albums.isEmpty() &&
             playlists.isEmpty() && localSongs.isEmpty()
 }

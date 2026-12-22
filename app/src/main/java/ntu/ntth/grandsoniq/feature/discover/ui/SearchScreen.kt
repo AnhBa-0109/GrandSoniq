@@ -50,6 +50,7 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
@@ -77,6 +78,7 @@ internal fun SearchScreen(
     onBack: () -> Unit,
     onSongClick: (Song) -> Unit = {},
     onArtistClick: (Artist) -> Unit = {},
+    onPublisherClick: (Publisher) -> Unit = {},
     onAlbumClick: (Album) -> Unit = {},
     onPlaylistClick: (Playlist) -> Unit = {},
     onLocalSongClick: (LocalDeviceSong) -> Unit = {},
@@ -358,6 +360,7 @@ internal fun SearchScreen(
                                         when (entity) {
                                             is QuickEntityItem.SongItem -> onSongClick(entity.song)
                                             is QuickEntityItem.ArtistItem -> onArtistClick(entity.artist)
+                                            is QuickEntityItem.PublisherItem -> onPublisherClick(entity.publisher)
                                             is QuickEntityItem.AlbumItem -> onAlbumClick(entity.album)
                                             is QuickEntityItem.PlaylistItem -> onPlaylistClick(entity.playlist)
                                         }
@@ -369,22 +372,42 @@ internal fun SearchScreen(
                                 Artwork(
                                     url = entity.imageUrl,
                                     modifier = Modifier.size(48.dp),
-                                    shape = if (entity is QuickEntityItem.ArtistItem) CircleShape else RoundedCornerShape(8.dp)
+                                    shape = if (entity is QuickEntityItem.ArtistItem || entity is QuickEntityItem.PublisherItem) {
+                                        CircleShape
+                                    } else {
+                                        RoundedCornerShape(8.dp)
+                                    }
                                 )
                                 Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = entity.title,
-                                        color = Foreground,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = entity.title,
+                                            color = Foreground,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (entity is QuickEntityItem.ArtistItem && entity.artist.isVerified) {
+                                            Icon(
+                                                imageVector = GrandSoniqIcons.Verified,
+                                                contentDescription = stringResource(R.string.album_verified_artist_desc),
+                                                tint = Accent,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                     val entitySubtitle = when (entity) {
                                         is QuickEntityItem.SongItem ->
                                             stringResource(R.string.search_subtitle_song, entity.secondaryText)
                                         is QuickEntityItem.ArtistItem ->
                                             stringResource(R.string.common_artist)
+                                        is QuickEntityItem.PublisherItem ->
+                                            stringResource(R.string.song_credits_publisher_role)
                                         is QuickEntityItem.AlbumItem ->
                                             stringResource(R.string.search_subtitle_album, entity.secondaryText)
                                         is QuickEntityItem.PlaylistItem -> if (entity.secondaryText.isNotBlank()) {
@@ -452,6 +475,7 @@ internal fun SearchScreen(
                                                 when (top) {
                                                     is QuickEntityItem.SongItem -> onSongClick(top.song)
                                                     is QuickEntityItem.ArtistItem -> onArtistClick(top.artist)
+                                                    is QuickEntityItem.PublisherItem -> onPublisherClick(top.publisher)
                                                     is QuickEntityItem.AlbumItem -> onAlbumClick(top.album)
                                                     is QuickEntityItem.PlaylistItem -> onPlaylistClick(top.playlist)
                                                 }
@@ -494,6 +518,13 @@ internal fun SearchScreen(
                                     item { SectionTitle(stringResource(R.string.search_tab_artists)) }
                                     items(state.artists.take(3)) { artist ->
                                         SearchArtistRow(artist = artist, onClick = { onArtistClick(artist) })
+                                    }
+                                }
+                                // 5. Nhà phát hành
+                                if (state.publishers.isNotEmpty()) {
+                                    item { SectionTitle(stringResource(R.string.search_tab_publishers)) }
+                                    items(state.publishers.take(3)) { publisher ->
+                                        SearchPublisherRow(publisher = publisher, onClick = { onPublisherClick(publisher) })
                                     }
                                 }
                                 // 5. Album
@@ -589,6 +620,19 @@ internal fun SearchScreen(
                                 }
                             }
                         }
+                        SearchResultTab.PUBLISHERS -> {
+                            if (state.publishers.isEmpty()) {
+                                item {
+                                    EmptyTabMessage(
+                                        message = stringResource(R.string.search_no_publishers, state.query)
+                                    )
+                                }
+                            } else {
+                                items(state.publishers) { publisher ->
+                                    SearchPublisherRow(publisher = publisher, onClick = { onPublisherClick(publisher) })
+                                }
+                            }
+                        }
                         SearchResultTab.ALBUMS -> {
                             if (state.albums.isEmpty()) {
                                 item {
@@ -651,28 +695,50 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
         Artwork(
             url = item.imageUrl,
             modifier = Modifier.size(72.dp),
-            shape = if (item is QuickEntityItem.ArtistItem) CircleShape else RoundedCornerShape(10.dp)
+            shape = if (item is QuickEntityItem.ArtistItem || item is QuickEntityItem.PublisherItem) {
+                CircleShape
+            } else {
+                RoundedCornerShape(10.dp)
+            }
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = when (item) {
                     is QuickEntityItem.SongItem -> stringResource(R.string.search_badge_song)
                     is QuickEntityItem.ArtistItem -> stringResource(R.string.common_artist)
+                    is QuickEntityItem.PublisherItem -> stringResource(R.string.song_credits_publisher_role)
                     is QuickEntityItem.AlbumItem -> stringResource(R.string.home_album_fallback)
                     is QuickEntityItem.PlaylistItem -> stringResource(R.string.home_playlist_fallback)
                 },
                 color = Muted,
                 fontSize = 12.sp
             )
-            Text(
-                text = item.title,
-                color = Foreground,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (item !is QuickEntityItem.ArtistItem && item.secondaryText.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    color = Foreground,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (item is QuickEntityItem.ArtistItem && item.artist.isVerified) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Verified,
+                        contentDescription = stringResource(R.string.album_verified_artist_desc),
+                        tint = Accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            if (item !is QuickEntityItem.ArtistItem &&
+                item !is QuickEntityItem.PublisherItem &&
+                item.secondaryText.isNotBlank()
+            ) {
                 Text(
                     text = item.secondaryText,
                     color = Muted,
@@ -828,15 +894,55 @@ private fun SearchArtistRow(artist: Artist, onClick: () -> Unit) {
     ) {
         Artwork(artist.avatarUrl, Modifier.size(52.dp), CircleShape)
         Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = artist.name,
+                    color = Foreground,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (artist.isVerified) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Verified,
+                        contentDescription = stringResource(R.string.album_verified_artist_desc),
+                        tint = Accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+            Text(text = stringResource(R.string.common_artist), color = Muted, fontSize = 13.sp)
+        }
+        Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted)
+    }
+}
+
+@Composable
+private fun SearchPublisherRow(publisher: Publisher, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Artwork(publisher.logoUrl, Modifier.size(52.dp), CircleShape)
+        Column(Modifier.weight(1f)) {
             Text(
-                text = artist.name,
+                text = publisher.name,
                 color = Foreground,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(text = stringResource(R.string.common_artist), color = Muted, fontSize = 13.sp)
+            Text(text = stringResource(R.string.song_credits_publisher_role), color = Muted, fontSize = 13.sp)
         }
         Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted)
     }
