@@ -295,7 +295,8 @@ internal fun EditorGovernanceSection(
     selectedSubSection: EditorSubSection? = null,
     onSelectSubSection: ((EditorSubSection) -> Unit)? = null,
     showSectionTabs: Boolean = true,
-    onSectionChanged: (EditorSubSection) -> Unit = {}
+    onSectionChanged: (EditorSubSection) -> Unit = {},
+    onPlaySong: ((Song, List<Song>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -454,6 +455,17 @@ internal fun EditorGovernanceSection(
             }
         }
     }
+    val seekPreviewAudio: (Long) -> Unit = { targetMs ->
+        val mp = mediaPlayerHolder.value
+        if (mp != null && state.activeAudioKey != null && !state.isAudioPreparing) {
+            val total = state.audioTotalMs.coerceAtLeast(1L)
+            val clamped = targetMs.coerceIn(0L, total)
+            runCatching {
+                mp.seekTo(clamped.toInt())
+                state.audioPosMs = clamped
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (subSection == EditorSubSection.MODERATION && state.moderationTab == "queue") {
@@ -527,6 +539,8 @@ internal fun EditorGovernanceSection(
                 removeDefaultNote = removeDefaultNote,
                 onReview = onReview,
                 onTogglePreviewAudio = togglePreviewAudio,
+                onSeekPreviewAudio = seekPreviewAudio,
+                onPlaySong = onPlaySong,
                 onEditSongArtists = { songId ->
                     state.preselectedSongIdForArtists = songId
                     state.artistSectionTab = "song_artists"
@@ -594,7 +608,9 @@ private fun EditorModerationTabContent(
     removeDefaultNote: String,
     onReview: (CatalogSubmission, ModerationStatus, String) -> Unit,
     onTogglePreviewAudio: (key: String, url: String) -> Unit,
-    onEditSongArtists: (String) -> Unit
+    onSeekPreviewAudio: (Long) -> Unit,
+    onEditSongArtists: (String) -> Unit,
+    onPlaySong: ((Song, List<Song>) -> Unit)? = null
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -682,6 +698,7 @@ private fun EditorModerationTabContent(
                     removeDefaultNote = removeDefaultNote,
                     onReview = onReview,
                     onTogglePreviewAudio = onTogglePreviewAudio,
+                    onSeekPreviewAudio = onSeekPreviewAudio,
                     onEditSongArtists = onEditSongArtists
                 )
             }
@@ -825,6 +842,19 @@ private fun EditorModerationTabContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
+                        }
+                        if (onPlaySong != null) {
+                            IconButton(
+                                onClick = { onPlaySong(song, filteredCatalogSongs) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Play,
+                                    contentDescription = stringResource(R.string.common_play),
+                                    tint = GrandSoniqAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                         EditorItemOverflowMenu(actions = songActions)
@@ -1007,7 +1037,9 @@ private fun EditorQueueSubmissionCard(
     removeDefaultNote: String,
     onReview: (CatalogSubmission, ModerationStatus, String) -> Unit,
     onTogglePreviewAudio: (key: String, url: String) -> Unit,
-    onEditSongArtists: (String) -> Unit
+    onSeekPreviewAudio: (Long) -> Unit,
+    onEditSongArtists: (String) -> Unit,
+    onPlaySong: ((Song, List<Song>) -> Unit)? = null
 ) {
     GovernanceItemCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1139,7 +1171,8 @@ private fun EditorQueueSubmissionCard(
                     isPlaying = state.activeAudioKey == songAudioKey && state.isAudioPlaying,
                     isPreparing = state.activeAudioKey == songAudioKey && state.isAudioPreparing,
                     hasError = state.audioPreviewFailedKey == songAudioKey,
-                    onTogglePlay = { onTogglePreviewAudio(songAudioKey, previewAudioUrl) }
+                    onTogglePlay = { onTogglePreviewAudio(songAudioKey, previewAudioUrl) },
+                    onSeekTo = onSeekPreviewAudio
                 )
                 if (item.lyrics.isNotBlank()) {
                     var showLyricsPreview by remember(item.id) { mutableStateOf(false) }
@@ -1182,49 +1215,64 @@ private fun EditorQueueSubmissionCard(
                     item.albumTracks.forEachIndexed { idx, track ->
                         val trackKey = "alb_${item.id}_${track.id}"
                         if (idx > 0) HorizontalDivider(color = GrandSoniqDivider)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            GrandSoniqArtwork(
-                                url = track.coverUrl.ifBlank { item.coverUrl },
-                                modifier = Modifier.size(34.dp),
-                                shape = RoundedCornerShape(6.dp),
-                                fallbackIcon = GrandSoniqIcons.MusicNote
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${idx + 1}. ${track.title}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GrandSoniqTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = buildList {
-                                        if (track.artistName.isNotBlank()) add(track.artistName)
-                                        if (track.durationMs > 0L) add(formatGovernanceDuration(track.durationMs))
-                                    }.joinToString(" · "),
-                                    fontSize = 10.sp,
-                                    color = GrandSoniqTextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { onTogglePreviewAudio(trackKey, track.audioUrl) },
-                                enabled = track.audioUrl.isNotBlank(),
-                                modifier = Modifier.size(32.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(
-                                    imageVector = if (state.activeAudioKey == trackKey && state.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
-                                    contentDescription = stringResource(
-                                        if (state.activeAudioKey == trackKey && state.isAudioPlaying) R.string.gov_editor_pause_audio else R.string.gov_editor_play_audio
-                                    ),
-                                    tint = if (track.audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
-                                    modifier = Modifier.size(18.dp)
+                                GrandSoniqArtwork(
+                                    url = track.coverUrl.ifBlank { item.coverUrl },
+                                    modifier = Modifier.size(34.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    fallbackIcon = GrandSoniqIcons.MusicNote
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${idx + 1}. ${track.title}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = GrandSoniqTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = buildList {
+                                            if (track.artistName.isNotBlank()) add(track.artistName)
+                                            if (track.durationMs > 0L) add(formatGovernanceDuration(track.durationMs))
+                                        }.joinToString(" · "),
+                                        fontSize = 10.sp,
+                                        color = GrandSoniqTextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onTogglePreviewAudio(trackKey, track.audioUrl) },
+                                    enabled = track.audioUrl.isNotBlank(),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.activeAudioKey == trackKey && state.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                        contentDescription = stringResource(
+                                            if (state.activeAudioKey == trackKey && state.isAudioPlaying) R.string.gov_editor_pause_audio else R.string.gov_editor_play_audio
+                                        ),
+                                        tint = if (track.audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (state.activeAudioKey == trackKey) {
+                                SubmissionAudioPreviewBar(
+                                    audioUrl = track.audioUrl,
+                                    durationMs = if (state.audioTotalMs > 0L) state.audioTotalMs else track.durationMs,
+                                    positionMs = state.audioPosMs,
+                                    isActive = true,
+                                    isPlaying = state.isAudioPlaying,
+                                    isPreparing = state.isAudioPreparing,
+                                    hasError = state.audioPreviewFailedKey == trackKey,
+                                    onTogglePlay = { onTogglePreviewAudio(trackKey, track.audioUrl) },
+                                    onSeekTo = onSeekPreviewAudio
                                 )
                             }
                         }
@@ -1281,11 +1329,6 @@ private fun EditorArtistsTabContent(
             label = stringResource(R.string.gov_editor_mode_artist_profiles_count, artists.size),
             selected = state.artistSectionTab == "profiles",
             onClick = { state.artistSectionTab = "profiles" }
-        )
-        GovernanceChip(
-            label = stringResource(R.string.gov_editor_sub_song_artists),
-            selected = state.artistSectionTab == "song_artists",
-            onClick = { state.artistSectionTab = "song_artists" }
         )
     }
 
@@ -2010,14 +2053,16 @@ private fun EditorCurationTabContent(
                             fallbackIcon = GrandSoniqIcons.Album
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = banner.title,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = GrandSoniqTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (banner.title.isNotBlank()) {
+                                Text(
+                                    text = banner.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GrandSoniqTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (banner.subtitle.isNotBlank()) {
                                 Text(
                                     text = banner.subtitle,

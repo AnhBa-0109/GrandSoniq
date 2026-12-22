@@ -9,6 +9,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
@@ -1625,6 +1626,88 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    /**
+     * Publisher tự xóa bài hát thuộc quyền quản lý của mình mà không cần chờ duyệt lại.
+     */
+    suspend fun deletePublisherSong(songId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanId = songId.trim()
+            require(cleanId.isNotBlank()) {
+                appLocaleManager.getString(R.string.gov_err_submission_not_found)
+            }
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHER_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val summary = PermissionChecker.summarize(actor)
+            val songSnap = firestore.collection("songs").document(cleanId).get().await()
+            val song = songSnap.toSongSafe()
+                ?: error(appLocaleManager.getString(R.string.gov_err_submission_not_found))
+            val isAdmin = AdminRole.ADMIN in summary.adminRoles
+            if (!isAdmin && song.publisherId !in summary.activePublisherIds) {
+                error(appLocaleManager.getString(R.string.gov_err_permission_denied))
+            }
+
+            val artistLinks = runCatching {
+                firestore.collection("song_artists")
+                    .whereEqualTo("song_id", cleanId)
+                    .get()
+                    .await()
+                    .documents
+            }.getOrDefault(emptyList())
+
+            val albumRefsToClean = if (song.publisherId.isNotBlank()) {
+                runCatching {
+                    firestore.collection("albums")
+                        .whereEqualTo("publisher_id", song.publisherId)
+                        .whereArrayContains("song_ids", cleanId)
+                        .get()
+                        .await()
+                        .documents
+                        .map { it.reference }
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val now = Timestamp.now()
+            firestore.runBatch { batch ->
+                batch.delete(firestore.collection("songs").document(cleanId))
+                batch.delete(firestore.collection("song_audio_tiers").document(cleanId))
+                artistLinks.forEach { batch.delete(it.reference) }
+                albumRefsToClean.forEach { albumRef ->
+                    batch.update(
+                        albumRef,
+                        mapOf(
+                            "song_ids" to FieldValue.arrayRemove(cleanId),
+                            "updated_at" to now
+                        )
+                    )
+                }
+            }.await()
+
+            runCatching {
+                val playlistLinks = firestore.collection("playlist_songs")
+                    .whereEqualTo("song_id", cleanId)
+                    .get()
+                    .await()
+                    .documents
+                if (playlistLinks.isNotEmpty()) {
+                    firestore.runBatch { batch ->
+                        playlistLinks.forEach { batch.delete(it.reference) }
+                    }.await()
+                }
+            }
+
+            recordAuditLog(
+                actor = actor,
+                action = "PUBLISHER_DELETE_SONG",
+                targetType = "song",
+                targetId = cleanId,
+                summary = "Nhà phát hành xóa bài hát ${song.title.ifBlank { cleanId }}"
+            )
+            Unit
+        }
+    }
+
     suspend fun loadMyPublisherOverview(): Result<Pair<List<PublisherAnalyticsSummary>, List<CatalogSubmission>>> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -2267,7 +2350,24 @@ class AdminGovernanceService @Inject constructor(
                 .await()
                 .documents
                 .mapNotNull { it.toSongSafe() }
+            val audioUrlsById = fetchAudioUrlsBySongIds(rawSongs.map { it.id })
             firestore.hydrateSongArtists(rawSongs)
+                .map { song ->
+                    val fetchedTiers = audioUrlsById[song.id]
+                    if (fetchedTiers != null) {
+                        val mergedTiers = AudioUrls(
+                            normal = fetchedTiers.normal.ifBlank { song.audioUrls.normal },
+                            high = fetchedTiers.high.ifBlank { song.audioUrls.high },
+                            lossless = fetchedTiers.lossless.ifBlank { song.audioUrls.lossless }
+                        )
+                        val resolvedUrl = mergedTiers.high.ifBlank {
+                            mergedTiers.normal.ifBlank { mergedTiers.lossless.ifBlank { song.audioUrl } }
+                        }
+                        song.copy(audioUrls = mergedTiers, audioUrl = resolvedUrl)
+                    } else {
+                        song
+                    }
+                }
                 .sortedWith(
                     compareBy<Song> { it.moderationStatus == ModerationStatus.REMOVED }
                         .thenByDescending { it.createdAt }

@@ -157,6 +157,7 @@ fun GovernanceScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenArtistProfile: (String) -> Unit = {},
+    onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
     isDedicatedWorkspace: Boolean = false,
     onOpenAccountDrawer: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
@@ -263,8 +264,8 @@ fun GovernanceScreen(
         val result = governanceService.loadGovernanceCatalogOptions(
             includeGenres = state.selectedTab != GovernanceTab.EDITOR,
             includeAlbums = state.selectedTab == GovernanceTab.ARTIST || key.second == EditorSubSection.CURATION,
-            includePlaylists = key.second == EditorSubSection.CURATION,
-            includeAudio = state.selectedTab == GovernanceTab.ARTIST
+            includePlaylists = state.selectedTab == GovernanceTab.PUBLISHER || key.second == EditorSubSection.CURATION,
+            includeAudio = state.selectedTab != GovernanceTab.ADMIN
         )
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         result.onSuccess {
@@ -592,6 +593,18 @@ fun GovernanceScreen(
                     }
                 },
                 onOpenArtistProfile = onOpenArtistProfile,
+                onDeleteSong = { songId, songTitle ->
+                    state.isBusy = true
+                    governanceService.deletePublisherSong(songId)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_song_deleted_msg, songTitle)
+                            refreshCatalog()
+                        }
+                        .onFailure {
+                            state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_pub_song_delete_failed))
+                        }
+                        .also { state.isBusy = false }
+                },
                 selectedSubSection = if (isDedicatedWorkspace) state.publisherSection else null
             )
 
@@ -776,7 +789,8 @@ fun GovernanceScreen(
                 },
                 selectedSubSection = if (isDedicatedWorkspace) state.editorSection else null,
                 onSelectSubSection = { state.editorSection = it },
-                showSectionTabs = !isDedicatedWorkspace
+                showSectionTabs = !isDedicatedWorkspace,
+                onPlaySong = if (!isDedicatedWorkspace) onPlaySong else null
             )
 
             GovernanceTab.ADMIN -> AdminGovernanceSection(

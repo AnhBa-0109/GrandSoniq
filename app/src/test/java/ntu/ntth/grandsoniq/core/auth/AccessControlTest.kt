@@ -520,7 +520,7 @@ class AccessControlTest {
     }
 
     @Test
-    fun strictGovernanceRolesBlockListenerFeaturesWhileArtistAndUserKeepAccess() {
+    fun strictGovernanceRolesBlockListenerFeaturesWhileArtistEditorAndUserKeepAccess() {
         val listener = User(uid = "u_user", listeningTier = "free")
         val artistOnly = User(uid = "u_artist", adminRoles = listOf(AdminRole.ARTIST), managedArtistIds = listOf("a1"))
         val publisher = User(uid = "u_pub", adminRoles = listOf(AdminRole.PUBLISHER))
@@ -533,11 +533,25 @@ class AccessControlTest {
         assertEquals(AppWorkspaceMode.EDITOR, PermissionChecker.summarize(editor, nowMs).workspaceMode)
         assertEquals(AppWorkspaceMode.ADMIN, PermissionChecker.summarize(admin, nowMs).workspaceMode)
 
+        assertFalse(PermissionChecker.summarize(editor, nowMs).isStrictGovernanceWorkspace)
+        assertTrue(PermissionChecker.summarize(publisher, nowMs).isStrictGovernanceWorkspace)
+        assertTrue(PermissionChecker.summarize(admin, nowMs).isStrictGovernanceWorkspace)
+
         assertTrue(PermissionChecker.checkCanAccessListenerFeatures(null, nowMs).isAllowed)
         assertTrue(PermissionChecker.checkCanAccessListenerFeatures(listener, nowMs).isAllowed)
         assertTrue(PermissionChecker.checkCanAccessListenerFeatures(artistOnly, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(editor, nowMs).isAllowed)
         assertFalse(PermissionChecker.checkCanAccessListenerFeatures(publisher, nowMs).isAllowed)
-        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(editor, nowMs).isAllowed)
         assertFalse(PermissionChecker.checkCanAccessListenerFeatures(admin, nowMs).isAllowed)
+    }
+
+    @Test
+    fun demoRoleAccountsIncludeArtistPreset() {
+        val artistPreset = DemoRoleAccounts.presets.firstOrNull { it.id == "artist" }
+        assertTrue(artistPreset != null)
+        assertEquals("artist@grandsoniq.demo", artistPreset!!.email)
+        assertEquals(DemoRoleAccounts.DEMO_PASSWORD, artistPreset.password)
+        assertEquals(ntu.ntth.grandsoniq.R.string.demo_role_artist, artistPreset.roleBadgeRes)
+        assertFalse(artistPreset.isGuestMode)
     }
 }

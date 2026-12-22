@@ -89,6 +89,7 @@
     <string name="demo_tier_free">Free</string>
     <string name="demo_tier_premium">Premium</string>
     <string name="demo_tier_expired">Expired</string>
+    <string name="demo_role_artist">Artist</string>
     <string name="demo_role_publisher">Publisher</string>
     <string name="demo_role_editor">Editor</string>
     <string name="demo_role_admin">Admin</string>
@@ -100,6 +101,8 @@
     <string name="demo_free_desc">Default user· Free tier</string>
     <string name="demo_premium_label">Premium Listener</string>
     <string name="demo_premium_desc">Default user · Active Premium, Lossless &amp; Live Jam</string>
+    <string name="demo_artist_label">Artist</string>
+    <string name="demo_artist_desc">Full listener access + Artist Studio: edit profile, submit music &amp; view analytics</string>
     <string name="demo_publisher_label">Publisher</string>
     <string name="demo_publisher_desc">Publishing workspace: submit tracks/albums for review, manage artists &amp; analytics</string>
     <string name="demo_editor_label">Editor</string>
@@ -2437,4 +2440,9 @@
     <string name="search_no_publishers">No publishers found for \'%1$s\'.</string>
     <string name="artist_albums_title">Albums</string>
     <string name="artist_playlists_title">Related Playlists</string>
+    <string name="gov_pub_delete_song_btn">Delete song</string>
+    <string name="gov_pub_delete_song_confirm_title">Delete song \'%1$s\'?</string>
+    <string name="gov_pub_delete_song_confirm_body">This song will be deleted immediately without moderation approval. This action cannot be undone.</string>
+    <string name="gov_pub_song_deleted_msg">Deleted song \'%1$s\'</string>
+    <string name="gov_pub_song_delete_failed">Unable to delete song</string>
 </resources>

@@ -1312,6 +1312,15 @@ internal fun GrandSoniqNavHost(
                                 navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                             }
                         },
+                        onPlaySong = { song, queue ->
+                            if (!isStrictGovernanceWorkspace) {
+                                playbackController.playSong(
+                                    song = song,
+                                    queue = queue,
+                                    sourceTitle = resources.getString(R.string.gov_workspace_editor_title)
+                                )
+                            }
+                        },
                         onOpenAccountDrawer = openUserDrawer,
                         onOpenNotifications = openNotificationsScreen,
                         onOpenSettings = {

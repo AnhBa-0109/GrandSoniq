@@ -403,48 +403,51 @@ internal fun HomeBannerPreviewCard(
                     fallbackIcon = GrandSoniqIcons.Album
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.78f),
-                                Color.Black.copy(alpha = 0.35f),
-                                Color.Black.copy(alpha = 0.12f)
+            val cleanTitle = title.trim()
+            val cleanSub = subtitle.trim().ifBlank {
+                if (normalizedType == HomeBanner.TARGET_NEWS) detailContent.trim() else ""
+            }
+            if (cleanTitle.isNotBlank() || cleanSub.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.78f),
+                                    Color.Black.copy(alpha = 0.35f),
+                                    Color.Black.copy(alpha = 0.12f)
+                                )
                             )
                         )
-                    )
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.Bottom
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = title.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_title) },
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val displaySub = subtitle.ifBlank {
-                        if (normalizedType == HomeBanner.TARGET_NEWS && detailContent.isNotBlank()) {
-                            detailContent
-                        } else {
-                            stringResource(R.string.gov_banner_preview_placeholder_sub)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (cleanTitle.isNotBlank()) {
+                            Text(
+                                text = cleanTitle,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (cleanSub.isNotBlank()) {
+                            Text(
+                                text = cleanSub,
+                                color = Color.White.copy(alpha = 0.86f),
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    Text(
-                        text = displaySub,
-                        color = Color.White.copy(alpha = 0.86f),
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }

@@ -89,6 +89,7 @@
     <string name="demo_tier_free">Free</string>
     <string name="demo_tier_premium">Premium</string>
     <string name="demo_tier_expired">Hết hạn</string>
+    <string name="demo_role_artist">Artist</string>
     <string name="demo_role_publisher">Publisher</string>
     <string name="demo_role_editor">Editor</string>
     <string name="demo_role_admin">Admin</string>
@@ -100,6 +101,8 @@
     <string name="demo_free_desc">User mặc định (không có bản ghi vai trò) · Gói Free</string>
     <string name="demo_premium_label">Người nghe Premium</string>
     <string name="demo_premium_desc">User mặc định · Gói Premium còn hạn, Lossless &amp; Live Jam</string>
+    <string name="demo_artist_label">Nghệ sĩ (Artist)</string>
+    <string name="demo_artist_desc">Nghe nhạc bình thường + Studio Nghệ sĩ: sửa hồ sơ, gửi bài hát/album &amp; xem thống kê</string>
     <string name="demo_publisher_label">Nhà phát hành (Publisher)</string>
     <string name="demo_publisher_desc">Workspace phát hành: gửi duyệt bài hát/album, quản lý nghệ sĩ &amp; thống kê</string>
     <string name="demo_editor_label">Biên tập viên (Editor)</string>
@@ -2437,4 +2440,9 @@
     <string name="search_no_publishers">Không tìm thấy nhà phát hành nào cho \'%1$s\'.</string>
     <string name="artist_albums_title">Album</string>
     <string name="artist_playlists_title">Danh sách phát liên quan</string>
+    <string name="gov_pub_delete_song_btn">Xóa bài hát</string>
+    <string name="gov_pub_delete_song_confirm_title">Xóa bài hát \'%1$s\'?</string>
+    <string name="gov_pub_delete_song_confirm_body">Bài hát sẽ bị xóa trực tiếp khỏi hệ thống mà không cần chờ kiểm duyệt. Thao tác này không thể hoàn tác.</string>
+    <string name="gov_pub_song_deleted_msg">Đã xóa bài hát \'%1$s\'</string>
+    <string name="gov_pub_song_delete_failed">Không thể xóa bài hát</string>
 </resources>

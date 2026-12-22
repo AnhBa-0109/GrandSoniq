@@ -37,6 +37,8 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqError
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import androidx.compose.ui.tooling.preview.Preview
+import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 private val DrawerBackground = Color(0xFF1A1E1B)
 private val DrawerDivider = Color(0xFF2D332E)
@@ -229,5 +231,40 @@ private fun DrawerAction(
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121212, name = "Guest User")
+@Composable
+private fun UserSideDrawerSheetGuestPreview() {
+    GrandSoniqTheme {
+        UserSideDrawerSheet(
+            user = null,
+            onProfileClick = {},
+            onSettingsClick = {},
+            onUpgradeClick = {},
+            onWidgetsClick = {},
+            onGovernanceClick = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF121212, name = "Logged In User")
+@Composable
+private fun UserSideDrawerSheetUserPreview() {
+    GrandSoniqTheme {
+        UserSideDrawerSheet(
+            user = User(
+                // Bỏ id = "1", và nhấn Ctrl+Space để điền đúng các trường bắt buộc của User
+                displayName = "Nguyễn Văn A",
+                email = "nguyenvana@example.com",
+                avatarUrl = ""
+            ),
+            onProfileClick = {},
+            onSettingsClick = {},
+            onUpgradeClick = {},
+            onWidgetsClick = {},
+            onGovernanceClick = {}
+        )
     }
 }

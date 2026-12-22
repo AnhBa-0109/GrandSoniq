@@ -301,9 +301,9 @@ data class AccountAccessSummary(
             else -> AppWorkspaceMode.LISTENER
         }
 
-    /** Publisher / Editor / Admin bị tách sang Workspace riêng và chặn tính năng người nghe. */
+    /** Chỉ Publisher và Admin bị tách sang Workspace riêng và chặn tính năng người nghe; User, Artist và Editor giữ trải nghiệm nghe nhạc. */
     val isStrictGovernanceWorkspace: Boolean
-        get() = workspaceMode != AppWorkspaceMode.LISTENER
+        get() = workspaceMode == AppWorkspaceMode.ADMIN || workspaceMode == AppWorkspaceMode.PUBLISHER
 }
 
 /**
@@ -355,8 +355,8 @@ object PermissionChecker {
 
     /**
      * Bảo vệ lớp người nghe (Protected Route & Playback Gate):
-     * Tài khoản User và Artist thuần được truy cập giao diện/luồng nghe nhạc;
-     * Publisher, Editor và Admin bị chặn hoàn toàn các tính năng người nghe.
+     * Tài khoản User, Artist và Editor được truy cập giao diện/luồng nghe nhạc;
+     * Publisher và Admin bị chặn các tính năng người nghe.
      */
     fun checkCanAccessListenerFeatures(
         user: User?,
