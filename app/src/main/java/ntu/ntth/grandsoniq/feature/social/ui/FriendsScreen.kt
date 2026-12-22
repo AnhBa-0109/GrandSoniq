@@ -1,6 +1,31 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.activity.compose.BackHandler
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -86,12 +111,9 @@ import coil.compose.AsyncImage
 import java.text.Normalizer
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
-import ntu.ntth.grandsoniq.core.ui.BrowseChip
 import ntu.ntth.grandsoniq.core.ui.BrowseEmptyState
 import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeader
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqHeaderAction
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqTabLayout
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
@@ -147,6 +169,7 @@ internal fun FriendsScreen(
     val blendError by viewModel.blendError.collectAsStateWithLifecycle()
     val blendMyListenedCount by viewModel.blendMyListenedCount.collectAsStateWithLifecycle()
     val liveJamRoom by viewModel.activeLiveJamRoom.collectAsStateWithLifecycle()
+    var minimizedRoomId by rememberSaveable { mutableStateOf<String?>(null) }
     val weeklyDna by viewModel.weeklyDna.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = LocalResources.current
@@ -160,6 +183,7 @@ internal fun FriendsScreen(
     LaunchedEffect(pendingLiveJamRoomId) {
         val roomId = pendingLiveJamRoomId?.trim().orEmpty()
         if (roomId.isNotEmpty()) {
+            minimizedRoomId = null
             viewModel.joinLiveJamByCode(roomId, context)
             onPendingLiveJamHandled()
         }
@@ -217,8 +241,8 @@ internal fun FriendsScreen(
                         people = people,
                         profileAvatar = viewModel.profileAvatar,
                         connections = connections,
-                        isPrivateListening = isPrivateListening,
-                        onTogglePrivateListening = viewModel::togglePrivateListening,
+//                        isPrivateListening = isPrivateListening,
+//                        onTogglePrivateListening = viewModel::togglePrivateListening,
                         onSendReaction = viewModel::sendReaction,
                         onListenTogether = viewModel::listenTogether,
                         userAvatarUrl = userAvatarUrl,
@@ -227,9 +251,12 @@ internal fun FriendsScreen(
                         scrollState = overviewScroll,
                         query = listQuery,
                         onQuery = { listQuery = it },
-                        onAdd = {
+                        myName = com.google.firebase.auth.FirebaseAuth.getInstance()
+                            .currentUser?.displayName.orEmpty(),
+                        myId = viewModel.myUid.orEmpty(),
+                        onAdd = { keywordToFind ->
                             if (page == FriendsPage.Overview) {
-                                peopleQuery = ""
+                                peopleQuery = keywordToFind
                                 showFollowBacks = false
                                 page = FriendsPage.Add
                             }
@@ -244,9 +271,14 @@ internal fun FriendsScreen(
                         onOpenPrivacy = {
                             if (page == FriendsPage.Overview) page = FriendsPage.Privacy
                         },
-                        onCreateLiveJam = viewModel::createLiveJam,
-                        onJoinRandomLiveJam = { viewModel.joinRandomLiveJam(context) },
-                        onJoinLiveJamByCode = { code -> viewModel.joinLiveJamByCode(code, context) },
+                        onCreateLiveJam = { name -> minimizedRoomId = null; viewModel.createLiveJam(name) },
+                        onFindLiveJam = viewModel::findOpenLiveJam,
+                        onJoinLiveJamByCode = { code ->
+                            minimizedRoomId = null
+                            viewModel.joinLiveJamByCode(code, context)
+                        },
+                        inLiveJam = liveJamRoom != null,
+                        onReturnToLiveJam = { minimizedRoomId = null },
                         onOpenBlend = {
                             val target = people.firstOrNull { it.id in connections.friends }
                                 ?: people.firstOrNull()
@@ -343,7 +375,7 @@ internal fun FriendsScreen(
     }
 
     // Hiển thị phòng Live Jam khi đang ở trong phòng
-    liveJamRoom?.let { room ->
+    liveJamRoom?.takeIf { it.roomId != minimizedRoomId }?.let { room ->
         val session = room.toSession(
             myUid = viewModel.myUid,
             myAvatarUrl = userAvatarUrl.ifBlank { viewModel.profileAvatar },
@@ -371,7 +403,9 @@ internal fun FriendsScreen(
             },
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
-            onLeave = viewModel::leaveLiveJam
+            onLeave = viewModel::leaveLiveJam,
+            onMinimize = { minimizedRoomId = room.roomId },
+            onCloseRoom = viewModel::closeLiveJam
         )
     }
 }
@@ -381,8 +415,8 @@ private fun FriendsOverview(
     people: List<FriendProfile>,
     profileAvatar: String,
     connections: FriendConnections,
-    isPrivateListening: Boolean = false,
-    onTogglePrivateListening: (Boolean) -> Unit = {},
+//    isPrivateListening: Boolean = false,
+//    onTogglePrivateListening: (Boolean) -> Unit = {},
     onSendReaction: (String, String) -> Unit = { _, _ -> },
     onListenTogether: (FriendProfile) -> Unit = {},
     weeklyDna: ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna = ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna(""),
@@ -391,14 +425,20 @@ private fun FriendsOverview(
     scrollState: LazyListState = rememberLazyListState(),
     query: String,
     onQuery: (String) -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (String) -> Unit,
     onProfile: (String) -> Unit,
     onToggleFollow: (String) -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
-    onCreateLiveJam: () -> Unit = {},
-    onJoinRandomLiveJam: () -> Unit = {},
+    onCreateLiveJam: (String) -> Unit = {},
+    onFindLiveJam: suspend () -> LiveJamRoom? = { null },
+    inLiveJam: Boolean = false,
+    onReturnToLiveJam: () -> Unit = {},
     onJoinLiveJamByCode: (String) -> Unit = {},
-    onOpenBlend: () -> Unit = {}
+    onOpenBlend: () -> Unit = {},
+    onTrySampleSession: (() -> Unit)? = null,
+    onOpenCollabPlaylists: (() -> Unit)? = null,
+    myName: String = "",
+    myId: String = ""
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(RelationshipFilter.Friends) }
 
@@ -420,24 +460,62 @@ private fun FriendsOverview(
         .filter { it.id !in connections.following && it.id !in connections.friends }
         .sortedByDescending { it.trendingScore }
     var showDna by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showAccount by rememberSaveable { mutableStateOf(false) }
+    var showInvite by rememberSaveable { mutableStateOf(false) }
+    if (showAccount) {
+        AccountDialog(
+            name = myName.ifBlank { "Tài khoản của bạn" },
+            id = myId,
+            avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
+            onOpenProfile = onAvatarClick?.let { open -> { showAccount = false; open() } },
+            onOpenPrivacy = { showAccount = false; onOpenPrivacy() },
+            onDismiss = { showAccount = false }
+        )
+    }
+    var showCreateRoom by rememberSaveable { mutableStateOf(false) }
+    var showExplore by rememberSaveable { mutableStateOf(false) }
+    if (showCreateRoom) {
+        CreateRoomDialog(
+            onCreate = { name -> showCreateRoom = false; onCreateLiveJam(name) },
+            onDismiss = { showCreateRoom = false }
+        )
+    }
+    if (showExplore) {
+        ExploreRoomDialog(
+            onFind = onFindLiveJam,
+            onJoin = { roomId -> showExplore = false; onJoinLiveJamByCode(roomId) },
+            onDismiss = { showExplore = false }
+        )
+    }
+    if (showInvite) {
+        InviteDialog(
+            myId = myId,
+            onSearch = { keywordToFind -> showInvite = false; onAdd(keywordToFind) },
+            onDismiss = { showInvite = false }
+        )
+    }
+    val newFollowers = people.filter { it.id in connections.followBackSuggestions }
+    if (showNotifications) {
+        NotificationsDialog(
+            followers = newFollowers,
+            onFollowBack = onToggleFollow,
+            onProfile = { id ->
+                showNotifications = false
+                onProfile(id)
+            },
+            onDismiss = { showNotifications = false }
+        )
+    }
 
     GrandSoniqTabLayout(
         header = {
-            GrandSoniqHeader(
-                title = stringResource(R.string.nav_friends),
+            FriendsTopBar(
                 avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
-                onAvatarClick = onAvatarClick,
-                browseStyle = true,
-                trailingContent = {
-                    GrandSoniqHeaderAction(onAdd, browseStyle = true) {
-                        Icon(
-                            imageVector = GrandSoniqIcons.PersonAdd,
-                            contentDescription = stringResource(R.string.friends_add),
-                            tint = HomeDesign.Text,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                onAvatarClick = { showAccount = true },
+                onNotificationsClick = { showNotifications = true },
+                hasUnread = newFollowers.isNotEmpty()
             )
         }
     ) { headerHeight ->
@@ -447,31 +525,37 @@ private fun FriendsOverview(
             contentPadding = PaddingValues(top = headerHeight, bottom = HomeDesign.DockContentPadding)
         ) {
             item {
-                FriendsSearch(
-                    query, onQuery, stringResource(R.string.social_search_community),
-                    Modifier.padding(horizontal = SidePadding).padding(top = 4.dp)
-                )
+                FriendsHero({ showInvite = true }, Modifier.padding(horizontal = SidePadding).padding(top = 12.dp))
             }
             item {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                        .padding(top = 14.dp, bottom = 10.dp),
+                    contentPadding = PaddingValues(horizontal = SidePadding),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(tabs, key = { it.first.name }) { (filter, label, count) ->
-                        BrowseChip(label, selectedFilter == filter) { selectedFilter = filter }
+                        FriendsTabChip(label, count, selectedFilter == filter) { selectedFilter = filter }
                     }
                 }
             }
             item {
+                FriendsSearch(
+                    query, onQuery, "Tìm bạn bè...",
+                    Modifier.padding(horizontal = SidePadding)
+                )
+            }
+            item {
                 if (isFriendsHome) {
-                    SectionHeaderRow(
-                        title = "Đang nghe",
-                        action = "${displayList.size} đang nghe",
-                        onAction = null,
-                        modifier = Modifier.padding(horizontal = SidePadding).padding(top = 8.dp, bottom = 12.dp)
+                    NowListeningCard(
+                        listening = displayList,
+                        onProfile = onProfile,
+                        onReaction = onSendReaction,
+                        onListenTogether = onListenTogether,
+                        onTrySample = onTrySampleSession,
+                        onOpenPrivacy = onOpenPrivacy,
+                        modifier = Modifier.padding(horizontal = SidePadding).padding(top = 16.dp)
                     )
                 } else {
                     val sectionTitle = stringResource(
@@ -487,22 +571,15 @@ private fun FriendsOverview(
                     )
                 }
             }
-            if (displayList.isEmpty()) {
+            if (!isFriendsHome && displayList.isEmpty()) {
                 item {
-                    if (isFriendsHome) {
-                        FriendsMessage(
-                            "Chưa có bạn bè nào đang nghe",
-                            Modifier.padding(horizontal = SidePadding, vertical = 4.dp)
-                        )
-                    } else {
-                        BrowseEmptyState(
-                            stringResource(R.string.social_empty_section), GrandSoniqIcons.PersonOutline,
-                            Modifier.padding(horizontal = SidePadding)
-                        )
-                    }
+                    BrowseEmptyState(
+                        stringResource(R.string.social_empty_section), GrandSoniqIcons.PersonOutline,
+                        Modifier.padding(horizontal = SidePadding)
+                    )
                 }
             }
-            itemsIndexed(displayList, key = { _, person -> person.id }) { index, person ->
+            itemsIndexed(if (isFriendsHome) emptyList() else displayList, key = { _, person -> person.id }) { index, person ->
                 val isFriend = person.id in connections.friends
                 Column(Modifier.padding(horizontal = SidePadding)) {
                     if (selectedFilter == RelationshipFilter.Friends) {
@@ -539,6 +616,49 @@ private fun FriendsOverview(
                 }
             }
             if (isFriendsHome) {
+                item {
+                    LiveJamPromoCard(
+                        inRoom = inLiveJam,
+                        onReturn = onReturnToLiveJam,
+                        onCreate = { showCreateRoom = true },
+                        onJoinRandom = { showExplore = true },
+                        onJoinByCode = onJoinLiveJamByCode,
+                        modifier = Modifier.padding(horizontal = SidePadding).padding(top = 14.dp)
+                    )
+                }
+                val followerPeople = people.filter { it.id in connections.followers }
+                if (followerPeople.isNotEmpty()) {
+                    item {
+                        PeopleSection(
+                            title = "Người theo dõi",
+                            subtitle = "Những người đang theo dõi bạn.",
+                            people = followerPeople.take(3),
+                            onProfile = onProfile,
+                            onSeeAll = {
+                                selectedFilter = RelationshipFilter.Followers
+                                scope.launch { scrollState.animateScrollToItem(0) }
+                            }
+                        ) { person ->
+                            if (person.id in connections.friends) FriendBadge()
+                            else FollowPill("Theo dõi lại") { onToggleFollow(person.id) }
+                        }
+                    }
+                }
+                if (trendingSuggestions.isNotEmpty()) {
+                    item {
+                        PeopleSection(
+                            title = "Gợi ý kết nối",
+                            subtitle = "Tìm thêm người để chia sẻ âm nhạc.",
+                            people = trendingSuggestions.take(2),
+                            onProfile = onProfile,
+                            followerIds = connections.followers
+                        ) { person ->
+                            FollowPill(if (person.id in connections.followers) "Theo dõi lại" else "Theo dõi") {
+                                onToggleFollow(person.id)
+                            }
+                        }
+                    }
+                }
                 val offlineFriends = filteredList.filter { !it.isNowPlaying }
                 if (offlineFriends.isNotEmpty()) {
                     item {
@@ -577,61 +697,11 @@ private fun FriendsOverview(
                     }
                 }
                 item {
-                    LiveJamPromoCard(
-                        onCreate = onCreateLiveJam,
-                        onJoinRandom = onJoinRandomLiveJam,
-                        onJoinByCode = onJoinLiveJamByCode,
-                        modifier = Modifier.padding(horizontal = SidePadding, vertical = 6.dp)
+                    ConnectMusicSection(
+                        onBlend = onOpenBlend,
+                        onMusicDna = { showDna = !showDna },
+                        onCollabPlaylists = onOpenCollabPlaylists
                     )
-                }
-                if (trendingSuggestions.isNotEmpty()) {
-                    item {
-                        SectionHeaderRow(
-                            title = "Gợi ý kết bạn",
-                            action = "Xem tất cả",
-                            onAction = onAdd,
-                            modifier = Modifier.padding(horizontal = SidePadding).padding(top = 22.dp, bottom = 8.dp)
-                        )
-                    }
-                    item {
-                        val suggestion = trendingSuggestions.first()
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = SidePadding)
-                                .clickable(role = Role.Button) { onProfile(suggestion.id) }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            FriendAvatar(suggestion.avatarUrl, 44.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                FriendName(suggestion.name)
-                                FriendsMessage(
-                                    if (suggestion.mutualFriends > 0) "Có ${suggestion.mutualFriends} bạn chung"
-                                    else stringResource(R.string.social_recently_joined)
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Panel)
-                                    .clickable(role = Role.Button) { onToggleFollow(suggestion.id) }
-                                    .padding(horizontal = 16.dp, vertical = 9.dp)
-                            ) {
-                                Text("Kết bạn", color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = SidePadding).padding(top = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ShortcutCard("Blend", "Trộn gu cùng bạn", onOpenBlend, Modifier.weight(1f))
-                        ShortcutCard("Music DNA", "Tổng kết tuần", { showDna = !showDna }, Modifier.weight(1f))
-                    }
                 }
                 if (showDna) {
                     item {
@@ -641,14 +711,714 @@ private fun FriendsOverview(
                         )
                     }
                 }
-                item {
-                    PrivateListeningBanner(
-                        isPrivate = isPrivateListening,
-                        onClick = onOpenPrivacy
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsTopBar(
+    avatarUrl: String,
+    onAvatarClick: (() -> Unit)?,
+    onNotificationsClick: () -> Unit,
+    hasUnread: Boolean
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Background)
+            .statusBarsPadding()
+            .padding(horizontal = SidePadding, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Accent),
+            contentAlignment = Alignment.Center
+        ) {
+            WaveformBars(color = Background)
+        }
+        Text(
+            "GrandSoniq",
+            modifier = Modifier.weight(1f),
+            color = Foreground,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Panel)
+                .clickable(role = Role.Button, onClick = onNotificationsClick)
+                .semantics { contentDescription = "Thông báo" },
+            contentAlignment = Alignment.Center
+        ) {
+            BellIcon(hasUnread)
+        }
+        Row(
+            Modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(50))
+                .clickable(enabled = onAvatarClick != null, role = Role.Button) { onAvatarClick?.invoke() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            FriendAvatar(avatarUrl, 40.dp)
+            Icon(
+                GrandSoniqIcons.ChevronRight,
+                contentDescription = null,
+                tint = Muted,
+                modifier = Modifier.size(18.dp).rotate(90f)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SocialDialog(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        val shape = RoundedCornerShape(24.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Color(0xFF17171F))
+                .border(1.dp, Border, shape)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    color = Foreground,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NowRow)
+                        .border(1.dp, Border, RoundedCornerShape(14.dp))
+                        .clickable(role = Role.Button, onClick = onDismiss)
+                        .semantics { contentDescription = "Đóng" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(GrandSoniqIcons.Close, contentDescription = null, tint = Foreground, modifier = Modifier.size(18.dp))
+                }
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DialogWideButton(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF2A2438))
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        icon()
+        Text(label, color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AccountDialog(
+    name: String,
+    id: String,
+    avatarUrl: String,
+    onOpenProfile: (() -> Unit)?,
+    onOpenPrivacy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    SocialDialog(name, onDismiss) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(NowRow)
+                .clickable(enabled = onOpenProfile != null, role = Role.Button) { onOpenProfile?.invoke() }
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FriendAvatar(avatarUrl, 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (id.isNotBlank()) {
+                    Text(
+                        "@$id",
+                        color = Foreground,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+                Text("Xem hồ sơ", color = Muted, fontSize = 12.sp)
+            }
+        }
+        DialogWideButton("Quyền riêng tư", onOpenPrivacy) { NowIcon(NowGlyph.Lock, Foreground, 16.dp) }
+    }
+}
+
+@Composable
+private fun InviteDialog(myId: String, onSearch: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    SocialDialog("Tìm và mời bạn", onDismiss) {
+        Text(
+            "Tìm bằng tên hoặc ID. Hai người trở thành bạn bè khi theo dõi nhau.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = TextStyle(color = Foreground, fontSize = 14.sp),
+                cursorBrush = SolidColor(Accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch(text.trim()) }),
+                decorationBox = { field ->
+                    Box(
+                        Modifier
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0F0F15))
+                            .border(1.dp, Border, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (text.isEmpty()) Text("Tên hoặc @ID", color = Muted, fontSize = 14.sp)
+                        field()
+                    }
+                }
+            )
+            Box(
+                Modifier
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Accent)
+                    .clickable(role = Role.Button) { onSearch(text.trim()) }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Tìm người", color = Background, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (myId.isNotBlank()) {
+            DialogWideButton("Sao chép ID của bạn", {
+                clipboard.setText(AnnotatedString(myId))
+                android.widget.Toast.makeText(context, "Đã sao chép ID", android.widget.Toast.LENGTH_SHORT).show()
+            }) {
+                Icon(GrandSoniqIcons.Link, contentDescription = null, tint = Foreground, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateRoomDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    SocialDialog("Tạo phòng Live Jam", onDismiss) {
+        Text("Tạo phòng nghe chung cho tối đa 6 người.", color = Muted, fontSize = 13.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BasicTextField(
+                value = name,
+                onValueChange = { name = it.take(40) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = TextStyle(color = Foreground, fontSize = 14.sp),
+                cursorBrush = SolidColor(Accent),
+                decorationBox = { field ->
+                    Box(
+                        Modifier
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0F0F15))
+                            .border(1.dp, Border, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (name.isEmpty()) Text("Tên phòng (không bắt buộc)", color = Muted, fontSize = 13.sp, maxLines = 1)
+                        field()
+                    }
+                }
+            )
+            Box(
+                Modifier
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Accent)
+                    .clickable(role = Role.Button) { onCreate(name.trim()) }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Tạo phòng", color = Background, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreRoomDialog(
+    onFind: suspend () -> LiveJamRoom?,
+    onJoin: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var loading by remember { mutableStateOf(true) }
+    var room by remember { mutableStateOf<LiveJamRoom?>(null) }
+    LaunchedEffect(Unit) {
+        room = onFind()
+        loading = false
+    }
+    SocialDialog("Khám phá phòng Jam", onDismiss) {
+        val found = room
+        Text(
+            when {
+                loading -> "Đang tìm phòng…"
+                found == null -> "Hiện chưa có phòng nào còn chỗ trống."
+                else -> "Một phòng đang mở để bạn tham gia."
+            },
+            color = Muted,
+            fontSize = 13.sp
+        )
+        if (found != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(NowRow).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A2438)),
+                    contentAlignment = Alignment.Center
+                ) { WaveformBars(color = JamLilac) }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        found.title.ifBlank { "Phòng Live Jam" },
+                        color = Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text("${found.memberIds.size}/${found.maxMembers} người", color = Muted, fontSize = 12.sp)
+                }
+                Box(
+                    Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Accent)
+                        .clickable(role = Role.Button) { onJoin(found.roomId) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Tham gia", color = Background, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationsDialog(
+    followers: List<FriendProfile>,
+    onFollowBack: (String) -> Unit,
+    onProfile: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    SocialDialog("Thông báo", onDismiss) {
+        if (followers.isEmpty()) {
+            FriendsMessage("Chưa có thông báo mới", Modifier.padding(vertical = 12.dp))
+        }
+        LazyColumn(
+            Modifier.heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(followers, key = { it.id }) { person ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NowRow)
+                        .clickable(role = Role.Button) { onProfile(person.id) }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FriendAvatar(person.avatarUrl, 40.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        FriendName(person.name)
+                        Text("đã theo dõi bạn.", color = Muted, fontSize = 12.sp)
+                    }
+                    FollowPill("Theo dõi lại") { onFollowBack(person.id) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BellIcon(hasUnread: Boolean) {
+    Canvas(Modifier.size(22.dp)) {
+        val u = size.width / 24f
+        val stroke = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val bell = Path().apply {
+            moveTo(4f * u, 17f * u)
+            cubicTo(6f * u, 15f * u, 6f * u, 13f * u, 6f * u, 9.5f * u)
+            cubicTo(6f * u, 1.5f * u, 18f * u, 1.5f * u, 18f * u, 9.5f * u)
+            cubicTo(18f * u, 13f * u, 18f * u, 15f * u, 20f * u, 17f * u)
+            close()
+        }
+        drawPath(bell, Foreground, style = stroke)
+        drawLine(Foreground, Offset(10f * u, 21f * u), Offset(14f * u, 21f * u), 1.8f * u, StrokeCap.Round)
+        if (hasUnread) drawCircle(Accent, radius = 3.5f * u, center = Offset(19f * u, 4f * u))
+    }
+}
+
+@Composable
+private fun FriendsHero(onInvite: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(GrandSoniqIcons.Group, contentDescription = null, tint = Accent, modifier = Modifier.size(16.dp))
+            Text(
+                "KHÔNG GIAN XÃ HỘI",
+                color = Accent,
+                fontSize = 12.sp,
+                letterSpacing = 1.6.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            buildAnnotatedString {
+                append(stringResource(R.string.nav_friends))
+                withStyle(SpanStyle(color = Accent)) { append(".") }
+            },
+            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+            color = Foreground,
+            fontSize = 40.sp,
+            lineHeight = 46.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "Kết nối và chia sẻ âm nhạc với bạn bè.",
+                modifier = Modifier.weight(1f),
+                color = Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+            Box(
+                Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Accent)
+                    .clickable(role = Role.Button, onClick = onInvite)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+  Mời bạn bè", color = Background, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendsTabChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) Accent else Panel)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, color = if (selected) Background else Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Box(
+            Modifier
+                .widthIn(min = 20.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (selected) Background.copy(alpha = 0.14f) else Color(0x1FFFFFFF))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$count", color = if (selected) Background else Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+private val NowCard = Color(0xFF17171F)
+private val NowRow = Color(0xFF20202A)
+private val NowTint = Accent.copy(alpha = 0.12f)
+
+private enum class NowGlyph { Heart, Headphones, Play, Lock }
+
+@Composable
+private fun NowIcon(glyph: NowGlyph, tint: Color, size: Dp, filled: Boolean = false) {
+    Canvas(Modifier.size(size)) {
+        val u = this.size.width / 24f
+        val line = Stroke(width = 2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (glyph) {
+            NowGlyph.Heart -> {
+                val heart = Path().apply {
+                    moveTo(12f * u, 20f * u)
+                    cubicTo(-4f * u, 10f * u, 6f * u, -1f * u, 12f * u, 7f * u)
+                    cubicTo(18f * u, -1f * u, 28f * u, 10f * u, 12f * u, 20f * u)
+                    close()
+                }
+                if (filled) drawPath(heart, tint)
+                drawPath(heart, tint, style = line)
+            }
+            NowGlyph.Headphones -> {
+                val band = Path().apply {
+                    moveTo(4f * u, 18f * u)
+                    lineTo(4f * u, 12f * u)
+                    cubicTo(4f * u, 1.5f * u, 20f * u, 1.5f * u, 20f * u, 12f * u)
+                    lineTo(20f * u, 18f * u)
+                }
+                drawPath(band, tint, style = line)
+                listOf(5.5f, 18.5f).forEach { x ->
+                    drawLine(tint, Offset(x * u, 15f * u), Offset(x * u, 19f * u), 4f * u, StrokeCap.Round)
+                }
+            }
+            NowGlyph.Play -> {
+                val triangle = Path().apply {
+                    moveTo(7f * u, 4f * u)
+                    lineTo(19f * u, 12f * u)
+                    lineTo(7f * u, 20f * u)
+                    close()
+                }
+                drawPath(triangle, tint, style = line)
+            }
+            NowGlyph.Lock -> {
+                val body = Path().apply {
+                    moveTo(5f * u, 11f * u)
+                    lineTo(19f * u, 11f * u)
+                    lineTo(19f * u, 21f * u)
+                    lineTo(5f * u, 21f * u)
+                    close()
+                    moveTo(8f * u, 11f * u)
+                    lineTo(8f * u, 8f * u)
+                    cubicTo(8f * u, 2f * u, 16f * u, 2f * u, 16f * u, 8f * u)
+                    lineTo(16f * u, 11f * u)
+                }
+                drawPath(body, tint, style = line)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowListeningCard(
+    listening: List<FriendProfile>,
+    onProfile: (String) -> Unit,
+    onReaction: (String, String) -> Unit,
+    onListenTogether: (FriendProfile) -> Unit,
+    onTrySample: (() -> Unit)?,
+    onOpenPrivacy: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NowCard)
+            .border(1.dp, Border, RoundedCornerShape(20.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(NowTint),
+                contentAlignment = Alignment.Center
+            ) { WaveformBars(color = Accent) }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Đang nghe",
+                    modifier = Modifier.semantics { heading() },
+                    color = Foreground,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text("Hoạt động nghe của bạn bè", color = Muted, fontSize = 12.sp)
+            }
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(NowTint).padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Accent))
+                Text("${listening.size} đang nghe", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (listening.isEmpty()) {
+            FriendsMessage("Chưa có bạn bè nào đang nghe", Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+        }
+        listening.forEach { person ->
+            NowListeningRow(
+                person = person,
+                onOpenProfile = { onProfile(person.id) },
+                onReaction = { emoji -> onReaction(person.id, emoji) },
+                onListenTogether = { onListenTogether(person) }
+            )
+        }
+
+        // Phiên nghe mẫu, viền nét đứt
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawRoundRect(
+                        color = Muted.copy(alpha = 0.4f),
+                        cornerRadius = CornerRadius(14.dp.toPx()),
+                        style = Stroke(
+                            width = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+                        )
+                    )
+                }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Thử phiên mẫu, không cần bạn bè online.",
+                modifier = Modifier.weight(1f),
+                color = Muted,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+            NowPillButton("Thử Nghe cùng", NowGlyph.Play, enabled = onTrySample != null) { onTrySample?.invoke() }
+        }
+
+        HorizontalDivider(color = Border)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            NowIcon(NowGlyph.Lock, Muted, 14.dp)
+            Text(
+                "Chỉ bạn bè mới thấy hoạt động nghe của bạn.",
+                modifier = Modifier.weight(1f),
+                color = Muted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+            Row(
+                Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onOpenPrivacy),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Quyền riêng tư", color = Foreground, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Foreground, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowListeningRow(
+    person: FriendProfile,
+    onOpenProfile: () -> Unit,
+    onReaction: (String) -> Unit,
+    onListenTogether: () -> Unit
+) {
+    var liked by remember(person.id) { mutableStateOf(person.recentReactionEmoji == "💚") }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NowRow)
+            .clickable(onClick = onOpenProfile)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box {
+            FriendAvatar(person.avatarUrl, 42.dp)
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape)
+                    .background(Accent).border(2.dp, NowRow, CircleShape)
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FriendName(person.name)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                WaveformBars(color = Accent.copy(alpha = 0.7f))
+                Text(
+                    listOfNotNull(person.currentSongTitle, person.currentSongArtist?.takeIf { it.isNotBlank() })
+                        .joinToString(" · "),
+                    color = Muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0x14FFFFFF))
+                .clickable(role = Role.Button) {
+                    liked = true
+                    onReaction("💚")
+                }
+                .semantics { contentDescription = "Gửi tim" },
+            contentAlignment = Alignment.Center
+        ) {
+            NowIcon(NowGlyph.Heart, if (liked) Accent else Foreground, 18.dp, filled = liked)
+        }
+        NowPillButton("Nghe cùng", NowGlyph.Headphones, onClick = onListenTogether)
+    }
+}
+
+@Composable
+private fun NowPillButton(label: String, glyph: NowGlyph, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(NowTint)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        NowIcon(glyph, Accent, 16.dp)
+        Text(label, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -690,6 +1460,8 @@ internal fun WaveformBars(modifier: Modifier = Modifier, color: Color = Accent) 
 
 @Composable
 private fun LiveJamPromoCard(
+    inRoom: Boolean,
+    onReturn: () -> Unit,
     onCreate: () -> Unit,
     onJoinRandom: () -> Unit,
     onJoinByCode: (String) -> Unit,
@@ -724,71 +1496,322 @@ private fun LiveJamPromoCard(
             }
         )
     }
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF2B2542), Color(0xFF1E1A2E))))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF2A1F47), Color(0xFF1B1728))))
+            .border(1.dp, Border, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Box(Modifier.fillMaxWidth()) {
+            JamArtwork(Modifier.align(Alignment.TopEnd).size(140.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Color(0x1FD9CCFF))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WaveformBars(color = JamLilac)
+                    Text("PHÒNG NGHE", color = JamLilac, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    stringResource(R.string.social_live_jam),
+                    modifier = Modifier.semantics { heading() },
+                    color = Foreground,
+                    fontSize = 32.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text("Nghe nhạc cùng nhau\ntheo thời gian thực.", color = Color(0xFFCFC8E2), fontSize = 13.sp, lineHeight = 18.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(GrandSoniqIcons.Group, contentDescription = null, tint = Muted, modifier = Modifier.size(14.dp))
+                    Text("Tối đa 6 người", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(JamLilac)
+                .clickable(role = Role.Button, onClick = if (inRoom) onReturn else onCreate),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
-            WaveformBars(color = Color(0xFFB9A8F0))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.social_live_jam), color = Foreground, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("Tạo phòng rồi chia sẻ mã cho bạn bè, tối đa 6 người", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
-            }
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFFD9CCFF))
-                    .clickable(role = Role.Button, onClick = onCreate)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Text("Tạo phòng", color = Color(0xFF1E1A2E), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
+            Text(if (inRoom) "Quay lại phòng" else "+   Tạo phòng", color = Color(0xFF1E1A2E), fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JamSecondaryPill("🎲  Vào ngẫu nhiên", onJoinRandom, Modifier.weight(1f))
-            JamSecondaryPill("Nhập mã", { showCodeDialog = true }, Modifier.weight(1f))
+        if (!inRoom) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            JamSecondaryPill("Vào ngẫu nhiên", onJoinRandom, Modifier.weight(1f)) { ShuffleGlyph() }
+            JamSecondaryPill("Nhập mã", { showCodeDialog = true }, Modifier.weight(1f)) {
+                Icon(GrandSoniqIcons.Link, contentDescription = null, tint = Foreground, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
 
-@Composable
-private fun JamSecondaryPill(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0x1FFFFFFF))
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
+private val JamLilac = Color(0xFFD9CCFF)
 
 @Composable
-private fun ShortcutCard(title: String, subtitle: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun JamSecondaryPill(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit
+) {
     Row(
         modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF2A2438))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x1FFFFFFF))
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        icon()
+        Text(label, color = Foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ShuffleGlyph() {
+    Canvas(Modifier.size(18.dp)) {
+        val u = size.width / 24f
+        val path = Path().apply {
+            moveTo(3f * u, 6f * u)
+            lineTo(7f * u, 6f * u)
+            lineTo(16f * u, 18f * u)
+            lineTo(21f * u, 18f * u)
+            moveTo(3f * u, 18f * u)
+            lineTo(7f * u, 18f * u)
+            lineTo(16f * u, 6f * u)
+            lineTo(21f * u, 6f * u)
+            moveTo(18f * u, 3f * u)
+            lineTo(21f * u, 6f * u)
+            lineTo(18f * u, 9f * u)
+            moveTo(18f * u, 15f * u)
+            lineTo(21f * u, 18f * u)
+            lineTo(18f * u, 21f * u)
+        }
+        drawPath(path, Foreground, style = Stroke(2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** Đĩa than và tai nghe vẽ bằng Canvas; thay bằng ảnh drawable khi có file 3D. */
+@Composable
+internal fun JamArtwork(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val u = size.width / 100f
+        val disc = Offset(48f * u, 55f * u)
+        drawCircle(Color(0xFF0E0C14), 33f * u, disc)
+        listOf(27f, 21f, 16f).forEach { r ->
+            drawCircle(Color(0x22FFFFFF), r * u, disc, style = Stroke(0.8f * u))
+        }
+        drawCircle(Accent, 10f * u, disc)
+        drawCircle(Color(0xFF0E0C14), 2f * u, disc)
+        drawArc(
+            color = Accent,
+            startAngle = 190f,
+            sweepAngle = 165f,
+            useCenter = false,
+            topLeft = Offset(16f * u, 8f * u),
+            size = Size(68f * u, 72f * u),
+            style = Stroke(6f * u, cap = StrokeCap.Round)
+        )
+        listOf(10f, 76f).forEach { x ->
+            drawRoundRect(Accent, Offset(x * u, 38f * u), Size(15f * u, 30f * u), CornerRadius(7f * u))
+        }
+    }
+}
+
+@Composable
+private fun PeopleSection(
+    title: String,
+    subtitle: String,
+    people: List<FriendProfile>,
+    onProfile: (String) -> Unit,
+    onSeeAll: (() -> Unit)? = null,
+    followerIds: Set<String> = emptySet(),
+    trailing: @Composable (FriendProfile) -> Unit
+) {
+    Column(Modifier.padding(horizontal = SidePadding).padding(top = 22.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FriendSectionTitle(title)
+                Text(subtitle, color = Muted, fontSize = 12.sp)
+            }
+            if (onSeeAll != null) {
+                Row(
+                    Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onSeeAll),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Xem tất cả", color = Foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            Modifier
+                .padding(top = 10.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Color(0xFF17171F))
+                .border(1.dp, Border, shape)
+                .padding(horizontal = 12.dp)
+        ) {
+            people.forEachIndexed { index, person ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onProfile(person.id) }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FriendAvatar(person.avatarUrl, 40.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        FriendName(person.name)
+                        val line = when {
+                            person.id in followerIds -> "Đang theo dõi bạn"
+                            person.username != person.id -> "@${person.username}"
+                            else -> stringResource(
+                                R.string.social_followers_compact,
+                                formatCompact(person.followerCount.toLong())
+                            )
+                        }
+                        Text(line, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    trailing(person)
+                }
+                if (index < people.lastIndex) HorizontalDivider(color = Border)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FriendBadge() {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(Accent.copy(alpha = 0.12f))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Icon(GrandSoniqIcons.Check, contentDescription = null, tint = Accent, modifier = Modifier.size(14.dp))
+        Text("Bạn bè", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun FollowPill(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF2A2A36))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Foreground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private enum class ConnectGlyph { Blend, Dna, Playlist }
+
+@Composable
+private fun ConnectMusicSection(
+    onBlend: () -> Unit,
+    onMusicDna: () -> Unit,
+    onCollabPlaylists: (() -> Unit)?
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = SidePadding).padding(top = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            FriendSectionTitle("Âm nhạc kết nối")
+            Text("Khám phá thêm cách nghe cùng nhau.", color = Muted, fontSize = 12.sp)
+        }
+        ConnectRow("Blend", "Playlist pha trộn gu của hai bạn", ConnectGlyph.Blend, Color(0xFFD59CF2), onBlend)
+        ConnectRow("Music DNA", "Nhìn lại gu nghe nhạc tuần này", ConnectGlyph.Dna, Accent, onMusicDna)
+        ConnectRow("Playlist cộng tác", "Cùng bạn bè xây dựng playlist", ConnectGlyph.Playlist, Color(0xFF9DB4FF), onCollabPlaylists)
+    }
+}
+
+@Composable
+private fun ConnectRow(
+    title: String,
+    subtitle: String,
+    glyph: ConnectGlyph,
+    tint: Color,
+    onClick: (() -> Unit)?
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xFF17171F))
+            .border(1.dp, Border, shape)
+            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            ConnectIcon(glyph, tint)
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(subtitle, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun ConnectIcon(glyph: ConnectGlyph, tint: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val u = size.width / 24f
+        val w = 2f * u
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(tint, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), w, StrokeCap.Round)
+        when (glyph) {
+            ConnectGlyph.Blend -> {
+                drawCircle(tint, 6.5f * u, Offset(8.5f * u, 12f * u), style = Stroke(w))
+                drawCircle(tint, 6.5f * u, Offset(15.5f * u, 12f * u), style = Stroke(w))
+            }
+            ConnectGlyph.Dna -> {
+                val strands = Path().apply {
+                    moveTo(7f * u, 3f * u)
+                    cubicTo(7f * u, 11f * u, 17f * u, 13f * u, 17f * u, 21f * u)
+                    moveTo(17f * u, 3f * u)
+                    cubicTo(17f * u, 11f * u, 7f * u, 13f * u, 7f * u, 21f * u)
+                }
+                drawPath(strands, tint, style = Stroke(w, cap = StrokeCap.Round))
+                line(8.5f, 6f, 15.5f, 6f)
+                line(8.5f, 18f, 15.5f, 18f)
+            }
+            ConnectGlyph.Playlist -> {
+                line(3f, 6f, 17f, 6f)
+                line(3f, 11f, 17f, 11f)
+                line(3f, 16f, 11f, 16f)
+                line(18f, 14f, 18f, 21f)
+                line(14.5f, 17.5f, 21.5f, 17.5f)
+            }
+        }
     }
 }
 
@@ -1048,7 +2071,12 @@ private fun AddFriends(
     val keyword = searchKey(query)
     val filterPeople = people.filter { person ->
         if (showFollowBacks) person.id in connections.followBackSuggestions
-        else searchKey(person.name).contains(keyword)
+        else {
+            val idKeyword = keyword.removePrefix("@")
+            searchKey(person.name).contains(keyword) ||
+                searchKey(person.username).contains(idKeyword) ||
+                person.id.equals(query.trim().removePrefix("@"), ignoreCase = true)
+        }
     }.sortedByDescending { it.trendingScore }
     LazyColumn(contentPadding = PaddingValues(horizontal = SidePadding, vertical = 12.dp)) {
         if (!showFollowBacks) item {
@@ -1262,36 +2290,6 @@ private fun FriendProfilePreview() {
         }
     }
 }
-@Composable
-private fun PrivateListeningBanner(
-    isPrivate: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SidePadding, vertical = 8.dp)
-            .heightIn(min = 44.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("🔒", fontSize = 14.sp)
-        Text(
-            text = "Chế độ nghe riêng tư",
-            modifier = Modifier.weight(1f),
-            color = Muted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
-        )
-        if (isPrivate) {
-            Text("Đang bật", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Icon(GrandSoniqIcons.ChevronRight, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
-    }
-}
-
 @Composable
 private fun ActiveFriendCard(
     person: FriendProfile,

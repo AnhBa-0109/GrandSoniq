@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -426,9 +427,9 @@ internal class SocialViewModel private constructor(
     val myUid: String? get() = collabRepository.myUid
 
     /** Tạo phòng mới: người tạo vào phòng một mình, sau đó chia sẻ mã phòng cho bạn bè. */
-    fun createLiveJam() {
+    fun createLiveJam(title: String = "") {
         viewModelScope.launch {
-            collabRepository.createLiveJamRoom()
+            collabRepository.createLiveJamRoom(title = title)
                 .onSuccess { room -> observeRoom(room.roomId) }
                 .onFailure {
                     android.util.Log.e("SocialViewModel", "Create live jam failed", it)
@@ -461,6 +462,24 @@ internal class SocialViewModel private constructor(
                 return@launch
             }
             joinAndObserve(roomId, context)
+        }
+    }
+
+    /** Tìm một phòng đang mở để xem trước, chưa tham gia. */
+    suspend fun findOpenLiveJam(): LiveJamRoom? {
+        val roomId = collabRepository.findRandomOpenLiveJamRoomId().getOrNull() ?: return null
+        return collabRepository.observeLiveJamRoom(roomId).first()
+    }
+
+    fun closeLiveJam() {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.closeLiveJamRoom(roomId)
+                .onSuccess {
+                    liveJamObserveJob?.cancel()
+                    _activeLiveJamRoom.value = null
+                }
+                .onFailure { _messages.tryEmit("Không thể đóng phòng, vui lòng thử lại") }
         }
     }
 

@@ -34,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,13 +94,16 @@ internal fun LiveJamPanel(
     onSendEmoji: (String) -> Unit,
     onLeave: () -> Unit,
     onShare: () -> Unit = {},
-    onTogglePlay: () -> Unit = {}
+    onMinimize: () -> Unit,
+    onCloseRoom: () -> Unit
 ) {
+    var confirmExit by rememberSaveable { mutableStateOf(false) }
+    val isHost = session.members.any { it.isMe && it.isHost }
     var showInvite by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showInvite) { showInvite = false }
 
     ModalBottomSheet(
-        onDismissRequest = onLeave,
+        onDismissRequest = onMinimize,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = JamBackground,
         dragHandle = null,
@@ -126,12 +130,39 @@ internal fun LiveJamPanel(
             } else {
                 JamPage(
                     session = session,
-                    onBack = onLeave,
+                    isHost = isHost,
+                    onMinimize = onMinimize,
                     onInvite = { showInvite = true },
                     onSendEmoji = onSendEmoji,
-                    onTogglePlay = onTogglePlay,
-                    onLeave = onLeave
+                    onExit = { confirmExit = true }
                 )
+            }
+        }
+
+        if (confirmExit) {
+            SocialDialog(
+                title = if (isHost) "Đóng phòng?" else "Rời phòng?",
+                onDismiss = { confirmExit = false }
+            ) {
+                Text(
+                    if (isHost) "Bạn có chắc muốn đóng phòng Live Jam? Mọi người sẽ rời phòng."
+                    else "Bạn có chắc muốn rời phòng không?",
+                    color = JamMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JamButton(if (isHost) "Giữ phòng" else "Ở lại", Modifier.weight(1f), onClick = { confirmExit = false })
+                    JamButton(
+                        if (isHost) "Đóng phòng" else "Rời phòng",
+                        Modifier.weight(1f),
+                        primary = true,
+                        onClick = {
+                            confirmExit = false
+                            if (isHost) onCloseRoom() else onLeave()
+                        }
+                    )
+                }
             }
         }
     }
@@ -170,64 +201,91 @@ internal fun JamTopBar(title: String, onBack: () -> Unit, showMore: Boolean) {
     }
 }
 
+private val JamLilacButton = Color(0xFFD9CCFF)
+
+@Composable
+private fun JamButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (primary) JamLilacButton else Color(0xFF2A2438))
+            .alpha(if (enabled) 1f else 0.5f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (primary) Color(0xFF1E1A2E) else Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 private fun JamPage(
     session: LiveJamSession,
-    onBack: () -> Unit,
+    isHost: Boolean,
+    onMinimize: () -> Unit,
     onInvite: () -> Unit,
     onSendEmoji: (String) -> Unit,
-    onTogglePlay: () -> Unit,
-    onLeave: () -> Unit
+    onExit: () -> Unit
 ) {
-    JamTopBar("Live Jam", onBack, showMore = true)
+    var showMembers by rememberSaveable { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val cardShape = RoundedCornerShape(18.dp)
 
-    // Thẻ phòng đang trực tiếp
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF3A2D5C), Color(0xFF211A31))))
-            .padding(16.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(JamAccent))
-            Spacer(Modifier.width(8.dp))
+    // Đầu trang: tên phòng và nút thu nhỏ
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                WaveformBars(color = JamAccent)
+                Text("LIVE JAM", color = JamAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
             Text(
-                "ĐANG TRỰC TIẾP",
-                modifier = Modifier.weight(1f),
-                color = JamAccent,
-                fontSize = 11.sp,
-                letterSpacing = 1.2.sp,
-                fontWeight = FontWeight.Bold
+                session.title,
+                color = Color.White,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${session.members.size} / ${session.capacity} người",
-                color = Color(0xFFCFC8E2),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                "Bạn là ${if (isHost) "chủ phòng" else "thành viên"} · ${session.members.size}/${session.capacity} người",
+                color = JamMuted,
+                fontSize = 13.sp
             )
         }
-        Text(
-            session.title,
-            modifier = Modifier.padding(top = 14.dp, bottom = 14.dp),
-            color = Color.White,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        RoomIdChip(session.roomId, Modifier.padding(bottom = 14.dp))
-
         Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF5A3F7A), Color(0xFF2A2038))))
+            Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(JamPanel)
+                .clickable(role = Role.Button, onClick = onMinimize),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(GrandSoniqIcons.Close, contentDescription = "Thu nhỏ phòng", tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+    }
+
+    // Trình phát
+    Column(
+        Modifier.padding(top = 14.dp).fillMaxWidth().clip(cardShape).background(JamPanel).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF2A1F47), Color(0xFF15111F))))
         ) {
             if (session.coverUrl.isNotBlank()) {
                 AsyncImage(
@@ -236,157 +294,104 @@ private fun JamPage(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxWidth().fillMaxHeight()
                 )
+            } else {
+                JamArtwork(Modifier.align(Alignment.Center).size(150.dp))
             }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    session.songTitle.ifBlank { "Chưa phát bài nào" },
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (session.songArtist.isNotBlank()) {
-                    Text(
-                        session.songArtist,
-                        color = JamMuted,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(JamAccent)
-                    .clickable(role = Role.Button, onClick = onTogglePlay),
-                contentAlignment = Alignment.Center
+            Row(
+                Modifier.padding(10.dp).clip(RoundedCornerShape(50)).background(Color(0xCC15111F))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (session.isPlaying) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(2) {
-                            Box(Modifier.width(3.dp).height(12.dp).clip(RoundedCornerShape(1.dp)).background(JamBackground))
-                        }
-                    }
-                } else {
-                    Text("▶", color = JamBackground, fontSize = 14.sp)
-                }
+                WaveformBars(color = JamAccent)
+                Text(if (session.isPlaying) "ĐANG PHÁT" else "TẠM DỪNG", color = JamAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
-
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("ĐANG PHÁT TRONG PHÒNG", color = JamLilacButton, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                session.songTitle.ifBlank { "Chưa phát bài nào" },
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (session.songArtist.isNotBlank()) Text(session.songArtist, color = JamMuted, fontSize = 13.sp, maxLines = 1)
+        }
         val fraction = if (session.durationSeconds > 0) {
             (session.positionSeconds.toFloat() / session.durationSeconds).coerceIn(0f, 1f)
         } else 0f
-        Box(
-            Modifier
-                .padding(top = 16.dp)
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Color(0xFF4A4358))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(50))
-                    .background(JamAccent)
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color(0xFF4A4358))) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(JamAccent))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatJamTime(session.positionSeconds), color = JamMuted, fontSize = 12.sp)
+            Text(
+                if (session.durationSeconds > 0) formatJamTime(session.durationSeconds) else "--:--",
+                color = JamMuted, fontSize = 12.sp
             )
         }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(formatJamTime(session.positionSeconds), color = JamMuted, fontSize = 12.sp)
-            Text(formatJamTime(session.durationSeconds), color = JamMuted, fontSize = 12.sp)
+        if (isHost) {
+            // Chưa có luồng phát/đồng bộ nên hai nút còn tắt
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                JamButton("▷  Phát nhạc", Modifier.weight(2f), primary = true, enabled = false, onClick = {})
+                JamButton("Bài kế", Modifier.weight(1f), enabled = false, onClick = {})
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(JamAccent.copy(alpha = 0.1f))
+                    .padding(12.dp)
+            ) {
+                Text("Theo tiến độ chủ phòng", color = JamAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Chỉ chủ phòng điều khiển phát nhạc.", color = JamMuted, fontSize = 12.sp)
+            }
         }
-    }
-
-    // Trạng thái đồng bộ
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, start = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("✓", color = JamAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Đã đồng bộ", color = JamAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("Tự đồng bộ lại khi lệch hơn 1,5 giây.", color = JamMuted, fontSize = 12.sp)
-        }
-    }
-
-    // Trong phòng
-    Row(
-        Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        FriendSectionTitle("Trong phòng")
-        Text(
-            "Mời bạn +",
-            modifier = Modifier.clickable(role = Role.Button, onClick = onInvite),
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        session.members.chunked(3).forEach { rowItems ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                rowItems.forEach { member -> MemberCard(member, Modifier.weight(1f)) }
-                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("💚", "✨", "👏").forEach { emoji ->
+                JamButton(emoji, Modifier.width(52.dp), onClick = { onSendEmoji(emoji) })
             }
         }
     }
 
-    // Thả cảm xúc
-    Row(
-        Modifier.fillMaxWidth().padding(top = 20.dp),
-        verticalAlignment = Alignment.CenterVertically
+    // Tab Hàng đợi / Thành viên
+    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        JamButton("Hàng đợi", Modifier.weight(1f), primary = !showMembers, onClick = { showMembers = false })
+        JamButton("Thành viên", Modifier.weight(1f), primary = showMembers, onClick = { showMembers = true })
+    }
+    Column(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(cardShape).background(JamPanel).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            "Thả cảm xúc",
-            modifier = Modifier.weight(1f),
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("💚", "🔥", "👏", "✨").forEach { emoji ->
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(JamPanel)
-                        .clickable { onSendEmoji(emoji) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(emoji, fontSize = 16.sp)
+        if (showMembers) {
+            session.members.chunked(3).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    rowItems.forEach { member -> MemberCard(member, Modifier.weight(1f)) }
+                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            JamButton("+  Mời bạn", Modifier.fillMaxWidth(), onClick = onInvite)
+        } else {
+            Text("Tiếp theo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("Chưa có bài trong hàng đợi.", color = JamMuted, fontSize = 12.sp)
+            JamButton(
+                if (isHost) "+  Thêm bài hát" else "+  Đề xuất bài hát",
+                Modifier.fillMaxWidth(), enabled = false, onClick = {}
+            )
         }
     }
 
-    // Rời phòng
-    Box(
-        Modifier
-            .padding(top = 20.dp)
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(JamPanel)
-            .clickable(role = Role.Button, onClick = onLeave),
-        contentAlignment = Alignment.Center
+    JamButton("Sao chép mã phòng", Modifier.padding(top = 10.dp).fillMaxWidth(), onClick = {
+        clipboard.setText(AnnotatedString(session.roomId))
+        android.widget.Toast.makeText(context, "Đã sao chép mã phòng", android.widget.Toast.LENGTH_SHORT).show()
+    })
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Rời phòng", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text("Chưa phát âm thanh hay đồng bộ thật", modifier = Modifier.weight(1f), color = JamMuted, fontSize = 11.sp)
+        Text(
+            if (isHost) "Đóng phòng" else "Rời phòng",
+            modifier = Modifier.clickable(role = Role.Button, onClick = onExit).padding(vertical = 14.dp, horizontal = 4.dp),
+            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -618,7 +623,7 @@ internal fun LiveJamRoom.toSession(
     val otherHostName = members.firstOrNull { it.isHost }?.takeUnless { it.isMe }?.name
     return LiveJamSession(
         roomId = roomId,
-        title = otherHostName?.let { "Phòng của $it" } ?: "Phòng của bạn",
+        title = title.ifBlank { otherHostName?.let { "Phòng của $it" } ?: "Phòng của bạn" },
         songTitle = trackTitle,
         songArtist = trackArtist,
         coverUrl = people.firstOrNull { trackId.isNotBlank() && it.currentSongId == trackId }

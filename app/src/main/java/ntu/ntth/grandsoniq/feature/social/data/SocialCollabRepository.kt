@@ -114,7 +114,8 @@ internal class SocialCollabRepository(
     suspend fun createLiveJamRoom(
         initialTrackId: String = "",
         initialTrackTitle: String = "",
-        initialTrackArtist: String = ""
+        initialTrackArtist: String = "",
+        title: String = ""
     ): Result<LiveJamRoom> = runCatching {
         val myUid = currentUid ?: throw LocalizedSocialException(
             messageRes = R.string.social_err_not_signed_in,
@@ -132,10 +133,12 @@ internal class SocialCollabRepository(
             trackArtist = initialTrackArtist,
             isPlaying = initialTrackId.isNotBlank(),
             positionMs = 0L,
-            updatedAtMs = now
+            updatedAtMs = now,
+            title = title.trim().take(40)
         )
         roomRef.set(
             mapOf(
+                "title" to room.title,
                 "host_id" to room.hostId,
                 "member_ids" to room.memberIds,
                 "max_members" to 6,
@@ -231,6 +234,19 @@ internal class SocialCollabRepository(
         Unit
     }
 
+    /** Chủ phòng đóng phòng cho tất cả thành viên. */
+    suspend fun closeLiveJamRoom(roomId: String): Result<Unit> = runCatching {
+        val myUid = currentUid ?: return@runCatching
+        val roomRef = db.collection("listening_rooms").document(roomId)
+        db.runTransaction { tx ->
+            val snap = tx.get(roomRef)
+            val host = snap.getString("host_id") ?: snap.getString("hostId")
+            if (snap.exists() && host == myUid) tx.delete(roomRef)
+            null
+        }.await()
+        Unit
+    }
+
     suspend fun syncLiveJamPlayback(
         roomId: String,
         trackId: String,
@@ -277,6 +293,7 @@ internal class SocialCollabRepository(
                 trySend(
                     LiveJamRoom(
                         roomId = snap.id,
+                        title = snap.getString("title").orEmpty(),
                         hostId = snap.getString("host_id") ?: snap.getString("hostId").orEmpty(),
                         memberIds = ((snap.get("member_ids") ?: snap.get("memberIds")) as? List<*>)
                             ?.filterIsInstance<String>().orEmpty(),
