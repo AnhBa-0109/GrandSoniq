@@ -5,18 +5,22 @@ import android.net.Uri
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AdminRole
@@ -96,6 +100,12 @@ data class BannerTargetStatus(
     val isAvailable: Boolean = true,
     val displayName: String = "",
     val imageUrl: String = ""
+)
+
+data class AuditLogPage(
+    val items: List<AuditLogEntry> = emptyList(),
+    val nextCursor: DocumentSnapshot? = null,
+    val hasMore: Boolean = false
 )
 
 @Singleton
@@ -413,7 +423,7 @@ class AdminGovernanceService @Inject constructor(
                 action = "UPDATE_OWN_ARTIST_PROFILE",
                 targetType = "artist",
                 targetId = artistId.trim(),
-                summary = "Cập nhật hồ sơ nghệ sĩ ${artistId.trim()}"
+                summary = "Cập nhật thông tin hồ sơ nghệ sĩ"
             )
             Unit
         }
@@ -1861,13 +1871,21 @@ class AdminGovernanceService @Inject constructor(
                 ),
                 "$collection/$targetId"
             )
+            val itemTitle = (docSnap.getString("title") ?: "").trim()
+            val targetKindLabel = if (type == "album") "album" else "bài hát"
+            val decisionLabel = appLocaleManager.getString(decision.displayNameRes)
             firestore.collection(collection).document(targetId).update(reviewUpdates).await()
             recordAuditLog(
                 actor = reviewer,
                 action = if (decision == ModerationStatus.REMOVED) "REMOVE_VIOLATING_CONTENT" else "REVIEW_SUBMISSION",
                 targetType = type,
                 targetId = targetId,
-                summary = "Kiểm duyệt $type $targetId -> ${decision.key}",
+                summary = buildString {
+                    append("Kiểm duyệt ")
+                    append(targetKindLabel)
+                    if (itemTitle.isNotBlank()) append(" '").append(itemTitle).append("'")
+                    append(" · ").append(decisionLabel)
+                },
                 details = mapOf("moderation_status" to decision.key, "review_note" to reviewNote.trim())
             )
             val recipientUids = resolveModerationNotifyUids(
@@ -1876,14 +1894,14 @@ class AdminGovernanceService @Inject constructor(
                 actorUid = reviewer.uid
             )
             if (recipientUids.isNotEmpty()) {
-                val itemTitle = (docSnap.getString("title") ?: "").trim().ifBlank { targetId }
+                val displayTitle = itemTitle.ifBlank { targetKindLabel }
                 val note = reviewNote.trim()
                 val (title, body) = when (decision) {
-                    ModerationStatus.APPROVED -> appLocaleManager.getString(R.string.notif_submission_approved_title, itemTitle) to
+                    ModerationStatus.APPROVED -> appLocaleManager.getString(R.string.notif_submission_approved_title, displayTitle) to
                         appLocaleManager.getString(R.string.notif_submission_approved_body)
-                    ModerationStatus.REMOVED -> appLocaleManager.getString(R.string.notif_content_removed_title, itemTitle) to
+                    ModerationStatus.REMOVED -> appLocaleManager.getString(R.string.notif_content_removed_title, displayTitle) to
                         appLocaleManager.getString(R.string.notif_content_removed_body, note.ifBlank { "-" })
-                    else -> appLocaleManager.getString(R.string.notif_submission_rejected_title, itemTitle) to
+                    else -> appLocaleManager.getString(R.string.notif_submission_rejected_title, displayTitle) to
                         appLocaleManager.getString(R.string.notif_submission_rejected_body, note.ifBlank { "-" })
                 }
                 recipientUids.forEach { targetUid ->
@@ -1957,12 +1975,24 @@ class AdminGovernanceService @Inject constructor(
                 updates["is_public"] = false
             }
             firestore.collection(collection).document(cleanId).update(updates).await()
+            val rawTitle = listOf("title", "name", "content")
+                .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+                .orEmpty()
+            val targetKindLabel = when (targetType.trim().lowercase()) {
+                "album" -> "album"
+                "playlist" -> "playlist"
+                "comment" -> "bình luận"
+                else -> "bài hát"
+            }
             recordAuditLog(
                 actor = actor,
                 action = "REMOVE_VIOLATING_CONTENT",
                 targetType = targetType.trim().lowercase(),
                 targetId = cleanId,
-                summary = "Gỡ nội dung vi phạm ($targetType:$cleanId)",
+                summary = buildString {
+                    append("Gỡ ").append(targetKindLabel).append(" vi phạm")
+                    if (rawTitle.isNotBlank()) append(": '").append(rawTitle).append("'")
+                },
                 details = mapOf("reason" to cleanReason)
             )
             val ownerUid = listOf("submitted_by_uid", "submittedByUid", "owner_id", "ownerId", "user_id", "userId")
@@ -1977,10 +2007,7 @@ class AdminGovernanceService @Inject constructor(
                 actorUid = actor.uid
             )
             if (recipientUids.isNotEmpty()) {
-                val itemTitle = listOf("title", "name", "content")
-                    .firstNotNullOfOrNull { key -> targetSnap?.getString(key)?.trim()?.takeIf { it.isNotEmpty() } }
-                    .orEmpty()
-                    .ifBlank { cleanId }
+                val itemTitle = rawTitle.ifBlank { targetKindLabel }
                 recipientUids.forEach { targetUid ->
                     AppNotificationTriggers.notifySafely(
                         userNotificationRepository = userNotificationRepository,
@@ -2906,7 +2933,7 @@ class AdminGovernanceService @Inject constructor(
     }
 
     suspend fun loadFeedbackReports(): Result<List<FeedbackReport>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             accessControlManager.requireFresh(AppPermission.HANDLE_FEEDBACK_REPORTS)
             firestore.collection("feedback_reports")
                 .orderBy("created_at", Query.Direction.DESCENDING)
@@ -2923,7 +2950,7 @@ class AdminGovernanceService @Inject constructor(
         status: ReportStatus,
         resolutionNote: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             val actor = accessControlManager.requireFresh(AppPermission.HANDLE_FEEDBACK_REPORTS)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
 
@@ -2933,7 +2960,7 @@ class AdminGovernanceService @Inject constructor(
                 put("resolutionNote", resolutionNote.trim())
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("handleFeedbackReport", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> return@runGovernanceCatching
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
@@ -2951,21 +2978,26 @@ class AdminGovernanceService @Inject constructor(
                 "feedback_reports/$reportId"
             )
             firestore.collection("feedback_reports").document(reportId).update(reportUpdates).await()
+            val statusLabel = appLocaleManager.getString(status.displayNameRes)
+            val reportTitle = reportSnap?.getString("title")?.trim().orEmpty()
             recordAuditLog(
                 actor = actor,
                 action = "HANDLE_FEEDBACK_REPORT",
                 targetType = "feedback_report",
                 targetId = reportId,
-                summary = "Xử lý báo cáo $reportId -> ${status.key}",
+                summary = buildString {
+                    append("Xử lý phản hồi")
+                    if (reportTitle.isNotBlank()) append(" '").append(reportTitle).append("'")
+                    append(" · ").append(statusLabel)
+                },
                 details = mapOf("status" to status.key, "resolution_note" to resolutionNote.trim())
             )
             val reporterUid = (reportSnap?.getString("user_id") ?: reportSnap?.getString("userId"))
                 .orEmpty()
                 .trim()
             if (reporterUid.isNotBlank() && reporterUid != actor.uid && status != ReportStatus.OPEN) {
-                val reportTitle = reportSnap?.getString("title")?.trim().orEmpty().ifBlank { reportId }
+                val displayReportTitle = reportTitle.ifBlank { appLocaleManager.getString(R.string.gov_log_target_report) }
                 val note = resolutionNote.trim()
-                val statusLabel = status.key
                 val body = if (note.isNotEmpty()) {
                     appLocaleManager.getString(R.string.notif_report_handled_body_note, statusLabel, note)
                 } else {
@@ -2977,7 +3009,7 @@ class AdminGovernanceService @Inject constructor(
                     request = PushNavigationRequest(
                         notificationId = "report_${reportId}_${status.key}",
                         category = PushNotificationCategory.ACCOUNT,
-                        title = appLocaleManager.getString(R.string.notif_report_handled_title, reportTitle),
+                        title = appLocaleManager.getString(R.string.notif_report_handled_title, displayReportTitle),
                         body = body,
                         actorUid = actor.uid,
                         targetRoute = AppDestination.Settings.route
@@ -2995,14 +3027,14 @@ class AdminGovernanceService @Inject constructor(
 
     // Publisher pickers and payment rows only display user identity, not role assignments.
     suspend fun loadUserDirectory(): Result<List<User>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
             firestore.collection("users").limit(60).get().await().documents.mapNotNull { it.toUserSafe() }
         }
     }
 
     suspend fun loadManagedUsers(): Result<List<User>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
             coroutineScope {
                 val usersDeferred = async { firestore.collection("users").limit(60).get().await() }
@@ -3034,7 +3066,7 @@ class AdminGovernanceService @Inject constructor(
         locked: Boolean,
         reason: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             val actor = accessControlManager.requireFresh(AppPermission.LOCK_UNLOCK_ACCOUNTS)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             require(targetUid != actor.uid) { appLocaleManager.getString(R.string.gov_err_cannot_lock_self) }
@@ -3045,10 +3077,11 @@ class AdminGovernanceService @Inject constructor(
                 put("lockReason", reason.trim())
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("setAccountRoleAndTier", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> return@runGovernanceCatching
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
+            val targetLabel = resolveUserDisplayLabel(targetUid)
             val lockUpdates = FirestoreSchemaGuard.assertSnakeCasePayload(
                 mapOf(
                     "account_status" to nextStatus,
@@ -3063,7 +3096,7 @@ class AdminGovernanceService @Inject constructor(
                 action = if (locked) "LOCK_ACCOUNT" else "UNLOCK_ACCOUNT",
                 targetType = "user",
                 targetId = targetUid,
-                summary = "${if (locked) "Khóa" else "Mở khóa"} tài khoản $targetUid",
+                summary = "${if (locked) "Khóa" else "Mở khóa"} tài khoản $targetLabel",
                 details = mapOf("account_status" to nextStatus, "lock_reason" to reason.trim())
             )
             val lockTitle = if (locked) {
@@ -3098,6 +3131,71 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    suspend fun setAccountSuspended(
+        targetUid: String,
+        suspended: Boolean,
+        reason: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runGovernanceCatching {
+            val actor = accessControlManager.requireFresh(AppPermission.LOCK_UNLOCK_ACCOUNTS)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            require(targetUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_uid) }
+            require(targetUid != actor.uid) { appLocaleManager.getString(R.string.gov_err_cannot_lock_self) }
+
+            val cleanReason = reason.trim()
+            val nextStatus = if (suspended) "suspended" else "active"
+            val targetLabel = resolveUserDisplayLabel(targetUid)
+            val updates = FirestoreSchemaGuard.assertSnakeCasePayload(
+                mapOf(
+                    "account_status" to nextStatus,
+                    "lock_reason" to if (suspended) cleanReason.ifBlank { null } else null,
+                    "locked_at" to if (suspended) Timestamp.now() else null
+                ),
+                "users/$targetUid"
+            )
+            firestore.collection("users").document(targetUid).update(updates).await()
+            recordAuditLog(
+                actor = actor,
+                action = if (suspended) "SUSPEND_ACCOUNT" else "ACTIVATE_ACCOUNT",
+                targetType = "user",
+                targetId = targetUid,
+                summary = "${if (suspended) "Tạm đình chỉ" else "Kích hoạt lại"} tài khoản $targetLabel",
+                details = buildMap {
+                    put("account_status", nextStatus)
+                    if (suspended && cleanReason.isNotBlank()) put("reason", cleanReason)
+                }
+            )
+            val notifTitle = if (suspended) {
+                appLocaleManager.getString(R.string.gov_notif_account_suspended_title)
+            } else {
+                appLocaleManager.getString(R.string.gov_notif_account_unsuspended_title)
+            }
+            val notifBody = when {
+                suspended && cleanReason.isNotEmpty() ->
+                    appLocaleManager.getString(R.string.gov_notif_account_suspended_body_reason, cleanReason)
+                suspended ->
+                    appLocaleManager.getString(R.string.gov_notif_account_suspended_body)
+                else ->
+                    appLocaleManager.getString(R.string.gov_notif_account_unsuspended_body)
+            }
+            AppNotificationTriggers.notifySafely(
+                userNotificationRepository = userNotificationRepository,
+                targetUid = targetUid,
+                request = PushNavigationRequest(
+                    notificationId = "status_${nextStatus}_${System.currentTimeMillis()}",
+                    category = PushNotificationCategory.SECURITY,
+                    title = notifTitle,
+                    body = notifBody,
+                    actorUid = actor.uid,
+                    targetRoute = AppDestination.Profile.route,
+                    isCritical = true
+                ),
+                source = ntu.ntth.grandsoniq.core.network.FirestoreSchema.NotificationSources.GOVERNANCE
+            )
+            Unit
+        }
+    }
+
     suspend fun createManagedAccount(
         email: String,
         password: String,
@@ -3106,7 +3204,7 @@ class AdminGovernanceService @Inject constructor(
         publisherName: String = "",
         avatarUrl: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             val actor = accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             when (val assignCheck = PermissionChecker.check(actor, AppPermission.ASSIGN_REVOKE_ROLES)) {
@@ -3145,7 +3243,7 @@ class AdminGovernanceService @Inject constructor(
             when (val res = callCloudFunctionOrCheckNotDeployed("adminCreateAccount", payload)) {
                 is CloudCallOutcome.Success -> {
                     val uid = res.data.optString("uid")
-                    if (uid.isNotBlank()) return@runCatching uid
+                    if (uid.isNotBlank()) return@runGovernanceCatching uid
                 }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
@@ -3245,12 +3343,13 @@ class AdminGovernanceService @Inject constructor(
                 }
             }.await()
 
+            val roleNamesSummary = humanReadableRoles(roles)
             recordAuditLog(
                 actor = actor,
                 action = "ADMIN_CREATE_ACCOUNT",
                 targetType = "user",
                 targetId = newUid,
-                summary = "Admin tạo tài khoản $cleanEmail [${roleKeys.joinToString(",").ifBlank { "user" }}]",
+                summary = "Tạo tài khoản $cleanEmail ($roleNamesSummary)",
                 details = buildMap {
                     put("email", cleanEmail)
                     put("roles", roleKeys.joinToString(","))
@@ -3266,7 +3365,7 @@ class AdminGovernanceService @Inject constructor(
         roles: Set<AdminRole>,
         managedArtistIds: List<String>? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             val actor = accessControlManager.requireFresh(AppPermission.ASSIGN_REVOKE_ROLES)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             require(targetUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_uid) }
@@ -3281,7 +3380,7 @@ class AdminGovernanceService @Inject constructor(
                 }
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("setAccountRoleAndTier", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> return@runGovernanceCatching
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
@@ -3326,12 +3425,13 @@ class AdminGovernanceService @Inject constructor(
                     )
                 }
             }.await()
+            val targetLabel = resolveUserDisplayLabel(targetUid)
             recordAuditLog(
                 actor = actor,
                 action = "ASSIGN_REVOKE_ROLES",
                 targetType = "user",
                 targetId = targetUid,
-                summary = "Cập nhật vai trò [${roleKeys.joinToString(",")}] cho $targetUid",
+                summary = "Cập nhật vai trò (${humanReadableRoles(roles)}) cho $targetLabel",
                 details = buildMap {
                     put("roles", roleKeys.joinToString(","))
                     if (cleanArtistIds != null) put("managed_artist_ids", cleanArtistIds.joinToString(","))
@@ -3368,7 +3468,7 @@ class AdminGovernanceService @Inject constructor(
     }
 
     suspend fun loadAllPublishers(): Result<List<Publisher>> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHERS)
             firestore.collection("publishers")
                 .limit(100)
@@ -3388,7 +3488,7 @@ class AdminGovernanceService @Inject constructor(
         isVerified: Boolean,
         status: PublisherStatus
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             require(name.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_empty_pub_name) }
             require(representativeUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_rep_uid) }
             val actor = accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHERS)
@@ -3435,20 +3535,37 @@ class AdminGovernanceService @Inject constructor(
         status: PublisherStatus,
         isVerified: Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHERS)
-            firestore.collection("publishers").document(publisherId).update(
+        runGovernanceCatching {
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHERS)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val pubRef = firestore.collection("publishers").document(publisherId)
+            val pubName = runCatching { pubRef.get().await().getString("name").orEmpty().trim() }.getOrDefault("")
+            pubRef.update(
                 mapOf(
                     "status" to status.key,
-                    "is_verified" to isVerified
+                    "is_verified" to isVerified,
+                    "updated_at" to Timestamp.now()
                 )
             ).await()
+            val statusLabel = appLocaleManager.getString(status.displayNameRes)
+            recordAuditLog(
+                actor = actor,
+                action = "SET_PUBLISHER_STATUS",
+                targetType = "publisher",
+                targetId = publisherId,
+                summary = buildString {
+                    append(if (status == PublisherStatus.ACTIVE) "Kích hoạt lại" else "Tạm đình chỉ")
+                    append(" nhà phát hành")
+                    if (pubName.isNotBlank()) append(" '").append(pubName).append("'")
+                },
+                details = mapOf("status" to statusLabel)
+            )
             Unit
         }
     }
 
     suspend fun updateTierPolicies(config: TierQuotaConfig): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runGovernanceCatching {
             accessControlManager.requireFresh(AppPermission.CONFIGURE_TIER_QUOTAS)
             val nextVersion = config.version + 1L
             val appliedConfig = config.copy(
@@ -3472,7 +3589,7 @@ class AdminGovernanceService @Inject constructor(
                 is CloudCallOutcome.Success -> {
                     accessControlManager.applyTierConfigUpdate(appliedConfig)
                     accessControlManager.refreshTierPolicies()
-                    return@runCatching
+                    return@runGovernanceCatching
                 }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
@@ -3523,7 +3640,7 @@ class AdminGovernanceService @Inject constructor(
                     action = "UPDATE_TIER_POLICY",
                     targetType = "tier_policy",
                     targetId = "free_premium",
-                    summary = "Cập nhật cấu hình tier_policies v$nextVersion",
+                    summary = "Cập nhật cấu hình gói dịch vụ (phiên bản $nextVersion)",
                     details = mapOf(
                         "free_daily_skip_limit" to config.freeDailySkipLimit,
                         "free_daily_ai_playlist_limit" to config.freeDailyAiPlaylistLimit,
@@ -3535,18 +3652,34 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
-    suspend fun loadAuditLogs(limit: Long = 100): Result<List<AuditLogEntry>> = withContext(Dispatchers.IO) {
-        runCatching {
+    suspend fun loadAuditLogsPage(
+        pageSize: Int = AUDIT_LOG_PAGE_SIZE,
+        cursor: DocumentSnapshot? = null
+    ): Result<AuditLogPage> = withContext(Dispatchers.IO) {
+        runGovernanceCatching {
             accessControlManager.requireFresh(AppPermission.VIEW_AUDIT_LOGS)
-            firestore.collection("audit_logs")
+            val boundedSize = pageSize.coerceIn(1, MAX_AUDIT_LOG_PAGE_SIZE)
+            var query = firestore.collection("audit_logs")
                 .orderBy("created_at", Query.Direction.DESCENDING)
-                .limit(limit)
+            if (cursor != null) {
+                query = query.startAfter(cursor)
+            }
+            val docs = query.limit((boundedSize + 1).toLong())
                 .get()
                 .await()
                 .documents
-                .mapNotNull { it.toAuditLogSafe() }
+            val hasMore = docs.size > boundedSize
+            val pageDocs = docs.take(boundedSize)
+            AuditLogPage(
+                items = pageDocs.mapNotNull { it.toAuditLogSafe() },
+                nextCursor = if (hasMore) pageDocs.lastOrNull() else null,
+                hasMore = hasMore
+            )
         }
     }
+
+    suspend fun loadAuditLogs(limit: Long = AUDIT_LOG_PAGE_SIZE.toLong()): Result<List<AuditLogEntry>> =
+        loadAuditLogsPage(pageSize = limit.toInt().coerceIn(1, MAX_AUDIT_LOG_PAGE_SIZE)).map { it.items }
 
     private suspend fun recordAuditLog(
         actor: User,
@@ -3579,7 +3712,7 @@ class AdminGovernanceService @Inject constructor(
 
     suspend fun loadSubscriptionsAndOrders(): Result<Pair<List<Subscription>, List<PaymentOrderRecord>>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runGovernanceCatching {
                 accessControlManager.requireFresh(AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS)
                 coroutineScope {
                     val subsDeferred = async {
@@ -3630,13 +3763,20 @@ class AdminGovernanceService @Inject constructor(
                     return@withContext CloudCallOutcome.NotDeployed
                 }
                 if (code !in 200..299) {
+                    if (code >= 500) {
+                        return@withContext CloudCallOutcome.ServerRejected(
+                            appLocaleManager.getString(R.string.gov_err_server_busy)
+                        )
+                    }
                     val errBody = runCatching {
                         conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                     }.getOrDefault("")
                     val message = runCatching {
                         JSONObject(errBody).optJSONObject("error")?.optString("message").orEmpty()
-                    }.getOrDefault("").ifBlank { appLocaleManager.getString(R.string.gov_err_server_http, code) }
-                    return@withContext CloudCallOutcome.ServerRejected(message)
+                    }.getOrDefault("")
+                    val friendly = sanitizeUserFacingMessage(message)
+                        .ifBlank { appLocaleManager.getString(R.string.gov_err_server_http, code) }
+                    return@withContext CloudCallOutcome.ServerRejected(friendly)
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val parsed = JSONObject(body)
@@ -3649,7 +3789,95 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    private suspend fun <T> runGovernanceCatching(block: suspend () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (throwable: Throwable) {
+            Result.failure(mapGovernanceError(throwable))
+        }
+    }
+
+    private fun mapGovernanceError(throwable: Throwable): Throwable = when (throwable) {
+        is PermissionDeniedException -> throwable
+        is IllegalArgumentException -> {
+            val clean = sanitizeUserFacingMessage(throwable.message.orEmpty())
+            IllegalArgumentException(clean.ifBlank { appLocaleManager.getString(R.string.gov_err_operation_failed) })
+        }
+        is FirebaseAuthException -> {
+            val resId = when (throwable.errorCode) {
+                "ERROR_EMAIL_ALREADY_IN_USE" -> R.string.gov_err_account_email_exists
+                "ERROR_WEAK_PASSWORD" -> R.string.gov_err_password_short
+                "ERROR_INVALID_EMAIL" -> R.string.gov_err_invalid_email
+                "ERROR_NETWORK_REQUEST_FAILED" -> R.string.gov_err_network_unavailable
+                else -> R.string.gov_err_operation_failed
+            }
+            IllegalStateException(appLocaleManager.getString(resId))
+        }
+        is FirebaseFirestoreException -> {
+            val resId = when (throwable.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED -> R.string.gov_err_permission_denied
+                FirebaseFirestoreException.Code.UNAUTHENTICATED -> R.string.gov_err_not_signed_in
+                FirebaseFirestoreException.Code.UNAVAILABLE,
+                FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> R.string.gov_err_network_unavailable
+                FirebaseFirestoreException.Code.NOT_FOUND -> R.string.gov_err_record_not_found
+                FirebaseFirestoreException.Code.ALREADY_EXISTS -> R.string.gov_err_already_exists
+                else -> R.string.gov_err_operation_failed
+            }
+            IllegalStateException(appLocaleManager.getString(resId))
+        }
+        is IOException -> IllegalStateException(appLocaleManager.getString(R.string.gov_err_network_unavailable))
+        else -> {
+            val clean = sanitizeUserFacingMessage(throwable.message.orEmpty())
+            IllegalStateException(clean.ifBlank { appLocaleManager.getString(R.string.gov_err_operation_failed) })
+        }
+    }
+
+    private fun sanitizeUserFacingMessage(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        val looksTechnical = trimmed.contains("PERMISSION_DENIED", ignoreCase = true) ||
+            trimmed.contains("FAILED_PRECONDITION", ignoreCase = true) ||
+            trimmed.contains("Firestore", ignoreCase = true) ||
+            trimmed.contains("Firebase", ignoreCase = true) ||
+            trimmed.contains("Cloud Function", ignoreCase = true) ||
+            trimmed.contains("Exception", ignoreCase = true) ||
+            trimmed.contains("tier_policies") ||
+            trimmed.contains("user_roles") ||
+            trimmed.contains("account_status") ||
+            trimmed.contains("feedback_reports") ||
+            trimmed.contains("audit_logs")
+        if (looksTechnical) {
+            return appLocaleManager.getString(R.string.gov_err_operation_failed)
+        }
+        return trimmed
+    }
+
+    private suspend fun resolveUserDisplayLabel(targetUid: String): String {
+        val snap = runCatching {
+            firestore.collection("users").document(targetUid).get().await()
+        }.getOrNull()
+        val email = snap?.getString("email")?.trim().orEmpty()
+        val displayName = (snap?.getString("display_name") ?: snap?.getString("displayName"))?.trim().orEmpty()
+        return email.ifBlank { displayName }.ifBlank { "người dùng" }
+    }
+
+    private fun humanReadableRoles(roles: Set<AdminRole>): String {
+        if (roles.isEmpty()) return appLocaleManager.getString(R.string.gov_user_filter_listeners)
+        return roles.map { role ->
+            when (role) {
+                AdminRole.ARTIST -> appLocaleManager.getString(R.string.role_artist)
+                AdminRole.PUBLISHER -> appLocaleManager.getString(R.string.role_publisher)
+                AdminRole.EDITOR -> appLocaleManager.getString(R.string.role_editor)
+                AdminRole.ADMIN -> appLocaleManager.getString(R.string.role_admin)
+            }
+        }.sorted().joinToString(", ")
+    }
+
     companion object {
+        const val AUDIT_LOG_PAGE_SIZE = 10
+        private const val MAX_AUDIT_LOG_PAGE_SIZE = 50
         private const val FUNCTIONS_REGION = "us-central1"
 
         internal fun normalizeSongDuplicateKey(value: String): String =
