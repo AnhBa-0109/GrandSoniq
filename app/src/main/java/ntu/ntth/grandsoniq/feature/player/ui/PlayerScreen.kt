@@ -640,17 +640,32 @@ fun PlayerScreen(
             val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
                 .ifEmpty { artists.map { it.name } }.joinToString(", ")
 
+            val lyricIndex = state.activeLyricIndex
+            val lyric = state.lyrics.getOrNull(lyricIndex)?.text
+            if (state.hasSyncedLyrics) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .padding(horizontal = PlayerDesign.Gutter)
+                        .height(52.dp),
+                    contentAlignment = Alignment.BottomStart
+                ) {
+                    if (!lyric.isNullOrBlank()) {
+                        key(song.id) { NowPlayingLyric(lyricIndex, lyric) }
+                    }
+                }
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (state.hasSyncedLyrics) 8.dp else 28.dp)
+                    .padding(horizontal = PlayerDesign.Gutter),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    val lyricIndex = state.activeLyricIndex
-                    val lyric = state.lyrics.getOrNull(lyricIndex)?.text
-                    if (state.hasSyncedLyrics && !lyric.isNullOrBlank()) {
-                        key(song.id) { NowPlayingLyric(lyricIndex, lyric) }
-                    }
                     Text(
                         text = song.title,
                         color = Color.White,
@@ -852,7 +867,8 @@ private fun NowPlayingLyric(index: Int, line: String) {
             (slideInVertically { it / 2 } + fadeIn()) togetherWith
                 (slideOutVertically { -it / 2 } + fadeOut())
         },
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).clipToBounds(),
+        contentAlignment = Alignment.BottomStart,
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
         label = "Now Playing synced lyric"
     ) { (_, text) ->
         Text(
@@ -860,7 +876,9 @@ private fun NowPlayingLyric(index: Int, line: String) {
             color = Color.White,
             fontSize = 18.sp,
             lineHeight = 24.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
