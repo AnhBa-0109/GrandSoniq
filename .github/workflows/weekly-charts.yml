@@ -2,7 +2,8 @@ name: GrandSoniq Weekly Charts
 
 on:
   schedule:
-    - cron: "45 * * * *"
+    # 17:15 UTC is 00:15 the next day in Vietnam (UTC+7).
+    - cron: "15 17 * * *"
   workflow_dispatch:
 
 permissions:

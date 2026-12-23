@@ -10,17 +10,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WeeklyDiscoverTest {
-    @Test fun chartCacheExpiresOneMinuteAfterEveryHour() {
-        val noon = java.time.Instant.parse("2026-12-22T05:00:00Z").toEpochMilli()
-        val midnight = noon + 12 * 3600000L
-        for (boundary in listOf(noon, noon + 3600000L, midnight)) {
-            assertEquals(60000L, untilNextChart(boundary))
-            assertTrue(isChartFresh(boundary - 3540000L, boundary + 59999))
-            assertFalse(isChartFresh(boundary - 1, boundary + 60000))
-            assertEquals(3600000L, untilNextChart(boundary + 60000))
-        }
-        assertFalse(isChartFresh(null, noon))
-        assertFalse(isChartFresh(noon + 1, noon))
+    @Test fun chartCacheExpiresDailyAt0045VietnamTime() {
+        val scheduled = java.time.Instant.parse("2026-12-31T17:15:00Z").toEpochMilli()
+        val boundary = java.time.Instant.parse("2027-01-01T00:45:00+07:00").toEpochMilli()
+        val day = 86_400_000L
+        assertEquals(30 * 60_000L, untilNextChart(scheduled))
+        assertEquals(1L, untilNextChart(boundary - 1))
+        assertEquals(day, untilNextChart(boundary))
+        assertTrue(isChartFresh(boundary - day, boundary - 1))
+        assertFalse(isChartFresh(boundary - 1, boundary))
+        assertTrue(isChartFresh(boundary, boundary + day - 1))
+        assertFalse(isChartFresh(boundary, boundary + day))
+        assertFalse(isChartFresh(null, boundary))
+        assertFalse(isChartFresh(boundary + 1, boundary))
     }
 
 

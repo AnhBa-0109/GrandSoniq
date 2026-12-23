@@ -189,14 +189,13 @@ internal class DiscoverViewModel @Inject constructor(
                 .collect { online ->
                     isOfflineMode = !online
                     if (wasOffline && online) {
-                        val needsRefresh = chart.hasError || releases.hasError || genres.hasError ||
-                            chart.items.isEmpty() || releases.items.isEmpty() || genres.items.isEmpty()
-                        if (needsRefresh || wasOffline) {
-                            retryAll()
-                            genreSongsId?.let { activeGenreId ->
-                                if (genreSongs.hasError || genreSongs.items.isEmpty()) {
-                                    loadGenre(activeGenreId)
-                                }
+                        // Reuse today's chart on reconnect unless its last load failed.
+                        loadChart()
+                        loadReleases(forceRefresh = true)
+                        loadGenres(forceRefresh = true)
+                        genreSongsId?.let { activeGenreId ->
+                            if (genreSongs.hasError || genreSongs.items.isEmpty()) {
+                                loadGenre(activeGenreId)
                             }
                         }
                         if (favoriteSongIds.isNotEmpty() && favoriteSongs.size < favoriteSongIds.size) {

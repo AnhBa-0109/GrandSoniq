@@ -1075,9 +1075,9 @@ internal fun genreSongs(songs: List<Song>, genre: String, now: Long = System.cur
         )
         .toList()
 
-// Refresh at minute 01, after the scheduled GitHub publication at minute 45.
-private const val CHART_PERIOD = 3_600_000L
-private const val CHART_OFFSET = 7L * 3_600_000L - 60_000L
+// Expire at 00:45 Vietnam time, 30 minutes after the daily GitHub schedule.
+private const val CHART_PERIOD = 24L * 3_600_000L
+private const val CHART_OFFSET = 7L * 3_600_000L - 45L * 60_000L
 
 internal fun untilNextChart(now: Long): Long =
     CHART_PERIOD - (now + CHART_OFFSET) % CHART_PERIOD
