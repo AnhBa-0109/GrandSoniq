@@ -946,6 +946,29 @@ internal fun GrandSoniqNavHost(
                         onOpenFollowList = openFollowLists,
                         pendingLiveJamRoomId = pendingLiveJamRoomId,
                         onPendingLiveJamHandled = { pendingLiveJamRoomId = null },
+                        currentPlaybackSong = playbackSnapshot.currentSong,
+                        isPlaybackPlaying = playbackSnapshot.isPlaying,
+                        playbackPositionMs = playbackSnapshot.currentPositionMs,
+                        playbackDurationMs = playbackSnapshot.durationMs,
+                        playbackQueue = playbackSnapshot.queue,
+                        unreadNotificationCount = unreadNotificationCount,
+                        myUsername = sessionUser?.email?.substringBefore('@').orEmpty(),
+                        onPlaySongById = playerViewModel::playSongById,
+                        onPlaySongIds = playerViewModel::playSongIds,
+                        onTogglePlayback = playerViewModel::togglePlayPause,
+                        onSaveBlendPlaylist = playerViewModel::savePlaylistFromSongIds,
+                        onResolveSongsByIds = playerViewModel::resolveSongsByIds,
+                        onOpenOwnProfile = {
+                            if (accountUid != null) {
+                                navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                            } else {
+                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                            }
+                        },
+                        onOpenNotifications = openNotificationsScreen,
+                        onOpenCollabPlaylists = {
+                            navigateToMainTab(navController, AppDestination.Library.route)
+                        },
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
@@ -977,6 +1000,18 @@ internal fun GrandSoniqNavHost(
                         onProfileBack = { navController.popBackStack() },
                         onOpenFollowList = openFollowLists,
                         showCollabActions = !isArtistRestrictedFromFriendsAndLiveJam,
+                        currentPlaybackSong = playbackSnapshot.currentSong,
+                        isPlaybackPlaying = playbackSnapshot.isPlaying,
+                        playbackPositionMs = playbackSnapshot.currentPositionMs,
+                        playbackDurationMs = playbackSnapshot.durationMs,
+                        playbackQueue = playbackSnapshot.queue,
+                        unreadNotificationCount = unreadNotificationCount,
+                        myUsername = sessionUser?.email?.substringBefore('@').orEmpty(),
+                        onPlaySongById = playerViewModel::playSongById,
+                        onPlaySongIds = playerViewModel::playSongIds,
+                        onTogglePlayback = playerViewModel::togglePlayPause,
+                        onSaveBlendPlaylist = playerViewModel::savePlaylistFromSongIds,
+                        onResolveSongsByIds = playerViewModel::resolveSongsByIds,
                         onArtistClick = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },

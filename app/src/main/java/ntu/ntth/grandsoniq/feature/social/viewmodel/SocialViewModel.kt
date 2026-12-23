@@ -28,12 +28,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.social.data.BlendSession
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
@@ -406,9 +408,20 @@ internal class SocialViewModel private constructor(
             ?: "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam."
     }
 
+    private fun checkCollabPermission(permission: AppPermission): String? {
+        val manager = accessControlManager ?: return null
+        val denied = manager.check(permission, emitDenialEvent = true) as? PermissionCheckResult.Denied
+            ?: return null
+        return appLocaleManager?.let { denied.localizedWith(it).message } ?: denied.message
+    }
+
     // --- HÀM MỞ & ĐÓNG BLEND ---
     fun openBlendWith(friend: FriendProfile, context: Context? = null) {
         artistCollabRestrictionMessage(AppPermission.USE_BLEND)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
+        checkCollabPermission(AppPermission.USE_BLEND)?.let { blocked ->
             _messages.tryEmit(blocked)
             return
         }
@@ -444,13 +457,27 @@ internal class SocialViewModel private constructor(
     val myUid: String? get() = collabRepository.myUid
 
     /** Tạo phòng mới: người tạo vào phòng một mình, sau đó chia sẻ mã phòng cho bạn bè. */
-    fun createLiveJam() {
+    fun createLiveJam(
+        title: String = "",
+        initialTrackId: String = "",
+        initialTrackTitle: String = "",
+        initialTrackArtist: String = ""
+    ) {
         artistCollabRestrictionMessage(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
             _messages.tryEmit(blocked)
             return
         }
+        checkCollabPermission(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         viewModelScope.launch {
-            collabRepository.createLiveJamRoom()
+            collabRepository.createLiveJamRoom(
+                initialTrackId = initialTrackId,
+                initialTrackTitle = initialTrackTitle,
+                initialTrackArtist = initialTrackArtist,
+                title = title
+            )
                 .onSuccess { room -> observeRoom(room.roomId) }
                 .onFailure {
                     android.util.Log.e("SocialViewModel", "Create live jam failed", it)
@@ -464,13 +491,20 @@ internal class SocialViewModel private constructor(
             _messages.tryEmit(blocked)
             return
         }
+        checkCollabPermission(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
         viewModelScope.launch {
             collabRepository.createLiveJamRoom(
                 initialTrackId = friend.currentSongId.orEmpty(),
                 initialTrackTitle = friend.currentSongTitle.orEmpty(),
-                initialTrackArtist = friend.currentSongArtist.orEmpty()
+                initialTrackArtist = friend.currentSongArtist.orEmpty(),
+                title = "Nghe cùng ${friend.name}"
             ).onSuccess { room ->
                 observeRoom(room.roomId)
+            }.onFailure {
+                _messages.tryEmit("Không thể tạo phòng Live Jam lúc này")
             }
         }
     }
@@ -478,6 +512,10 @@ internal class SocialViewModel private constructor(
     /** Vào một phòng bất kỳ còn chỗ trống. */
     fun joinRandomLiveJam(context: Context) {
         artistCollabRestrictionMessage(AppPermission.JOIN_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
+        checkCollabPermission(AppPermission.JOIN_LIVE_JAM)?.let { blocked ->
             _messages.tryEmit(blocked)
             return
         }
@@ -494,9 +532,96 @@ internal class SocialViewModel private constructor(
         }
     }
 
+    /** Tìm một phòng đang mở để xem trước, chưa tham gia. */
+    suspend fun findOpenLiveJam(): LiveJamRoom? = findOpenLiveJamResult().getOrNull()
+
+    suspend fun findOpenLiveJamResult(): Result<LiveJamRoom?> {
+        if (accessControlManager?.currentAccessSummary()?.isArtistRestrictedFromFriendsAndLiveJam == true) {
+            return Result.failure(
+                IllegalStateException(
+                    artistCollabRestrictionMessage(AppPermission.JOIN_LIVE_JAM)
+                        ?: "Tài khoản Nghệ sĩ không sử dụng phòng Live Jam."
+                )
+            )
+        }
+        val roomIdResult = collabRepository.findRandomOpenLiveJamRoomId()
+        if (roomIdResult.isFailure) {
+            return Result.failure(roomIdResult.exceptionOrNull() ?: IllegalStateException("Không thể tìm phòng"))
+        }
+        val roomId = roomIdResult.getOrNull() ?: return Result.success(null)
+        return runCatching { collabRepository.observeLiveJamRoom(roomId).first() }
+    }
+
+    fun syncLiveJamTrack(
+        song: Song,
+        isPlaying: Boolean = true,
+        positionMs: Long = 0L
+    ) {
+        val room = _activeLiveJamRoom.value ?: return
+        if (room.hostId != myUid) return
+        viewModelScope.launch {
+            collabRepository.syncLiveJamPlayback(
+                roomId = room.roomId,
+                trackId = song.id,
+                trackTitle = song.title,
+                trackArtist = song.artistName,
+                isPlaying = isPlaying,
+                positionMs = positionMs
+            ).onFailure {
+                _messages.tryEmit("Không thể đồng bộ phát nhạc trong phòng")
+            }
+        }
+    }
+
+    fun toggleLiveJamPlayPause(
+        fallbackSong: Song?,
+        currentPositionMs: Long
+    ) {
+        val room = _activeLiveJamRoom.value ?: return
+        if (room.hostId != myUid) return
+        val nextTrackId = room.trackId.ifBlank { fallbackSong?.id.orEmpty() }
+        val nextTrackTitle = room.trackTitle.ifBlank { fallbackSong?.title.orEmpty() }
+        val nextTrackArtist = room.trackArtist.ifBlank { fallbackSong?.artistName.orEmpty() }
+        if (nextTrackId.isBlank()) {
+            _messages.tryEmit("Hãy chọn một bài hát trước khi phát trong phòng")
+            return
+        }
+        val nextPlaying = if (room.trackId.isBlank()) true else !room.isPlaying
+        val nextPos = if (room.trackId.isBlank()) currentPositionMs else room.expectedPositionMs()
+        viewModelScope.launch {
+            collabRepository.syncLiveJamPlayback(
+                roomId = room.roomId,
+                trackId = nextTrackId,
+                trackTitle = nextTrackTitle,
+                trackArtist = nextTrackArtist,
+                isPlaying = nextPlaying,
+                positionMs = nextPos
+            ).onFailure {
+                _messages.tryEmit("Không thể cập nhật trạng thái phát trong phòng")
+            }
+        }
+    }
+
+    fun closeLiveJam() {
+        val roomId = _activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.closeLiveJamRoom(roomId)
+                .onSuccess {
+                    liveJamObserveJob?.cancel()
+                    _activeLiveJamRoom.value = null
+                    _messages.tryEmit("Đã đóng phòng Live Jam")
+                }
+                .onFailure { _messages.tryEmit("Không thể đóng phòng, vui lòng thử lại") }
+        }
+    }
+
     /** Vào phòng bằng mã phòng hoặc liên kết mời (grandsoniq://livejam/<mã>). */
     fun joinLiveJamByCode(rawCode: String, context: Context) {
         artistCollabRestrictionMessage(AppPermission.JOIN_LIVE_JAM)?.let { blocked ->
+            _messages.tryEmit(blocked)
+            return
+        }
+        checkCollabPermission(AppPermission.JOIN_LIVE_JAM)?.let { blocked ->
             _messages.tryEmit(blocked)
             return
         }

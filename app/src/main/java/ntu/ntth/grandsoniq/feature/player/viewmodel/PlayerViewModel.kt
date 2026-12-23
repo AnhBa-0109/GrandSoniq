@@ -496,6 +496,96 @@ class PlayerViewModel @Inject constructor(
         playbackController.playSong(song = targetSong, queue = songs, sourceTitle = sourceTitle)
     }
 
+    suspend fun resolveSongsByIds(songIds: List<String>): List<Song> =
+        songIds.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .mapNotNull { id -> playerRepository.getSongById(id).getOrNull() }
+
+    fun playSongById(
+        songId: String,
+        sourceTitle: String = "",
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true
+    ) {
+        val cleanId = songId.trim()
+        if (cleanId.isEmpty()) return
+        viewModelScope.launch {
+            playerRepository.getSongById(cleanId)
+                .onSuccess { song ->
+                    playbackController.playSong(song = song, queue = listOf(song), sourceTitle = sourceTitle)
+                    if (startPositionMs > 0L) {
+                        playbackController.seekTo(startPositionMs)
+                    }
+                    if (!autoPlay && playbackController.snapshot.value.isPlaying) {
+                        playbackController.togglePlayPause()
+                    }
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            err.localizedMessage ?: "Không thể phát bài hát này lúc này."
+                        )
+                    )
+                }
+        }
+    }
+
+    fun playSongIds(
+        songIds: List<String>,
+        sourceTitle: String = ""
+    ) {
+        viewModelScope.launch {
+            val songs = resolveSongsByIds(songIds)
+            if (songs.isEmpty()) {
+                _events.tryEmit(PlayerUiEvent.ShowMessage("Không tìm thấy bài hát khả dụng để phát."))
+                return@launch
+            }
+            playbackController.playSong(song = songs.first(), queue = songs, sourceTitle = sourceTitle)
+        }
+    }
+
+    fun savePlaylistFromSongIds(
+        name: String,
+        description: String,
+        songIds: List<String>,
+        isPublic: Boolean = false
+    ) {
+        val cleanIds = songIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isEmpty()) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Chưa có bài hát nào để lưu thành playlist."))
+            return
+        }
+        viewModelScope.launch {
+            val resolved = resolveSongsByIds(cleanIds)
+            val fallbackCover = resolved.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+            playerRepository.createPlaylistFromQueue(
+                name = name.ifBlank { "Blend Playlist" },
+                description = description,
+                isPublic = isPublic,
+                songIds = cleanIds,
+                fallbackCoverUrl = fallbackCover
+            ).onSuccess { playlist ->
+                _events.tryEmit(
+                    PlayerUiEvent.ShowMessage(
+                        appLocaleManager.getString(
+                            R.string.player_queue_saved_msg,
+                            playlist.songIds.size,
+                            playlist.name
+                        )
+                    )
+                )
+                loadUserPlaylists()
+            }.onFailure { err ->
+                _events.tryEmit(
+                    PlayerUiEvent.ShowMessage(
+                        err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
+                    )
+                )
+            }
+        }
+    }
+
     fun togglePlayPause() {
         playbackController.togglePlayPause()
     }
