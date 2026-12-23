@@ -75,6 +75,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
+import ntu.ntth.grandsoniq.core.model.GenreItem
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
@@ -164,6 +165,8 @@ private class EditorGovernanceState(
 ) {
     var localSubSection by mutableStateOf(initialSubSection)
     var rejectNoteInput by mutableStateOf("")
+    var pendingReviewDecision by mutableStateOf<Pair<CatalogSubmission, ModerationStatus>?>(null)
+    var reviewDecisionNote by mutableStateOf("")
     var moderationTab by mutableStateOf(resolveInitialModerationTab(initialInnerMode))
     var queueTypeFilter by mutableStateOf("all")
     var queueSearchQuery by mutableStateOf("")
@@ -293,6 +296,8 @@ internal fun EditorGovernanceSection(
     onDeleteBanner: (id: String) -> Unit,
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport, String) -> Unit,
+    genres: List<GenreItem> = emptyList(),
+    chartSongs: List<Song> = emptyList(),
     initialSubSection: EditorSubSection = EditorSubSection.MODERATION,
     initialInnerMode: String = "",
     selectedSubSection: EditorSubSection? = null,
@@ -577,12 +582,13 @@ internal fun EditorGovernanceSection(
 
             EditorSubSection.OPERATIONS -> EditorOperationsTabContent(
                 state = state,
-                tierConfig = tierConfig,
                 reports = reports,
+                genres = genres,
+                chartSongs = chartSongs,
                 editorDateFormatter = editorDateFormatter,
                 resolveDefaultNote = resolveDefaultNote,
-                onUpdateTierPolicies = onUpdateTierPolicies,
-                onResolveReport = onResolveReport
+                onResolveReport = onResolveReport,
+                onPlaySong = onPlaySong
             )
         }
     }
@@ -593,7 +599,8 @@ internal fun EditorGovernanceSection(
         onDeleteEditorialPlaylist = onDeleteEditorialPlaylist,
         onDeleteBanner = onDeleteBanner,
         onRemoveSong = onRemoveSong,
-        onRemoveAlbum = onRemoveAlbum
+        onRemoveAlbum = onRemoveAlbum,
+        onReview = onReview
     )
 }
 
@@ -688,11 +695,6 @@ private fun EditorModerationTabContent(
                         }
                     }
                 } else null
-            )
-            GovernanceField(
-                value = state.rejectNoteInput,
-                onValueChange = { state.rejectNoteInput = it },
-                label = stringResource(R.string.gov_reject_note_label)
             )
             if (filteredQueue.isEmpty()) {
                 Text(stringResource(R.string.gov_queue_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
@@ -1501,7 +1503,10 @@ private fun EditorQueueSubmissionCard(
                         Text(stringResource(R.string.gov_approve_btn), color = GrandSoniqAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = { onReview(item, ModerationStatus.REJECTED, state.rejectNoteInput) },
+                        onClick = {
+                            state.reviewDecisionNote = ""
+                            state.pendingReviewDecision = item to ModerationStatus.REJECTED
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)
@@ -1509,7 +1514,10 @@ private fun EditorQueueSubmissionCard(
                         Text(stringResource(R.string.gov_reject_btn), color = GrandSoniqError, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = { onReview(item, ModerationStatus.REMOVED, state.rejectNoteInput.ifBlank { removeDefaultNote }) },
+                        onClick = {
+                            state.reviewDecisionNote = ""
+                            state.pendingReviewDecision = item to ModerationStatus.REMOVED
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)
@@ -2344,36 +2352,90 @@ private fun EditorCurationTabContent(
 @Composable
 private fun EditorOperationsTabContent(
     state: EditorGovernanceState,
-    tierConfig: TierQuotaConfig,
     reports: List<FeedbackReport>,
+    genres: List<GenreItem>,
+    chartSongs: List<Song>,
     editorDateFormatter: SimpleDateFormat,
     resolveDefaultNote: String,
-    onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
-    onResolveReport: (FeedbackReport, String) -> Unit
+    onResolveReport: (FeedbackReport, String) -> Unit,
+    onPlaySong: ((Song, List<Song>) -> Unit)? = null
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GovernanceChip(
-            label = stringResource(R.string.gov_editor_mode_reports_count, reports.size),
-            selected = state.operationsTab == "reports",
-            onClick = { state.operationsTab = "reports" }
-        )
-        GovernanceChip(
-            label = stringResource(R.string.gov_sub_tiers),
-            selected = state.operationsTab == "tiers",
-            onClick = { state.operationsTab = "tiers" }
-        )
+    val opTabs = listOf(
+        "reports" to stringResource(R.string.gov_editor_mode_reports_count, reports.size),
+        "genres" to stringResource(R.string.gov_sub_genres),
+        "charts" to stringResource(R.string.gov_sub_charts)
+    )
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(opTabs, key = { "ed_op_tab_${it.first}" }) { (key, label) ->
+            GovernanceChip(
+                label = label,
+                selected = state.operationsTab == key,
+                onClick = { state.operationsTab = key }
+            )
+        }
     }
 
-    if (state.operationsTab == "tiers") {
-        TierPoliciesEditorCard(
-            tierConfig = tierConfig,
-            onUpdateTierPolicies = onUpdateTierPolicies
-        )
-    } else {
+    when (state.operationsTab) {
+        "genres" -> GovernanceSectionCard(title = stringResource(R.string.gov_sub_genres)) {
+            if (genres.isEmpty()) {
+                Text(stringResource(R.string.gov_queue_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
+            }
+            genres.forEach { genre ->
+                GovernanceItemCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(genre.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary)
+                            Text(genre.id, fontSize = 11.sp, color = GrandSoniqTextMuted)
+                        }
+                        StatusBadge(
+                            label = stringResource(R.string.gov_genre_usage_count, genre.songCount),
+                            isPositive = genre.songCount > 0
+                        )
+                    }
+                }
+            }
+        }
+        "charts" -> GovernanceSectionCard(title = stringResource(R.string.gov_sub_charts)) {
+            if (chartSongs.isEmpty()) {
+                Text(stringResource(R.string.gov_queue_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
+            }
+            chartSongs.forEachIndexed { idx, song ->
+                GovernanceItemCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = onPlaySong != null) { onPlaySong?.invoke(song, chartSongs) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("#${idx + 1}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqAccent)
+                        GrandSoniqArtwork(
+                            url = song.coverUrl,
+                            modifier = Modifier.size(40.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            fallbackIcon = GrandSoniqIcons.MusicNote
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(song.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = GrandSoniqTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${song.artistName} · ${song.playCount}", fontSize = 11.sp, color = GrandSoniqTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        else -> {
         val filteredReports = remember(reports, state.reportStatusFilter) {
             when (state.reportStatusFilter) {
-                "open" -> reports.filter { it.status == ReportStatus.OPEN || it.status == ReportStatus.IN_REVIEW }
-                "resolved" -> reports.filter { it.status == ReportStatus.RESOLVED || it.status == ReportStatus.DISMISSED }
+                "open" -> reports.filter {
+                    it.status == ReportStatus.OPEN || it.status == ReportStatus.IN_REVIEW
+                }
+                "resolved" -> reports.filter {
+                    it.status == ReportStatus.RESOLVED || it.status == ReportStatus.DISMISSED
+                }
                 else -> reports
             }
         }
@@ -2460,6 +2522,7 @@ private fun EditorOperationsTabContent(
                 onPageChange = { state.reportsPage = it }
             )
         }
+        }
     }
 }
 
@@ -2470,8 +2533,59 @@ private fun EditorGovernanceConfirmDialogs(
     onDeleteEditorialPlaylist: (id: String) -> Unit,
     onDeleteBanner: (id: String) -> Unit,
     onRemoveSong: (songId: String, title: String, reason: String) -> Unit,
-    onRemoveAlbum: (albumId: String, title: String, reason: String) -> Unit
+    onRemoveAlbum: (albumId: String, title: String, reason: String) -> Unit,
+    onReview: (CatalogSubmission, ModerationStatus, String) -> Unit = { _, _, _ -> }
 ) {
+    state.pendingReviewDecision?.let { (targetSub, nextDecision) ->
+        val cleanReason = state.reviewDecisionNote.trim()
+        AlertDialog(
+            onDismissRequest = { state.pendingReviewDecision = null },
+            containerColor = GrandSoniqPanel,
+            title = {
+                Text(
+                    text = stringResource(R.string.gov_reject_modal_title),
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(targetSub.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GrandSoniqTextPrimary)
+                    GovernanceField(
+                        value = state.reviewDecisionNote,
+                        onValueChange = { state.reviewDecisionNote = it },
+                        label = stringResource(R.string.gov_reject_modal_note_hint),
+                        singleLine = false
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = cleanReason.isNotEmpty(),
+                    onClick = {
+                        onReview(targetSub, nextDecision, cleanReason)
+                        state.pendingReviewDecision = null
+                        state.reviewDecisionNote = ""
+                    }
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (nextDecision == ModerationStatus.REMOVED) R.string.gov_remove_violation_btn
+                            else R.string.gov_reject_btn
+                        ),
+                        color = if (cleanReason.isNotEmpty()) GrandSoniqError else GrandSoniqTextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.pendingReviewDecision = null }) {
+                    Text(stringResource(R.string.gov_confirm_cancel), color = GrandSoniqTextMuted)
+                }
+            }
+        )
+    }
     state.pendingDeletePlaylist?.let { toDelete ->
         AlertDialog(
             onDismissRequest = { state.pendingDeletePlaylist = null },

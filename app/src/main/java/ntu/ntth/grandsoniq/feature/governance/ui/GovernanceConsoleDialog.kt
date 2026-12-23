@@ -73,9 +73,12 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.DataExportLogEntry
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
+import ntu.ntth.grandsoniq.core.model.GenreItem
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.OpenLiveJamSummary
 import ntu.ntth.grandsoniq.core.model.PaymentOrderRecord
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
@@ -135,6 +138,10 @@ private class GovernanceScreenState(initialTab: GovernanceTab) {
     var feedbackReports by mutableStateOf<List<FeedbackReport>>(emptyList())
     var managedUsers by mutableStateOf<List<User>>(emptyList())
     var allPublishers by mutableStateOf<List<Publisher>>(emptyList())
+    var genresWithUsage by mutableStateOf<List<GenreItem>>(emptyList())
+    var chartSongs by mutableStateOf<List<Song>>(emptyList())
+    var openLiveJamRooms by mutableStateOf<List<OpenLiveJamSummary>>(emptyList())
+    var dataExportLogs by mutableStateOf<List<DataExportLogEntry>>(emptyList())
     var subscriptions by mutableStateOf<List<Subscription>>(emptyList())
     var paymentOrders by mutableStateOf<List<PaymentOrderRecord>>(emptyList())
     var auditLogs by mutableStateOf<List<AuditLogEntry>>(emptyList())
@@ -345,6 +352,8 @@ fun GovernanceScreen(
                         }
                         EditorSubSection.OPERATIONS -> {
                             governanceService.loadFeedbackReports().onSuccess { state.feedbackReports = it }
+                            governanceService.loadGenresWithUsageCount().onSuccess { state.genresWithUsage = it }
+                            governanceService.loadTopCharts().onSuccess { state.chartSongs = it }
                         }
                     }
                 } else {
@@ -361,6 +370,9 @@ fun GovernanceScreen(
                             governanceService.loadManagedUsers().onSuccess { state.managedUsers = it }
                             governanceService.loadAllPublishers().onSuccess { state.allPublishers = it }
                         }
+                        AdminSubSection.GENRES -> {
+                            governanceService.loadGenresWithUsageCount().onSuccess { state.genresWithUsage = it }
+                        }
                         AdminSubSection.ORDERS_FEEDBACK -> {
                             governanceService.loadUserDirectory().onSuccess { state.managedUsers = it }
                             governanceService.loadFeedbackReports().onSuccess { state.feedbackReports = it }
@@ -368,6 +380,11 @@ fun GovernanceScreen(
                                 state.subscriptions = subs
                                 state.paymentOrders = orders
                             }
+                        }
+                        AdminSubSection.MONITORING -> {
+                            governanceService.loadTopCharts().onSuccess { state.chartSongs = it }
+                            governanceService.loadOpenLiveJamRooms().onSuccess { state.openLiveJamRooms = it }
+                            governanceService.loadDataExportLogs().onSuccess { state.dataExportLogs = it }
                         }
                         AdminSubSection.AUDIT_LOGS -> loadAuditLogPage(pageIndex = 0, forceReload = true)
                         AdminSubSection.TIER_POLICIES -> Unit
@@ -799,6 +816,8 @@ fun GovernanceScreen(
                         state.isBusy = false
                     }
                 },
+                genres = state.genresWithUsage,
+                chartSongs = state.chartSongs,
                 selectedSubSection = if (isDedicatedWorkspace) state.editorSection else null,
                 onSelectSubSection = { state.editorSection = it },
                 showSectionTabs = !isDedicatedWorkspace,
@@ -967,6 +986,64 @@ fun GovernanceScreen(
                                 markReportResolved(rep.id, resources.getString(R.string.gov_resolve_default_note))
                             }
                             .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_report_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                genres = state.genresWithUsage,
+                chartSongs = state.chartSongs,
+                openLiveJamRooms = state.openLiveJamRooms,
+                dataExportLogs = state.dataExportLogs,
+                onUpsertGenre = { gid, gname ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.upsertGenre(gid, gname)
+                            .onSuccess { refreshCatalog() }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onDeleteGenre = { gid ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.deleteGenre(gid)
+                            .onSuccess { refreshCatalog() }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onTogglePublisherVerified = { pub, verified ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.setPublisherStatus(pub.id, pub.status, isVerified = verified)
+                            .onSuccess { refreshCatalog() }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onDeletePublisher = { pub ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.deletePublisher(pub.id)
+                            .onSuccess { refreshCatalog() }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onCancelSubscription = { subId, reason ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.cancelSubscription(subId, reason)
+                            .onSuccess { refreshCatalog() }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onCloseLiveJamRoom = { roomId, lockHost, lockReason ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.adminCloseLiveJamRoom(roomId, lockHost, lockReason)
+                            .onSuccess { refreshCatalog() }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         state.isBusy = false
                     }
                 },

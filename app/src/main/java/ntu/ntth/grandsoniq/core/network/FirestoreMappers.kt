@@ -170,6 +170,7 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         email = data.str("email"),
         emailVerified = data.schemaBool("email_verified", "emailVerified"),
         emailVerifiedAt = data.schemaValue("email_verified_at", "emailVerifiedAt").toEpochMillisOrNull(),
+        twoFactorEnabled = data.schemaBool("two_factor_enabled", "mfa_enabled"),
         avatarUrl = (data.schemaValue("avatar_url", "avatarUrl") as? String).orEmpty(),
         gender = data.str("gender", "unspecified"),
         birthDate = data.schemaValue("birth_date", "birthDate").toEpochMillisOrNull(),
@@ -367,20 +368,33 @@ internal fun mapToUserRoleAssignment(docId: String, data: Map<String, Any?>): Us
     )
 }
 
-internal fun mapToFeedbackReport(docId: String, data: Map<String, Any?>): FeedbackReport = FeedbackReport(
-    id = data.str("id", docId),
-    userId = data.schemaStr("user_id", "reporterUid"),
-    category = data.str("category", "feedback"),
-    targetType = data.schemaStr("target_type", "targetType", "app"),
-    targetId = data.schemaStr("target_id", "targetId"),
-    title = data.schemaStr("title", "reason"),
-    content = data.schemaStr("content", "detail").ifBlank { data.str("message") },
-    status = ReportStatus.fromKey(data.str("status", "open")),
-    resolutionNote = data.schemaStr("resolution_note", "resolutionNote"),
-    handledBy = data.schemaStr("handled_by", "handledBy"),
-    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
-    updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
-)
+internal fun mapToFeedbackReport(docId: String, data: Map<String, Any?>): FeedbackReport {
+    val category = data.str("category", "feedback")
+    val targetType = data.schemaStr("target_type", "targetType", "app")
+    val targetId = data.schemaStr("target_id", "targetId")
+    val feedbackType = data.schemaStr("feedback_type", "feedbackType").ifBlank { category }
+    val relatedSongId = data.schemaStr("related_song_id", "relatedSongId")
+        .ifBlank { if (targetType == "song") targetId else "" }
+    val resolutionNote = data.schemaStr("resolution_note", "resolutionNote")
+    val adminReply = data.schemaStr("admin_reply", "adminReply").ifBlank { resolutionNote }
+    return FeedbackReport(
+        id = data.str("id", docId),
+        userId = data.schemaStr("user_id", "reporterUid"),
+        category = category,
+        feedbackType = feedbackType,
+        relatedSongId = relatedSongId,
+        targetType = targetType,
+        targetId = targetId,
+        title = data.schemaStr("title", "reason"),
+        content = data.schemaStr("content", "detail").ifBlank { data.str("message") },
+        status = ReportStatus.fromKey(data.str("status", "open")),
+        resolutionNote = resolutionNote,
+        adminReply = adminReply,
+        handledBy = data.schemaStr("handled_by", "handledBy"),
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
+        updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
+    )
+}
 
 internal fun mapToComment(docId: String, data: Map<String, Any?>): Comment = Comment(
     id = data.str("id", docId),

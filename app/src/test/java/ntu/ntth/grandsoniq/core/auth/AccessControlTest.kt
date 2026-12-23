@@ -309,7 +309,11 @@ class AccessControlTest {
             assertTrue(PermissionChecker.checkAudioQuality(staffUser, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
             assertTrue(PermissionChecker.check(staffUser, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs).isAllowed)
             assertTrue(PermissionChecker.check(staffUser, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs).isAllowed)
-            assertTrue(PermissionChecker.check(staffUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+            if (AdminRole.EDITOR !in staffUser.adminRoles && AdminRole.ADMIN !in staffUser.adminRoles) {
+                assertTrue(PermissionChecker.check(staffUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+            } else {
+                assertFalse(PermissionChecker.check(staffUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+            }
             assertTrue(PermissionChecker.check(staffUser, AppPermission.SKIP_SONG, config = customConfig, usage = freeExhaustedUsage, nowMs = nowMs).isAllowed)
             assertTrue(
                 PermissionChecker.checkCanPlaySong(
@@ -397,7 +401,9 @@ class AccessControlTest {
             assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (denied as PermissionCheckResult.Denied).reason)
         }
 
-        // Editor được toàn quyền biên tập: playlist biên tập, banner trang chủ, gỡ vi phạm, xử lý báo cáo & cấu hình gói Premium
+        // Editor bị cấm quản lý Tier Policies & Genres CRUD; chỉ được biên tập nghệ sĩ, kiểm duyệt, playlist biên tập, banner, gỡ vi phạm, báo cáo, BXH
+        assertFalse(PermissionChecker.check(editor, AppPermission.CONFIGURE_TIER_QUOTAS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(editor, AppPermission.MANAGE_GENRES, config = customConfig, nowMs = nowMs).isAllowed)
         listOf(
             AppPermission.EDIT_ARTIST_PROFILES,
             AppPermission.REVIEW_SUBMISSIONS,
@@ -405,19 +411,19 @@ class AccessControlTest {
             AppPermission.MANAGE_HOME_BANNERS,
             AppPermission.REMOVE_VIOLATING_CONTENT,
             AppPermission.HANDLE_FEEDBACK_REPORTS,
-            AppPermission.CONFIGURE_TIER_QUOTAS
+            AppPermission.MANAGE_CHARTS
         ).forEach { editorPerm ->
             assertTrue("Editor should be allowed for $editorPerm", PermissionChecker.check(editor, editorPerm, config = customConfig, nowMs = nowMs).isAllowed)
         }
 
-        // Admin hoạt động đầy đủ quyền quản trị
+        // Admin hoạt động đầy đủ toàn bộ quyền quản trị hệ thống (isAdminScoped)
         val admin = User(
             uid = "u_admin",
             listeningTier = "premium",
             adminRoles = listOf(AdminRole.ADMIN),
             representedPublishers = listOf(activePublisher("pub_001", "u_admin"))
         )
-        AppPermission.entries.forEach { perm ->
+        AppPermission.entries.filter { it.isAdminScoped }.forEach { perm ->
             assertTrue("Admin should be allowed for $perm", PermissionChecker.check(admin, perm, "pub_001", customConfig, nowMs = nowMs).isAllowed)
         }
 
@@ -607,12 +613,63 @@ class AccessControlTest {
             assertFalse(result.allowUpgradeAction)
         }
 
-        // Admin kiêm Artist vẫn không bị khóa Live Jam
+        // Admin kiêm Artist: không còn nhãn isArtistRestricted riêng, nhưng vẫn bị ẩn Friends/Live Jam cá nhân theo chính sách Admin Profile và có quyền giám sát Live Jam
         val adminAlsoArtist = User(
             uid = "u_admin_artist",
             adminRoles = listOf(AdminRole.ADMIN, AdminRole.ARTIST)
         )
-        assertFalse(PermissionChecker.summarize(adminAlsoArtist, nowMs).isArtistRestrictedFromFriendsAndLiveJam)
-        assertTrue(PermissionChecker.check(adminAlsoArtist, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+        val adminSummary = PermissionChecker.summarize(adminAlsoArtist, nowMs)
+        assertFalse(adminSummary.isArtistRestrictedFromFriendsAndLiveJam)
+        assertTrue(adminSummary.isRestrictedFromPersonalSocial)
+        assertFalse(PermissionChecker.check(adminAlsoArtist, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(adminAlsoArtist, AppPermission.MONITOR_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+    }
+
+    @Test
+    fun `rbac separation blocks editor from tier policies genres crud monitoring and personal live jam while enforcing highest role and guards`() {
+        val editor = User(uid = "u_editor_sep", adminRoles = listOf(AdminRole.EDITOR))
+        val admin = User(uid = "u_admin_sep", adminRoles = listOf(AdminRole.ADMIN, AdminRole.EDITOR, AdminRole.ARTIST))
+        val publisher = User(
+            uid = "u_pub_sep",
+            adminRoles = listOf(AdminRole.PUBLISHER),
+            representedPublishers = listOf(activePublisher("pub_001", "u_pub_sep"))
+        )
+
+        // Vai trò đơn cao nhất: admin > editor > publisher > artist > user
+        assertEquals(AdminRole.ADMIN, PermissionChecker.summarize(admin, nowMs).highestPriorityRole)
+        assertEquals(AdminRole.EDITOR, PermissionChecker.summarize(editor, nowMs).highestPriorityRole)
+        assertEquals(AdminRole.PUBLISHER, PermissionChecker.summarize(publisher, nowMs).highestPriorityRole)
+        assertNull(PermissionChecker.summarize(User(uid = "u_norm"), nowMs).highestPriorityRole)
+
+        // Editor bị cấm Tier Policies, Genres CRUD, Live Jam monitor, Data export logs, và Live Jam / Blend cá nhân
+        listOf(
+            AppPermission.CONFIGURE_TIER_QUOTAS,
+            AppPermission.MANAGE_GENRES,
+            AppPermission.MONITOR_LIVE_JAM,
+            AppPermission.VIEW_DATA_EXPORT_LOGS,
+            AppPermission.MANAGE_PUBLISHERS,
+            AppPermission.MANAGE_USERS_AND_ROLES,
+            AppPermission.VIEW_AUDIT_LOGS,
+            AppPermission.USE_BLEND,
+            AppPermission.JOIN_LIVE_JAM,
+            AppPermission.CREATE_LIVE_JAM
+        ).forEach { forbiddenForEditor ->
+            assertFalse(
+                "Editor must be denied $forbiddenForEditor",
+                PermissionChecker.check(editor, forbiddenForEditor, config = customConfig, nowMs = nowMs).isAllowed
+            )
+        }
+        assertTrue(PermissionChecker.check(editor, AppPermission.MANAGE_CHARTS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(admin, AppPermission.CONFIGURE_TIER_QUOTAS, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(admin, AppPermission.MANAGE_GENRES, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(admin, AppPermission.MONITOR_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
+        assertTrue(PermissionChecker.check(admin, AppPermission.VIEW_DATA_EXPORT_LOGS, config = customConfig, nowMs = nowMs).isAllowed)
+
+        // Centralized guard requireRoles / requireOwnership
+        assertTrue(PermissionChecker.requireRoles(editor, setOf(AdminRole.EDITOR, AdminRole.ADMIN)).isAllowed)
+        assertFalse(PermissionChecker.requireRoles(editor, setOf(AdminRole.ADMIN)).isAllowed)
+        assertTrue(PermissionChecker.requireOwnership(publisher, publisherId = "pub_001").isAllowed)
+        assertFalse(PermissionChecker.requireOwnership(publisher, publisherId = "pub_other").isAllowed)
+        assertTrue(PermissionChecker.requireOwnership(admin, publisherId = "pub_other").isAllowed)
     }
 }

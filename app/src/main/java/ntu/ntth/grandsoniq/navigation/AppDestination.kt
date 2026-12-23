@@ -55,6 +55,7 @@ sealed class AppDestination(val route: String) {
     data object MusicDna : AppDestination("music_dna")
     data object AiPlaylist : AppDestination("ai_playlist")
     data object Notifications : AppDestination("notifications")
+    data object Forbidden : AppDestination("forbidden")
 }
 
 internal fun PaymentOrigin.destinationForPayment(): AppDestination = when (this) {

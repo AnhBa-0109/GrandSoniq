@@ -412,6 +412,63 @@ internal class SocialCollabRepository(
         Unit
     }
 
+    /** Chủ phòng đá thành viên ra khỏi phòng Live Jam. */
+    suspend fun kickLiveJamMember(roomId: String, memberUid: String): Result<Unit> = runCatching {
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
+        require(memberUid.isNotBlank() && memberUid != myUid) {
+            "Không thể tự mời ra khỏi phòng của chính mình."
+        }
+        val roomRef = db.collection("listening_rooms").document(roomId)
+        db.runTransaction { tx ->
+            val snap = tx.get(roomRef)
+            if (!snap.exists()) return@runTransaction null
+            val hostId = snap.getString("host_id") ?: snap.getString("hostId")
+            if (hostId != myUid) {
+                throw SecurityException("Chỉ chủ phòng (host_id) mới được mời thành viên ra khỏi phòng.")
+            }
+            val members = ((snap.get("member_ids") ?: snap.get("memberIds")) as? List<*>)
+                ?.filterIsInstance<String>().orEmpty()
+            tx.update(
+                roomRef,
+                mapOf(
+                    "member_ids" to (members - memberUid),
+                    "updated_at_ms" to System.currentTimeMillis()
+                )
+            )
+            null
+        }.await()
+        Unit
+    }
+
+    /** Thành viên trong phòng thêm bài hát vào `room_queue`. */
+    suspend fun addSongToRoomQueue(
+        roomId: String,
+        songId: String,
+        songTitle: String,
+        artistName: String
+    ): Result<Unit> = runCatching {
+        val myUid = currentUid ?: throw LocalizedSocialException(
+            messageRes = R.string.social_err_not_signed_in,
+            fallbackMessage = "Chưa đăng nhập"
+        )
+        val queueRef = db.collection("room_queue").document("${roomId}__${songId}__${System.currentTimeMillis()}")
+        queueRef.set(
+            mapOf(
+                "id" to queueRef.id,
+                "room_id" to roomId,
+                "song_id" to songId,
+                "song_title" to songTitle,
+                "artist_name" to artistName,
+                "added_by_uid" to myUid,
+                "created_at" to com.google.firebase.Timestamp.now()
+            )
+        ).await()
+        Unit
+    }
+
     private suspend fun resolveActorName(uid: String): String {
         val authName = auth.currentUser?.displayName?.trim().orEmpty()
         if (authName.isNotEmpty()) return authName

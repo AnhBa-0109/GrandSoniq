@@ -386,6 +386,11 @@ internal fun ArtistGovernanceSection(
                     selectedCredits = songArtistCredits,
                     onSelectedCreditsChange = { songArtistCredits = it }
                 )
+                Text(
+                    text = stringResource(R.string.gov_auto_artist_note),
+                    fontSize = 11.sp,
+                    color = GrandSoniqTextMuted
+                )
                 PickerLabelText(stringResource(R.string.gov_genre_picker_label))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(genreOptions, key = { it.first }) { (gid, gname) ->

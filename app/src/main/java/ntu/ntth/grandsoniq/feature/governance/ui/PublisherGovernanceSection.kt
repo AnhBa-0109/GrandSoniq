@@ -71,6 +71,7 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
 import ntu.ntth.grandsoniq.core.network.UploadedVideoMedia
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
@@ -293,6 +294,7 @@ internal fun PublisherGovernanceSection(
                 state = state,
                 selectedPub = selectedPub,
                 userUid = user?.uid.orEmpty(),
+                publisherLogoUrl = user?.representedPublishers?.firstOrNull { it.id == selectedPub.publisherId }?.logoUrl.orEmpty(),
                 submissions = submissions,
                 catalogOptions = catalogOptions,
                 audioPreviewState = audioPreviewState,
@@ -303,6 +305,9 @@ internal fun PublisherGovernanceSection(
 
         if (showSubmitCard) {
             GovernanceSectionCard(title = stringResource(R.string.gov_pub_submit_header)) {
+                if (selectedPub.status != PublisherStatus.ACTIVE) {
+                    RoleGateNotice(stringResource(R.string.gov_pub_suspended_notice))
+                }
                 if (selectedSubSection == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GovernanceChip(
@@ -411,6 +416,7 @@ private fun PublisherOverviewTabContent(
     state: PublisherGovernanceState,
     selectedPub: PublisherAnalyticsSummary,
     userUid: String,
+    publisherLogoUrl: String = "",
     submissions: List<CatalogSubmission>,
     catalogOptions: GovernanceCatalogOptions,
     audioPreviewState: GovernanceAudioPreviewState,
@@ -436,14 +442,21 @@ private fun PublisherOverviewTabContent(
     GovernanceSectionCard(title = selectedPub.publisherName) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            StatusBadge(
-                label = stringResource(selectedPub.status.displayNameRes),
-                isPositive = selectedPub.status == PublisherStatus.ACTIVE,
-                isError = selectedPub.status != PublisherStatus.ACTIVE
+            PublisherAvatar(
+                name = selectedPub.publisherName,
+                logoUrl = publisherLogoUrl,
+                size = 40.dp
             )
+            Column(modifier = Modifier.weight(1f)) {
+                StatusBadge(
+                    label = stringResource(selectedPub.status.displayNameRes),
+                    isPositive = selectedPub.status == PublisherStatus.ACTIVE,
+                    isError = selectedPub.status != PublisherStatus.ACTIVE
+                )
+            }
             TextButton(
                 onClick = { state.showRenameField = !state.showRenameField },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
@@ -1062,6 +1075,11 @@ private fun PublisherSubmitSongTabContent(
                 }
             }
         }
+    )
+    Text(
+        text = stringResource(R.string.gov_auto_artist_note),
+        fontSize = 11.sp,
+        color = GrandSoniqTextMuted
     )
     PickerLabelText(stringResource(R.string.gov_genre_picker_label))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -71,18 +71,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
-import ntu.ntth.grandsoniq.core.model.User
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
-import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.homeEdgeTint
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.core.ui.showFeedback
@@ -233,6 +238,10 @@ internal fun ProfileScreenContent(
 ) {
     val user = state.user
     val accessSummary = remember(user) { PermissionChecker.summarize(user) }
+    val isAdminOrEditor = accessSummary.workspaceMode == AppWorkspaceMode.ADMIN ||
+        accessSummary.workspaceMode == AppWorkspaceMode.EDITOR
+    val isPublisherMode = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
+    val isArtistMode = !isAdminOrEditor && !isPublisherMode && AdminRole.ARTIST in accessSummary.adminRoles
     val isStrictGovernance = accessSummary.isStrictGovernanceWorkspace
     val displayName = user?.displayName?.ifBlank { stringResource(R.string.settings_account_fallback) }
         ?: stringResource(R.string.settings_account_fallback)
@@ -279,16 +288,28 @@ internal fun ProfileScreenContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = user?.avatarUrl.orEmpty(),
-                    modifier = Modifier
-                        .size(ProfileAvatarSize)
-                        .clip(CircleShape)
-                        .border(1.dp, Color(0xFF453B35), CircleShape),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person,
-                    iconSizeFraction = 0.52f
-                )
+                if (isPublisherMode) {
+                    val pubLogoUrl = user?.avatarUrl?.ifBlank {
+                        accessSummary.representedPublishers.firstOrNull()?.logoUrl.orEmpty()
+                    }.orEmpty()
+                    PublisherAvatar(
+                        name = displayName,
+                        logoUrl = pubLogoUrl,
+                        modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape),
+                        size = ProfileAvatarSize
+                    )
+                } else {
+                    GrandSoniqArtwork(
+                        url = user?.avatarUrl.orEmpty(),
+                        modifier = Modifier
+                            .size(ProfileAvatarSize)
+                            .clip(CircleShape)
+                            .border(1.dp, Color(0xFF453B35), CircleShape),
+                        shape = CircleShape,
+                        fallbackIcon = GrandSoniqIcons.Person,
+                        iconSizeFraction = 0.52f
+                    )
+                }
 
                 Column(
                     modifier = Modifier.weight(1f),
@@ -305,7 +326,7 @@ internal fun ProfileScreenContent(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (!isStrictGovernance) {
+                    if (!isAdminOrEditor) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -317,31 +338,18 @@ internal fun ProfileScreenContent(
                                 ProfileFollowCount(count = totalFollowingCount.toLong(), label = stringResource(R.string.profile_following_label))
                             }
                         }
-                    } else if (accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER) {
-                        ProfileFollowCount(
-                            count = followerCount.toLong(),
-                            label = stringResource(R.string.profile_followers_label)
-                        )
                     }
-                    if (accessSummary.adminRoles.isNotEmpty() || accessSummary.representedPublishers.isNotEmpty()) {
-                        val roleBadgeText = buildList {
-                            accessSummary.adminRoles.forEach { add(stringResource(it.displayNameRes)) }
-                            accessSummary.representedPublishers.forEach { pub ->
-                                if (!pub.name.equals(displayName, ignoreCase = true)) {
-                                    add(pub.name)
-                                }
-                            }
-                        }.distinct().joinToString(" · ")
-                        if (roleBadgeText.isNotBlank()) {
-                            Text(
-                                text = roleBadgeText,
-                                color = GrandSoniqAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    val highestRole = accessSummary.highestPriorityRole
+                    if (highestRole != null) {
+                        val roleBadgeText = stringResource(highestRole.displayNameRes)
+                        Text(
+                            text = roleBadgeText,
+                            color = GrandSoniqAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -367,7 +375,7 @@ internal fun ProfileScreenContent(
                     )
                 }
 
-                if (user != null && !isStrictGovernance) {
+                if (user != null && !isStrictGovernance && !isAdminOrEditor) {
                     OutlinedButton(
                         onClick = onOpenMusicDna,
                         shape = RoundedCornerShape(50),
@@ -387,7 +395,7 @@ internal fun ProfileScreenContent(
                     Icon(
                         imageVector = GrandSoniqIcons.Settings,
                         contentDescription = stringResource(
-                            if (isStrictGovernance) R.string.settings_title else R.string.profile_privacy_title
+                            if (isStrictGovernance || isAdminOrEditor) R.string.settings_title else R.string.profile_privacy_title
                         ),
                         tint = GrandSoniqTextMuted,
                         modifier = Modifier.size(23.dp)
@@ -396,95 +404,108 @@ internal fun ProfileScreenContent(
             }
         }
 
-        if (isStrictGovernance) {
-            when (accessSummary.workspaceMode) {
-                AppWorkspaceMode.ADMIN -> {
-                    item {
-                        Text(
-                            text = stringResource(R.string.profile_admin_summary_note),
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 20.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GrandSoniqPanel)
-                                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
-                                .padding(14.dp)
-                        )
-                    }
-                }
-                AppWorkspaceMode.EDITOR -> {
-                    item {
-                        Text(
-                            text = stringResource(R.string.profile_editor_recent_playlists_title),
-                            modifier = Modifier
-                                .padding(top = 24.dp, bottom = 10.dp)
-                                .semantics { heading() },
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (state.isLoading && state.myPlaylists.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = GrandSoniqAccent, modifier = Modifier.size(28.dp))
-                            }
-                        }
-                    } else if (state.myPlaylists.isEmpty()) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.profile_editor_recent_playlists_empty),
-                                color = GrandSoniqTextMuted,
-                                fontSize = 13.sp
+        if (isAdminOrEditor && user != null) {
+            item {
+                val highestRoleLabel = accessSummary.highestPriorityRole?.let { stringResource(it.displayNameRes) }
+                    ?: stringResource(R.string.role_user)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 20.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GrandSoniqPanel)
+                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.profile_account_info_title),
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    AdminEditorInfoRow(stringResource(R.string.profile_account_uid), user.uid)
+                    AdminEditorInfoRow(
+                        stringResource(R.string.profile_account_email),
+                        buildString {
+                            append(user.email.ifBlank { "-" })
+                            append(" · ")
+                            append(
+                                stringResource(
+                                    if (user.emailVerified) R.string.profile_account_email_verified
+                                    else R.string.profile_account_email_unverified
+                                )
                             )
                         }
-                    } else {
-                        items(state.myPlaylists, key = { "ed_pl_${it.id}" }) { playlist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                GrandSoniqArtwork(
-                                    url = playlist.coverUrl,
-                                    modifier = Modifier.size(56.dp),
-                                    shape = RoundedCornerShape(6.dp),
-                                    fallbackIcon = GrandSoniqIcons.QueueMusic,
-                                    iconSizeFraction = 0.44f
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = playlist.name,
-                                        color = GrandSoniqTextPrimary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val desc = playlist.description.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                                    Text(
-                                        text = stringResource(R.string.gov_editor_playlist_tracks_count, playlist.songIds.size) + desc,
-                                        color = GrandSoniqTextMuted,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                    )
+                    AdminEditorInfoRow(
+                        stringResource(R.string.profile_account_tier),
+                        stringResource(accessSummary.effectiveTier.displayNameRes)
+                    )
+                    AdminEditorInfoRow(
+                        stringResource(R.string.profile_account_status),
+                        stringResource(accessSummary.accountStatus.displayNameRes)
+                    )
+                    AdminEditorInfoRow(
+                        stringResource(R.string.profile_account_2fa),
+                        stringResource(
+                            if (state.isTwoFactorEnabled) R.string.profile_account_2fa_enabled
+                            else R.string.profile_account_2fa_disabled
+                        )
+                    )
+                    AdminEditorInfoRow(stringResource(R.string.profile_account_role), highestRoleLabel)
+                }
+            }
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GrandSoniqPanel)
+                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.profile_basic_settings_title),
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onSettingsClick)
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.profile_security_devices),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.profile_system_notifications),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 12.sp
+                            )
                         }
+                        Icon(
+                            imageVector = GrandSoniqIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = GrandSoniqTextMuted
+                        )
                     }
                 }
+            }
+        } else if (isStrictGovernance) {
+            when (accessSummary.workspaceMode) {
+                AppWorkspaceMode.ADMIN, AppWorkspaceMode.EDITOR -> Unit
                 AppWorkspaceMode.PUBLISHER -> {
                     item {
                         var selectedCatalogTab by remember { mutableIntStateOf(0) }
@@ -847,6 +868,13 @@ internal fun ProfileScreenContent(
                 }
                 AppWorkspaceMode.LISTENER -> Unit
             }
+            if (isPublisherMode) {
+                profilePendingSubmissionsSection(state.pendingSubmissions)
+                profileRelatedPlaylistsSection(
+                    playlists = state.relatedPlaylists,
+                    onPlaylistClick = onPlaylistClick
+                )
+            }
         } else if (user != null && state.visibility.playlists) {
             item {
                 Row(
@@ -968,8 +996,182 @@ internal fun ProfileScreenContent(
             }
         }
 
-        if (user != null && !isStrictGovernance) {
+        if (user != null && !isStrictGovernance && !isAdminOrEditor) {
+            if (isArtistMode) {
+                profilePendingSubmissionsSection(state.pendingSubmissions)
+                profileRelatedPlaylistsSection(
+                    playlists = state.relatedPlaylists,
+                    onPlaylistClick = onPlaylistClick
+                )
+            }
             profileRecentSection(state, onSelectRecentTab, onToggleShowAllRecent, onArtistClick, onPlayRecentSong)
+        }
+    }
+}
+
+@Composable
+private fun AdminEditorInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, color = GrandSoniqTextMuted, fontSize = 13.sp)
+        Text(
+            text = value,
+            color = GrandSoniqTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 12.dp)
+        )
+    }
+}
+
+internal fun LazyListScope.profilePendingSubmissionsSection(
+    pendingSubmissions: List<CatalogSubmission>
+) {
+    item {
+        Text(
+            text = stringResource(R.string.profile_pending_works_title),
+            modifier = Modifier
+                .padding(top = 24.dp, bottom = 10.dp)
+                .semantics { heading() },
+            color = GrandSoniqTextPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    if (pendingSubmissions.isEmpty()) {
+        item {
+            Text(
+                text = stringResource(R.string.profile_pending_works_empty),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp
+            )
+        }
+    } else {
+        items(pendingSubmissions, key = { "pending_${it.type}_${it.id}" }) { sub ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GrandSoniqArtwork(
+                        url = sub.coverUrl,
+                        modifier = Modifier.size(44.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        fallbackIcon = GrandSoniqIcons.MusicNote
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = sub.title,
+                            color = GrandSoniqTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val typeLabel = stringResource(
+                            if (sub.type == "album") R.string.gov_artist_album_tab else R.string.gov_artist_song_tab
+                        )
+                        Text(
+                            text = listOfNotNull(typeLabel, sub.artistName.takeIf { it.isNotBlank() }).joinToString(" · "),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = stringResource(sub.moderationStatus.displayNameRes),
+                        color = if (sub.moderationStatus == ModerationStatus.REJECTED || sub.moderationStatus == ModerationStatus.REMOVED) {
+                            Color(0xFFFF7D7D)
+                        } else {
+                            GrandSoniqAccent
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (sub.reviewNote.isNotBlank()) {
+                    Text(
+                        text = sub.reviewNote,
+                        color = Color(0xFFFF9B9B),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal fun LazyListScope.profileRelatedPlaylistsSection(
+    playlists: List<Playlist>,
+    onPlaylistClick: (String) -> Unit
+) {
+    item {
+        Text(
+            text = stringResource(R.string.profile_related_playlists_title),
+            modifier = Modifier
+                .padding(top = 22.dp, bottom = 10.dp)
+                .semantics { heading() },
+            color = GrandSoniqTextPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    if (playlists.isEmpty()) {
+        item {
+            Text(
+                text = stringResource(R.string.profile_related_playlists_empty),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp
+            )
+        }
+    } else {
+        items(playlists, key = { "rel_pl_${it.id}" }) { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onPlaylistClick(playlist.id) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = playlist.coverUrl,
+                    modifier = Modifier.size(50.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    fallbackIcon = GrandSoniqIcons.QueueMusic
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = playlist.name,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.gov_editor_playlist_tracks_count, playlist.songIds.size),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
         }
     }
 }

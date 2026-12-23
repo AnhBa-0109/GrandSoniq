@@ -205,6 +205,7 @@ internal fun GrandSoniqNavHost(
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val accessSummary = remember(sessionUser) { PermissionChecker.summarize(sessionUser) }
     val isStrictGovernanceWorkspace = accessSummary.isStrictGovernanceWorkspace
+    val isRestrictedFromPersonalSocial = accessSummary.isRestrictedFromPersonalSocial
     val isArtistRestrictedFromFriendsAndLiveJam = accessSummary.isArtistRestrictedFromFriendsAndLiveJam
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
@@ -268,6 +269,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Settings.route ||
             currentRoute == AppDestination.Widgets.route ||
             currentRoute == AppDestination.Governance.route ||
+            currentRoute == AppDestination.Forbidden.route ||
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PersonalInfo.route ||
             currentRoute == AppDestination.ChangeEmail.route ||
@@ -301,29 +303,44 @@ internal fun GrandSoniqNavHost(
         else openPaymentOrigin(origin)
     }
 
-    LaunchedEffect(isStrictGovernanceWorkspace, isArtistRestrictedFromFriendsAndLiveJam, currentRoute, sessionUser?.uid) {
+    LaunchedEffect(
+        isStrictGovernanceWorkspace,
+        isRestrictedFromPersonalSocial,
+        isArtistRestrictedFromFriendsAndLiveJam,
+        currentRoute,
+        sessionUser?.uid
+    ) {
+        if (currentRoute == AppDestination.Forbidden.route) return@LaunchedEffect
+        val hasBackEntry = navController.previousBackStackEntry != null
         if (isStrictGovernanceWorkspace) {
             playbackController.stopPlayback()
-            if (currentRoute == null || currentRoute in ListenerProtectedRoutes) {
+            if (currentRoute == null || (currentRoute == AppDestination.Home.route && !hasBackEntry)) {
                 navController.navigate(AppDestination.Governance.route) {
                     popUpTo(navController.graph.findStartDestination().id) {
                         inclusive = true
                     }
                     launchSingleTop = true
                 }
+            } else if (currentRoute in ListenerProtectedRoutes) {
+                navController.navigate(AppDestination.Forbidden.route) {
+                    launchSingleTop = true
+                }
+            }
+        } else if (isRestrictedFromPersonalSocial &&
+            (currentRoute == AppDestination.Friends.route ||
+                currentRoute == AppDestination.MusicDna.route ||
+                currentRoute == AppDestination.FollowLists.route ||
+                currentRoute == AppDestination.Widgets.route)
+        ) {
+            navController.navigate(AppDestination.Forbidden.route) {
+                launchSingleTop = true
             }
         } else if (isArtistRestrictedFromFriendsAndLiveJam && currentRoute == AppDestination.Friends.route) {
-            navController.navigate(AppDestination.Home.route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    inclusive = false
-                }
+            navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
         } else if (sessionUser == null && currentRoute == AppDestination.Governance.route) {
-            navController.navigate(AppDestination.Home.route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    inclusive = true
-                }
+            navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
         }
@@ -1404,6 +1421,24 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Auth.route) {
                                 popUpTo(navController.graph.startDestinationId) {
                                     inclusive = false
+                                }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(AppDestination.Forbidden.route) {
+                    val safeDest = if (isStrictGovernanceWorkspace) {
+                        AppDestination.Governance.route
+                    } else {
+                        AppDestination.Home.route
+                    }
+                    ForbiddenScreen(
+                        onBackToSafeHome = {
+                            navController.navigate(safeDest) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = true
                                 }
                                 launchSingleTop = true
                             }

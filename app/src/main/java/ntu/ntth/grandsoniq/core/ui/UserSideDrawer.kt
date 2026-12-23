@@ -160,7 +160,7 @@ internal fun UserSideDrawerSheet(
             )
 
             DrawerAction(GrandSoniqIcons.Settings, stringResource(R.string.settings_title), onSettingsClick)
-            if (!summary.isStrictGovernanceWorkspace) {
+            if (!summary.isStrictGovernanceWorkspace && !summary.isRestrictedFromPersonalSocial) {
                 DrawerAction(GrandSoniqIcons.Widget, stringResource(R.string.widget_manager_title), onWidgetsClick)
             }
             if (!summary.isLocked && summary.adminRoles.isNotEmpty()) {

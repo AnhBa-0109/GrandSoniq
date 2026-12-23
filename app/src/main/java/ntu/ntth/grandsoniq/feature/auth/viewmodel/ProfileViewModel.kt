@@ -25,6 +25,7 @@ import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
@@ -52,6 +53,9 @@ data class ProfileUiState(
     val myPlaylists: List<Playlist> = emptyList(),
     val publishedAlbums: List<Album> = emptyList(),
     val publishedSongs: List<Song> = emptyList(),
+    val pendingSubmissions: List<CatalogSubmission> = emptyList(),
+    val relatedPlaylists: List<Playlist> = emptyList(),
+    val isTwoFactorEnabled: Boolean = false,
     val recentSongs: List<Song> = emptyList(),
     val recentArtists: List<Artist> = emptyList(),
     val selectedRecentTab: ProfileRecentTab = ProfileRecentTab.ARTISTS,
@@ -298,6 +302,12 @@ class ProfileViewModel @Inject constructor(
                             myPlaylists = data.myPlaylists.distinctBy { it.id },
                             publishedAlbums = data.publishedAlbums.distinctBy { it.id },
                             publishedSongs = data.publishedSongs.distinctBy { it.id },
+                            pendingSubmissions = data.pendingSubmissions.distinctBy { "${it.type}_${it.id}" },
+                            relatedPlaylists = data.relatedPlaylists.distinctBy { it.id },
+                            isTwoFactorEnabled = data.user.twoFactorEnabled || runCatching {
+                                com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                                    ?.multiFactor?.enrolledFactors?.isNotEmpty() == true
+                            }.getOrDefault(false),
                             recentSongs = data.recentSongs,
                             recentArtists = data.recentArtists,
                             selectedRecentTab = resolvedTab,

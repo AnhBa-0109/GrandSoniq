@@ -19,6 +19,7 @@ data class User(
     val email: String = "",
     val emailVerified: Boolean = false,
     val emailVerifiedAt: Long? = null,
+    val twoFactorEnabled: Boolean = false,
     val avatarUrl: String = "",
     val gender: String = "unspecified",
     val birthDate: Long? = null,

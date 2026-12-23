@@ -69,6 +69,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.ErrorStateView
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -251,8 +252,16 @@ internal fun PublisherDetailContent(
                 Column(Modifier.fillMaxWidth().padding(top = ArtistBannerHeight - 52.dp)) {
                     PublisherAvatar(
                         name = publisher.name,
-                        logoUrl = logoUrl,
-                        modifier = Modifier.padding(start = 20.dp).size(104.dp)
+                        logoUrl = publisher.logoUrl,
+                        modifier = Modifier
+                            .padding(start = 20.dp)
+                            .dropShadow(
+                                CircleShape,
+                                Shadow(radius = 28.dp, color = Color.Black.copy(alpha = 0.40f), offset = DpOffset(0.dp, 12.dp))
+                            )
+                            .border(3.dp, CatalogDetailDesign.Gold, CircleShape)
+                            .padding(3.dp),
+                        size = 104.dp
                     )
                     Spacer(Modifier.height(14.dp))
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -491,57 +500,6 @@ internal fun CatalogHorizontalPlaylistCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-private fun PublisherAvatar(
-    name: String,
-    logoUrl: String,
-    modifier: Modifier = Modifier
-) {
-    val initials = remember(name) {
-        name.trim()
-            .split(Regex("\\s+"))
-            .filter { it.isNotEmpty() }
-            .take(2)
-            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-            .joinToString("")
-            .ifBlank { "P" }
-    }
-    var showInitials by remember(logoUrl) { mutableStateOf(logoUrl.isBlank()) }
-
-    Box(
-        modifier = modifier
-            .dropShadow(
-                CircleShape,
-                Shadow(radius = 28.dp, color = Color.Black.copy(alpha = 0.40f), offset = DpOffset(0.dp, 12.dp))
-            )
-            .border(3.dp, CatalogDetailDesign.Gold, CircleShape)
-            .padding(3.dp)
-            .clip(CircleShape)
-            .background(CatalogDetailDesign.Surface),
-        contentAlignment = Alignment.Center
-    ) {
-        if (showInitials) {
-            Text(
-                text = initials,
-                color = CatalogDetailDesign.Gold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 28.sp
-            )
-        }
-        if (logoUrl.isNotBlank()) {
-            AsyncImage(
-                model = logoUrl,
-                contentDescription = name,
-                contentScale = ContentScale.Crop,
-                onLoading = { showInitials = true },
-                onSuccess = { showInitials = false },
-                onError = { showInitials = true },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
     }
 }
 

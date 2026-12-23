@@ -265,7 +265,7 @@ async function main() {
     assert.equal(res.status, 403);
   });
 
-  await test("Rules: editor cannot grant admin role in user_roles, but can edit tier_policies", async () => {
+  await test("Rules: editor cannot grant admin role in user_roles and cannot edit tier_policies", async () => {
     const roleRes = await fsRequest(
       "POST",
       "user_roles",
@@ -282,7 +282,7 @@ async function main() {
       toFirestoreDoc({ daily_skip_limit: 9 }),
       "updateMask.fieldPaths=daily_skip_limit"
     );
-    assert.equal(tierRes.status, 200, JSON.stringify(tierRes.body));
+    assert.equal(tierRes.status, 403, JSON.stringify(tierRes.body));
   });
 
   await test("Rules: artist and editor cannot read audit_logs; admin can read but cannot update/delete", async () => {
@@ -538,7 +538,7 @@ async function main() {
     const tierRes = await callFunction("updateTierQuotaConfig", tokens.editor, {
       freeDailySkipLimit: 9
     });
-    assert.equal(tierRes.status, 200, JSON.stringify(tierRes.json));
+    assert.equal(tierRes.status, 403);
   });
 
   await test("Functions: admin manages roles, account lock, tier quotas & generates Audit Logs", async () => {

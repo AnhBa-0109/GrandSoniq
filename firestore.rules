@@ -67,7 +67,7 @@ service cloud.firestore {
     }
 
     function isArtistRestrictedFromLiveJam() {
-      return hasRoleRaw('artist') && !hasRoleRaw('admin');
+      return (hasRoleRaw('artist') || hasRoleRaw('editor')) && !hasRoleRaw('admin');
     }
 
     function isUserDocPremium(u) {
@@ -307,7 +307,13 @@ service cloud.firestore {
           request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedUserFields())
         ) ||
-        isAdmin()
+        (
+          isAdmin() && (
+            request.resource.data.get('account_status', 'active') != 'locked' ||
+            (request.resource.data.get('lock_reason', '') is string &&
+             request.resource.data.get('lock_reason', '').trim().size() > 0)
+          )
+        )
       );
 
       allow delete: if false;
@@ -429,8 +435,8 @@ service cloud.firestore {
     // 6. Chính sách gói dịch vụ (`tier_policies`: `free`, `premium`) & Hạn mức ngày (`user_daily_usage`)
     match /tier_policies/{tierCode} {
       allow read: if true;
-      allow create: if noCamelCaseOnCreate() && isEditor();
-      allow update: if noCamelCaseOnUpdate() && isEditor();
+      allow create: if noCamelCaseOnCreate() && isAdmin();
+      allow update: if noCamelCaseOnUpdate() && isAdmin();
       allow delete: if isAdmin();
     }
 
@@ -493,17 +499,29 @@ service cloud.firestore {
     // 7. Danh mục âm nhạc & Kiểm duyệt (`genres`, `artists`, `albums`, `songs`, `song_artists`, `song_audio_tiers`)
     match /genres/{genreId} {
       allow read: if true;
-      allow write: if isEditor();
+      allow write: if noCamelCaseOnCreate() && isAdmin();
+      allow delete: if isAdmin();
     }
 
     match /artists/{artistId} {
       allow read: if true;
       allow create: if noCamelCaseOnCreate() && (
         isEditor() ||
-        (hasRoleRaw('publisher') && isActiveAccount() &&
-         request.resource.data.get('owner_uid', '') == request.auth.uid)
+        (
+          isActiveAccount() &&
+          (hasRoleRaw('publisher') || hasRoleRaw('artist')) &&
+          request.resource.data.get('is_verified', false) == false &&
+          request.resource.data.get('follower_count', 0) == 0 &&
+          request.resource.data.get('avatar_url', null) == null &&
+          request.resource.data.get('cover_url', null) == null && (
+            (hasRoleRaw('publisher') &&
+              request.resource.data.get('owner_uid', '') in [request.auth.uid, '']) ||
+            (hasRoleRaw('artist') &&
+              request.resource.data.get('owner_uid', '') in [request.auth.uid, ''])
+          )
+        )
       );
-      allow delete: if isEditor();
+      allow delete: if isAdmin();
       allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         hasRoleRaw('admin') ||
         (hasRoleRaw('editor') &&
@@ -520,6 +538,12 @@ service cloud.firestore {
         ) ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['follower_count', 'followerCount'])
       );
+    }
+
+    function hasValidReviewNoteIfRejected() {
+      return !(request.resource.data.get('moderation_status', '') in ['rejected', 'removed']) ||
+        (request.resource.data.get('review_note', '') is string &&
+         request.resource.data.get('review_note', '').trim().size() > 0);
     }
 
     match /albums/{albumId} {
@@ -541,8 +565,9 @@ service cloud.firestore {
       );
 
       allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
-        hasRoleRaw('admin') ||
+        (hasRoleRaw('admin') && hasValidReviewNoteIfRejected()) ||
         (hasRoleRaw('editor') &&
+          hasValidReviewNoteIfRejected() &&
           resource.data.get('submitted_by_uid', resource.data.get('submittedByUid', '')) != request.auth.uid &&
           !isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
           !ownsArtistMediaRaw(resource.data)
@@ -589,8 +614,9 @@ service cloud.firestore {
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['play_count']) &&
          request.resource.data.play_count == resource.data.get('play_count', 0) + 1
         ) ||
-        hasRoleRaw('admin') ||
+        (hasRoleRaw('admin') && hasValidReviewNoteIfRejected()) ||
         (hasRoleRaw('editor') &&
+          hasValidReviewNoteIfRejected() &&
           resource.data.get('submitted_by_uid', resource.data.get('submittedByUid', '')) != request.auth.uid &&
           !isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
           !ownsArtistMediaRaw(resource.data)
@@ -896,28 +922,25 @@ service cloud.firestore {
       allow create: if noCamelCaseOnCreate() && !isArtistRestrictedFromLiveJam() &&
         (hasEffectivePremium() || (isActiveAccount() && freeCanCreateLiveJam()) || isAdmin()) &&
         request.resource.data.get('host_id', request.resource.data.get('hostId', '')) == request.auth.uid;
-      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && !isArtistRestrictedFromLiveJam() && (
-        resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         isAdmin() ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-          ['member_ids', 'memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at', 'updated_at_ms']
-        ) ||
         (
-          isRoomMember(resource.data) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'host_id', 'hostId',
-            'member_ids', 'memberIds',
-            'track_id', 'trackId',
-            'track_title', 'trackTitle',
-            'track_artist', 'trackArtist',
-            'is_playing', 'isPlaying',
-            'position_ms', 'positionMs',
-            'updated_at_ms', 'updatedAtMs',
-            'last_reaction_emoji', 'lastReactionEmoji',
-            'last_reaction_from', 'lastReactionFrom',
-            'reaction_at_ms', 'reactionAtMs',
-            'updatedAt', 'updated_at'
-          ])
+          !isArtistRestrictedFromLiveJam() && (
+            resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+              ['member_ids', 'memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at', 'updated_at_ms']
+            ) ||
+            (
+              isRoomMember(resource.data) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'last_reaction_emoji', 'lastReactionEmoji',
+                'last_reaction_from', 'lastReactionFrom',
+                'reaction_at_ms', 'reactionAtMs',
+                'updated_at_ms', 'updatedAtMs',
+                'updated_at', 'updatedAt'
+              ])
+            )
+          )
         )
       );
       allow delete: if isActiveAccount() && (
@@ -951,7 +974,15 @@ service cloud.firestore {
     match /subscriptions/{subId} {
       allow read: if isSignedIn() &&
         (resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid || isAdmin());
-      allow write: if false;
+      allow update: if noCamelCaseOnUpdate() && isAdmin() && (
+        request.resource.data.get('status', '') != 'cancelled' ||
+        (
+          request.resource.data.get('cancellation_reason', '') is string &&
+          request.resource.data.get('cancellation_reason', '').trim().size() > 0 &&
+          request.resource.data.get('cancelled_at', null) != null
+        )
+      );
+      allow create, delete: if false;
     }
 
     // 11. Góp ý, báo lỗi & Xuất dữ liệu (`feedback_reports`, `data_export_logs`)
@@ -960,8 +991,13 @@ service cloud.firestore {
         (isSignedIn() && resource.data.get('user_id', '') == request.auth.uid);
       allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
         request.resource.data.get('user_id', '') == request.auth.uid &&
-        request.resource.data.get('status', 'open') == 'open';
-      allow update: if noCamelCaseOnUpdate() && isEditor();
+        request.resource.data.get('status', 'open') == 'open' && (
+          request.resource.data.get('feedback_type', '') != 'song_issue' ||
+          (request.resource.data.get('related_song_id', '') is string &&
+           request.resource.data.get('related_song_id', '').trim().size() > 0)
+        );
+      allow update: if noCamelCaseOnUpdate() && isEditor() &&
+        request.resource.data.get('status', 'open') in ['open', 'in_progress', 'in_review', 'resolved', 'closed', 'dismissed'];
       allow delete: if isEditor();
     }
 

@@ -153,6 +153,10 @@ enum class AppPermission(
     MANAGE_PUBLISHERS("Quản lý đơn vị phát hành (Publishers)", R.string.perm_manage_publishers),
     MANAGE_ARTISTS("Quản lý danh mục nghệ sĩ hệ thống", R.string.perm_manage_artists),
     CONFIGURE_TIER_QUOTAS("Quản lý chính sách gói dịch vụ (Tier Policies)", R.string.perm_configure_tier_quotas),
+    MANAGE_GENRES("Quản lý thể loại nhạc", R.string.perm_manage_genres),
+    MANAGE_CHARTS("Quản lý bảng xếp hạng", R.string.perm_manage_charts),
+    MONITOR_LIVE_JAM("Giám sát & đóng phòng Live Jam", R.string.perm_monitor_live_jam),
+    VIEW_DATA_EXPORT_LOGS("Xem nhật ký xuất dữ liệu ẩn danh", R.string.perm_view_data_export_logs),
     VIEW_SUBSCRIPTIONS_AND_ORDERS("Theo dõi giao dịch & thuê bao người dùng", R.string.perm_view_subscriptions_and_orders),
     VIEW_AUDIT_LOGS("Xem nhật ký thao tác quản trị (Audit Log)", R.string.perm_view_audit_logs);
 
@@ -174,11 +178,15 @@ enum class AppPermission(
             REMOVE_VIOLATING_CONTENT,
             HANDLE_FEEDBACK_REPORTS,
             MODERATE_COMMENTS,
+            MANAGE_CHARTS,
             MANAGE_USERS_AND_ROLES,
             LOCK_UNLOCK_ACCOUNTS,
             ASSIGN_REVOKE_ROLES,
             MANAGE_PUBLISHERS,
             MANAGE_ARTISTS,
+            MANAGE_GENRES,
+            MONITOR_LIVE_JAM,
+            VIEW_DATA_EXPORT_LOGS,
             CONFIGURE_TIER_QUOTAS,
             VIEW_SUBSCRIPTIONS_AND_ORDERS,
             VIEW_AUDIT_LOGS -> true
@@ -289,6 +297,21 @@ data class AccountAccessSummary(
     val isPremiumRoleExempt: Boolean get() = adminRoles.any { it.isExemptFromPremium }
     val isArtistRestrictedFromFriendsAndLiveJam: Boolean
         get() = AdminRole.ARTIST in adminRoles && AdminRole.ADMIN !in adminRoles
+    /** Editor và Admin không dùng các tính năng mạng xã hội cá nhân (Follow/Bạn bè/Blend/Live Jam cá nhân). */
+    val isRestrictedFromPersonalSocial: Boolean
+        get() = AdminRole.ADMIN in adminRoles || AdminRole.EDITOR in adminRoles
+    /** Editor và Admin chỉ hiển thị cài đặt tài khoản/bảo mật cơ bản, ẩn các thiết lập người nghe. */
+    val isRestrictedFromPersonalSettings: Boolean
+        get() = AdminRole.ADMIN in adminRoles || AdminRole.EDITOR in adminRoles
+    /** Vai trò đơn cao nhất hiển thị trên Profile theo thứ tự ưu tiên: admin > editor > publisher > artist > user. */
+    val highestPriorityRole: AdminRole?
+        get() = when {
+            AdminRole.ADMIN in adminRoles -> AdminRole.ADMIN
+            AdminRole.EDITOR in adminRoles -> AdminRole.EDITOR
+            AdminRole.PUBLISHER in adminRoles -> AdminRole.PUBLISHER
+            AdminRole.ARTIST in adminRoles -> AdminRole.ARTIST
+            else -> null
+        }
     val hasEffectivePremium: Boolean get() = !isLocked && effectiveTier == ListeningTier.PREMIUM
     val hasElevatedRoles: Boolean get() = adminRoles.isNotEmpty()
     val requiresPremiumUpgrade: Boolean get() = !isGuest && !isLocked && !isPremiumRoleExempt && !hasEffectivePremium
@@ -577,10 +600,10 @@ object PermissionChecker {
                 enabledForPremium = true
             )
 
-            AppPermission.USE_BLEND -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+            AppPermission.USE_BLEND -> if (summary.isArtistRestrictedFromFriendsAndLiveJam || summary.isRestrictedFromPersonalSocial) {
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    message = "Vai trò hiện tại không sử dụng mục Bạn bè và phòng Live Jam.",
                     allowUpgradeAction = false,
                     messageRes = R.string.denial_msg_artist_no_friends_livejam
                 )
@@ -594,10 +617,10 @@ object PermissionChecker {
                 )
             }
 
-            AppPermission.JOIN_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+            AppPermission.JOIN_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam || summary.isRestrictedFromPersonalSocial) {
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    message = "Vai trò hiện tại không sử dụng mục Bạn bè và phòng Live Jam.",
                     allowUpgradeAction = false,
                     messageRes = R.string.denial_msg_artist_no_friends_livejam
                 )
@@ -611,10 +634,10 @@ object PermissionChecker {
                 )
             }
 
-            AppPermission.CREATE_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam) {
+            AppPermission.CREATE_LIVE_JAM -> if (summary.isArtistRestrictedFromFriendsAndLiveJam || summary.isRestrictedFromPersonalSocial) {
                 PermissionCheckResult.Denied(
                     reason = PermissionDenialReason.INSUFFICIENT_ROLE,
-                    message = "Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.",
+                    message = "Vai trò hiện tại không sử dụng mục Bạn bè và phòng Live Jam.",
                     allowUpgradeAction = false,
                     messageRes = R.string.denial_msg_artist_no_friends_livejam
                 )
@@ -676,14 +699,18 @@ object PermissionChecker {
             AppPermission.REMOVE_VIOLATING_CONTENT,
             AppPermission.HANDLE_FEEDBACK_REPORTS,
             AppPermission.MODERATE_COMMENTS,
-            AppPermission.CONFIGURE_TIER_QUOTAS -> checkEditorOrAdminPermission(user, summary, permission)
+            AppPermission.MANAGE_CHARTS -> checkEditorOrAdminPermission(user, summary, permission)
 
-            // Quyền Admin: quản trị user, role, audit logs, giao dịch & thuê bao
+            // Quyền Admin: quản trị user, role, genres, tier_policies, audit logs, giao dịch & giám sát
             AppPermission.MANAGE_USERS_AND_ROLES,
             AppPermission.LOCK_UNLOCK_ACCOUNTS,
             AppPermission.ASSIGN_REVOKE_ROLES,
             AppPermission.MANAGE_PUBLISHERS,
             AppPermission.MANAGE_ARTISTS,
+            AppPermission.MANAGE_GENRES,
+            AppPermission.CONFIGURE_TIER_QUOTAS,
+            AppPermission.MONITOR_LIVE_JAM,
+            AppPermission.VIEW_DATA_EXPORT_LOGS,
             AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS,
             AppPermission.VIEW_AUDIT_LOGS -> checkAdminOnlyPermission(user, summary, permission)
         }
@@ -1282,6 +1309,76 @@ object PermissionChecker {
             messageRes = R.string.denial_msg_account_locked,
             messageArgs = listOf(detail)
         )
+    }
+
+    /** Guard tập trung kiểm tra vai trò (admin/editor/publisher/artist) dùng chung cho Repository/Service/UI. */
+    fun requireRoles(
+        user: User?,
+        allowedRoles: Set<AdminRole>,
+        actionTitle: String = "thao tác quản trị",
+        nowMs: Long = System.currentTimeMillis()
+    ): PermissionCheckResult {
+        if (user == null) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+                message = "Vui lòng đăng nhập để thực hiện '$actionTitle'.",
+                requiredRoles = allowedRoles,
+                messageRes = R.string.denial_msg_guest_generic,
+                messageArgs = listOf(actionTitle)
+            )
+        }
+        val summary = summarize(user, nowMs)
+        if (summary.isLocked) return lockedDenial(summary)
+        if (allowedRoles.isNotEmpty() && summary.adminRoles.none { it in allowedRoles }) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Không đủ quyền thực hiện '$actionTitle'.",
+                requiredRoles = allowedRoles
+            )
+        }
+        return PermissionCheckResult.Allowed
+    }
+
+    /** Guard tập trung kiểm tra quyền sở hữu tài nguyên (bỏ qua nếu có role thuộc bypassRoles như Admin/Editor). */
+    fun requireOwnership(
+        user: User?,
+        ownerUid: String? = null,
+        publisherId: String? = null,
+        artistIds: Collection<String> = emptyList(),
+        bypassRoles: Set<AdminRole> = setOf(AdminRole.ADMIN),
+        nowMs: Long = System.currentTimeMillis()
+    ): PermissionCheckResult {
+        if (user == null) {
+            return PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.UNAUTHENTICATED_GUEST,
+                message = "Vui lòng đăng nhập để tiếp tục."
+            )
+        }
+        val summary = summarize(user, nowMs)
+        if (summary.isLocked) return lockedDenial(summary)
+        if (summary.adminRoles.any { it in bypassRoles }) return PermissionCheckResult.Allowed
+
+        val cleanOwnerUid = ownerUid?.trim().orEmpty()
+        val cleanPublisherId = publisherId?.trim().orEmpty()
+        val cleanArtistIds = artistIds.map { it.trim() }.filter { it.isNotBlank() }
+
+        val ownsByUid = cleanOwnerUid.isNotBlank() && cleanOwnerUid == user.uid
+        val ownsByPublisher = cleanPublisherId.isNotBlank() &&
+            AdminRole.PUBLISHER in summary.adminRoles &&
+            cleanPublisherId in summary.representedPublisherIds
+        val ownsByArtist = cleanArtistIds.isNotEmpty() &&
+            AdminRole.ARTIST in summary.adminRoles &&
+            cleanArtistIds.any { it in summary.managedArtistIds }
+
+        return if (ownsByUid || ownsByPublisher || ownsByArtist) {
+            PermissionCheckResult.Allowed
+        } else {
+            PermissionCheckResult.Denied(
+                reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                message = "Bạn không có quyền truy cập hoặc chỉnh sửa dữ liệu thuộc phạm vi người khác.",
+                requiredRoles = bypassRoles
+            )
+        }
     }
 
     private fun denyGuest(permission: AppPermission): PermissionCheckResult.Denied =
