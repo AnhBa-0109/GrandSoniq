@@ -195,8 +195,9 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_HOME_ALBUMS = "home_albums"
         const val KEY_HOME_ARTISTS = "home_artists"
         const val KEY_HOME_PLAYLISTS = "home_playlists"
-        const val KEY_DISCOVER_CHART = "discover_chart"
-        const val KEY_DISCOVER_RELEASES = "discover_releases"
+        // Invalidate snapshots from the previous 12-hour schedule on first launch.
+        const val KEY_DISCOVER_CHART = "discover_week_v2"
+        const val KEY_DISCOVER_RELEASES = "discover_recent_posts_v3"
         const val KEY_DISCOVER_GENRES = "discover_genres"
         const val KEY_DISCOVER_GENRES_SHOWCASE = "discover_genres_showcase"
         const val KEY_APPROVED_CATALOG_SONGS = "approved_catalog_songs"
@@ -206,6 +207,6 @@ class CatalogCacheStore @Inject constructor(
         const val KEY_SEARCH_PLAYLISTS = "search_catalog_playlists"
         const val KEY_AI_CATALOG_SONGS = "ai_catalog_songs"
 
-        fun genreSongsKey(genreId: String): String = "discover_genre_${genreId.trim()}"
+        fun genreSongsKey(genreId: String): String = "discover_genre_songs_v1_${genreId.trim()}"
     }
 }

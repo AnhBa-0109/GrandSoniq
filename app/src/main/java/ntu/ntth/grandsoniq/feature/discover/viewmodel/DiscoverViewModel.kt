@@ -44,6 +44,8 @@ internal class DiscoverViewModel @Inject constructor(
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
     private var genreLoad: Job? = null
+    private var chartJob: Job? = null
+    private var expandedChart = false
     private var favoriteResolveJob: Job? = null
     private val knownSongCache = linkedMapOf<String, Song>()
     private var remoteFavoriteIds: Set<String> = emptySet()
@@ -216,11 +218,18 @@ internal class DiscoverViewModel @Inject constructor(
         loadAll(forceRefresh = true)
     }
 
+
+    fun setChartExpanded(expanded: Boolean) {
+        expandedChart = expanded
+        if (expanded || chartJob?.isActive != true) loadChart()
+    }
+
     fun loadChart(forceRefresh: Boolean = chart.hasError) {
-        viewModelScope.launch {
+        chartJob?.cancel()
+        chartJob = viewModelScope.launch {
             loadSectionWithCache(
                 readCache = { repository.readCachedChart() },
-                refresh = { repository.refreshChart(forceRefresh = forceRefresh) },
+                refresh = { repository.refreshChart(forceRefresh = forceRefresh, expanded = expandedChart) },
                 currentState = { chart },
                 updateState = { chart = it }
             )
@@ -261,12 +270,12 @@ internal class DiscoverViewModel @Inject constructor(
 
     fun loadGenre(genreId: String) {
         genreLoad?.cancel()
+        if (genreSongsId != genreId) genreSongs = DiscoverList()
         genreSongsId = genreId
-        val genreName = genres.items.firstOrNull { it.id == genreId }?.name.orEmpty()
         genreLoad = viewModelScope.launch {
             loadSectionWithCache(
                 readCache = { repository.readCachedGenreSongs(genreId) },
-                refresh = { repository.loadTopGenreSongs(genreId = genreId, genreName = genreName) },
+                refresh = { repository.loadGenreSongs(genreId) },
                 currentState = { genreSongs },
                 updateState = { genreSongs = it }
             )

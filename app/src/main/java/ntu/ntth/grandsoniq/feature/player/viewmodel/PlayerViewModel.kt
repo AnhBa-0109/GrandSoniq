@@ -383,7 +383,6 @@ class PlayerViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .filterNotNull()
                 .collect { songId ->
-                    playerRepository.incrementPlayCount(songId)
                     val isPrivate = runCatching {
                         settingsRepository.privateListeningEnabled.first()
                     }.getOrDefault(false)

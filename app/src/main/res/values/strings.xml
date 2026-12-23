@@ -818,19 +818,19 @@
     <string name="nav_library">Thư viện</string>
     <string name="nav_friends">Bạn bè</string>
     <string name="discover_search_hint">Bài hát, nghệ sĩ, album…</string>
-    <string name="discover_recognize">Nhận diện bài hát xung quanh</string>
+    <string name="discover_recognize">Tìm bài hát bằng giọng nói</string>
     <string name="header_notifications">Thông báo</string>
     <string name="discover_genres">Khám phá thể loại</string>
     <string name="discover_genres_empty">Chưa có thể loại.</string>
     <string name="discover_genres_load_failed">Không tải được thể loại.</string>
-    <string name="discover_chart">Bảng xếp hạng</string>
+    <string name="discover_chart">Bảng xếp hạng tuần</string>
     <string name="discover_favorites_title">Bài hát yêu thích</string>
     <string name="discover_favorites_count">%1$d bài hát</string>
     <string name="discover_favorites_empty_hint">Chạm nút tim khi nghe để lưu bài hát yêu thích.</string>
     <string name="discover_favorites_expand">Xem tất cả</string>
     <string name="discover_favorites_collapse">Thu gọn</string>
     <string name="discover_more">Xem thêm</string>
-    <string name="discover_releases">Phát hành mới</string>
+    <string name="discover_releases">Mới phát hành</string>
     <string name="discover_back">Quay lại</string>
     <string name="discover_empty">Chưa có bài hát.</string>
     <string name="discover_load_failed">Không tải được danh sách bài hát.</string>
@@ -1240,8 +1240,6 @@
     <string name="home_load_failed">Không thể tải dữ liệu Trang chủ</string>
 
     <!-- Khám phá, Album & Nghệ sĩ -->
-    <string name="discover_top_50_genre">Top 50 %1$s</string>
-    <string name="discover_featured_songs_count">%1$d bài hát tiêu biểu</string>
     <string name="discover_offline_title">Khám phá đang ngoại tuyến</string>
     <string name="discover_offline_subtitle">Kết nối mạng để xem Bảng xếp hạng, Phát hành mới và Thể loại, hoặc nghe nhạc đã tải xuống.</string>
     <string name="album_share_chooser">Chia sẻ liên kết album</string>
@@ -1379,14 +1377,14 @@
     <string name="rec_query_too_short">Hãy nhập ít nhất 2 ký tự tên bài hát hoặc lời bài hát</string>
     <string name="rec_no_match_query">Không tìm thấy bài hát phù hợp với \"%1$s\"</string>
     <string name="rec_not_in_catalog">Bài hát này chưa có trong kho trực tuyến GrandSoniq để thêm vào playlist.</string>
-    <string name="rec_hint_idle">Nhấn micro để nghe nhạc đang phát xung quanh</string>
+    <string name="rec_hint_idle">Nói tên bài hát, nghệ sĩ hoặc lời bài hát</string>
     <string name="rec_hint_listening">Đang lắng nghe âm thanh xung quanh…</string>
     <string name="rec_hint_analyzing">Đang phân tích giai điệu…</string>
     <string name="rec_hint_query_prompt">Nhập vài từ lời bài hát hoặc tên bài hát để đối chiếu</string>
     <string name="rec_hint_matching">Đang đối chiếu trong kho nhạc…</string>
     <string name="rec_hint_matched">Đã nhận diện thành công!</string>
     <string name="rec_no_stream_source">\"%1$s\" chưa có nguồn phát trực tiếp trong kho GrandSoniq.</string>
-    <string name="rec_source_title">Nhận diện bài hát</string>
+    <string name="rec_source_title">Tìm bài hát</string>
     <string name="rec_load_playlists_failed">Không tải được danh sách playlist</string>
     <string name="rec_added_to_playlist">Đã thêm \"%1$s\" vào playlist \"%2$s\"</string>
     <string name="rec_already_in_playlist">\"%1$s\" đã có sẵn trong \"%2$s\"</string>
@@ -1415,10 +1413,8 @@
     <string name="voice_audio_err">Lỗi thu âm từ micro</string>
     <string name="voice_retry">Không nhận diện được, vui lòng thử lại</string>
     <string name="voice_unclear">Không nghe rõ nội dung bạn nói</string>
-    <string name="voice_listening">Đang lắng nghe...</string>
     <string name="voice_prompt">Đang nghe... Hãy nói tên bài hát hoặc ca sĩ</string>
     <string name="voice_mic_toast">Cần cấp quyền Micro để tìm kiếm bằng giọng nói</string>
-    <string name="voice_record_desc">Thu âm</string>
     <string name="lyrics_back_to_player">Quay lại trình phát</string>
     <string name="lyrics_title">Lời bài hát</string>
     <string name="lyrics_empty_title">Chưa có lời bài hát cho ca khúc này</string>
@@ -2512,4 +2508,20 @@
     <string name="gov_pub_delete_song_confirm_body">Bài hát sẽ bị xóa trực tiếp khỏi hệ thống mà không cần chờ kiểm duyệt. Thao tác này không thể hoàn tác.</string>
     <string name="gov_pub_song_deleted_msg">Đã xóa bài hát \'%1$s\'</string>
     <string name="gov_pub_song_delete_failed">Không thể xóa bài hát</string>
+    <string name="chart_no_previous">Chưa có hạng để so sánh</string>
+    <string name="chart_up">Tăng hạng</string>
+    <string name="chart_down">Giảm hạng</string>
+    <string name="chart_same">Giữ hạng</string>
+    <string name="weekly_chart_label">BẢNG XẾP HẠNG</string>
+    <string name="weekly_chart_title">Top 50 tuần này</string>
+    <string name="weekly_chart_date">Cập nhật %1$s</string>
+    <string name="weekly_chart_shuffle">Ngẫu nhiên</string>
+    <string name="weekly_chart_queue">Thêm BXH vào hàng đợi</string>
+    <string name="weekly_chart_queued">Đã thêm %1$d bài vào hàng đợi</string>
+    <string name="weekly_chart_in_queue">Tất cả bài hát đã có trong hàng đợi</string>
+    <string name="chart_pending">Đang tổng hợp bảng xếp hạng tuần</string>
+    <string name="music_identify">Nhận nhạc xung quanh</string>
+    <string name="music_unavailable">Dịch vụ nhận nhạc chưa khả dụng. Hãy nói hoặc nhập tên bài hát.</string>
+    <string name="music_consent">GrandSoniq sẽ thu khoảng 5 giây âm thanh và gửi đến AudD để nhận diện bài hát.</string>
+    <string name="mic_settings">Mở cài đặt</string>
 </resources>

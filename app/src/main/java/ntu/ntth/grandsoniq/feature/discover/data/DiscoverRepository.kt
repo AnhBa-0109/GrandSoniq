@@ -4,6 +4,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import ntu.ntth.grandsoniq.core.network.traceFirestoreRead
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Job
@@ -24,6 +25,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.WeeklyRank
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.GenreFields
@@ -448,58 +450,119 @@ internal class DiscoverRepository @Inject constructor(
 
     suspend fun readCachedChart(): List<Song> =
         cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_CHART).filterPlayableOrEmpty()
+            .filter { it.weeklyRank != null }
 
-    suspend fun refreshChart(forceRefresh: Boolean = false): Result<List<Song>> {
-        if (!forceRefresh) {
-            cacheStore.readSongsIfFresh(CatalogCacheStore.KEY_DISCOVER_CHART, DISCOVER_CACHE_TTL_MS)
-                ?.filterPlayableOrEmpty()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { return Result.success(it) }
-        }
-        val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
-        return fetchAndCache(
-            save = { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_CHART, it) }
-        ) {
-            val raw = firestore.collection(Collections.SONGS)
-                .orderBy(SongFields.PLAY_COUNT, Query.Direction.DESCENDING)
-                .limit(35)
-                .get(querySource)
-                .await()
-                .mapNotNull { it.toSongSafe() }
-            catalogHydrator.hydrateSongs(raw, includeUnapproved = false).take(24)
+    private val chartMutex = Mutex()
+
+    suspend fun refreshChart(
+        forceRefresh: Boolean = false,
+        expanded: Boolean = false
+    ): Result<List<Song>> = runCatching {
+        chartMutex.withLock {
+            val key = CatalogCacheStore.KEY_DISCOVER_CHART
+            val fullKey = key + "_full"
+            val now = System.currentTimeMillis()
+            val stampBefore = cacheStore.readTimestamp(key)
+            val fresh = !forceRefresh && isChartFresh(stampBefore, now)
+            if (fresh && (!expanded || cacheStore.readTimestamp(fullKey) == cacheStore.readTimestamp(key))) {
+                return@withLock cacheStore.readSongs(key)
+            }
+            val ref = firestore.collection("weekly_charts").document("global")
+            val snapshot = if (fresh) {
+                runCatching { ref.get(Source.CACHE).await() }.getOrNull()?.takeIf { it.exists() }
+            } else null
+            // Let read failures reach the UI. Only a real chart may replace cached ranks.
+            val doc = snapshot ?: ref.get(Source.SERVER).await()
+            val rows = (doc.get("rows") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+            if (rows.isEmpty()) {
+                cacheStore.saveSongs(key, emptyList(), now)
+                cacheStore.saveSongs(fullKey, emptyList(), now)
+                return@withLock emptyList<Song>()
+            }
+            val date = doc.getLong("updated_at")?.let { updated ->
+                java.text.SimpleDateFormat("HH:mm dd/MM/yyyy", java.util.Locale.getDefault())
+                    .format(java.util.Date(updated))
+            } ?: doc.getString("date").orEmpty()
+            val limit = if (expanded) 50 else 5
+            val ranks = rows.take(limit).mapIndexedNotNull { index, row ->
+                val id = row["id"] as? String ?: return@mapIndexedNotNull null
+                id to WeeklyRank(index + 1, (row["previous"] as? Number)?.toInt(), date)
+            }.toMap()
+            val songs = catalogHydrator.fetchApprovedSongsByIds(ranks.keys.toList())
+                .filterPlayableOrEmpty().map { it.copy(weeklyRank = ranks[it.id]) }
+            check(ranks.isEmpty() || songs.isNotEmpty()) { "Chart songs unavailable" }
+            val stamp = System.currentTimeMillis()
+            cacheStore.saveSongs(key, songs, stamp)
+            if ((expanded || rows.size <= limit) && songs.size == ranks.size) {
+                cacheStore.saveSongs(fullKey, emptyList(), stamp)
+            }
+            songs
         }
     }
 
-    suspend fun readCachedReleases(): List<Song> =
-        cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES).filterPlayableOrEmpty()
+    suspend fun readCachedGenreSongs(genreId: String): List<Song> =
+        genreSongs(cacheStore.readSongs(CatalogCacheStore.genreSongsKey(genreId)), genreId.trim())
 
-    suspend fun refreshReleases(forceRefresh: Boolean = false): Result<List<Song>> {
+    suspend fun loadGenreSongs(genreId: String): Result<List<Song>> = runCatching {
+        val genre = genreId.trim()
+        require(genre.isNotEmpty())
+        val key = CatalogCacheStore.genreSongsKey(genre)
+        if (cacheStore.isFresh(key, GENRE_CACHE_TTL_MS)) return@runCatching readCachedGenreSongs(genre)
+        val raw = firestore.collection(Collections.SONGS)
+            .whereEqualTo(SongFields.MODERATION_STATUS, "approved")
+            .whereEqualTo(SongFields.GENRE_ID, genre)
+            .limit(GENRE_SONG_LIMIT).get(Source.SERVER).await().mapNotNull { it.toSongSafe() }
+        val songs = genreSongs(catalogHydrator.hydrateSongs(raw), genre)
+        cacheStore.saveSongs(key, songs, System.currentTimeMillis())
+        songs
+    }
+
+    suspend fun readCachedReleases(): List<Song> =
+        selectReleases(cacheStore.readSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES).filterPlayableOrEmpty(),
+            System.currentTimeMillis())
+
+    suspend fun refreshReleases(forceRefresh: Boolean = false): Result<List<Song>> = runCatching {
+        val key = CatalogCacheStore.KEY_DISCOVER_RELEASES
+        val now = System.currentTimeMillis()
         if (!forceRefresh) {
-            cacheStore.readSongsIfFresh(CatalogCacheStore.KEY_DISCOVER_RELEASES, DISCOVER_CACHE_TTL_MS)
-                ?.filterPlayableOrEmpty()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { return Result.success(it) }
-            val cachedHome = cacheStore.readSongsIfFresh(CatalogCacheStore.KEY_HOME_SONGS, DISCOVER_CACHE_TTL_MS)
-                ?.filterPlayableOrEmpty()
-                ?.sortedByDescending { it.createdAt }
-                ?.take(2)
-            if (!cachedHome.isNullOrEmpty()) {
-                runCatching { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES, cachedHome) }
-                return Result.success(cachedHome)
+            if (cacheStore.isFresh(key, DISCOVER_CACHE_TTL_MS)) return@runCatching readCachedReleases()
+            // Home already loads the newest 50 posts. Keep its original expiration time.
+            cacheStore.readSongsWithTimestamp(CatalogCacheStore.KEY_HOME_SONGS)?.let { (songs, stamp) ->
+                if (now - stamp in 0 until DISCOVER_CACHE_TTL_MS) {
+                    val recent = selectReleases(songs.filterPlayableOrEmpty(), now)
+                    if (recent.size == RELEASE_COUNT) {
+                        cacheStore.saveSongs(key, recent, stamp)
+                        return@runCatching recent
+                    }
+                }
             }
         }
-        val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
-        return fetchAndCache(
-            save = { cacheStore.saveSongs(CatalogCacheStore.KEY_DISCOVER_RELEASES, it) }
-        ) {
-            val raw = firestore.collection(Collections.SONGS)
-                .orderBy(SongFields.CREATED_AT, Query.Direction.DESCENDING)
-                .limit(6)
-                .get(querySource)
-                .await()
-                .mapNotNull { it.toSongSafe() }
-            catalogHydrator.hydrateSongs(raw, includeUnapproved = false).take(2)
+        val collection = firestore.collection(Collections.SONGS)
+        val recent = try {
+            loadRecentPosts(collection.whereEqualTo(SongFields.MODERATION_STATUS, "approved"), now)
+        } catch (error: FirebaseFirestoreException) {
+            if (error.code != FirebaseFirestoreException.Code.FAILED_PRECONDITION) throw error
+            // Same single-field query as Home while the composite index is unavailable.
+            loadRecentPosts(collection, now)
         }
+        cacheStore.saveSongs(key, recent)
+        recent
+    }
+
+    private suspend fun loadRecentPosts(base: Query, now: Long): List<Song> {
+        val ordered = base.orderBy(SongFields.CREATED_AT, Query.Direction.DESCENDING)
+            .limit(RELEASE_COUNT.toLong())
+        var page = ordered
+        val candidates = mutableListOf<Song>()
+        // Only request another page if a post was hidden or lacks playable audio.
+        for (i in 1..3) {
+            val docs = page.get(Source.SERVER).await().documents
+            val raw = selectReleases(docs.mapNotNull { it.toSongSafe() }, now)
+            candidates += catalogHydrator.hydrateSongs(raw).filterPlayableOrEmpty()
+            if (candidates.size >= RELEASE_COUNT || docs.size < RELEASE_COUNT) break
+            page = ordered.startAfter(docs.last())
+        }
+        return selectReleases(candidates, now)
     }
 
     suspend fun readCachedGenres(): List<Pair<String, String>> = cacheStore.readGenres()
@@ -941,80 +1004,6 @@ internal class DiscoverRepository @Inject constructor(
             ?: docCoverUrl.trim()
     }
 
-    suspend fun readCachedGenreSongs(genreId: String): List<Song> =
-        cacheStore.readSongs(CatalogCacheStore.genreSongsKey(genreId))
-            .filterPlayableOrEmpty()
-            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
-            .take(50)
-
-    suspend fun refreshGenreSongs(genreId: String, forceRefresh: Boolean = false): Result<List<Song>> {
-        val cleanId = genreId.trim().lowercase()
-        val key = CatalogCacheStore.genreSongsKey(cleanId)
-        if (!forceRefresh) {
-            cacheStore.readSongsIfFresh(key, DISCOVER_CACHE_TTL_MS)
-                ?.filterPlayableOrEmpty()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { return Result.success(it) }
-        }
-        val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
-        return fetchAndCache(
-            save = { cacheStore.saveSongs(key, it) }
-        ) {
-            val raw = firestore.collection(Collections.SONGS)
-                .whereEqualTo(SongFields.GENRE_ID, cleanId)
-                .limit(50)
-                .get(querySource)
-                .await()
-                .mapNotNull { it.toSongSafe() }
-            catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
-                .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
-                .take(50)
-        }
-    }
-
-    suspend fun loadTopGenreSongs(
-        genreId: String,
-        genreName: String,
-        forceRefresh: Boolean = false
-    ): Result<List<Song>> = runCatching {
-        val cleanId = genreId.trim().lowercase()
-        val cleanName = genreName.trim()
-        val cacheKey = cleanId.ifBlank { cleanName.lowercase() }
-        if (!forceRefresh && cacheKey.isNotBlank()) {
-            cacheStore.readSongsIfFresh(CatalogCacheStore.genreSongsKey(cacheKey), DISCOVER_CACHE_TTL_MS)
-                ?.filterPlayableOrEmpty()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { return@runCatching it }
-        }
-        val querySource = if (forceRefresh) Source.SERVER else Source.DEFAULT
-
-        val rawSongs = if (cleanId.isNotBlank()) {
-            firestore.collection(Collections.SONGS)
-                .whereEqualTo(SongFields.GENRE_ID, cleanId)
-                .limit(50)
-                .get(querySource)
-                .await()
-                .mapNotNull { it.toSongSafe() }
-        } else {
-            emptyList()
-        }
-
-        val hydrated = catalogHydrator.hydrateSongs(rawSongs, includeUnapproved = false)
-            .distinctBy { it.id }
-            .sortedWith(compareByDescending<Song> { it.playCount }.thenByDescending { it.createdAt })
-            .take(50)
-
-        if (cacheKey.isNotBlank() && hydrated.isNotEmpty()) {
-            runCatching { cacheStore.saveSongs(CatalogCacheStore.genreSongsKey(cacheKey), hydrated) }
-        }
-        hydrated
-    }.recoverCatching { err ->
-        val cleanId = genreId.trim().lowercase()
-        val cacheKey = cleanId.ifBlank { genreName.trim().lowercase() }
-        val cached = if (cacheKey.isNotBlank()) readCachedGenreSongs(cacheKey) else emptyList()
-        if (cached.isNotEmpty()) cached else throw err
-    }
-
     suspend fun resolveSongsByIds(songIds: List<String>): List<Song> {
         val cleanIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (cleanIds.isEmpty()) return emptyList()
@@ -1053,6 +1042,8 @@ internal class DiscoverRepository @Inject constructor(
     }
 
     private companion object {
+        private const val GENRE_SONG_LIMIT = 50L
+        private const val GENRE_CACHE_TTL_MS = 60L * 60_000L
         const val HOME_CACHE_TTL_MS = 15L * 60_000L
         const val DISCOVER_CACHE_TTL_MS = 15L * 60_000L
         const val PERSONALIZATION_SIGNALS_TTL_MS = 3L * 60_000L
@@ -1060,3 +1051,36 @@ internal class DiscoverRepository @Inject constructor(
         const val MAX_PERSONALIZATION_RECENT_LIMIT = 50L
     }
 }
+
+private const val RELEASE_COUNT = 10
+
+internal fun selectReleases(songs: List<Song>, now: Long): List<Song> =
+    songs.filter { it.id.isNotBlank() && it.isPubliclyApproved && it.createdAt in 1..now && it.releaseAt <= now }
+        .sortedWith(compareByDescending<Song> { it.createdAt }.thenByDescending { it.id })
+        .distinctBy { it.id }
+        .take(RELEASE_COUNT)
+
+internal fun genreSongs(songs: List<Song>, genre: String, now: Long = System.currentTimeMillis()): List<Song> =
+    songs.asSequence()
+        .filter { it.id.isNotBlank() && it.isPubliclyApproved && it.releaseAt <= now }
+        .filter { it.genreID.trim().equals(genre, ignoreCase = true) }
+        .filter { it.audioUrl.isNotBlank() || it.audioUrls.normal.isNotBlank() ||
+            it.audioUrls.high.isNotBlank() || it.audioUrls.lossless.isNotBlank() }
+        .distinctBy { it.id }
+        .map { it.copy(weeklyRank = null) }
+        .sortedWith(
+            compareByDescending<Song> { if (it.releaseAt > 0) it.releaseAt else it.createdAt }
+                .thenByDescending { it.createdAt }
+                .thenBy { it.id }
+        )
+        .toList()
+
+// Refresh at minute 01, after the scheduled GitHub publication at minute 45.
+private const val CHART_PERIOD = 3_600_000L
+private const val CHART_OFFSET = 7L * 3_600_000L - 60_000L
+
+internal fun untilNextChart(now: Long): Long =
+    CHART_PERIOD - (now + CHART_OFFSET) % CHART_PERIOD
+
+internal fun isChartFresh(saved: Long?, now: Long): Boolean =
+    saved != null && saved <= now && now - saved < untilNextChart(saved)

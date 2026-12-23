@@ -478,8 +478,8 @@ fun DiscoverGenresSkeleton(modifier: Modifier = Modifier) {
                     SkeletonBox(
                         modifier = Modifier
                             .weight(1f)
-                            .height(108.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .aspectRatio(2f),
+                        shape = RoundedCornerShape(9.dp),
                         shimmerProgress = shimmer
                     )
                 }

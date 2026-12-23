@@ -88,7 +88,9 @@ data class Song(
     val reviewedAt: Long? = null,
     val reviewNote: String = "",
     val createdAt: Long = 0L,
-    val publisher: Publisher? = null
+    val publisher: Publisher? = null,
+    val releaseAt: Long = 0L,
+    val weeklyRank: WeeklyRank? = null
 ) {
     val isPubliclyApproved: Boolean
         get() = moderationStatus == ModerationStatus.APPROVED
@@ -149,3 +151,6 @@ data class AudioUrls(
     val high: String = "",
     val lossless: String = ""
 )
+
+
+data class WeeklyRank(val rank: Int, val previous: Int?, val date: String)

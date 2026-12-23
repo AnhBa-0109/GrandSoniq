@@ -175,3 +175,17 @@ Workflow `.github/workflows/weekly-charts.yml` chạy ở `hgun-nugye/GrandSoniq
 4. Khi GitHub đã ghi thành công, tắt tác vụ Windows bằng `Disable-ScheduledTask -TaskName GrandSoniq-WeeklyCharts-Hourly`. Kiểm tra thêm một lượt tự động. Nếu cần quay lại, tắt workflow GitHub, chờ các lượt đang chạy kết thúc rồi dùng `Enable-ScheduledTask -TaskName GrandSoniq-WeeklyCharts-Hourly`.
 
 Kiểm thử cục bộ bằng `node --test scripts/firebase/test/weekly-charts.test.js` từ gốc repo. Kiểm thử này dùng dữ liệu mẫu. BXH xếp theo phần tăng trong tối đa 168 giờ, sau đó theo 24 giờ và ID. Hạng trước lấy từ lần công bố cuối ngày hôm qua theo giờ Việt Nam.
+
+## Khám phá · BXH tuần và ngày phát hành
+
+### Chuẩn bị Firestore
+
+- Áp dụng quy tắc trong `firestore.rules` sau khi kiểm tra ở môi trường thử. Ứng dụng chỉ đọc `weekly_charts/global` cho BXH. Trang thể loại tải tối đa 50 bài đã duyệt theo `genre_id` và lưu đệm một giờ. Điện thoại sắp các bài đã tải theo ngày phát hành mới nhất trước, dùng ngày đăng khi thiếu ngày phát hành và đưa bài thiếu cả hai ngày xuống cuối. Không cấp quyền ghi cho máy khách.
+- Kiểm tra chỉ mục kết hợp cho `songs` với `moderation_status` tăng dần và `created_at` giảm dần.
+- Chỉ truyền `release_at` khi đã xác minh ngày công bố bản thu. Dùng số nguyên mili giây UTC. Ví dụ `Date.parse("2026-12-20T00:00:00+07:00")` cho đầu ngày tại Việt Nam. Nếu không biết thì bỏ trường này. Ngày nhập kho không phải bằng chứng về ngày phát hành.
+- Mới phát hành hiển thị tối đa 10 bài đã duyệt và phát được, theo ngày đăng `created_at` mới nhất. Loại bài hẹn ngày tương lai. Bài chưa được phép công khai cần giữ trạng thái chưa duyệt.
+
+- Lần đầu tạo mốc và công bố bảng trống. Những lần sau chỉ xếp bài có lượt tăng kể từ mốc đầu trong tối đa 168 giờ. Không tính tổng nhập từ nguồn cũ. Khi bộ đếm giảm hoặc bài biến mất, bắt đầu lại từ mốc mới của bài đó.
+- Tài liệu nội bộ `weekly_charts/global/internal/hourly` lưu các mốc và bảng so sánh hôm qua. Máy khách chỉ được đọc tài liệu cấp trên. Cập nhật BXH chung và mốc trong cùng một lần ghi có kiểm tra phiên bản để tránh ghi đè khi hai tác vụ chạy đồng thời.
+- Xếp bài có nguồn phát theo lượt tăng trong kỳ, lượt gần đây rồi mã bài. Lấy tối đa 50 bài cho BXH chung. Tác vụ không cập nhật hoặc xóa các bảng thể loại cũ. Dấu lên xuống so với lần công bố cuối của ngày hôm trước theo giờ Việt Nam. Không có hạng hôm trước thì dùng dấu gạch ngang.
+- Theo dõi kích thước tài liệu mốc và quota. Tác vụ dừng trước khi ghi nếu dữ liệu mốc vượt 950.000 byte. Mỗi lần đọc toàn bộ tài liệu bài hát, BXH chung khi cần đổi ngày, mốc và nguồn phát liên quan. Với 57 bài, riêng quét bài hát tốn khoảng 1.368 lượt đọc mỗi ngày nếu chạy đủ 24 lần. Ứng dụng làm mới BXH vào phút 01 mỗi giờ khi màn hình đang mở hoặc lần mở kế tiếp. Nếu không đọc được BXH chung, ứng dụng giữ thứ hạng đã lưu hoặc hiện lỗi.

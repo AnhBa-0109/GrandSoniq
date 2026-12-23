@@ -81,8 +81,7 @@ class SongRecognitionTest {
         val catalogHit = RecognitionMatcher.matchAuddToCatalog(auddMatch, listOf(s1, s2))
         assertEquals("s2", catalogHit?.id)
 
-        val fallback = RecognitionMatcher.selectDeterministicFallback(listOf(s1, s2), spectralHash = 99L)
-        assertNotNull(fallback)
-        assertTrue(fallback!!.id in setOf("s1", "s2"))
+        assertEquals(null, RecognitionMatcher.matchAuddToCatalog(auddMatch.copy(artist = "Unknown"), listOf(s2)))
+        assertEquals(null, RecognitionMatcher.matchAuddToCatalog(auddMatch, listOf(s2, s2.copy(id = "other"))))
     }
 }

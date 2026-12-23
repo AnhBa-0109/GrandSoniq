@@ -821,6 +821,11 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
   const trackNumber = Number.isFinite(rawTrack) && rawTrack > 0 ? Math.round(rawTrack) : 1;
   const rawDuration = raw.duration_ms ?? raw.duration;
   const rawPlayCount = raw.play_count ?? raw.playCount;
+  // Require an explicit, verified instant. Import time and album dates are not release dates.
+  const releaseAt = raw.release_at;
+  if (releaseAt != null && (!Number.isSafeInteger(releaseAt) || releaseAt < 1 || releaseAt > 8640000000000000)) {
+    throw new Error("release_at must be a positive epoch time in milliseconds");
+  }
   const submittedByUid = raw.submitted_by_uid || raw.submittedByUid || "demo_admin_01";
   const createdAtTs = toTimestamp(raw.created_at ?? raw.createdAt, fallbackMs);
 
@@ -835,6 +840,7 @@ function buildSongDoc(raw, baseDir, fallbackMs = Date.now()) {
       publisher_id: raw.publisher_id ?? raw.publisherId ?? "pub_grandsoniq",
       cover_url: raw.cover_url ?? raw.coverUrl ?? "",
       duration_ms: typeof rawDuration === "number" ? Math.round(rawDuration) : 0,
+      ...(releaseAt == null ? {} : { release_at: releaseAt }),
       play_count: typeof rawPlayCount === "number" ? rawPlayCount : 0,
       lyrics,
       is_premium: Boolean(raw.is_premium ?? raw.isPremium),
