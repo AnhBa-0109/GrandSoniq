@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.locale.AppLanguage
@@ -89,6 +91,7 @@ import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 fun SettingsRoute(
     onBack: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenPersonalInfo: () -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -161,6 +164,7 @@ fun SettingsRoute(
                 viewModel.setSystemNotifications(enabled)
             },
             onOpenAuth = onOpenAuth,
+            onOpenPersonalInfo = onOpenPersonalInfo,
             onOpenPersonalData = onOpenPersonalData,
             onSignOut = viewModel::signOut
         )
@@ -205,6 +209,7 @@ fun SettingsScreen(
     onToggleNewReleaseNotif: (Boolean) -> Unit = {},
     onTogglePremiumNotif: (Boolean) -> Unit = {},
     onToggleSystemNotif: (Boolean) -> Unit = {},
+    onOpenPersonalInfo: () -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
@@ -232,7 +237,10 @@ fun SettingsScreen(
                     isSignedIn = state.isSignedIn,
                     userName = state.userName,
                     userEmail = state.userEmail,
-                    onOpenAuth = onOpenAuth,
+                    userAvatarUrl = state.userAvatarUrl,
+                    onOpenAuth = {
+                        if (state.isSignedIn) onOpenPersonalInfo() else onOpenAuth()
+                    },
                     onOpenPersonalData = onOpenPersonalData
                 )
             }
@@ -589,6 +597,7 @@ private fun AccountHeroCard(
     isSignedIn: Boolean,
     userName: String,
     userEmail: String,
+    userAvatarUrl: String,
     onOpenAuth: () -> Unit,
     onOpenPersonalData: () -> Unit
 ) {
@@ -654,6 +663,14 @@ private fun AccountHeroCard(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+                if (isSignedIn && userAvatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = userAvatarUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

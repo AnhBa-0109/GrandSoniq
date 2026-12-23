@@ -46,7 +46,6 @@ import ntu.ntth.grandsoniq.ui.theme.MontserratFontFamily
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +71,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -85,8 +85,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -229,7 +227,7 @@ private fun EditProfileSheet(
 }
 
 @Composable
-private fun AvatarCropEditor(
+internal fun AvatarCropEditor(
     bitmap: Bitmap?,
     loadFailed: Boolean,
     onCancel: () -> Unit,
@@ -276,80 +274,81 @@ private fun AvatarCropImage(
     onConfirm: (Rect) -> Unit,
     modifier: Modifier
 ) {
-    var zoom by rememberSaveable { mutableStateOf(1f) }
-    var selection by rememberSaveable { mutableStateOf(0.5f to 0.5f) }
+    var zoom by rememberSaveable(bitmap) { mutableStateOf(1f) }
+    var imageCenter by rememberSaveable(bitmap) { mutableStateOf(bitmap.width / 2f to bitmap.height / 2f) }
     val image = remember(bitmap) { bitmap.asImageBitmap() }
+
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val controlsHeight = 68.dp
-        val viewportWidth = maxWidth
-        val viewportHeight = (maxHeight - controlsHeight).coerceAtLeast(0.dp)
         val density = LocalDensity.current
-        val viewport = with(density) { Offset(viewportWidth.toPx(), viewportHeight.toPx()) }
+        val viewportHeight = (constraints.maxHeight - with(density) { controlsHeight.roundToPx() }).coerceAtLeast(0)
+        val viewport = Offset(constraints.maxWidth.toFloat(), viewportHeight.toFloat())
+        val shortSide = minOf(bitmap.width, bitmap.height)
+        val frameDiameter = minOf(viewport.x, viewport.y) * 0.96f
+        val ringDiameter = frameDiameter.coerceAtMost(with(density) { 420.dp.toPx() })
+        if (ringDiameter <= 0f) {
+            ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.fillMaxWidth())
+            return@BoxWithConstraints
+        }
+
+        val radius = ringDiameter / 2f
         val fitScale = minOf(viewport.x / bitmap.width, viewport.y / bitmap.height)
+        val baseScale = maxOf(fitScale, ringDiameter / shortSide)
+        val ring = viewport / 2f
+
+        fun constrainCenter(center: Offset, scale: Float): Offset {
+            val inset = (radius / scale).coerceAtMost(shortSide / 2f)
+            return Offset(
+                center.x.coerceIn(inset, bitmap.width - inset),
+                center.y.coerceIn(inset, bitmap.height - inset)
+            )
+        }
+
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (fitScale > 0f) {
-                val ringDiameter = with(density) { 300.dp.toPx() }
-                    .coerceAtMost(fitScale * minOf(bitmap.width, bitmap.height))
-                val radius = ringDiameter / 2f
-                val scale = fitScale * zoom
-                val imageSize = Offset(bitmap.width * scale, bitmap.height * scale)
-                val halfX = radius / imageSize.x
-                val halfY = radius / imageSize.y
-                val selected = Offset(
-                    selection.first.coerceIn(halfX, (1f - halfX).coerceAtLeast(halfX)),
-                    selection.second.coerceIn(halfY, (1f - halfY).coerceAtLeast(halfY))
-                )
-                val inImage = Offset(selected.x * imageSize.x, selected.y * imageSize.y)
-                val origin = Offset(
-                    ((viewport.x - imageSize.x) / 2f).coerceIn(
-                        radius - inImage.x, (viewport.x - radius - inImage.x).coerceAtLeast(radius - inImage.x)
-                    ),
-                    ((viewport.y - imageSize.y) / 2f).coerceIn(
-                        radius - inImage.y, (viewport.y - radius - inImage.y).coerceAtLeast(radius - inImage.y)
-                    )
-                )
-                val ring = origin + inImage
-                val transform by rememberUpdatedState<(Offset, Float) -> Unit>({ pan, pinch ->
-                    if (pinch != 1f) {
-                        zoom = (zoom * pinch).coerceIn(1f, 4f)
-                        selection = selected.x to selected.y
-                    } else {
-                        val nextX = (ring.x + pan.x).coerceIn(radius, (viewport.x - radius).coerceAtLeast(radius))
-                        val nextY = (ring.y + pan.y).coerceIn(radius, (viewport.y - radius).coerceAtLeast(radius))
-                        selection = ((nextX - origin.x) / imageSize.x).coerceIn(halfX, (1f - halfX).coerceAtLeast(halfX)) to
-                            ((nextY - origin.y) / imageSize.y).coerceIn(halfY, (1f - halfY).coerceAtLeast(halfY))
+            Canvas(
+                Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(bitmap, baseScale, ring, radius) {
+                    detectTransformGestures { centroid, pan, pinch, _ ->
+                        val oldScale = baseScale * zoom
+                        val nextZoom = (zoom * pinch).coerceIn(1f, 4f)
+                        val nextScale = baseScale * nextZoom
+                        val center = constrainCenter(Offset(imageCenter.first, imageCenter.second), oldScale)
+                        val zoomOffset = (centroid - ring) * (1f / oldScale - 1f / nextScale)
+                        val nextCenter = constrainCenter(center + zoomOffset - pan / nextScale, nextScale)
+                        zoom = nextZoom
+                        imageCenter = nextCenter.x to nextCenter.y
                     }
-                })
-                Canvas(
-                    Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(bitmap) {
-                        detectTransformGestures { _, pan, pinch, _ -> transform(pan, pinch) }
-                    }
-                ) {
-                    drawImage(
-                        image,
-                        dstOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt()),
-                        dstSize = IntSize(imageSize.x.roundToInt().coerceAtLeast(1), imageSize.y.roundToInt().coerceAtLeast(1))
-                    )
-                    val mask = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(ComposeRect(Offset.Zero, size))
-                        addOval(ComposeRect(ring, radius))
-                    }
-                    drawPath(mask, Color.Black.copy(alpha = 0.58f))
-                    drawCircle(Color.White, radius, ring, style = Stroke(2.dp.toPx()))
                 }
-                val side = (ringDiameter / scale).roundToInt().coerceIn(1, minOf(bitmap.width, bitmap.height))
-                val left = (selected.x * bitmap.width - side / 2f).roundToInt().coerceIn(0, bitmap.width - side)
-                val top = (selected.y * bitmap.height - side / 2f).roundToInt().coerceIn(0, bitmap.height - side)
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(controlsHeight).padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.weight(1f))
-                    ProfileActionButton(stringResource(R.string.common_confirm), {
-                        onConfirm(Rect(left, top, left + side, top + side))
-                    }, Modifier.weight(1f))
+            ) {
+                val scale = baseScale * zoom
+                val selected = constrainCenter(Offset(imageCenter.first, imageCenter.second), scale)
+                val origin = ring - selected * scale
+                withTransform({
+                    translate(origin.x, origin.y)
+                    scale(scale, scale, pivot = Offset.Zero)
+                }) {
+                    drawImage(image)
                 }
+                val mask = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(ComposeRect(Offset.Zero, size))
+                    addOval(ComposeRect(ring, radius))
+                }
+                drawPath(mask, Color.Black.copy(alpha = 0.58f))
+                drawCircle(Color.White, radius, ring, style = Stroke(2.dp.toPx()))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(controlsHeight).padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ProfileOutlineButton(stringResource(R.string.common_cancel), onCancel, Modifier.weight(1f))
+                ProfileActionButton(stringResource(R.string.common_confirm), {
+                    val scale = baseScale * zoom
+                    val selected = constrainCenter(Offset(imageCenter.first, imageCenter.second), scale)
+                    val side = (ringDiameter / scale).roundToInt().coerceIn(1, shortSide)
+                    val left = (selected.x - side / 2f).roundToInt().coerceIn(0, bitmap.width - side)
+                    val top = (selected.y - side / 2f).roundToInt().coerceIn(0, bitmap.height - side)
+                    onConfirm(Rect(left, top, left + side, top + side))
+                }, Modifier.weight(1f))
             }
         }
     }

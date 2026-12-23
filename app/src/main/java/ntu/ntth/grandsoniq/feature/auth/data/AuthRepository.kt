@@ -9,6 +9,7 @@ import com.facebook.FacebookSdk
 import com.facebook.GraphRequest
 import com.facebook.Profile
 import com.facebook.login.LoginManager
+import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -62,6 +63,10 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal fun Throwable.isEmailProviderConflict(): Boolean =
+    (this is FirebaseAuthException && errorCode == "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL") ||
+        (this is FirebaseException && message.orEmpty().contains("GRANDSONIQ_EMAIL_PROVIDER_CONFLICT"))
+
 data class UserSnapshotSyncState(
     val uid: String,
     val user: User?,
@@ -81,6 +86,15 @@ interface AuthRepository {
     suspend fun signInWithGoogle(idToken: String): Result<User>
     suspend fun sendPasswordResetEmail(email: String): Result<Unit>
     suspend fun updateProfile(uid: String, displayName: String?, avatarUrl: String?)
+    suspend fun updatePersonalInfo(
+        uid: String,
+        displayName: String?,
+        avatarUrl: String?,
+        gender: String?,
+        birthDate: String?
+    )
+    fun hasPasswordProvider(): Boolean
+    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit>
     fun signOut()
 }
 
@@ -420,15 +434,52 @@ class AuthRepositoryImpl @Inject constructor(
         }
 
     override suspend fun updateProfile(uid: String, displayName: String?, avatarUrl: String?) {
+        updatePersonalInfo(
+            uid = uid,
+            displayName = displayName,
+            avatarUrl = avatarUrl,
+            gender = null,
+            birthDate = null
+        )
+    }
+
+    override suspend fun updatePersonalInfo(
+        uid: String,
+        displayName: String?,
+        avatarUrl: String?,
+        gender: String?,
+        birthDate: String?
+    ) {
         check(currentUserUid == uid) { appLocaleManager.getString(R.string.auth_err_not_signed_in) }
         val fields = buildMap<String, Any> {
             displayName?.let { put("display_name", it) }
             avatarUrl?.let { put("avatar_url", it) }
+            gender?.let { put("gender", it) }
+            birthDate?.let { put("birth_date", it) }
         }
         if (fields.isNotEmpty()) {
             firestore.collection(COLLECTION_USERS).document(uid).update(fields).await()
         }
     }
+
+    override fun hasPasswordProvider(): Boolean =
+        auth.currentUser?.providerData?.any {
+            it.providerId == com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID
+        } == true
+
+    override suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val user = auth.currentUser
+                    ?: throw IllegalStateException(appLocaleManager.getString(R.string.auth_err_not_signed_in))
+                val email = user.email?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException(appLocaleManager.getString(R.string.auth_err_not_signed_in))
+                val credential = com.google.firebase.auth.EmailAuthProvider.getCredential(email, currentPassword)
+                user.reauthenticate(credential).await()
+                user.updatePassword(newPassword).await()
+                Unit
+            }.recoverCatching { throw mapAuthException(it) }
+        }
 
     override fun signOut() {
         val currentUid = auth.currentUser?.uid.orEmpty()
@@ -715,8 +766,8 @@ class AuthRepositoryImpl @Inject constructor(
                 }
             }
         }
-        val resolvedEmail = explicitEmail.ifBlank {
-            firebaseUser.email.orEmpty().ifBlank { existingUser?.email.orEmpty() }
+        val resolvedEmail = firebaseUser.email.orEmpty().ifBlank {
+            explicitEmail.ifBlank { existingUser?.email.orEmpty() }
         }
         val resolvedAvatar = choosePreferredAvatar(
             primary = existingUser?.avatarUrl.orEmpty(),
@@ -814,6 +865,9 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     private fun mapAuthException(error: Throwable): IllegalStateException {
+        if (error.isEmailProviderConflict()) {
+            return IllegalStateException(appLocaleManager.getString(R.string.auth_err_different_credential), error)
+        }
         val message = when (error) {
             is FirebaseAuthUserCollisionException ->
                 appLocaleManager.getString(R.string.auth_err_user_collision)
@@ -831,9 +885,6 @@ class AuthRepositoryImpl @Inject constructor(
                 appLocaleManager.getString(R.string.auth_err_network)
 
             is FirebaseAuthException -> when (error.errorCode) {
-                "ERROR_ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL" ->
-                    appLocaleManager.getString(R.string.auth_err_different_credential)
-
                 "ERROR_OPERATION_NOT_ALLOWED" ->
                     appLocaleManager.getString(R.string.auth_err_operation_not_allowed)
 

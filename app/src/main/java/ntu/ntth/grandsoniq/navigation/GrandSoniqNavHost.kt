@@ -98,6 +98,8 @@ import ntu.ntth.grandsoniq.feature.auth.data.PaymentOrigin
 import ntu.ntth.grandsoniq.feature.aiplaylist.ui.AiPlaylistRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.AuthRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PermissionDeniedDialog
+import ntu.ntth.grandsoniq.feature.auth.ui.ChangeEmailRoute
+import ntu.ntth.grandsoniq.feature.auth.ui.PersonalInfoRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.PremiumManagementScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileRoute
 import ntu.ntth.grandsoniq.feature.auth.ui.ProfileSheetOverlay
@@ -267,6 +269,8 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Widgets.route ||
             currentRoute == AppDestination.Governance.route ||
             currentRoute == AppDestination.PersonalData.route ||
+            currentRoute == AppDestination.PersonalInfo.route ||
+            currentRoute == AppDestination.ChangeEmail.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||
             currentRoute == AppDestination.AiPlaylist.route ||
@@ -1304,6 +1308,13 @@ internal fun GrandSoniqNavHost(
                         onOpenAuth = {
                             navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
                         },
+                        onOpenPersonalInfo = {
+                            if (accountUid == null) {
+                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                            } else {
+                                navController.navigate(AppDestination.PersonalInfo.route) { launchSingleTop = true }
+                            }
+                        },
                         onOpenPersonalData = {
                             if (isStrictGovernanceWorkspace) {
                                 navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
@@ -1313,6 +1324,25 @@ internal fun GrandSoniqNavHost(
                                 navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
                             }
                         }
+                    )
+                }
+
+                composable(AppDestination.PersonalInfo.route) {
+                    PersonalInfoRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                        },
+                        onOpenChangeEmail = {
+                            navController.navigate(AppDestination.ChangeEmail.route) { launchSingleTop = true }
+                        }
+                    )
+                }
+
+                composable(AppDestination.ChangeEmail.route) {
+                    ChangeEmailRoute(
+                        profileEmail = sessionUser?.email.orEmpty(),
+                        onExit = { navController.popBackStack() }
                     )
                 }
 
