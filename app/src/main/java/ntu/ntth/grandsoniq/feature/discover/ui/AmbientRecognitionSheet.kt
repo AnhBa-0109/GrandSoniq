@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -108,6 +109,7 @@ fun AmbientRecognitionSheet(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val voiceMicToastMessage = stringResource(R.string.voice_mic_toast)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -129,7 +131,7 @@ fun AmbientRecognitionSheet(
         val query = text.trim()
         cancelSession()
         if (query.length < 2) {
-            viewModel.onVoiceError(context.getString(R.string.rec_query_too_short))
+            viewModel.onVoiceError(resources.getString(R.string.rec_query_too_short))
             return
         }
         onDismiss()
@@ -239,8 +241,8 @@ fun AmbientRecognitionSheet(
                 onStartListening = { startWithPermission(false) },
                 onMusic = {
                     cancelSession()
-                    if (context.getString(R.string.audd_api_token).isBlank()) {
-                        viewModel.onVoiceError(context.getString(R.string.music_unavailable))
+                    if (resources.getString(R.string.audd_api_token).isBlank()) {
+                        viewModel.onVoiceError(resources.getString(R.string.music_unavailable))
                     } else confirmMusic = true
                 },
                 onStopEarly = { if (music) viewModel.stopListeningEarly() else speechManager.stopAndFinish() },

@@ -872,8 +872,8 @@ internal fun GrandSoniqNavHost(
                             val added = songs.count {
                                 playbackController.enqueueSong(it) != QueueAddResult.ALREADY_IN_QUEUE
                             }
-                            val message = if (added > 0) context.getString(R.string.weekly_chart_queued, added)
-                                else context.getString(R.string.weekly_chart_in_queue)
+                            val message = if (added > 0) resources.getString(R.string.weekly_chart_queued, added)
+                                else resources.getString(R.string.weekly_chart_in_queue)
                             coroutineScope.launch { snackbarHostState.showFeedback(message) }
                         },
                         onOpenPlayer = {
