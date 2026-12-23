@@ -163,3 +163,15 @@ npm test                      # Chạy unit test cho lib/helpers.js
 
 - **Code nên commit:** `seed.js`, `auto-upload.js`, `link_song_relations.js`, `notify_releases.js`, `migrate_many_to_many.js`, `migrate_user_settings_language.js`, `lib/`, `test/`, `package.json`, `README.md` *(chỉ commit `data.json` và `lyrics/*.lrc` khi cả nhóm thống nhất dùng chung bộ JSON mẫu)*.
 - **Không commit (đã được `.gitignore` chặn):** `.env`, `serviceAccountKey.json`, `*firebase-adminsdk*.json`, `inbox/`, `uploaded/`, `node_modules/`, `app/google-services.json`.
+
+
+## BXH tuần trên GitHub Actions
+
+Workflow `.github/workflows/weekly-charts.yml` chạy ở `hgun-nugye/GrandSoniq` trên `master` vào phút 45 mỗi giờ. GitHub có thể chạy trễ. App kiểm tra vào phút 01 giờ tiếp theo khi đang mở Khám phá. Mỗi lượt chạy quét toàn bộ `songs` và đọc thêm các mốc, bảng cũ, nguồn âm thanh. Tránh chạy trùng lịch.
+
+1. Quản trị viên xem `scripts/firebase/setup-weekly-charts.sh` và chạy `bash scripts/firebase/setup-weekly-charts.sh` trong Google Cloud Shell từ gốc repo. Cần quyền bật API, quản lý service account, vai trò tùy chỉnh, Workload Identity Federation và chính sách IAM dự án. Script giới hạn xác thực theo ID repo, chủ sở hữu, nhánh, tệp workflow và sự kiện. Không tạo khóa JSON hay yêu cầu GitHub Secrets.
+2. Bảo vệ nhánh và yêu cầu review đối với workflow, mã chạy trên runner và tệp phụ thuộc. Tài khoản dịch vụ có thể đọc, liệt kê, tạo và cập nhật tài liệu ở cấp dự án. IAM cho Admin SDK không bị giới hạn bởi Firestore Rules của app.
+3. Sau khi merge, mở Actions → GrandSoniq Weekly Charts → Run workflow → master. Lượt chạy này ghi dữ liệu thật. Kiểm tra bước Publish, so sánh `updated` (UTC) với `weekly_charts/global.updated_at` (mili giây Unix) và đối chiếu thứ hạng. Không xóa mốc riêng tư tại `weekly_charts/global/internal/hourly`.
+4. Khi GitHub đã ghi thành công, tắt tác vụ Windows bằng `Disable-ScheduledTask -TaskName GrandSoniq-WeeklyCharts-Hourly`. Kiểm tra thêm một lượt tự động. Nếu cần quay lại, tắt workflow GitHub, chờ các lượt đang chạy kết thúc rồi dùng `Enable-ScheduledTask -TaskName GrandSoniq-WeeklyCharts-Hourly`.
+
+Kiểm thử cục bộ bằng `node --test scripts/firebase/test/weekly-charts.test.js` từ gốc repo. Kiểm thử này dùng dữ liệu mẫu. BXH xếp theo phần tăng trong tối đa 168 giờ, sau đó theo 24 giờ và ID. Hạng trước lấy từ lần công bố cuối ngày hôm qua theo giờ Việt Nam.
