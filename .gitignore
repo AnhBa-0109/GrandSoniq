@@ -21,6 +21,7 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+gha-creds-*.json
 serviceAccountKey.json
 *firebase-adminsdk*.json
 node_modules/

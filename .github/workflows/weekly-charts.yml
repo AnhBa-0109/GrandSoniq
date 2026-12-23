@@ -1,0 +1,44 @@
+name: GrandSoniq Weekly Charts
+
+on:
+  schedule:
+    - cron: "45 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: grandsoniq-weekly-charts
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'hgun-nugye/GrandSoniq' &&
+      github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: scripts/firebase
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test test/weekly-charts.test.js
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: grandsoniq
+          workload_identity_provider: projects/110747047966/locations/global/workloadIdentityPools/github-grandsoniq/providers/github-actions
+          service_account: github-weekly-charts@grandsoniq.iam.gserviceaccount.com
+      - name: Publish weekly charts
+        run: node weekly-charts.js --publish grandsoniq

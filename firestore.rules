@@ -566,6 +566,11 @@ service cloud.firestore {
       );
     }
 
+    // Public chart documents only. Internal samples remain private.
+    match /weekly_charts/{scope} {
+      allow get: if scope == 'global' || scope.matches('genre_.+');
+    }
+
     match /songs/{songId} {
       allow read: if resource.data.get('moderation_status', 'approved') == 'approved' ||
         (isActiveAccount() && (
