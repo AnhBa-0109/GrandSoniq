@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
@@ -18,11 +17,11 @@ import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.EqualizerController
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.database.NotificationPreferences
 import ntu.ntth.grandsoniq.core.locale.AppLanguage
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
-import ntu.ntth.grandsoniq.core.notifications.FcmTokenManager
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
 import ntu.ntth.grandsoniq.feature.player.service.AudioEngineHost
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -39,7 +38,6 @@ class SettingsViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val accessControlManager: AccessControlManager,
     private val audioEngineHost: AudioEngineHost,
-    private val fcmTokenManager: FcmTokenManager,
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
 
@@ -115,8 +113,10 @@ class SettingsViewModel @Inject constructor(
             notifPremiumUpdatesEnabled = notifPrefs.premiumUpdatesEnabled,
             notifSystemAnnouncementsEnabled = notifPrefs.systemAnnouncementsEnabled,
             isSignedIn = user != null,
+            isStrictGovernanceWorkspace = PermissionChecker.summarize(user).isStrictGovernanceWorkspace,
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
+            userAvatarUrl = user?.avatarUrl.orEmpty(),
             showLanguageDialog = dialogs.languageDialog,
             showQualityDialog = dialogs.streamQualityDialog,
             showDownloadQualityDialog = dialogs.downloadQualityDialog,
@@ -291,8 +291,6 @@ class SettingsViewModel @Inject constructor(
                 premiumUpdatesEnabled = premiumUpdates,
                 systemAnnouncementsEnabled = systemAnnouncements
             )
-            val updated = settingsRepository.notificationPreferences.first()
-            fcmTokenManager.syncNotificationPreferences(updated)
             val enabledNow = accountSecurity ?: newReleases ?: premiumUpdates ?: systemAnnouncements ?: true
             val label = appLocaleManager.getString(labelRes)
             _events.tryEmit(

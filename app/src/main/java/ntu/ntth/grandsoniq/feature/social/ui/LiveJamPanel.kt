@@ -28,8 +28,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,16 +42,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
@@ -94,6 +97,14 @@ internal fun LiveJamPanel(
     onSendEmoji: (String) -> Unit,
     onLeave: () -> Unit,
     onShare: () -> Unit = {},
+    onTogglePlay: () -> Unit = {},
+    onNextTrack: () -> Unit = {},
+    canTogglePlay: Boolean = false,
+    canNextTrack: Boolean = false,
+    queueSongs: List<Song> = emptyList(),
+    currentPlaybackSong: Song? = null,
+    onSelectQueueSong: (Song) -> Unit = {},
+    isSampleMode: Boolean = false,
     onMinimize: () -> Unit,
     onCloseRoom: () -> Unit
 ) {
@@ -131,10 +142,20 @@ internal fun LiveJamPanel(
                 JamPage(
                     session = session,
                     isHost = isHost,
+                    isSampleMode = isSampleMode,
                     onMinimize = onMinimize,
                     onInvite = { showInvite = true },
                     onSendEmoji = onSendEmoji,
-                    onExit = { confirmExit = true }
+                    onTogglePlay = onTogglePlay,
+                    onNextTrack = onNextTrack,
+                    canTogglePlay = canTogglePlay,
+                    canNextTrack = canNextTrack,
+                    queueSongs = queueSongs,
+                    currentPlaybackSong = currentPlaybackSong,
+                    onSelectQueueSong = onSelectQueueSong,
+                    onExit = {
+                        if (isSampleMode) onLeave() else confirmExit = true
+                    }
                 )
             }
         }
@@ -234,15 +255,35 @@ private fun JamButton(
 private fun JamPage(
     session: LiveJamSession,
     isHost: Boolean,
+    isSampleMode: Boolean,
     onMinimize: () -> Unit,
     onInvite: () -> Unit,
     onSendEmoji: (String) -> Unit,
+    onTogglePlay: () -> Unit,
+    onNextTrack: () -> Unit,
+    canTogglePlay: Boolean,
+    canNextTrack: Boolean,
+    queueSongs: List<Song>,
+    currentPlaybackSong: Song?,
+    onSelectQueueSong: (Song) -> Unit,
     onExit: () -> Unit
 ) {
     var showMembers by rememberSaveable { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val cardShape = RoundedCornerShape(18.dp)
+    var displayPositionSec by remember(session.roomId, session.songTitle, session.positionSeconds) {
+        mutableIntStateOf(session.positionSeconds.coerceAtLeast(0))
+    }
+    LaunchedEffect(session.roomId, session.songTitle, session.isPlaying, session.positionSeconds) {
+        displayPositionSec = session.positionSeconds.coerceAtLeast(0)
+        while (session.isPlaying && session.songTitle.isNotBlank()) {
+            delay(1_000L)
+            val next = displayPositionSec + 1
+            displayPositionSec = if (session.durationSeconds > 0) {
+                next.coerceAtMost(session.durationSeconds)
+            } else next
+        }
+    }
 
     // Đầu trang: tên phòng và nút thu nhỏ
     Row(verticalAlignment = Alignment.Top) {
@@ -317,23 +358,33 @@ private fun JamPage(
             if (session.songArtist.isNotBlank()) Text(session.songArtist, color = JamMuted, fontSize = 13.sp, maxLines = 1)
         }
         val fraction = if (session.durationSeconds > 0) {
-            (session.positionSeconds.toFloat() / session.durationSeconds).coerceIn(0f, 1f)
+            (displayPositionSec.toFloat() / session.durationSeconds).coerceIn(0f, 1f)
         } else 0f
         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color(0xFF4A4358))) {
             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(JamAccent))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatJamTime(session.positionSeconds), color = JamMuted, fontSize = 12.sp)
+            Text(formatJamTime(displayPositionSec), color = JamMuted, fontSize = 12.sp)
             Text(
                 if (session.durationSeconds > 0) formatJamTime(session.durationSeconds) else "--:--",
                 color = JamMuted, fontSize = 12.sp
             )
         }
         if (isHost) {
-            // Chưa có luồng phát/đồng bộ nên hai nút còn tắt
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                JamButton("▷  Phát nhạc", Modifier.weight(2f), primary = true, enabled = false, onClick = {})
-                JamButton("Bài kế", Modifier.weight(1f), enabled = false, onClick = {})
+                JamButton(
+                    label = if (session.isPlaying) "⏸  Tạm dừng" else "▷  Phát nhạc",
+                    modifier = Modifier.weight(2f),
+                    primary = true,
+                    enabled = canTogglePlay,
+                    onClick = onTogglePlay
+                )
+                JamButton(
+                    label = "Bài kế",
+                    modifier = Modifier.weight(1f),
+                    enabled = canNextTrack,
+                    onClick = onNextTrack
+                )
             }
         } else {
             Column(
@@ -370,25 +421,80 @@ private fun JamPage(
             JamButton("+  Mời bạn", Modifier.fillMaxWidth(), onClick = onInvite)
         } else {
             Text("Tiếp theo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("Chưa có bài trong hàng đợi.", color = JamMuted, fontSize = 12.sp)
-            JamButton(
-                if (isHost) "+  Thêm bài hát" else "+  Đề xuất bài hát",
-                Modifier.fillMaxWidth(), enabled = false, onClick = {}
-            )
+            if (queueSongs.isEmpty()) {
+                Text(
+                    if (isHost) "Hãy chọn một bài từ trình phát để thêm vào phòng."
+                    else "Chủ phòng chưa thêm bài nào vào hàng đợi.",
+                    color = JamMuted,
+                    fontSize = 12.sp
+                )
+            } else {
+                queueSongs.take(8).forEach { song ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF241E33))
+                            .clickable(enabled = isHost, role = Role.Button) { onSelectQueueSong(song) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                song.title,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                song.artistName.ifBlank { "Nghệ sĩ" },
+                                color = JamMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isHost) {
+                            Text("Phát", color = JamAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            if (isHost && currentPlaybackSong != null) {
+                JamButton(
+                    label = "+  Phát bài đang mở (${currentPlaybackSong.title})",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSelectQueueSong(currentPlaybackSong) }
+                )
+            }
         }
     }
 
-    JamButton("Sao chép mã phòng", Modifier.padding(top = 10.dp).fillMaxWidth(), onClick = {
-        clipboard.setText(AnnotatedString(session.roomId))
-        android.widget.Toast.makeText(context, "Đã sao chép mã phòng", android.widget.Toast.LENGTH_SHORT).show()
-    })
+    if (!isSampleMode) {
+        JamButton("Sao chép mã phòng", Modifier.padding(top = 10.dp).fillMaxWidth(), onClick = {
+            copyTextToClipboard(context, "Live Jam Room ID", session.roomId)
+            android.widget.Toast.makeText(context, "Đã sao chép mã phòng", android.widget.Toast.LENGTH_SHORT).show()
+        })
+    }
     Row(
         Modifier.padding(top = 8.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Chưa phát âm thanh hay đồng bộ thật", modifier = Modifier.weight(1f), color = JamMuted, fontSize = 11.sp)
         Text(
-            if (isHost) "Đóng phòng" else "Rời phòng",
+            if (isSampleMode) "Phiên nghe thử cục bộ" else "Đồng bộ trực tiếp theo thời gian thực",
+            modifier = Modifier.weight(1f),
+            color = JamMuted,
+            fontSize = 11.sp
+        )
+        Text(
+            when {
+                isSampleMode -> "Đóng phiên thử"
+                isHost -> "Đóng phòng"
+                else -> "Rời phòng"
+            },
             modifier = Modifier.clickable(role = Role.Button, onClick = onExit).padding(vertical = 14.dp, horizontal = 4.dp),
             color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
         )
@@ -432,7 +538,6 @@ private fun InvitePage(
     onInviteFriend: (String) -> Unit,
     onShare: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val memberIds = session.members.map { it.id }.toSet()
     val free = (session.capacity - session.members.size).coerceAtLeast(0)
@@ -499,7 +604,7 @@ private fun InvitePage(
                 .clip(RoundedCornerShape(50))
                 .background(JamAccent)
                 .clickable(role = Role.Button) {
-                    clipboard.setText(AnnotatedString(session.inviteLink))
+                    copyTextToClipboard(context, "Live Jam Link", session.inviteLink)
                     android.widget.Toast
                         .makeText(context, "Đã sao chép liên kết", android.widget.Toast.LENGTH_SHORT)
                         .show()
@@ -576,14 +681,13 @@ private fun InvitePage(
 @Composable
 private fun RoomIdChip(roomId: String, modifier: Modifier = Modifier) {
     if (roomId.isBlank()) return
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     Row(
         modifier
             .clip(RoundedCornerShape(50))
             .background(Color(0x33FFFFFF))
             .clickable(role = Role.Button) {
-                clipboard.setText(AnnotatedString(roomId))
+                copyTextToClipboard(context, "Live Jam Room ID", roomId)
                 android.widget.Toast
                     .makeText(context, "Đã sao chép mã phòng", android.widget.Toast.LENGTH_SHORT)
                     .show()
@@ -596,6 +700,12 @@ private fun RoomIdChip(roomId: String, modifier: Modifier = Modifier) {
         Text(roomId, color = Color.White, fontSize = 12.sp, letterSpacing = 0.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text("Sao chép", color = JamAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+private fun copyTextToClipboard(context: android.content.Context, label: String, text: String) {
+    val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        ?: return
+    manager.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
 }
 
 private fun formatJamTime(totalSeconds: Int): String {

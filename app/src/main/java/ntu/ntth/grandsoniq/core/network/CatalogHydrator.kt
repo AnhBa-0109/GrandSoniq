@@ -4,6 +4,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
@@ -16,6 +18,8 @@ import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.ArtistRoles
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.AudioTiers
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections
@@ -72,7 +76,7 @@ class CatalogHydrator @Inject constructor(
             .filter { !it.startsWith("local_") }
             .distinct()
 
-        val songArtistsDeferred = async { fetchSongArtistRows(remoteIds) }
+        val songArtistsDeferred = async { fetchSongArtistCreditRows(remoteIds) }
         val audioTiersDeferred = async { fetchAudioTierUrls(remoteIds) }
 
         val genreIds = visible
@@ -85,10 +89,10 @@ class CatalogHydrator @Inject constructor(
         val genresDeferred = async { fetchGenresByIds(genreIds) }
         val publishersDeferred = async { fetchPublishersByIds(publisherIds) }
 
-        val songArtistRows = songArtistsDeferred.await()
+        val songArtistCredits = songArtistsDeferred.await()
         val audioTierUrlsBySong = audioTiersDeferred.await()
 
-        val artistIds = (songArtistRows.values.flatten() + visible.flatMap { it.resolvedArtistIds() })
+        val artistIds = (songArtistCredits.values.flatten().map { it.artistId } + visible.flatMap { it.resolvedArtistIds() })
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .distinct()
@@ -102,7 +106,7 @@ class CatalogHydrator @Inject constructor(
 
         applySongHydrationMaps(
             songs = visible,
-            artistIdsBySong = songArtistRows,
+            artistCreditsBySong = songArtistCredits,
             audioUrlsBySong = audioTierUrlsBySong,
             artistsById = artistsById,
             genresById = genresById,
@@ -219,13 +223,34 @@ class CatalogHydrator @Inject constructor(
             async { runCatching { fetchPlaylistSongIds(chunk) }.getOrDefault(emptyMap()) }
         }.awaitAll().fold(emptyMap<String, List<String>>()) { merged, chunk -> merged + chunk }
 
-        parsed.map { playlist ->
+        val resolved = parsed.map { playlist ->
             val linkIds = songIdsByPlaylist[playlist.id].orEmpty()
             val resolvedOwnerName = resolvePlaylistDisplayOwnerName(playlist = playlist, appName = appName)
             playlist.copy(
                 ownerName = resolvedOwnerName,
                 songIds = if (linkIds.isNotEmpty()) linkIds else playlist.songIds
             )
+        }
+        val firstSongIdsForBlankCover = resolved
+            .filter { it.coverUrl.isBlank() }
+            .mapNotNull { it.songIds.firstOrNull { sid -> sid.isNotBlank() } }
+            .distinct()
+        val firstSongsById = if (firstSongIdsForBlankCover.isNotEmpty()) {
+            runCatching { fetchApprovedSongsByIds(firstSongIdsForBlankCover) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+        } else {
+            emptyMap()
+        }
+        resolved.map { playlist ->
+            if (playlist.coverUrl.isNotBlank()) {
+                playlist
+            } else {
+                val fallbackCover = playlist.songIds
+                    .firstNotNullOfOrNull { sid -> firstSongsById[sid]?.coverUrl?.takeIf(String::isNotBlank) }
+                    .orEmpty()
+                if (fallbackCover.isNotBlank()) playlist.copy(coverUrl = fallbackCover) else playlist
+            }
         }
     }
 
@@ -326,42 +351,27 @@ class CatalogHydrator @Inject constructor(
     suspend fun fetchSongArtistIds(songId: String): List<String> {
         val cleanId = songId.trim()
         if (cleanId.isBlank() || cleanId.startsWith("local_")) return emptyList()
-        return fetchSongArtistRows(listOf(cleanId))[cleanId].orEmpty()
+        return fetchSongArtistCreditRows(listOf(cleanId))[cleanId].orEmpty().map { it.artistId }
     }
 
-    private suspend fun fetchSongArtistRows(songIds: List<String>): Map<String, List<String>> = coroutineScope {
-        if (songIds.isEmpty()) return@coroutineScope emptyMap()
-        val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(Collections.SONG_ARTISTS)
-                        .whereIn(SongArtistFields.SONG_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten()
+    private val songLinks = SongRelationCache<List<SongArtistCredit>>(CACHE_TTL_MS, WHERE_IN_LIMIT)
+    private val audioLinks = SongRelationCache<AudioUrls>(CACHE_TTL_MS, WHERE_IN_LIMIT)
 
-        extractArtistIdsBySong(docs.map { it.data.orEmpty() })
-    }
+    private suspend fun fetchSongArtistCreditRows(songIds: List<String>): Map<String, List<SongArtistCredit>> =
+        songLinks.resolve(songIds) { missing ->
+            val docs = firestore.collection(Collections.SONG_ARTISTS)
+                .whereIn(SongArtistFields.SONG_ID, missing).get().await().documents
+            traceFirestoreRead("catalog.songArtists documents=${docs.size}")
+            extractArtistCreditsBySong(docs.map { it.data.orEmpty() })
+        }
 
-    private suspend fun fetchAudioTierUrls(songIds: List<String>): Map<String, AudioUrls> = coroutineScope {
-        if (songIds.isEmpty()) return@coroutineScope emptyMap()
-        val docs = songIds.chunked(WHERE_IN_LIMIT).map { chunk ->
-            async {
-                runCatching {
-                    firestore.collection(Collections.SONG_AUDIO_TIERS)
-                        .whereIn(SongAudioTierFields.SONG_ID, chunk)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-            }
-        }.awaitAll().flatten()
-
-        extractAudioUrlsBySong(docs.map { it.id to it.data.orEmpty() })
-    }
+    private suspend fun fetchAudioTierUrls(songIds: List<String>): Map<String, AudioUrls> =
+        audioLinks.resolve(songIds) { missing ->
+            val docs = firestore.collection(Collections.SONG_AUDIO_TIERS)
+                .whereIn(SongAudioTierFields.SONG_ID, missing).get().await().documents
+            traceFirestoreRead("catalog.audioTiers documents=${docs.size}")
+            extractAudioUrlsBySong(docs.map { it.id to it.data.orEmpty() })
+        }
 
     private suspend fun fetchSongIdsByAlbumIds(albumIds: List<String>): Map<String, List<String>> = coroutineScope {
         if (albumIds.isEmpty()) return@coroutineScope emptyMap()
@@ -404,27 +414,30 @@ class CatalogHydrator @Inject constructor(
         private const val CACHE_TTL_MS = 5 * 60 * 1000L
 
         internal fun extractArtistIdsBySong(rawRows: List<Map<String, Any?>>): Map<String, List<String>> =
+            extractArtistCreditsBySong(rawRows).mapValues { (_, credits) ->
+                credits.map { it.artistId }.distinct()
+            }
+
+        internal fun extractArtistCreditsBySong(rawRows: List<Map<String, Any?>>): Map<String, List<SongArtistCredit>> =
             rawRows
                 .filter { !(it[SongArtistFields.SONG_ID] as? String).isNullOrBlank() }
                 .groupBy { (it[SongArtistFields.SONG_ID] as String).trim() }
                 .mapValues { (_, rows) ->
-                    rows.sortedWith(
-                        compareBy<Map<String, Any?>> { row ->
-                            val role = ((row[SongArtistFields.ARTIST_ROLE] as? String)
-                                ?: (row["role"] as? String))
-                                ?.trim()
-                                ?.lowercase()
-                            when (role) {
-                                ArtistRoles.PRIMARY, "main" -> 0
-                                ArtistRoles.FEATURED -> 1
-                                else -> 2
-                            }
-                        }.thenBy { row ->
-                            (row["position"] as? Number)?.toInt() ?: Int.MAX_VALUE
-                        }
-                    ).mapNotNull { row ->
-                        (row[SongArtistFields.ARTIST_ID] as? String)?.trim()?.takeIf { it.isNotBlank() }
-                    }.distinct()
+                    rows.mapNotNull { row ->
+                        val aid = (row[SongArtistFields.ARTIST_ID] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val rawRole = (row[SongArtistFields.ROLE] as? String)
+                            ?: (row[SongArtistFields.ARTIST_ROLE] as? String)
+                        val position = (row[SongArtistFields.POSITION] as? Number)?.toInt() ?: Int.MAX_VALUE
+                        SongArtistCredit(
+                            artistId = aid,
+                            role = SongArtistRole.fromKey(rawRole),
+                            position = position
+                        )
+                    }.sortedWith(
+                        compareBy<SongArtistCredit> { it.role.sortOrder }
+                            .thenBy { it.position }
+                    ).distinctBy { it.artistId }
                 }
 
         internal fun extractAudioUrlsBySong(
@@ -466,19 +479,36 @@ class CatalogHydrator @Inject constructor(
 
         internal fun applySongHydrationMaps(
             songs: List<Song>,
-            artistIdsBySong: Map<String, List<String>>,
+            artistIdsBySong: Map<String, List<String>> = emptyMap(),
+            artistCreditsBySong: Map<String, List<SongArtistCredit>> = emptyMap(),
             audioUrlsBySong: Map<String, AudioUrls>,
             artistsById: Map<String, Artist>,
             genresById: Map<String, String>,
             publishersById: Map<String, Publisher>,
             fallbackArtistLabel: String = "Nghệ sĩ"
         ): List<Song> = songs.map { song ->
-            val resolvedIds = artistIdsBySong[song.id]?.takeIf { it.isNotEmpty() } ?: song.resolvedArtistIds()
+            val credits = artistCreditsBySong[song.id]?.takeIf { it.isNotEmpty() }
+                ?: artistIdsBySong[song.id]?.takeIf { it.isNotEmpty() }?.mapIndexed { idx, id ->
+                    SongArtistCredit(
+                        artistId = id,
+                        role = if (idx == 0) SongArtistRole.MAIN else SongArtistRole.FEATURED,
+                        position = idx + 1
+                    )
+                }
+                ?: song.resolvedArtistCredits()
+            val resolvedIds = credits.map { it.artistId }.ifEmpty { song.resolvedArtistIds() }
             val resolvedNames = resolvedIds
                 .mapNotNull { id -> artistsById[id]?.name?.trim()?.takeIf { it.isNotBlank() } }
                 .ifEmpty { song.resolvedArtistNames() }
-            val resolvedPrimaryId = resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
-            val resolvedArtistName = resolvedNames
+            val performingCredits = credits.filter {
+                it.role == SongArtistRole.MAIN || it.role == SongArtistRole.FEATURED
+            }.ifEmpty { credits }
+            val performingNames = performingCredits
+                .mapNotNull { credit -> artistsById[credit.artistId]?.name?.trim()?.takeIf { it.isNotBlank() } }
+                .ifEmpty { resolvedNames }
+            val resolvedPrimaryId = credits.firstOrNull { it.role.isMainRole }?.artistId
+                ?: resolvedIds.firstOrNull().orEmpty().ifBlank { song.artistId }
+            val resolvedArtistName = performingNames
                 .joinToString(", ")
                 .ifBlank { song.artistName }
                 .ifBlank { fallbackArtistLabel }
@@ -499,12 +529,22 @@ class CatalogHydrator @Inject constructor(
             }.ifBlank { song.genreID }
 
             val resolvedPublisher = song.publisher ?: publishersById[song.publisherId.trim()]
+            val resolvedArtistCover = resolvedIds.firstNotNullOfOrNull { id ->
+                artistsById[id]?.let { artist ->
+                    artist.avatarUrl.ifBlank { artist.coverUrl }
+                }?.takeIf { it.isNotBlank() }
+            } ?: artistsById[resolvedPrimaryId]?.let { artist ->
+                artist.avatarUrl.ifBlank { artist.coverUrl }
+            }?.takeIf { it.isNotBlank() }
+            val resolvedCoverUrl = song.coverUrl.ifBlank { resolvedArtistCover.orEmpty() }
 
             song.copy(
                 artistId = resolvedPrimaryId,
                 artistIds = resolvedIds,
                 artistName = resolvedArtistName,
                 artistNames = resolvedNames,
+                artistCredits = credits,
+                coverUrl = resolvedCoverUrl,
                 genre = resolvedGenre,
                 audioUrls = mergedUrls,
                 audioUrl = fallbackAudioUrl,
@@ -535,7 +575,7 @@ class CatalogHydrator @Inject constructor(
                 Publisher(
                     id = publisherId.trim().ifBlank { "pub_grandsoniq" },
                     name = cleanAppName,
-                    isVerified = true
+                    isVerified = false
                 )
             }
         }
@@ -596,5 +636,42 @@ class CatalogHydrator @Inject constructor(
             val resolvedOwner = resolvePlaylistDisplayOwnerName(promoted, appName = appName)
             return if (resolvedOwner != promoted.ownerName) promoted.copy(ownerName = resolvedOwner) else promoted
         }
+    }
+}
+
+/** Only public song relations are shared. Failed batches stay eligible for retry. */
+internal class SongRelationCache<T : Any>(
+    private val ttlMs: Long,
+    private val batchSize: Int,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private val mutex = Mutex()
+    private val entries = mutableMapOf<String, Pair<Long, T>>()
+
+    suspend fun resolve(
+        ids: List<String>,
+        fetch: suspend (List<String>) -> Map<String, T>
+    ): Map<String, T> = mutex.withLock {
+        val now = clock()
+        entries.entries.removeAll { now - it.value.first !in 0 until ttlMs }
+        val missing = ids.distinct().filterNot(entries::containsKey)
+        val batches = coroutineScope {
+            missing.chunked(batchSize).map { chunk ->
+                async {
+                    try {
+                        fetch(chunk)
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (_: com.google.firebase.firestore.FirebaseFirestoreException) {
+                        emptyMap()
+                    }
+                }
+            }.awaitAll()
+        }
+        val loadedAt = clock()
+        for (batch in batches) {
+            batch.forEach { (id, value) -> entries[id] = loadedAt to value }
+        }
+        ids.mapNotNull { id -> entries[id]?.let { id to it.second } }.toMap()
     }
 }

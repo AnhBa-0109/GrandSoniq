@@ -5,8 +5,6 @@ import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.geometry.Size
@@ -148,12 +146,31 @@ internal fun FriendsScreen(
     onAvatarClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onArtistClick: (String) -> Unit = {},
+    onPublisherClick: (String) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {},
     onPlayRecentSong: (Song, List<Song>) -> Unit = { _, _ -> },
     profileUid: String? = null,
     onProfileBack: () -> Unit = {},
     onOpenFollowList: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    showCollabActions: Boolean = true,
     pendingLiveJamRoomId: String? = null,
-    onPendingLiveJamHandled: () -> Unit = {}
+    onPendingLiveJamHandled: () -> Unit = {},
+    currentPlaybackSong: Song? = null,
+    isPlaybackPlaying: Boolean = false,
+    playbackPositionMs: Long = 0L,
+    playbackDurationMs: Long = 0L,
+    playbackQueue: List<Song> = emptyList(),
+    unreadNotificationCount: Int = 0,
+    myUsername: String = "",
+    onPlaySongById: (String, String, Long, Boolean) -> Unit = { _, _, _, _ -> },
+    onPlaySongIds: (List<String>, String) -> Unit = { _, _ -> },
+    onTogglePlayback: () -> Unit = {},
+    onSaveBlendPlaylist: (String, String, List<String>) -> Unit = { _, _, _ -> },
+    onResolveSongsByIds: suspend (List<String>) -> List<Song> = { emptyList() },
+    onOpenOwnProfile: (() -> Unit)? = null,
+    onOpenNotifications: (() -> Unit)? = null,
+    onOpenCollabPlaylists: (() -> Unit)? = null
 ) {
     val connections by viewModel.connections.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
@@ -170,6 +187,12 @@ internal fun FriendsScreen(
     val blendMyListenedCount by viewModel.blendMyListenedCount.collectAsStateWithLifecycle()
     val liveJamRoom by viewModel.activeLiveJamRoom.collectAsStateWithLifecycle()
     var minimizedRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSampleJam by rememberSaveable { mutableStateOf(false) }
+    var sampleJamPlaying by rememberSaveable { mutableStateOf(true) }
+    var resolvedBlendSongs by remember(blendSession?.id, blendSession?.blendedSongIds) {
+        mutableStateOf<List<Song>>(emptyList())
+    }
+    var lastSyncedMemberRoomKey by remember { mutableStateOf<String?>(null) }
     val weeklyDna by viewModel.weeklyDna.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = LocalResources.current
@@ -177,6 +200,61 @@ internal fun FriendsScreen(
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.listenTogetherEvents.collect { person ->
+            val songId = person.currentSongId?.trim().orEmpty()
+            val title = person.currentSongTitle?.trim().orEmpty()
+            if (songId.isNotEmpty()) {
+                onPlaySongById(songId, "Nghe cùng ${person.name}", 0L, true)
+                android.widget.Toast.makeText(
+                    context,
+                    "Đang nghe \"$title\" cùng ${person.name}",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                android.widget.Toast.makeText(
+                    context,
+                    if (title.isNotEmpty()) "Bài \"$title\" hiện chưa sẵn sàng để phát trực tiếp."
+                    else "${person.name} hiện chưa phát bài nào.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    LaunchedEffect(liveJamRoom?.roomId) {
+        if (liveJamRoom == null) {
+            minimizedRoomId = null
+            lastSyncedMemberRoomKey = null
+        } else {
+            showSampleJam = false
+        }
+    }
+
+    LaunchedEffect(blendSession?.id, blendSession?.blendedSongIds) {
+        val ids = blendSession?.blendedSongIds.orEmpty()
+        resolvedBlendSongs = if (ids.isEmpty()) emptyList() else onResolveSongsByIds(ids)
+    }
+
+    // Đồng bộ phát nhạc khi tham gia phòng Live Jam với vai trò thành viên
+    LaunchedEffect(liveJamRoom?.roomId, liveJamRoom?.trackId, liveJamRoom?.isPlaying) {
+        val room = liveJamRoom ?: return@LaunchedEffect
+        val isHost = room.hostId == viewModel.myUid
+        if (isHost || room.trackId.isBlank()) return@LaunchedEffect
+        val syncKey = "${room.roomId}:${room.trackId}:${room.isPlaying}"
+        if (lastSyncedMemberRoomKey == syncKey) return@LaunchedEffect
+        lastSyncedMemberRoomKey = syncKey
+        if (room.isPlaying) {
+            if (currentPlaybackSong?.id != room.trackId) {
+                onPlaySongById(room.trackId, room.title.ifBlank { "Live Jam" }, room.expectedPositionMs(), true)
+            } else if (!isPlaybackPlaying) {
+                onTogglePlayback()
+            }
+        } else if (currentPlaybackSong?.id == room.trackId && isPlaybackPlaying) {
+            onTogglePlayback()
         }
     }
 
@@ -241,18 +319,20 @@ internal fun FriendsScreen(
                         people = people,
                         profileAvatar = viewModel.profileAvatar,
                         connections = connections,
-//                        isPrivateListening = isPrivateListening,
-//                        onTogglePrivateListening = viewModel::togglePrivateListening,
                         onSendReaction = viewModel::sendReaction,
                         onListenTogether = viewModel::listenTogether,
                         userAvatarUrl = userAvatarUrl,
                         onAvatarClick = onAvatarClick,
+                        onOpenOwnProfile = onOpenOwnProfile,
+                        onOpenNotifications = onOpenNotifications,
+                        unreadNotificationCount = unreadNotificationCount,
                         weeklyDna = weeklyDna,
                         scrollState = overviewScroll,
                         query = listQuery,
                         onQuery = { listQuery = it },
                         myName = com.google.firebase.auth.FirebaseAuth.getInstance()
                             .currentUser?.displayName.orEmpty(),
+                        myUsername = myUsername,
                         myId = viewModel.myUid.orEmpty(),
                         onAdd = { keywordToFind ->
                             if (page == FriendsPage.Overview) {
@@ -271,10 +351,20 @@ internal fun FriendsScreen(
                         onOpenPrivacy = {
                             if (page == FriendsPage.Overview) page = FriendsPage.Privacy
                         },
-                        onCreateLiveJam = { name -> minimizedRoomId = null; viewModel.createLiveJam(name) },
-                        onFindLiveJam = viewModel::findOpenLiveJam,
+                        onCreateLiveJam = { name ->
+                            minimizedRoomId = null
+                            showSampleJam = false
+                            viewModel.createLiveJam(
+                                title = name,
+                                initialTrackId = currentPlaybackSong?.id.orEmpty(),
+                                initialTrackTitle = currentPlaybackSong?.title.orEmpty(),
+                                initialTrackArtist = currentPlaybackSong?.artistName.orEmpty()
+                            )
+                        },
+                        onFindLiveJam = viewModel::findOpenLiveJamResult,
                         onJoinLiveJamByCode = { code ->
                             minimizedRoomId = null
+                            showSampleJam = false
                             viewModel.joinLiveJamByCode(code, context)
                         },
                         inLiveJam = liveJamRoom != null,
@@ -289,7 +379,13 @@ internal fun FriendsScreen(
                                     context, "Chưa có ai để tạo Blend", android.widget.Toast.LENGTH_SHORT
                                 ).show()
                             }
-                        }
+                        },
+                        onTrySampleSession = {
+                            minimizedRoomId = null
+                            sampleJamPlaying = isPlaybackPlaying || currentPlaybackSong != null
+                            showSampleJam = true
+                        },
+                        onOpenCollabPlaylists = onOpenCollabPlaylists
                     )
                     FriendsPage.Privacy -> PrivateListeningScreen(
                         isPrivate = isPrivateListening,
@@ -304,6 +400,10 @@ internal fun FriendsScreen(
                         query = peopleQuery,
                         onQuery = { peopleQuery = it },
                         onBack = onBack,
+                        onProfile = { selectedId ->
+                            friendId = selectedId
+                            page = FriendsPage.Profile
+                        },
                         people = people
                     )
                     FriendsPage.Profile -> {
@@ -334,11 +434,21 @@ internal fun FriendsScreen(
                                 }
                             },
                             onArtistClick = onArtistClick,
+                            onPublisherClick = onPublisherClick,
+                            onAlbumClick = onAlbumClick,
+                            onPlaylistClick = onPlaylistClick,
                             onPlayRecentSong = { song ->
-                                onPlayRecentSong(song, viewedProfile?.overview?.recentSongs.orEmpty())
+                                val pool = viewedProfile?.overview?.publishedSongs.orEmpty()
+                                    .ifEmpty { viewedProfile?.overview?.recentSongs.orEmpty() }
+                                onPlayRecentSong(song, pool)
                             },
                             onStartBlend = { selectedPerson?.let { viewModel.openBlendWith(it, context) } },
-                            onStartLiveJam = { selectedPerson?.let(viewModel::startLiveJamWith) }
+                            onStartLiveJam = {
+                                minimizedRoomId = null
+                                showSampleJam = false
+                                selectedPerson?.let(viewModel::startLiveJamWith)
+                            },
+                            showCollabActions = showCollabActions
                         )
                     }
                 }
@@ -347,27 +457,57 @@ internal fun FriendsScreen(
     }
     // Hiển thị màn Blend khi người dùng bấm "Tạo Blend"
     blendTarget?.let { target ->
+        val hydratedTracks = if (resolvedBlendSongs.isNotEmpty()) {
+            resolvedBlendSongs.map { song ->
+                BlendTrack(
+                    id = song.id,
+                    title = song.title,
+                    artist = song.artistName,
+                    coverUrl = song.coverUrl
+                )
+            }
+        } else {
+            blendSession?.toTracks(people).orEmpty()
+        }
+        val blendIds = blendSession?.blendedSongIds.orEmpty()
         BlendPanel(
             friend = target,
             myAvatarUrl = userAvatarUrl.ifBlank { viewModel.profileAvatar },
             blend = blendSession,
-            tracks = blendSession?.toTracks(people).orEmpty(),
+            tracks = hydratedTracks,
             errorMessage = blendError,
             myListenedCount = blendMyListenedCount,
             onPlay = {
-                val songCount = blendSession?.blendedSongIds?.size ?: 0
-                android.widget.Toast.makeText(
-                    context,
-                    resources.getString(R.string.social_blend_playing_toast, songCount, target.name),
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
+                if (blendIds.isNotEmpty()) {
+                    onPlaySongIds(blendIds, "Blend · ${target.name}")
+                    android.widget.Toast.makeText(
+                        context,
+                        resources.getString(R.string.social_blend_playing_toast, blendIds.size, target.name),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Chưa có đủ bài hát chung để phát.",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
                 viewModel.closeBlend()
             },
             onSavePlaylist = {
-                // TODO: lưu Blend thành playlist khi có repository playlist
-                android.widget.Toast.makeText(
-                    context, "Tính năng lưu playlist sắp ra mắt", android.widget.Toast.LENGTH_SHORT
-                ).show()
+                if (blendIds.isNotEmpty()) {
+                    onSaveBlendPlaylist(
+                        "Blend · ${target.name}",
+                        "Playlist pha trộn gu nhạc cùng ${target.name}",
+                        blendIds
+                    )
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Chưa có bài hát chung để lưu thành playlist.",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
             },
             onPickAnother = viewModel::closeBlend,
             onDismiss = viewModel::closeBlend
@@ -375,12 +515,34 @@ internal fun FriendsScreen(
     }
 
     // Hiển thị phòng Live Jam khi đang ở trong phòng
-    liveJamRoom?.takeIf { it.roomId != minimizedRoomId }?.let { room ->
-        val session = room.toSession(
+    val activeRoom = liveJamRoom?.takeIf { it.roomId != minimizedRoomId }
+    if (activeRoom != null) {
+        val room = activeRoom
+        val baseSession = room.toSession(
             myUid = viewModel.myUid,
             myAvatarUrl = userAvatarUrl.ifBlank { viewModel.profileAvatar },
             people = people
         )
+        val matchedSong = currentPlaybackSong?.takeIf { it.id == room.trackId }
+            ?: playbackQueue.firstOrNull { it.id == room.trackId }
+        val durationSec = when {
+            currentPlaybackSong?.id == room.trackId && playbackDurationMs > 0L -> (playbackDurationMs / 1_000L).toInt()
+            matchedSong != null && matchedSong.duration > 0L -> (matchedSong.duration / 1_000L).toInt()
+            else -> baseSession.durationSeconds
+        }
+        val session = baseSession.copy(
+            durationSeconds = durationSec,
+            coverUrl = baseSession.coverUrl.ifBlank { matchedSong?.coverUrl.orEmpty() },
+            positionSeconds = if (currentPlaybackSong?.id == room.trackId && playbackPositionMs > 0L) {
+                (playbackPositionMs / 1_000L).toInt()
+            } else {
+                baseSession.positionSeconds
+            }
+        )
+        val isHost = room.hostId == viewModel.myUid
+        val roomQueueCandidates = (listOfNotNull(currentPlaybackSong) + playbackQueue)
+            .distinctBy { it.id }
+            .filter { it.id.isNotBlank() && it.id != room.trackId }
         val friendList = people.filter { it.id in connections.friends }
         val share = {
             val text = "Vào Live Jam \"${session.title}\" cùng mình nhé!\n" +
@@ -403,9 +565,124 @@ internal fun FriendsScreen(
             },
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
+            onTogglePlay = {
+                if (isHost) {
+                    if (room.trackId.isBlank() && currentPlaybackSong != null) {
+                        viewModel.syncLiveJamTrack(currentPlaybackSong, isPlaying = true, positionMs = playbackPositionMs)
+                        if (!isPlaybackPlaying) onTogglePlayback()
+                    } else if (room.trackId.isNotBlank()) {
+                        val nextPlay = !room.isPlaying
+                        if (currentPlaybackSong?.id == room.trackId) {
+                            if (isPlaybackPlaying != nextPlay) onTogglePlayback()
+                        } else if (nextPlay) {
+                            onPlaySongById(room.trackId, session.title, room.expectedPositionMs(), true)
+                        }
+                        viewModel.toggleLiveJamPlayPause(currentPlaybackSong, playbackPositionMs)
+                    }
+                }
+            },
+            onNextTrack = {
+                val nextSong = roomQueueCandidates.firstOrNull()
+                if (isHost && nextSong != null) {
+                    onPlaySongById(nextSong.id, session.title, 0L, true)
+                    viewModel.syncLiveJamTrack(nextSong, isPlaying = true, positionMs = 0L)
+                }
+            },
+            canTogglePlay = isHost && (room.trackId.isNotBlank() || currentPlaybackSong != null),
+            canNextTrack = isHost && roomQueueCandidates.isNotEmpty(),
+            queueSongs = roomQueueCandidates,
+            currentPlaybackSong = currentPlaybackSong,
+            onSelectQueueSong = { selectedSong ->
+                if (isHost) {
+                    onPlaySongById(selectedSong.id, session.title, 0L, true)
+                    viewModel.syncLiveJamTrack(selectedSong, isPlaying = true, positionMs = 0L)
+                }
+            },
             onLeave = viewModel::leaveLiveJam,
             onMinimize = { minimizedRoomId = room.roomId },
             onCloseRoom = viewModel::closeLiveJam
+        )
+    } else if (showSampleJam) {
+        val sampleFriendSong = people.firstOrNull { !it.currentSongTitle.isNullOrBlank() }
+        val sampleTitle = currentPlaybackSong?.title
+            ?: sampleFriendSong?.currentSongTitle
+            ?: "Phiên nghe cùng mẫu"
+        val sampleArtist = currentPlaybackSong?.artistName
+            ?: sampleFriendSong?.currentSongArtist
+            ?: "GrandSoniq Live Jam"
+        val sampleCover = currentPlaybackSong?.coverUrl
+            ?: sampleFriendSong?.currentSongCover.orEmpty()
+        val sampleDuration = when {
+            currentPlaybackSong != null && playbackDurationMs > 0L -> (playbackDurationMs / 1_000L).toInt()
+            currentPlaybackSong != null && currentPlaybackSong.duration > 0L -> (currentPlaybackSong.duration / 1_000L).toInt()
+            else -> 210
+        }
+        val sampleSession = LiveJamSession(
+            roomId = "sample-jam",
+            title = "Phiên Nghe cùng mẫu",
+            songTitle = sampleTitle,
+            songArtist = sampleArtist,
+            coverUrl = sampleCover,
+            positionSeconds = if (currentPlaybackSong != null) (playbackPositionMs / 1_000L).toInt() else 12,
+            durationSeconds = sampleDuration,
+            isPlaying = if (currentPlaybackSong != null) isPlaybackPlaying else sampleJamPlaying,
+            capacity = 6,
+            members = listOf(
+                LiveJamMember(
+                    id = viewModel.myUid ?: "me",
+                    name = "Bạn",
+                    avatarUrl = userAvatarUrl.ifBlank { viewModel.profileAvatar },
+                    isHost = true,
+                    isMe = true
+                ),
+                LiveJamMember(
+                    id = "sample_friend",
+                    name = sampleFriendSong?.name ?: "Bạn mẫu",
+                    avatarUrl = sampleFriendSong?.avatarUrl.orEmpty(),
+                    isHost = false,
+                    isMe = false
+                )
+            )
+        )
+        val queueCandidates = (listOfNotNull(currentPlaybackSong) + playbackQueue).distinctBy { it.id }
+        LiveJamPanel(
+            session = sampleSession,
+            friends = people.filter { it.id in connections.friends },
+            onInviteFriend = {
+                android.widget.Toast.makeText(
+                    context,
+                    "Hãy tạo phòng Live Jam thật để mời bạn bè tham gia.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            },
+            onSendEmoji = { emoji ->
+                android.widget.Toast.makeText(context, "Đã thả cảm xúc $emoji", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onTogglePlay = {
+                if (currentPlaybackSong != null) {
+                    onTogglePlayback()
+                } else {
+                    val songId = sampleFriendSong?.currentSongId?.trim().orEmpty()
+                    if (songId.isNotEmpty()) {
+                        onPlaySongById(songId, "Phiên Nghe cùng mẫu", 0L, true)
+                    } else {
+                        sampleJamPlaying = !sampleJamPlaying
+                    }
+                }
+            },
+            canTogglePlay = true,
+            canNextTrack = queueCandidates.size > 1,
+            onNextTrack = {
+                val next = queueCandidates.firstOrNull { it.id != currentPlaybackSong?.id }
+                if (next != null) onPlaySongById(next.id, "Phiên Nghe cùng mẫu", 0L, true)
+            },
+            queueSongs = queueCandidates,
+            currentPlaybackSong = currentPlaybackSong,
+            onSelectQueueSong = { song -> onPlaySongById(song.id, "Phiên Nghe cùng mẫu", 0L, true) },
+            isSampleMode = true,
+            onLeave = { showSampleJam = false },
+            onMinimize = { showSampleJam = false },
+            onCloseRoom = { showSampleJam = false }
         )
     }
 }
@@ -415,13 +692,14 @@ private fun FriendsOverview(
     people: List<FriendProfile>,
     profileAvatar: String,
     connections: FriendConnections,
-//    isPrivateListening: Boolean = false,
-//    onTogglePrivateListening: (Boolean) -> Unit = {},
     onSendReaction: (String, String) -> Unit = { _, _ -> },
     onListenTogether: (FriendProfile) -> Unit = {},
     weeklyDna: ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna = ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna(""),
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
+    onOpenOwnProfile: (() -> Unit)? = null,
+    onOpenNotifications: (() -> Unit)? = null,
+    unreadNotificationCount: Int = 0,
     scrollState: LazyListState = rememberLazyListState(),
     query: String,
     onQuery: (String) -> Unit,
@@ -430,7 +708,7 @@ private fun FriendsOverview(
     onToggleFollow: (String) -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
     onCreateLiveJam: (String) -> Unit = {},
-    onFindLiveJam: suspend () -> LiveJamRoom? = { null },
+    onFindLiveJam: suspend () -> Result<LiveJamRoom?> = { Result.success(null) },
     inLiveJam: Boolean = false,
     onReturnToLiveJam: () -> Unit = {},
     onJoinLiveJamByCode: (String) -> Unit = {},
@@ -438,6 +716,7 @@ private fun FriendsOverview(
     onTrySampleSession: (() -> Unit)? = null,
     onOpenCollabPlaylists: (() -> Unit)? = null,
     myName: String = "",
+    myUsername: String = "",
     myId: String = ""
 ) {
     var selectedFilter by rememberSaveable { mutableStateOf(RelationshipFilter.Friends) }
@@ -448,12 +727,22 @@ private fun FriendsOverview(
         Triple(RelationshipFilter.Followers, stringResource(R.string.social_tab_followers), connections.followers.size)
     )
     val keyword = searchKey(query)
+    val idKeyword = keyword.removePrefix("@")
     val targetIds = when (selectedFilter) {
         RelationshipFilter.Friends -> connections.friends
         RelationshipFilter.Following -> connections.following
         RelationshipFilter.Followers -> connections.followers
     }
-    val filteredList = people.filter { it.id in targetIds && searchKey(it.name).contains(keyword) }
+    val filteredList = people.filter { person ->
+        person.id in targetIds && (
+            keyword.isEmpty() ||
+                searchKey(person.name).contains(keyword) ||
+                (idKeyword.isNotEmpty() && (
+                    searchKey(person.username).contains(idKeyword) ||
+                        person.id.contains(idKeyword, ignoreCase = true)
+                    ))
+            )
+    }
     val isFriendsHome = selectedFilter == RelationshipFilter.Friends && keyword.isEmpty()
     val displayList = if (isFriendsHome) filteredList.filter { it.isNowPlaying } else filteredList
     val trendingSuggestions = people
@@ -467,9 +756,10 @@ private fun FriendsOverview(
     if (showAccount) {
         AccountDialog(
             name = myName.ifBlank { "Tài khoản của bạn" },
-            id = myId,
+            handle = myUsername.takeIf { it.isNotBlank() } ?: myId,
             avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
-            onOpenProfile = onAvatarClick?.let { open -> { showAccount = false; open() } },
+            onOpenProfile = (onOpenOwnProfile ?: onAvatarClick)?.let { open -> { showAccount = false; open() } },
+            onOpenDrawer = onAvatarClick?.takeIf { onOpenOwnProfile != null }?.let { open -> { showAccount = false; open() } },
             onOpenPrivacy = { showAccount = false; onOpenPrivacy() },
             onDismiss = { showAccount = false }
         )
@@ -500,11 +790,13 @@ private fun FriendsOverview(
     if (showNotifications) {
         NotificationsDialog(
             followers = newFollowers,
+            unreadNotificationCount = unreadNotificationCount,
             onFollowBack = onToggleFollow,
             onProfile = { id ->
                 showNotifications = false
                 onProfile(id)
             },
+            onOpenAllNotifications = onOpenNotifications?.let { open -> { showNotifications = false; open() } },
             onDismiss = { showNotifications = false }
         )
     }
@@ -515,7 +807,7 @@ private fun FriendsOverview(
                 avatarUrl = userAvatarUrl.ifBlank { profileAvatar },
                 onAvatarClick = { showAccount = true },
                 onNotificationsClick = { showNotifications = true },
-                hasUnread = newFollowers.isNotEmpty()
+                hasUnread = unreadNotificationCount > 0 || newFollowers.isNotEmpty()
             )
         }
     ) { headerHeight ->
@@ -835,9 +1127,10 @@ private fun DialogWideButton(label: String, onClick: () -> Unit, icon: @Composab
 @Composable
 private fun AccountDialog(
     name: String,
-    id: String,
+    handle: String,
     avatarUrl: String,
     onOpenProfile: (() -> Unit)?,
+    onOpenDrawer: (() -> Unit)?,
     onOpenPrivacy: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -854,9 +1147,9 @@ private fun AccountDialog(
         ) {
             FriendAvatar(avatarUrl, 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (id.isNotBlank()) {
+                if (handle.isNotBlank()) {
                     Text(
-                        "@$id",
+                        "@$handle",
                         color = Foreground,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
@@ -867,6 +1160,11 @@ private fun AccountDialog(
                 Text("Xem hồ sơ", color = Muted, fontSize = 12.sp)
             }
         }
+        if (onOpenDrawer != null) {
+            DialogWideButton("Menu & Cài đặt", onOpenDrawer) {
+                Icon(GrandSoniqIcons.Settings, contentDescription = null, tint = Foreground, modifier = Modifier.size(16.dp))
+            }
+        }
         DialogWideButton("Quyền riêng tư", onOpenPrivacy) { NowIcon(NowGlyph.Lock, Foreground, 16.dp) }
     }
 }
@@ -874,7 +1172,6 @@ private fun AccountDialog(
 @Composable
 private fun InviteDialog(myId: String, onSearch: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
-    val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
     SocialDialog("Tìm và mời bạn", onDismiss) {
         Text(
@@ -925,7 +1222,9 @@ private fun InviteDialog(myId: String, onSearch: (String) -> Unit, onDismiss: ()
         }
         if (myId.isNotBlank()) {
             DialogWideButton("Sao chép ID của bạn", {
-                clipboard.setText(AnnotatedString(myId))
+                val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as? android.content.ClipboardManager
+                manager?.setPrimaryClip(android.content.ClipData.newPlainText("GrandSoniq User ID", myId))
                 android.widget.Toast.makeText(context, "Đã sao chép ID", android.widget.Toast.LENGTH_SHORT).show()
             }) {
                 Icon(GrandSoniqIcons.Link, contentDescription = null, tint = Foreground, modifier = Modifier.size(18.dp))
@@ -950,6 +1249,8 @@ private fun CreateRoomDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) 
                 singleLine = true,
                 textStyle = TextStyle(color = Foreground, fontSize = 14.sp),
                 cursorBrush = SolidColor(Accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onCreate(name.trim()) }),
                 decorationBox = { field ->
                     Box(
                         Modifier
@@ -982,14 +1283,23 @@ private fun CreateRoomDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) 
 
 @Composable
 private fun ExploreRoomDialog(
-    onFind: suspend () -> LiveJamRoom?,
+    onFind: suspend () -> Result<LiveJamRoom?>,
     onJoin: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var loading by remember { mutableStateOf(true) }
     var room by remember { mutableStateOf<LiveJamRoom?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        room = onFind()
+        onFind()
+            .onSuccess {
+                room = it
+                errorMessage = null
+            }
+            .onFailure {
+                room = null
+                errorMessage = it.localizedMessage ?: "Không thể tải danh sách phòng lúc này."
+            }
         loading = false
     }
     SocialDialog("Khám phá phòng Jam", onDismiss) {
@@ -997,6 +1307,7 @@ private fun ExploreRoomDialog(
         Text(
             when {
                 loading -> "Đang tìm phòng…"
+                errorMessage != null -> errorMessage.orEmpty()
                 found == null -> "Hiện chưa có phòng nào còn chỗ trống."
                 else -> "Một phòng đang mở để bạn tham gia."
             },
@@ -1040,16 +1351,23 @@ private fun ExploreRoomDialog(
 @Composable
 private fun NotificationsDialog(
     followers: List<FriendProfile>,
+    unreadNotificationCount: Int,
     onFollowBack: (String) -> Unit,
     onProfile: (String) -> Unit,
+    onOpenAllNotifications: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     SocialDialog("Thông báo", onDismiss) {
         if (followers.isEmpty()) {
-            FriendsMessage("Chưa có thông báo mới", Modifier.padding(vertical = 12.dp))
+            val emptyMsg = if (unreadNotificationCount > 0) {
+                "Bạn có $unreadNotificationCount thông báo mới trong hộp thông báo."
+            } else {
+                "Chưa có thông báo mới"
+            }
+            FriendsMessage(emptyMsg, Modifier.padding(vertical = 8.dp))
         }
         LazyColumn(
-            Modifier.heightIn(max = 420.dp),
+            Modifier.heightIn(max = 360.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(followers, key = { it.id }) { person ->
@@ -1070,6 +1388,16 @@ private fun NotificationsDialog(
                     }
                     FollowPill("Theo dõi lại") { onFollowBack(person.id) }
                 }
+            }
+        }
+        if (onOpenAllNotifications != null) {
+            val label = if (unreadNotificationCount > 0) {
+                "Xem tất cả thông báo ($unreadNotificationCount)"
+            } else {
+                "Xem tất cả thông báo"
+            }
+            DialogWideButton(label, onOpenAllNotifications) {
+                BellIcon(unreadNotificationCount > 0)
             }
         }
     }
@@ -1352,7 +1680,9 @@ private fun NowListeningRow(
     onReaction: (String) -> Unit,
     onListenTogether: () -> Unit
 ) {
-    var liked by remember(person.id) { mutableStateOf(person.recentReactionEmoji == "💚") }
+    var liked by remember(person.id, person.recentReactionEmoji) {
+        mutableStateOf(person.recentReactionEmoji == "💚")
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1478,6 +1808,14 @@ private fun LiveJamPromoCard(
                     value = code,
                     onValueChange = { code = it },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (code.isNotBlank()) {
+                            onJoinByCode(code)
+                            showCodeDialog = false
+                            code = ""
+                        }
+                    }),
                     placeholder = { Text("Dán mã hoặc liên kết phòng") }
                 )
             },
@@ -1861,11 +2199,15 @@ private fun FriendProfileContent(
     onToggleFollow: () -> Unit,
     onStartBlend: () -> Unit = {},
     onStartLiveJam: () -> Unit = {},
+    showCollabActions: Boolean = true,
     viewed: ViewedFriendProfile? = null,
     isPreview: Boolean = true,
     onRetry: () -> Unit = {},
     onOpenFollowList: (Boolean) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
+    onPublisherClick: (String) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {},
     onPlayRecentSong: (Song) -> Unit = {}
 ) {
     if (person == null) {
@@ -1953,7 +2295,19 @@ private fun FriendProfileContent(
                     connections = connections,
                     onToggleFollow = { onToggleFollow() }
                 )
-                if(isFriend) {
+                val linkedPublisher = viewed?.overview?.user?.representedPublishers?.firstOrNull { it.id.isNotBlank() }
+                if (linkedPublisher != null) {
+                    OutlinedButton(
+                        onClick = { onPublisherClick(linkedPublisher.id) },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Accent.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Panel, contentColor = Accent),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(stringResource(R.string.publisher_open_profile), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (isFriend && showCollabActions) {
                     OutlinedButton(
                         onClick = onStartBlend,
                         shape = RoundedCornerShape(50),
@@ -2002,7 +2356,14 @@ private fun FriendProfileContent(
             }
             items(playlists) { playlist ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            val rawPl = viewed?.overview?.myPlaylists?.firstOrNull { it.name == playlist.title }
+                            if (rawPl != null && rawPl.id.isNotBlank()) onPlaylistClick(rawPl.id)
+                        }
+                        .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -2013,6 +2374,74 @@ private fun FriendProfileContent(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         FriendName(playlist.title)
                         FriendsMessage(stringResource(R.string.friends_playlist_song_count, playlist.songCount))
+                    }
+                }
+            }
+        }
+        val pubAlbums = viewed?.overview?.publishedAlbums.orEmpty()
+        val pubSongs = viewed?.overview?.publishedSongs.orEmpty()
+        if (!isPreview && pubAlbums.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.publisher_albums_title),
+                    Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+                    color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            items(pubAlbums, key = { "friend_alb_${it.id}" }) { album ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onAlbumClick(album.id) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(
+                        model = album.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FriendName(album.title)
+                        val trackCount = album.songIds.size
+                        if (trackCount > 0) {
+                            FriendsMessage(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
+                        }
+                    }
+                }
+            }
+        }
+        if (!isPreview && pubSongs.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.publisher_songs_title),
+                    Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
+                    color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
+                )
+            }
+            items(pubSongs, key = { "friend_song_${it.id}" }) { song ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onPlayRecentSong(song) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AsyncImage(
+                        model = song.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Panel)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FriendName(song.title)
+                        val artistSub = song.artistName.takeIf {
+                            it.isNotBlank() && !it.equals(person.name, ignoreCase = true)
+                        }.orEmpty()
+                        if (artistSub.isNotBlank()) {
+                            FriendsMessage(artistSub)
+                        }
                     }
                 }
             }
@@ -2048,7 +2477,8 @@ private fun AddFriends(
     onTabSelected: (Boolean) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onProfile: (String) -> Unit = {}
 ) {
     FriendSubHeader(stringResource(R.string.social_discover_community), onBack)
     Row(Modifier.fillMaxWidth().padding(horizontal = SidePadding).selectableGroup()) {
@@ -2069,26 +2499,29 @@ private fun AddFriends(
     }
 
     val keyword = searchKey(query)
+    val idKeyword = keyword.removePrefix("@")
     val filterPeople = people.filter { person ->
         if (showFollowBacks) person.id in connections.followBackSuggestions
         else {
-            val idKeyword = keyword.removePrefix("@")
-            searchKey(person.name).contains(keyword) ||
-                searchKey(person.username).contains(idKeyword) ||
-                person.id.equals(query.trim().removePrefix("@"), ignoreCase = true)
+            keyword.isEmpty() ||
+                searchKey(person.name).contains(keyword) ||
+                (idKeyword.isNotEmpty() && (
+                    searchKey(person.username).contains(idKeyword) ||
+                        person.id.contains(idKeyword, ignoreCase = true)
+                    ))
         }
     }.sortedByDescending { it.trendingScore }
     LazyColumn(contentPadding = PaddingValues(horizontal = SidePadding, vertical = 12.dp)) {
         if (!showFollowBacks) item {
             FriendsSearch(query, onQuery, stringResource(R.string.friends_search_people))
         }
-        if (filterPeople.isEmpty()) item { // <-- Sửa people thành filterPeople
+        if (filterPeople.isEmpty()) item {
             FriendsMessage(
                 stringResource(if (showFollowBacks) R.string.friends_empty_requests else R.string.friends_empty_people),
                 Modifier.padding(vertical = 16.dp)
             )
         }
-        items(filterPeople, key = { it.id }) { person -> // <-- Sửa people thành filterPeople
+        items(filterPeople, key = { it.id }) { person ->
             val baseStats = stringResource(
                 R.string.social_stats_follow_views,
                 formatCompact(person.followerCount.toLong()),
@@ -2100,7 +2533,11 @@ private fun AddFriends(
                     append(stringResource(R.string.social_mutual_friends_suffix, person.mutualFriends))
                 }
             }
-            FriendRow(person, subtitle = subInfo) {
+            FriendRow(
+                person,
+                modifier = Modifier.clickable(role = Role.Button) { onProfile(person.id) },
+                subtitle = subInfo
+            ) {
                 FollowActionButton(
                     personId = person.id,
                     connections = connections,

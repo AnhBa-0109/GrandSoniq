@@ -203,7 +203,7 @@ internal class SocialCollabRepository(
             val members = ((doc.get("member_ids") ?: doc.get("memberIds")) as? List<*>)
                 ?.filterIsInstance<String>().orEmpty()
             val max = (doc.getLong("max_members") ?: doc.getLong("maxMembers") ?: 6L).toInt()
-            myUid !in members && members.size < max
+            members.isNotEmpty() && myUid !in members && members.size < max
         }.randomOrNull()?.id
     }
 

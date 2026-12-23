@@ -100,6 +100,7 @@ internal fun AlbumDetailScreen(
     onBack: () -> Unit,
     onArtistClick: (String) -> Unit,
     onPremiumRequired: () -> Unit,
+    onNavigatePublisher: (String) -> Unit = {},
     viewModel: AlbumDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -128,7 +129,13 @@ internal fun AlbumDetailScreen(
             onBack = onBack,
             onRetry = { viewModel.load() },
             onArtistClick = onArtistClick,
-            onPublisherClick = { selectedPublisherForDialog = it },
+            onPublisherClick = { publisher ->
+                if (publisher.id.isNotBlank()) {
+                    onNavigatePublisher(publisher.id)
+                } else {
+                    selectedPublisherForDialog = publisher
+                }
+            },
             onToggleSave = viewModel::toggleSaveAlbum,
             onAddAlbumToPlaylist = viewModel::openPlaylistPicker,
             onToggleDownload = { viewModel.toggleDownloadAlbum(onPremiumRequired) },
@@ -425,14 +432,6 @@ internal fun AlbumDetailContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (pub.isVerified) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Verified,
-                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
-                                    tint = GrandSoniqAccent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
                         }
                     }
 

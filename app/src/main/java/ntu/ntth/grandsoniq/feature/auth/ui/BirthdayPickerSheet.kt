@@ -72,11 +72,12 @@ private const val FirstBirthYear = 1900
 private val WheelRowHeight = 42.dp
 
 internal data class BirthdayDate(val year: Int, val month: Int, val day: Int) {
-    fun monthLimit(today: BirthdayDate): Int = if (year == today.year) today.month else 12
+    fun daysInMonth(): Int = GregorianCalendar(year, month - 1, 1).getActualMaximum(Calendar.DAY_OF_MONTH)
 
-    fun dayLimit(today: BirthdayDate): Int =
-        if (year == today.year && month == today.month) today.day
-        else GregorianCalendar(year, month - 1, 1).getActualMaximum(Calendar.DAY_OF_MONTH)
+    private fun monthLimit(today: BirthdayDate): Int = if (year == today.year) today.month else 12
+
+    private fun dayLimit(today: BirthdayDate): Int =
+        if (year == today.year && month == today.month) today.day else daysInMonth()
 
     fun clampedTo(today: BirthdayDate): BirthdayDate {
         val withYear = copy(year = year.coerceIn(FirstBirthYear, today.year))
@@ -136,17 +137,19 @@ private fun BirthdayPickerContent(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var draft by rememberSaveable(value) { mutableStateOf(value) }
-    val selected = (BirthdayDate.fromStoredValue(draft) ?: today).clampedTo(today)
+    var draft by rememberSaveable(value) {
+        mutableStateOf((BirthdayDate.fromStoredValue(value) ?: today).clampedTo(today).storedValue())
+    }
+    val selected = BirthdayDate.fromStoredValue(draft) ?: today
     fun update(date: BirthdayDate) {
-        draft = date.clampedTo(today).storedValue()
+        draft = date.copy(day = date.day.coerceIn(1, date.daysInMonth())).storedValue()
     }
 
-    val days = 1..selected.dayLimit(today)
-    val months = 1..selected.monthLimit(today)
+    val days = 1..selected.daysInMonth()
+    val months = 1..12
     val years = FirstBirthYear..today.year
     val dayState = key(days.last) { rememberLazyListState(selected.day - days.first) }
-    val monthState = key(months.last) { rememberLazyListState(selected.month - months.first) }
+    val monthState = rememberLazyListState(selected.month - months.first)
     val yearState = rememberLazyListState(selected.year - years.first)
     val isScrolling = dayState.isScrollInProgress || monthState.isScrollInProgress || yearState.isScrollInProgress
 
@@ -199,13 +202,14 @@ private fun BirthdayPickerContent(
         }
         Button(
             onClick = {
-                onConfirm(selected.copy(
-                    day = days.first + dayState.centeredIndex(),
+                val date = BirthdayDate(
+                    year = years.first + yearState.centeredIndex(),
                     month = months.first + monthState.centeredIndex(),
-                    year = years.first + yearState.centeredIndex()
-                ).clampedTo(today).storedValue())
+                    day = days.first + dayState.centeredIndex()
+                )
+                if (date == date.clampedTo(today)) onConfirm(date.storedValue())
             },
-            enabled = !isScrolling,
+            enabled = !isScrolling && selected == selected.clampedTo(today),
             modifier = Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(min = 52.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(

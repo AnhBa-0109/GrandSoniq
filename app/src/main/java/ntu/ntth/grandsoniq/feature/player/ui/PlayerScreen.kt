@@ -149,6 +149,7 @@ fun PlayerRoute(
     onOpenLyrics: () -> Unit,
     onNavigateArtist: (String) -> Unit,
     onNavigateAlbum: (String) -> Unit,
+    onNavigatePublisher: (String) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -264,7 +265,13 @@ fun PlayerRoute(
             onOpenOutputDevice = { viewModel.openAudioOutputPicker(context) },
             onArtistClick = onNavigateArtist,
             onOpenArtists = { showArtistsSheet = true },
-            onPublisherClick = { selectedPublisherForDialog = it },
+            onPublisherClick = { publisher ->
+                if (publisher.id.isNotBlank()) {
+                    onNavigatePublisher(publisher.id)
+                } else {
+                    selectedPublisherForDialog = publisher
+                }
+            },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
             onToggleFollowArtist = viewModel::toggleFollowArtist,
@@ -442,13 +449,20 @@ fun PlayerRoute(
         SongArtistsBottomSheet(
             song = currentSong,
             artists = state.songArtists,
+            publisher = state.songPublisher ?: currentSong.publisher,
             isLoading = state.isLoadingSongArtists,
             followingArtistIds = state.followingArtistIds,
+            followingPublisherIds = state.followingPublisherIds,
             onSelectArtist = { artistId ->
                 showArtistsSheet = false
                 onNavigateArtist(artistId)
             },
+            onSelectPublisherProfile = { publisherId ->
+                showArtistsSheet = false
+                onNavigatePublisher(publisherId)
+            },
             onToggleFollow = viewModel::toggleFollowArtist,
+            onToggleFollowPublisher = viewModel::toggleFollowPublisher,
             onDismiss = { showArtistsSheet = false }
         )
     }
@@ -640,17 +654,32 @@ fun PlayerScreen(
             val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
                 .ifEmpty { artists.map { it.name } }.joinToString(", ")
 
+            val lyricIndex = state.activeLyricIndex
+            val lyric = state.lyrics.getOrNull(lyricIndex)?.text
+            if (state.hasSyncedLyrics) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .padding(horizontal = PlayerDesign.Gutter)
+                        .height(52.dp),
+                    contentAlignment = Alignment.BottomStart
+                ) {
+                    if (!lyric.isNullOrBlank()) {
+                        key(song.id) { NowPlayingLyric(lyricIndex, lyric) }
+                    }
+                }
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 28.dp).padding(horizontal = PlayerDesign.Gutter),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (state.hasSyncedLyrics) 8.dp else 28.dp)
+                    .padding(horizontal = PlayerDesign.Gutter),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    val lyricIndex = state.activeLyricIndex
-                    val lyric = state.lyrics.getOrNull(lyricIndex)?.text
-                    if (state.hasSyncedLyrics && !lyric.isNullOrBlank()) {
-                        key(song.id) { NowPlayingLyric(lyricIndex, lyric) }
-                    }
                     Text(
                         text = song.title,
                         color = Color.White,
@@ -852,7 +881,8 @@ private fun NowPlayingLyric(index: Int, line: String) {
             (slideInVertically { it / 2 } + fadeIn()) togetherWith
                 (slideOutVertically { -it / 2 } + fadeOut())
         },
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).clipToBounds(),
+        contentAlignment = Alignment.BottomStart,
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
         label = "Now Playing synced lyric"
     ) { (_, text) ->
         Text(
@@ -860,7 +890,9 @@ private fun NowPlayingLyric(index: Int, line: String) {
             color = Color.White,
             fontSize = 18.sp,
             lineHeight = 24.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1437,29 +1469,15 @@ private fun PlayerCreditsCard(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = publisher.name,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                lineHeight = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (publisher.isVerified) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Verified,
-                                    contentDescription = stringResource(R.string.album_verified_publisher_desc),
-                                    tint = PlayerDesign.Progress,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = publisher.name,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = stringResource(R.string.song_credits_publisher_section),
                             color = PlayerDesign.CreditsMuted,

@@ -45,6 +45,12 @@ data class UploadedAudioMedia(
     val displayName: String
 )
 
+data class UploadedVideoMedia(
+    val url: String,
+    val durationMs: Long,
+    val displayName: String
+)
+
 /**
  * Dịch vụ upload ảnh & file nhạc dùng chung lên Cloudinary qua HTTPS Multipart API (unsigned upload preset),
  * nén & thu nhỏ ảnh an toàn trên thiết bị trước khi gửi.
@@ -238,6 +244,118 @@ class CloudinaryImageUploader @Inject constructor(
         }
     }
 
+    /**
+     * Upload video ngắn (Canvas) định dạng MP4/MOV/WebM (tối đa 25 MB và <= 30 giây) lên Cloudinary `/video/upload`.
+     */
+    suspend fun uploadShortVideo(
+        videoUri: Uri,
+        folder: String = CANVAS_VIDEOS_FOLDER
+    ): Result<UploadedVideoMedia> = withContext(Dispatchers.IO) {
+        try {
+            if (!networkMonitor.currentStatus().isOnline) {
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_offline))
+                )
+            }
+
+            val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
+            val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
+            if (cloudName.isBlank() || uploadPreset.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_not_configured))
+                )
+            }
+
+            val resolver = context.contentResolver
+            val displayName = resolveDisplayName(videoUri) ?: "canvas_${System.currentTimeMillis()}.mp4"
+            val detectedMime = resolver.getType(videoUri)?.trim()?.lowercase().orEmpty()
+            val ext = displayName.substringAfterLast('.', "").lowercase()
+            val isSupportedFormat = detectedMime in SUPPORTED_VIDEO_MIME_TYPES ||
+                (detectedMime.startsWith("video/") && ext in SUPPORTED_VIDEO_EXTENSIONS) ||
+                ext in SUPPORTED_VIDEO_EXTENSIONS
+            if (!isSupportedFormat) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_format))
+                )
+            }
+
+            val mimeType = detectedMime.takeIf { it in SUPPORTED_VIDEO_MIME_TYPES } ?: "video/mp4"
+            val videoBytes = resolver.openInputStream(videoUri)?.use { input ->
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_SHORT_VIDEO_BYTES) {
+                        return@withContext Result.failure(
+                            IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_too_large))
+                        )
+                    }
+                    buffer.write(chunk, 0, read)
+                }
+                buffer.toByteArray()
+            } ?: return@withContext Result.failure(
+                IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_unreadable))
+            )
+
+            if (videoBytes.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_unreadable))
+                )
+            }
+
+            val durationMs = extractMediaDurationMs(videoUri, fallbackMs = 0L)
+            if (durationMs > MAX_SHORT_VIDEO_DURATION_MS) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_too_long))
+                )
+            }
+
+            val endpoint = "https://api.cloudinary.com/v1_1/$cloudName/video/upload"
+            val requestBody = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("upload_preset", uploadPreset)
+                .addFormDataPart("folder", folder)
+                .addFormDataPart(
+                    "file",
+                    displayName,
+                    videoBytes.toRequestBody(mimeType.toMediaType())
+                )
+                .build()
+
+            val request = Request.Builder()
+                .url(endpoint)
+                .post(requestBody)
+                .build()
+
+            val (statusCode, responseBody) = executeRequest(request)
+            val urlResult = parseCloudinaryUploadResponse(
+                statusCode = statusCode,
+                body = responseBody,
+                uploadPreset = uploadPreset,
+                invalidResponseMessage = appLocaleManager.getString(R.string.cloudinary_err_invalid_response),
+                presetMissingMessage = appLocaleManager.getString(R.string.cloudinary_err_preset, uploadPreset),
+                failedReasonProvider = { reason -> appLocaleManager.getString(R.string.cloudinary_err_failed_reason, reason) },
+                failedCodeMessage = appLocaleManager.getString(R.string.cloudinary_err_failed_code, statusCode)
+            )
+            urlResult.map { url ->
+                UploadedVideoMedia(url = url, durationMs = durationMs, displayName = displayName)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val onlineNow = networkMonitor.currentStatus().isOnline
+            val message = if (error is IOException || NetworkErrorMapper.isNetworkUnavailable(error)) {
+                NetworkErrorMapper.toFriendlyMessage(error, onlineNow, appLocaleManager)
+            } else {
+                error.localizedMessage ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
+            }
+            Result.failure(IllegalStateException(message, error))
+        }
+    }
+
     private fun resolveDisplayName(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -249,18 +367,21 @@ class CloudinaryImageUploader @Inject constructor(
         }
     }.getOrNull()
 
-    private fun extractAudioDurationMs(uri: Uri): Long = runCatching {
+    private fun extractAudioDurationMs(uri: Uri): Long =
+        extractMediaDurationMs(uri, fallbackMs = DEFAULT_AUDIO_DURATION_MS)
+
+    private fun extractMediaDurationMs(uri: Uri, fallbackMs: Long): Long = runCatching {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()
                 ?.takeIf { it > 0L }
-                ?: DEFAULT_AUDIO_DURATION_MS
+                ?: fallbackMs
         } finally {
             retriever.release()
         }
-    }.getOrDefault(DEFAULT_AUDIO_DURATION_MS)
+    }.getOrDefault(fallbackMs)
 
     internal suspend fun readLyricsFile(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         try {
@@ -423,10 +544,15 @@ class CloudinaryImageUploader @Inject constructor(
     companion object {
         private const val PLAYLIST_COVERS_FOLDER = "grandsoniq/playlists"
         private const val AUDIO_TRACKS_FOLDER = "grandsoniq/songs"
+        private const val CANVAS_VIDEOS_FOLDER = "grandsoniq/canvas_videos"
         private const val MAX_COVER_DIMENSION_PX = 1280
         private const val TARGET_MAX_BYTES = 1_500_000
         private const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
         private const val MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
+        private const val MAX_SHORT_VIDEO_BYTES = 25 * 1024 * 1024
+        private const val MAX_SHORT_VIDEO_DURATION_MS = 30_000L
+        private val SUPPORTED_VIDEO_MIME_TYPES = setOf("video/mp4", "video/quicktime", "video/webm")
+        private val SUPPORTED_VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm")
         private const val MAX_LYRICS_BYTES = 512 * 1024
         private const val DEFAULT_AUDIO_DURATION_MS = 210_000L
         private const val INITIAL_JPEG_QUALITY = 88

@@ -109,6 +109,7 @@ internal fun DiscoverScreen(
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    onPublisherClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
     onAvatarClick: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
@@ -194,6 +195,9 @@ internal fun DiscoverScreen(
                     },
                     onArtistClick = { artist ->
                         onArtistClick(artist.id)
+                    },
+                    onPublisherClick = { publisher ->
+                        onPublisherClick(publisher.id)
                     },
                     onAlbumClick = { album ->
                         onAlbumClick(album.id)

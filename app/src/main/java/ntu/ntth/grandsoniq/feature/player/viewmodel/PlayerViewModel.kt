@@ -114,6 +114,7 @@ class PlayerViewModel @Inject constructor(
         val isOnline: Boolean = true,
         val dsp: AudioDspUiBundle = AudioDspUiBundle(),
         val followingArtistIds: Set<String> = emptySet(),
+        val followingPublisherIds: Set<String> = emptySet(),
         val songArtists: SongArtistsCache = SongArtistsCache(),
         val canReorderQueue: Boolean = false
     )
@@ -135,6 +136,7 @@ class PlayerViewModel @Inject constructor(
 
     private val localFavoriteOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val localFollowOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    private val localPublisherFollowOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val userPlaylistsState = MutableStateFlow<List<Playlist>>(emptyList())
     private val isLoadingPlaylistsState = MutableStateFlow(false)
     private val parsedLyricsState = MutableStateFlow(ParsedLyricsCache())
@@ -152,6 +154,9 @@ class PlayerViewModel @Inject constructor(
         .catch { emit(emptySet()) }
 
     private val remoteFollowingArtistIdsFlow = playerRepository.observeFollowingArtistIds()
+        .catch { emit(emptySet()) }
+
+    private val remoteFollowingPublisherIdsFlow = playerRepository.observeFollowingPublisherIds()
         .catch { emit(emptySet()) }
 
     private val canReorderQueueFlow = accessControlManager.currentUser
@@ -179,6 +184,22 @@ class PlayerViewModel @Inject constructor(
         }
         merged.toSet()
     }
+
+    private val effectiveFollowingPublisherIdsFlow = combine(
+        remoteFollowingPublisherIdsFlow,
+        localPublisherFollowOverrides
+    ) { remoteIds, overrides ->
+        val merged = remoteIds.toMutableSet()
+        overrides.forEach { (publisherId, isFollowing) ->
+            if (isFollowing) merged += publisherId else merged -= publisherId
+        }
+        merged.toSet()
+    }
+
+    private val combinedFollowingIdsFlow = combine(
+        effectiveFollowingArtistIdsFlow,
+        effectiveFollowingPublisherIdsFlow
+    ) { artistIds, publisherIds -> artistIds to publisherIds }
 
     private val dspBundleFlow = combine(
         audioEngineHost.equalizerController.state,
@@ -219,13 +240,14 @@ class PlayerViewModel @Inject constructor(
                 )
             },
             dspBundleFlow,
-            effectiveFollowingArtistIdsFlow,
+            combinedFollowingIdsFlow,
             songArtistsState,
             canReorderQueueFlow
-        ) { aux, dsp, followingArtistIds, artistsCache, canReorderQueue ->
+        ) { aux, dsp, followingPair, artistsCache, canReorderQueue ->
             aux.copy(
                 dsp = dsp,
-                followingArtistIds = followingArtistIds,
+                followingArtistIds = followingPair.first,
+                followingPublisherIds = followingPair.second,
                 songArtists = artistsCache,
                 canReorderQueue = canReorderQueue
             )
@@ -292,6 +314,7 @@ class PlayerViewModel @Inject constructor(
                 aux.songArtists.songId == currentSong.id &&
                 aux.songArtists.isLoading,
             followingArtistIds = aux.followingArtistIds,
+            followingPublisherIds = aux.followingPublisherIds,
             equalizerState = aux.dsp.eqState,
             crossfadeSeconds = aux.dsp.crossfadeConfig.crossfadeSeconds,
             gaplessEnabled = aux.dsp.crossfadeConfig.gaplessEnabled,
@@ -471,6 +494,96 @@ class PlayerViewModel @Inject constructor(
         if (songs.isEmpty()) return
         val targetSong = startSong ?: songs.first()
         playbackController.playSong(song = targetSong, queue = songs, sourceTitle = sourceTitle)
+    }
+
+    suspend fun resolveSongsByIds(songIds: List<String>): List<Song> =
+        songIds.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .mapNotNull { id -> playerRepository.getSongById(id).getOrNull() }
+
+    fun playSongById(
+        songId: String,
+        sourceTitle: String = "",
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true
+    ) {
+        val cleanId = songId.trim()
+        if (cleanId.isEmpty()) return
+        viewModelScope.launch {
+            playerRepository.getSongById(cleanId)
+                .onSuccess { song ->
+                    playbackController.playSong(song = song, queue = listOf(song), sourceTitle = sourceTitle)
+                    if (startPositionMs > 0L) {
+                        playbackController.seekTo(startPositionMs)
+                    }
+                    if (!autoPlay && playbackController.snapshot.value.isPlaying) {
+                        playbackController.togglePlayPause()
+                    }
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            err.localizedMessage ?: "Không thể phát bài hát này lúc này."
+                        )
+                    )
+                }
+        }
+    }
+
+    fun playSongIds(
+        songIds: List<String>,
+        sourceTitle: String = ""
+    ) {
+        viewModelScope.launch {
+            val songs = resolveSongsByIds(songIds)
+            if (songs.isEmpty()) {
+                _events.tryEmit(PlayerUiEvent.ShowMessage("Không tìm thấy bài hát khả dụng để phát."))
+                return@launch
+            }
+            playbackController.playSong(song = songs.first(), queue = songs, sourceTitle = sourceTitle)
+        }
+    }
+
+    fun savePlaylistFromSongIds(
+        name: String,
+        description: String,
+        songIds: List<String>,
+        isPublic: Boolean = false
+    ) {
+        val cleanIds = songIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isEmpty()) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage("Chưa có bài hát nào để lưu thành playlist."))
+            return
+        }
+        viewModelScope.launch {
+            val resolved = resolveSongsByIds(cleanIds)
+            val fallbackCover = resolved.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+            playerRepository.createPlaylistFromQueue(
+                name = name.ifBlank { "Blend Playlist" },
+                description = description,
+                isPublic = isPublic,
+                songIds = cleanIds,
+                fallbackCoverUrl = fallbackCover
+            ).onSuccess { playlist ->
+                _events.tryEmit(
+                    PlayerUiEvent.ShowMessage(
+                        appLocaleManager.getString(
+                            R.string.player_queue_saved_msg,
+                            playlist.songIds.size,
+                            playlist.name
+                        )
+                    )
+                )
+                loadUserPlaylists()
+            }.onFailure { err ->
+                _events.tryEmit(
+                    PlayerUiEvent.ShowMessage(
+                        err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
+                    )
+                )
+            }
+        }
     }
 
     fun togglePlayPause() {
@@ -790,6 +903,39 @@ class PlayerViewModel @Inject constructor(
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
                             error.message ?: appLocaleManager.getString(R.string.artist_follow_failed_msg)
+                        )
+                    )
+                }
+        }
+    }
+
+    fun toggleFollowPublisher(publisher: Publisher) {
+        if (publisher.id.isBlank()) return
+        val permission = accessControlManager.check(AppPermission.SOCIAL_INTERACT, emitDenialEvent = true)
+        if (permission is PermissionCheckResult.Denied) {
+            _events.tryEmit(PlayerUiEvent.ShowMessage(permission.localizedWith(appLocaleManager).message))
+            return
+        }
+        val currentlyFollowing = publisher.id in uiState.value.followingPublisherIds
+        val optimisticNext = !currentlyFollowing
+        localPublisherFollowOverrides.update { it + (publisher.id to optimisticNext) }
+
+        viewModelScope.launch {
+            playerRepository.toggleFollowPublisher(publisher.id)
+                .onSuccess { confirmed ->
+                    localPublisherFollowOverrides.update { it - publisher.id }
+                    val msg = if (confirmed) {
+                        appLocaleManager.getString(R.string.publisher_followed_msg, publisher.name)
+                    } else {
+                        appLocaleManager.getString(R.string.publisher_unfollowed_msg, publisher.name)
+                    }
+                    _events.tryEmit(PlayerUiEvent.ShowMessage(msg))
+                }
+                .onFailure { error ->
+                    localPublisherFollowOverrides.update { it - publisher.id }
+                    _events.tryEmit(
+                        PlayerUiEvent.ShowMessage(
+                            error.message ?: appLocaleManager.getString(R.string.publisher_follow_failed_msg)
                         )
                     )
                 }

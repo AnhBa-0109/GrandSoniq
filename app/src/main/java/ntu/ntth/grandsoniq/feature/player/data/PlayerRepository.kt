@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.tasks.await
@@ -65,9 +66,11 @@ interface PlayerRepository {
     fun observeFavoriteSongIds(): Flow<Set<String>>
     suspend fun toggleFavoriteSong(songId: String): Result<Boolean>
     fun observeFollowingArtistIds(): Flow<Set<String>>
+    fun observeFollowingPublisherIds(): Flow<Set<String>> = emptyFlow()
     suspend fun getCreditsForSong(song: Song): Result<SongCredits>
     suspend fun getArtistsForSong(song: Song): Result<List<Artist>> = getCreditsForSong(song).map { it.artists }
     suspend fun toggleFollowArtist(artistId: String): Result<Boolean>
+    suspend fun toggleFollowPublisher(publisherId: String): Result<Boolean> = Result.success(false)
     suspend fun incrementPlayCount(songId: String)
     suspend fun recordRecentSong(songId: String)
     suspend fun syncListeningPresence(
@@ -168,6 +171,17 @@ class PlayerRepositoryImpl private constructor(
             replay = 1
         )
 
+    private val sharedFollowingPublisherIdsFlow: Flow<Set<String>> = observeUserRelationIds(
+        collection = FirestoreCollections.USER_FOLLOWING_PUBLISHERS,
+        targetField = LibraryRelationFields.PUBLISHER_ID
+    )
+        .distinctUntilChanged()
+        .shareIn(
+            scope = repoScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            replay = 1
+        )
+
     private val activeUid: String?
         get() = auth.currentUser?.uid
 
@@ -222,6 +236,8 @@ class PlayerRepositoryImpl private constructor(
         }
 
     override fun observeFollowingArtistIds(): Flow<Set<String>> = sharedFollowingArtistIdsFlow
+
+    override fun observeFollowingPublisherIds(): Flow<Set<String>> = sharedFollowingPublisherIdsFlow
 
     private fun observeUserRelationIds(
         collection: String,
@@ -318,6 +334,40 @@ class PlayerRepositoryImpl private constructor(
                         appLocaleManager = appLocaleManager,
                         followerUid = uid,
                         artistId = artistId
+                    )
+                }
+                !currentlyFollowing
+            }
+        }
+
+    override suspend fun toggleFollowPublisher(publisherId: String): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(publisherId.isNotBlank()) { appLocaleManager.getString(R.string.publisher_err_not_found) }
+                accessControlManager.requireSessionFresh(AppPermission.SOCIAL_INTERACT)
+                val uid = activeUid ?: error(appLocaleManager.getString(R.string.player_err_not_signed_in))
+                val linkRef = firestore.collection(FirestoreCollections.USER_FOLLOWING_PUBLISHERS)
+                    .document(FirestoreSchema.compositeId(uid, publisherId))
+                val currentlyFollowing = runCatching {
+                    linkRef.get().await().exists()
+                }.getOrDefault(false)
+                if (currentlyFollowing) {
+                    linkRef.delete().await()
+                } else {
+                    linkRef.set(
+                        mapOf(
+                            LibraryRelationFields.USER_ID to uid,
+                            LibraryRelationFields.PUBLISHER_ID to publisherId,
+                            LibraryRelationFields.CREATED_AT to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    AppNotificationTriggers.notifyPublisherOwnerOnFollow(
+                        firestore = firestore,
+                        auth = auth,
+                        userNotificationRepository = userNotificationRepository,
+                        appLocaleManager = appLocaleManager,
+                        followerUid = uid,
+                        publisherId = publisherId
                     )
                 }
                 !currentlyFollowing

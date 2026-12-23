@@ -9,6 +9,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -18,10 +20,12 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.discover.data.BannerClickOutcome
 import ntu.ntth.grandsoniq.feature.discover.data.DiscoverRepository
 import ntu.ntth.grandsoniq.feature.discover.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.discover.data.UserPersonalizationSnapshot
@@ -30,6 +34,9 @@ import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import javax.inject.Inject
+
+internal const val HOME_RECOMMENDATION_REFRESH_INTERVAL_MS = 10 * 60_000L
+private const val HOME_RECOMMENDATION_LIMIT = 9
 
 @HiltViewModel
 internal class HomeViewModel @Inject constructor(
@@ -45,9 +52,10 @@ internal class HomeViewModel @Inject constructor(
         private set
 
     private var loadJob: Job? = null
+    private var bannerResolveJob: Job? = null
     private var candidateFetchJob: Job? = null
-    private var previousRecommendedIds: Set<String> = emptySet()
-    private var displayedRecommendedIds: Set<String> = emptySet()
+    private var recommendationRefreshJob: Job? = null
+    private var hasReceivedPersonalization = false
     private var lastDiscoveryFetchKey: String = ""
 
     init {
@@ -55,7 +63,58 @@ internal class HomeViewModel @Inject constructor(
         observePersonalization()
         observeNetworkChanges()
         observeDeletedPlaylists()
+        observeHomeBannersRealtime()
         reload(forceRefresh = false)
+    }
+
+    private fun observeHomeBannersRealtime() {
+        viewModelScope.launch {
+            repository.observeActiveHomeBanners()
+                .catch { }
+                .collect { liveBanners ->
+                    state = state.copy(banners = liveBanners)
+                }
+        }
+    }
+
+    fun dismissNewsBanner() {
+        if (state.selectedNewsBanner != null) {
+            state = state.copy(selectedNewsBanner = null)
+        }
+    }
+
+    fun onBannerClick(
+        banner: HomeBanner,
+        onNavigatePlaylist: (String) -> Unit,
+        onNavigateAlbum: (String) -> Unit,
+        onNavigateArtist: (String) -> Unit,
+        onPlaySong: (Song) -> Unit,
+        onTargetUnavailable: (String) -> Unit
+    ) {
+        if (banner.isNewsBanner) {
+            state = state.copy(selectedNewsBanner = banner)
+            return
+        }
+        bannerResolveJob?.cancel()
+        bannerResolveJob = viewModelScope.launch {
+            val outcome = repository.resolveBannerClickOutcome(
+                banner = banner,
+                isOnline = networkMonitor.currentStatus().isOnline,
+                isPlaylistDeletedLocally = playlistSyncCoordinator::isDeleted,
+                cachedSongs = state.songs,
+                cachedAlbums = state.albums,
+                cachedArtists = state.artists,
+                cachedPlaylists = state.playlists
+            )
+            when (outcome) {
+                is BannerClickOutcome.NavigatePlaylist -> onNavigatePlaylist(outcome.playlistId)
+                is BannerClickOutcome.NavigateAlbum -> onNavigateAlbum(outcome.albumId)
+                is BannerClickOutcome.NavigateArtist -> onNavigateArtist(outcome.artistId)
+                is BannerClickOutcome.PlaySong -> onPlaySong(outcome.song)
+                is BannerClickOutcome.OpenNewsDetail -> state = state.copy(selectedNewsBanner = outcome.banner)
+                is BannerClickOutcome.Unavailable -> onTargetUnavailable(outcome.message)
+            }
+        }
     }
 
     private fun observeDeletedPlaylists() {
@@ -113,14 +172,15 @@ internal class HomeViewModel @Inject constructor(
                     weeklyArtistPlayCounts = weeklyArtistPlays,
                     weeklyGenrePlayCounts = weeklyGenrePlays,
                     weeklySongPlayCounts = weeklySongPlays,
-                    signalReferenceSongs = cloudSignals.signalReferenceSongs,
-                    recentlyRecommendedIds = previousRecommendedIds
+                    signalReferenceSongs = cloudSignals.signalReferenceSongs
                 ) to dna
             }.collect { (signals, dna) ->
                 state = state.copy(
                     personalizationSignals = signals,
                     musicDnaSummary = dna
                 )
+                hasReceivedPersonalization = true
+                initializeRecommendations()
                 refreshPersonalizedCandidatesIfNeeded(state.songs, signals)
             }
         }
@@ -152,25 +212,31 @@ internal class HomeViewModel @Inject constructor(
         }
     }
 
-    fun onRecommendationsDisplayed(songIds: List<String>) {
-        val clean = songIds.map { it.trim() }.filter { it.isNotBlank() }.toSet()
-        if (clean.isNotEmpty()) {
-            displayedRecommendedIds = clean
+    private fun initializeRecommendations() {
+        if (!hasReceivedPersonalization || state.songs.isEmpty() || recommendationRefreshJob != null) return
+        publishRecommendations()
+        recommendationRefreshJob = viewModelScope.launch {
+            while (isActive) {
+                delay(HOME_RECOMMENDATION_REFRESH_INTERVAL_MS)
+                publishRecommendations()
+            }
         }
     }
 
+    private fun publishRecommendations() {
+        val signals = state.personalizationSignals.copy(
+            recentlyRecommendedIds = state.recommendedSongs.mapTo(mutableSetOf()) { it.id }
+        )
+        state = state.copy(
+            recommendedSongs = HomePersonalization.selectPersonalizedSongs(
+                songs = state.songs,
+                signals = signals,
+                limit = HOME_RECOMMENDATION_LIMIT
+            )
+        )
+    }
+
     fun reload(silent: Boolean = false, forceRefresh: Boolean = state.errorMessage != null) {
-        if (!silent && displayedRecommendedIds.isNotEmpty()) {
-            previousRecommendedIds = displayedRecommendedIds
-            lastDiscoveryFetchKey = ""
-            if (state.personalizationSignals.recentlyRecommendedIds != previousRecommendedIds) {
-                state = state.copy(
-                    personalizationSignals = state.personalizationSignals.copy(
-                        recentlyRecommendedIds = previousRecommendedIds
-                    )
-                )
-            }
-        }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val cached = repository.loadCachedHome()
@@ -187,6 +253,7 @@ internal class HomeViewModel @Inject constructor(
                     isOfflineEmpty = false,
                     isShowingCachedData = !onlineNow
                 )
+                initializeRecommendations()
             } else if (!silent && !state.hasAnyContent) {
                 state = state.copy(
                     isLoading = true,
@@ -227,6 +294,7 @@ internal class HomeViewModel @Inject constructor(
                         isOfflineEmpty = false,
                         isShowingCachedData = false
                     )
+                    initializeRecommendations()
                     refreshPersonalizedCandidatesIfNeeded(fresh.songs, state.personalizationSignals)
                 }
                 .onFailure { error ->
@@ -278,6 +346,7 @@ internal class HomeViewModel @Inject constructor(
                 state = state.copy(
                     songs = (state.songs + newlyDiscovered).distinctBy { it.id }
                 )
+                initializeRecommendations()
             }
         }
     }

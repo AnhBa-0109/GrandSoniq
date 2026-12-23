@@ -27,7 +27,11 @@ class HomePlaybackTest {
 
         compose.setContent {
             HomeScreen(
-                state = HomeUiState(isLoading = false, songs = listOf(first, second)),
+                state = HomeUiState(
+                        isLoading = false,
+                        songs = listOf(first, second),
+                        recommendedSongs = listOf(first, second)
+                    ),
                 onRetry = {},
                 currentSongId = currentSongId.value,
                 isPlaying = isPlaying.value,

@@ -22,6 +22,17 @@ class BirthdayDateTest {
     }
 
     @Test
+    fun currentMonthHasAllDaysWhileFutureDatesRemainInvalid() {
+        val december22 = BirthdayDate(2026, 12, 22)
+        val december31 = december22.copy(day = 31)
+        val previousDecember31 = december31.copy(year = 2025)
+
+        assertEquals(31, december22.daysInMonth())
+        assertEquals(december22, december31.clampedTo(december22))
+        assertEquals(previousDecember31, previousDecember31.clampedTo(december22))
+    }
+
+    @Test
     fun keepsTheExistingStorageFormat() {
         val date = BirthdayDate(2002, 8, 12)
         assertEquals("12/08/2002", date.label())

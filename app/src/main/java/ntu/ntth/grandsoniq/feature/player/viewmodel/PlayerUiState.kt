@@ -51,6 +51,7 @@ data class PlayerUiState(
     val songArtistsSongId: String = "",
     val isLoadingSongArtists: Boolean = false,
     val followingArtistIds: Set<String> = emptySet(),
+    val followingPublisherIds: Set<String> = emptySet(),
     val equalizerState: EqualizerState = EqualizerState(),
     val crossfadeSeconds: Int = 0,
     val gaplessEnabled: Boolean = true,

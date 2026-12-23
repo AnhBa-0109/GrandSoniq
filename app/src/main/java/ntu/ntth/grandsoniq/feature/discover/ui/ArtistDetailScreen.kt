@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -93,6 +95,8 @@ internal fun ArtistDetailScreen(
     playbackSnapshot: PlaybackUiSnapshot,
     onBack: () -> Unit,
     onPremiumRequired: () -> Unit,
+    onAlbumClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {},
     viewModel: ArtistDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -139,6 +143,8 @@ internal fun ArtistDetailScreen(
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
             onToggleBio = viewModel::toggleBioExpanded,
             onSongClick = viewModel::playSong,
+            onAlbumClick = onAlbumClick,
+            onPlaylistClick = onPlaylistClick,
             onSongMoreClick = { song ->
                 onOpenSongMenu(
                     SongMenuRequest(
@@ -187,7 +193,9 @@ internal fun ArtistDetailContent(
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
-    onAddSongToQueue: (Song) -> Unit = {}
+    onAddSongToQueue: (Song) -> Unit = {},
+    onAlbumClick: (String) -> Unit = {},
+    onPlaylistClick: (String) -> Unit = {}
 ) {
     if (state.isLoading && state.artist.id.isBlank() && state.topSongs.isEmpty()) {
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
@@ -400,6 +408,56 @@ internal fun ArtistDetailContent(
                         modifier = Modifier.padding(horizontal = 20.dp),
                         catalogDetailStyle = true
                     )
+                }
+            }
+        }
+
+        if (state.albums.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.artist_albums_title),
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp)
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(state.albums, key = { "art_alb_${it.id}" }) { album ->
+                        CatalogHorizontalAlbumCard(
+                            album = album,
+                            onClick = { onAlbumClick(album.id) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.relatedPlaylists.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.artist_playlists_title),
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp)
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(state.relatedPlaylists, key = { "art_pl_${it.id}" }) { playlist ->
+                        CatalogHorizontalPlaylistCard(
+                            playlist = playlist,
+                            onClick = { onPlaylistClick(playlist.id) }
+                        )
+                    }
                 }
             }
         }

@@ -30,13 +30,25 @@ function buildDemoRoleDefinitions(nowMs) {
       lockReason: ""
     },
     {
+      uid: "demo_artist_01",
+      email: "artist@grandsoniq.demo",
+      displayName: "Nghệ sĩ GrandSoniq",
+      listeningTier: "premium",
+      isPremium: true,
+      premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 30 * ONE_DAY_MS),
+      adminRoles: ["artist"],
+      managedArtistIds: ["art_son_tung_m_tp"],
+      accountStatus: "active",
+      lockReason: ""
+    },
+    {
       uid: "demo_artist_premium_01",
       email: "artist.premium@grandsoniq.demo",
       displayName: "GrandSoniq",
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 30 * ONE_DAY_MS),
-      adminRoles: ["artist"],
+      adminRoles: ["publisher"],
       managedArtistIds: ["art_son_tung_m_tp"],
       accountStatus: "active",
       lockReason: ""

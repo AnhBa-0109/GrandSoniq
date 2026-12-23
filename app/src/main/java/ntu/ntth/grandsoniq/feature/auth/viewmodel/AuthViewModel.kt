@@ -32,6 +32,7 @@ import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.auth.data.isEmailProviderConflict
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
@@ -314,12 +315,12 @@ class AuthViewModel @Inject constructor(
                     _events.emit(AuthUiEvent.AuthSuccess(user.displayName, user.email))
                 }
                 .onFailure { error ->
-                    when (error) {
-                        is FirebaseNetworkException -> {
+                    when {
+                        error is FirebaseNetworkException -> {
                             onGoogleLoginFinished()
                             _events.emit(AuthUiEvent.ShowMessage(appLocaleManager.getString(R.string.auth_google_network_error)))
                         }
-                        is FirebaseAuthUserCollisionException -> onGoogleLoginFinished(
+                        error is FirebaseAuthUserCollisionException || error.isEmailProviderConflict() -> onGoogleLoginFinished(
                             appLocaleManager.getString(R.string.auth_google_collision)
                         )
                         else -> onGoogleLoginFinished(appLocaleManager.getString(R.string.auth_google_sign_in_failed))

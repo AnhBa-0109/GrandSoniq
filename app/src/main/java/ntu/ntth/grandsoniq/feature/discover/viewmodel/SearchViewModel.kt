@@ -175,8 +175,11 @@ internal class SearchViewModel @Inject constructor(
             }
             val combinedSongs = (titleMatched + lyricsMatched).distinctBy { it.id }
 
-            // 2. Lọc Nghệ sĩ, Album, Playlist (chỉ lấy playlist công khai và chưa bị xóa)
+            // 2. Lọc Nghệ sĩ, Nhà phát hành, Album, Playlist (chỉ lấy playlist công khai và chưa bị xóa)
             val matchedArtists = allArtists.filter {
+                repository.normalizeKeyword(it.name).contains(normalizedQuery)
+            }
+            val matchedPublishers = catalog.publishers.filter {
                 repository.normalizeKeyword(it.name).contains(normalizedQuery)
             }
             val matchedAlbums = allAlbums.filter {
@@ -198,6 +201,7 @@ internal class SearchViewModel @Inject constructor(
             val bestMatch: QuickEntityItem? =
                 titleMatched.firstOrNull()?.let { QuickEntityItem.SongItem(it) }
                     ?: matchedArtists.firstOrNull()?.let { QuickEntityItem.ArtistItem(it) }
+                    ?: matchedPublishers.firstOrNull()?.let { QuickEntityItem.PublisherItem(it) }
                     ?: matchedAlbums.firstOrNull()?.let { QuickEntityItem.AlbumItem(it) }
                     ?: matchedPlaylists.firstOrNull()?.let { QuickEntityItem.PlaylistItem(it) }
                     ?: lyricsMatched.firstOrNull()?.let { QuickEntityItem.SongItem(it) }
@@ -205,6 +209,7 @@ internal class SearchViewModel @Inject constructor(
             // 5. Tạo 3 dòng gợi ý chữ & 3 dòng truy cập nhanh chủ thể
             val mixedTexts = buildList {
                 matchedArtists.forEach { add(it.name) }
+                matchedPublishers.forEach { add(it.name) }
                 matchedAlbums.forEach { add(it.title) }
                 matchedPlaylists.forEach { add(it.name) }
                 combinedSongs.forEach { add(it.title) }
@@ -212,10 +217,12 @@ internal class SearchViewModel @Inject constructor(
 
             val mixedEntities = buildList<QuickEntityItem> {
                 matchedArtists.firstOrNull()?.let { add(QuickEntityItem.ArtistItem(it)) }
+                matchedPublishers.firstOrNull()?.let { add(QuickEntityItem.PublisherItem(it)) }
                 matchedAlbums.firstOrNull()?.let { add(QuickEntityItem.AlbumItem(it)) }
                 combinedSongs.firstOrNull()?.let { add(QuickEntityItem.SongItem(it)) }
                 matchedPlaylists.firstOrNull()?.let { if (size < 3) add(QuickEntityItem.PlaylistItem(it)) }
                 matchedArtists.drop(1).forEach { if (size < 3) add(QuickEntityItem.ArtistItem(it)) }
+                matchedPublishers.drop(1).forEach { if (size < 3) add(QuickEntityItem.PublisherItem(it)) }
                 matchedAlbums.drop(1).forEach { if (size < 3) add(QuickEntityItem.AlbumItem(it)) }
                 combinedSongs.drop(1).forEach { if (size < 3) add(QuickEntityItem.SongItem(it)) }
             }.take(3)
@@ -230,6 +237,7 @@ internal class SearchViewModel @Inject constructor(
                 matchedLyricsSnippets = snippetsMap,
                 songs = combinedSongs,
                 artists = matchedArtists,
+                publishers = matchedPublishers,
                 albums = matchedAlbums,
                 playlists = matchedPlaylists,
                 localSongs = matchedLocalSongs
