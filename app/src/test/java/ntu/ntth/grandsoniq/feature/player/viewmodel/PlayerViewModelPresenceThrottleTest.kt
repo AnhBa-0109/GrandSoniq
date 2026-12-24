@@ -6,7 +6,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -37,6 +39,8 @@ import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackUiSnapshot
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyInt
@@ -159,6 +163,36 @@ class PlayerViewModelPresenceThrottleTest {
         }
     }
 
+    @Test
+    fun `now playing updates even when publisher listener never sends its first snapshot`() = runTest(testDispatcher) {
+        val publishers = MutableSharedFlow<Set<String>>()
+        val env = createEnvironment(publishers)
+        try {
+            val state = env.viewModel.uiState
+            backgroundScope.launch { state.collect {} }
+            runCurrent()
+            for (id in listOf("first", "second")) {
+                val song = Song(id = id, title = id)
+                env.snapshotFlow.value = PlaybackUiSnapshot(
+                    currentSong = song, queue = listOf(song), currentIndex = 0, isPlaying = true
+                )
+                runCurrent()
+                assertEquals(id, state.value.currentSong?.id)
+                assertTrue(state.value.isPlaying)
+                assertTrue(state.value.followingPublisherIds.isEmpty())
+            }
+            publishers.emit(setOf("publisher"))
+            runCurrent()
+            assertEquals(setOf("publisher"), state.value.followingPublisherIds)
+            assertEquals("second", state.value.currentSong?.id)
+            env.snapshotFlow.value = PlaybackUiSnapshot()
+            runCurrent()
+            assertEquals(null, state.value.currentSong)
+        } finally {
+            env.helperScope.cancel()
+        }
+    }
+
     private data class TestEnv(
         val viewModel: PlayerViewModel,
         val playerRepository: PlayerRepository,
@@ -166,7 +200,7 @@ class PlayerViewModelPresenceThrottleTest {
         val helperScope: CoroutineScope
     )
 
-    private fun createEnvironment(): TestEnv {
+    private fun createEnvironment(publishers: MutableSharedFlow<Set<String>> = MutableSharedFlow()): TestEnv {
         val snapshotFlow = MutableStateFlow(PlaybackUiSnapshot())
         val privateFlow = MutableStateFlow(false)
         val userFlow = MutableStateFlow<User?>(User(uid = "u_1", displayName = "Giang"))
@@ -186,6 +220,7 @@ class PlayerViewModelPresenceThrottleTest {
         `when`(playbackController.snapshot).thenReturn(snapshotFlow)
         `when`(playerRepository.observeFavoriteSongIds()).thenReturn(flowOf(emptySet()))
         `when`(playerRepository.observeFollowingArtistIds()).thenReturn(flowOf(emptySet()))
+        `when`(playerRepository.observeFollowingPublisherIds()).thenReturn(publishers)
         `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
         `when`(offlineRepository.downloadingSongIds).thenReturn(MutableStateFlow(emptySet()))
         `when`(offlineMusicRepository.downloadedSongIds).thenReturn(MutableStateFlow(emptySet()))
