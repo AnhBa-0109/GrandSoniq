@@ -966,6 +966,7 @@ async function run() {
         genre_id: genreInfo.id,
         duration_ms: durationMs,
         play_count: preservedPlayCount,
+        release_at: localSongExisting?.release_at,
         is_premium: Boolean(localSongExisting?.isPremium),
         cover_url: coverUrl,
         lyrics: lyricsText,

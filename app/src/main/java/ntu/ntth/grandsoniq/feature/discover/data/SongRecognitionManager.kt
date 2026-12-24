@@ -26,7 +26,10 @@ internal class VoiceSpeechManager(private val context: Context) {
             return
         }
 
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrElse {
+            onError(context.getString(R.string.voice_unsupported))
+            return
+        }
         speechRecognizer = recognizer
 
         recognizer.setRecognitionListener(object : RecognitionListener {
@@ -34,6 +37,7 @@ internal class VoiceSpeechManager(private val context: Context) {
             override fun onBeginningOfSpeech() {}
 
             override fun onRmsChanged(rmsdB: Float) {
+                if (speechRecognizer !== recognizer) return
                 // rmsdB của Android thường dao động từ -2f đến 10f -> chuẩn hóa về 0f..10f cho UI
                 val normalized = (rmsdB + 2f).coerceIn(0f, 10f)
                 onRmsChanged(normalized)
@@ -43,6 +47,8 @@ internal class VoiceSpeechManager(private val context: Context) {
             override fun onEndOfSpeech() {}
 
             override fun onError(error: Int) {
+                if (speechRecognizer !== recognizer) return
+                stopListening()
                 val message = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH -> context.getString(R.string.voice_no_match)
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> context.getString(R.string.voice_timeout)
@@ -56,6 +62,8 @@ internal class VoiceSpeechManager(private val context: Context) {
             }
 
             override fun onResults(results: Bundle?) {
+                if (speechRecognizer !== recognizer) return
+                stopListening()
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotEmpty()) {
@@ -66,6 +74,7 @@ internal class VoiceSpeechManager(private val context: Context) {
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (speechRecognizer !== recognizer) return
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val partialText = matches?.firstOrNull()?.trim().orEmpty()
                 if (partialText.isNotEmpty()) {
@@ -103,13 +112,10 @@ internal class VoiceSpeechManager(private val context: Context) {
 
     // Hủy bỏ hoàn toàn và giải phóng bộ nhớ
     fun stopListening() {
-        try {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-        } catch (_: Exception) {
-        } finally {
-            speechRecognizer = null
-        }
+        val old = speechRecognizer ?: return
+        speechRecognizer = null
+        runCatching { old.cancel() }
+        runCatching { old.destroy() }
     }
 }
 

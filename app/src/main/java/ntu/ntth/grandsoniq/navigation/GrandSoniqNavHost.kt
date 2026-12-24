@@ -128,6 +128,7 @@ import ntu.ntth.grandsoniq.feature.notifications.ui.NotificationsRoute
 import ntu.ntth.grandsoniq.feature.notifications.viewmodel.NotificationsViewModel
 import ntu.ntth.grandsoniq.feature.offline.ui.OfflineRoute
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
+import ntu.ntth.grandsoniq.feature.player.service.QueueAddResult
 import ntu.ntth.grandsoniq.feature.player.ui.PlaylistPickerSheet
 import ntu.ntth.grandsoniq.feature.player.ui.PlayerRoute
 import ntu.ntth.grandsoniq.feature.player.ui.SongArtistsBottomSheet
@@ -867,6 +868,14 @@ internal fun GrandSoniqNavHost(
                         onOpenOffline = openOfflineScreen,
                         onOpenAiPlaylist = openAiPlaylistScreen,
                         openRecognitionTrigger = discoverRecognitionTrigger,
+                        onQueueChart = { songs ->
+                            val added = songs.count {
+                                playbackController.enqueueSong(it) != QueueAddResult.ALREADY_IN_QUEUE
+                            }
+                            val message = if (added > 0) resources.getString(R.string.weekly_chart_queued, added)
+                                else resources.getString(R.string.weekly_chart_in_queue)
+                            coroutineScope.launch { snackbarHostState.showFeedback(message) }
+                        },
                         onOpenPlayer = {
                             navController.navigate(AppDestination.Player.route) {
                                 launchSingleTop = true
@@ -1462,7 +1471,9 @@ internal fun GrandSoniqNavHost(
                 }
             }, dock = {
                 Column(
-                    modifier = if (usesOverlayDock) Modifier else Modifier.background(HomeDesign.Background),
+                    modifier = if (!usesOverlayDock || currentRoute == AppDestination.Discover.route) {
+                        Modifier.background(HomeDesign.Background)
+                    } else Modifier,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
         var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }

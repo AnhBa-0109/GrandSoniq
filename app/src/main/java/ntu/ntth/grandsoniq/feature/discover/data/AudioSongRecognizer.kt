@@ -29,7 +29,6 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -51,7 +50,6 @@ data class RecordedAudioClip(
     val pcm16Samples: ShortArray,
     val sampleRateHz: Int,
     val peakRms: Float,
-    val spectralHash: Long
 ) {
     val isAudible: Boolean
         get() = peakRms >= RecognitionMatcher.MIN_AUDIBLE_RMS
@@ -151,28 +149,12 @@ object RecognitionMatcher {
         val targetArtist = normalizeText(audd.artist)
         if (targetTitle.isBlank()) return null
 
-        var bestSong: Song? = null
-        var bestScore = 0
-        for (song in catalog) {
-            val sTitle = normalizeText(song.title)
-            val sArtist = normalizeText(song.resolvedArtistNames().joinToString(" "))
-            if (sTitle.isBlank()) continue
-
-            var score = 0
-            if (sTitle == targetTitle) score += 10
-            else if (sTitle.contains(targetTitle) || targetTitle.contains(sTitle)) score += 6
-
-            if (score > 0 && targetArtist.isNotBlank() && sArtist.isNotBlank()) {
-                if (sArtist == targetArtist || sArtist.contains(targetArtist) || targetArtist.contains(sArtist)) {
-                    score += 5
-                }
-            }
-            if (score > bestScore) {
-                bestScore = score
-                bestSong = song
-            }
+        if (targetArtist.isBlank()) return null
+        return catalog.singleOrNull { song ->
+            val artists = song.resolvedArtistNames().map(::normalizeText)
+            normalizeText(song.title) == targetTitle &&
+                (targetArtist in artists || targetArtist == normalizeText(artists.joinToString(" ")))
         }
-        return bestSong
     }
 
     fun matchByQueryOrLyrics(query: String, catalog: List<Song>, limit: Int = 5): List<Song> {
@@ -205,13 +187,7 @@ object RecognitionMatcher {
             .take(limit)
     }
 
-    fun selectDeterministicFallback(catalog: List<Song>, spectralHash: Long): Song? {
-        if (catalog.isEmpty()) return null
-        val playable = catalog.filter { it.title.isNotBlank() }
-        if (playable.isEmpty()) return null
-        val idx = (abs(spectralHash) % playable.size.toLong()).toInt()
-        return playable[idx]
-    }
+
 }
 
 /**
@@ -289,7 +265,6 @@ class AudioSongRecognizer @Inject constructor(
             val collected = ArrayList<Short>(sampleRate * 6)
             val chunk = ShortArray(1024)
             var peakRms = 0f
-            var spectralHash = 17L
 
             try {
                 recorder.startRecording()
@@ -307,9 +282,6 @@ class AudioSongRecognizer @Inject constructor(
                             collected.add(s)
                             val normalized = s.toDouble() / Short.MAX_VALUE.toDouble()
                             sumSquares += normalized * normalized
-                            if (i % 16 == 0) {
-                                spectralHash = spectralHash * 31L + abs(s.toInt())
-                            }
                         }
                         val rms = sqrt(sumSquares / readCount.toDouble()).toFloat()
                         if (rms > peakRms) peakRms = rms
@@ -333,7 +305,6 @@ class AudioSongRecognizer @Inject constructor(
                     pcm16Samples = collected.toShortArray(),
                     sampleRateHz = sampleRate,
                     peakRms = peakRms,
-                    spectralHash = spectralHash
                 )
             )
         }
@@ -374,11 +345,12 @@ class AudioSongRecognizer @Inject constructor(
                 }
 
                 val code = conn.responseCode
-                if (code !in 200..299) return@runCatching null
+                check(code in 200..299)
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                check((SimpleJson.parse(body) as? Map<*, *>)?.get("status") == "success")
                 RecognitionMatcher.parseAuddJson(body)
             }.also {
                 runCatching { conn.disconnect() }
-            }.getOrNull()
+            }.getOrThrow()
         }
 }

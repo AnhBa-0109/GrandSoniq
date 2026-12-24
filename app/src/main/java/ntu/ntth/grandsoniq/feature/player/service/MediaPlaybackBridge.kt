@@ -28,7 +28,7 @@ import ntu.ntth.grandsoniq.core.model.Song
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val DEMO_AD_MEDIA_ID = "grandsoniq:demo-ad"
+internal const val DEMO_AD_MEDIA_ID = "grandsoniq:demo-ad"
 private const val DEMO_AD_URL = "https://res.cloudinary.com/is5xhlkn/video/upload/v1797474608/clipquangcao.mp4"
 internal val demoAdPosterUrl = DEMO_AD_URL.replace("/upload/", "/upload/so_0/").removeSuffix(".mp4") + ".jpg"
 

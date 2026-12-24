@@ -108,7 +108,8 @@ class PlayerViewModelPresenceThrottleTest {
                 songTitle = "Lạc Trôi",
                 artistName = "Sơn Tùng M-TP"
             )
-            verify(env.playerRepository, times(1)).incrementPlayCount("song_1")
+            // PlaybackService alone counts elapsed listening time, even without this screen.
+            verify(env.playerRepository, never()).incrementPlayCount("song_1")
             verify(env.playerRepository, times(1)).recordRecentSong("song_1")
         } finally {
             env.helperScope.cancel()

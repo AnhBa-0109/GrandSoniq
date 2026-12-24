@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { scoreWeek, rank, localDay, groupCharts, appendSample, comparisonRows, hasTierAudio } = require("../weekly-charts");
+const { scoreWeek, rank, localDay, appendSample, comparisonRows, hasTierAudio } = require("../weekly-charts");
 
 test("audio tiers accept single and grouped URLs and ignore empty values", () => {
   for (const field of ["audio_url", "normal_url", "high_url", "lossless_url"]) {
@@ -23,9 +23,9 @@ test("seven days, Vietnam midnight, no credit for initial totals or resets", () 
   assert.deepEqual(scoreWeek(days).map(s => s.id), ["new", "late", "old"]);
 });
 
-test("sort the whole genre before taking 50, compare against yesterday beyond preview", () => {
+test("sort the whole catalog before taking 50, compare against yesterday beyond preview", () => {
   const days = Array.from({ length: 8 }, (_, i) =>
-    new Map(Array.from({ length: 80 }, (_, j) => [String(j), { count: i * (j + 1), genre: "pop" }])));
+    new Map(Array.from({ length: 80 }, (_, j) => [String(j), { count: i * (j + 1) }])));
   const rows = rank(scoreWeek(days), Array.from({ length: 7 }, (_, j) => ({ id: String(73 + j) })));
   assert.equal(rows.length, 50);
   assert.deepEqual(rows[0], { id: "79", previous: 7 });
@@ -34,14 +34,10 @@ test("sort the whole genre before taking 50, compare against yesterday beyond pr
   assert.equal(rows[49].id, "30");
 });
 
-test("genre ranking does not truncate the global list before filtering", () => {
-  const all = Array.from({ length: 80 }, (_, i) => ({
-    id: String(i), genre: i < 60 ? "dance" : "rock"
-  }));
-  const charts = groupCharts(all);
-  assert.equal(rank(charts.get("global")).length, 50);
-  assert.equal(rank(charts.get("genre_rock"))[0].id, "60");
-  assert.equal(rank(charts.get("genre_rock")).length, 20);
+test("keep the global baseline when migrating from per-genre rankings", () => {
+  const now = Date.parse("2026-12-22T03:00:00Z");
+  const saved = { date: localDay(now), boards: { global: [{id:"a"}], genre_pop: [{id:"b"}] } };
+  assert.deepEqual(comparisonRows(null, now, saved).boards, { global: [{id:"a"}] });
 });
 
 test("first hour counts only increases and re-runs never inflate the score", () => {
@@ -58,9 +54,9 @@ test("first hour counts only increases and re-runs never inflate the score", () 
 
 test("intraday updates compare with the last board from yesterday", () => {
   const now = Date.parse("2026-12-22T03:00:00Z");
-  const prev = comparisonRows([{ id: "global", get: k => k === "date" ? "2026-12-21" : [{id:"a"}] }], now);
-  assert.deepEqual(comparisonRows([], now + 3600000, prev).boards.global, [{id:"a"}]);
-  assert.deepEqual(comparisonRows([], now + 86400000, prev).boards, {});
+  const prev = comparisonRows({ date: "2026-12-21", rows: [{id:"a"}] }, now);
+  assert.deepEqual(comparisonRows(null, now + 3600000, prev).boards.global, [{id:"a"}]);
+  assert.deepEqual(comparisonRows(null, now + 86400000, prev).boards, {});
 });
 
 test("two samples a day preserve a rolling week and a 24-hour tie breaker", () => {

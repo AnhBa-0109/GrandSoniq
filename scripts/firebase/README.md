@@ -167,7 +167,7 @@ npm test                      # Chạy unit test cho lib/helpers.js
 
 ## BXH tuần trên GitHub Actions
 
-Workflow `.github/workflows/weekly-charts.yml` chạy ở `hgun-nugye/GrandSoniq` trên `master` vào phút 45 mỗi giờ. GitHub có thể chạy trễ. App kiểm tra vào phút 01 giờ tiếp theo khi đang mở Khám phá. Mỗi lượt chạy quét toàn bộ `songs` và đọc thêm các mốc, bảng cũ, nguồn âm thanh. Tránh chạy trùng lịch.
+Workflow `.github/workflows/weekly-charts.yml` trên `master` của `hgun-nugye/GrandSoniq` được đặt lịch mỗi ngày lúc **00:15 giờ Việt Nam** (`15 17 * * *`, 17:15 UTC ngày hôm trước). Ứng dụng làm mới BXH lúc **00:45** khi đang xem Khám phá hoặc BXH, hoặc lần mở tiếp theo. Nếu GitHub chạy trễ hơn 30 phút, ứng dụng có thể giữ bản cũ đến kỳ sau. Để kiểm tra ngay, đối chiếu log của bước Publish với `weekly_charts/global.updated_at`.
 
 1. Quản trị viên xem `scripts/firebase/setup-weekly-charts.sh` và chạy `bash scripts/firebase/setup-weekly-charts.sh` trong Google Cloud Shell từ gốc repo. Cần quyền bật API, quản lý service account, vai trò tùy chỉnh, Workload Identity Federation và chính sách IAM dự án. Script giới hạn xác thực theo ID repo, chủ sở hữu, nhánh, tệp workflow và sự kiện. Không tạo khóa JSON hay yêu cầu GitHub Secrets.
 2. Bảo vệ nhánh và yêu cầu review đối với workflow, mã chạy trên runner và tệp phụ thuộc. Tài khoản dịch vụ có thể đọc, liệt kê, tạo và cập nhật tài liệu ở cấp dự án. IAM cho Admin SDK không bị giới hạn bởi Firestore Rules của app.
@@ -175,3 +175,17 @@ Workflow `.github/workflows/weekly-charts.yml` chạy ở `hgun-nugye/GrandSoniq
 4. Khi GitHub đã ghi thành công, tắt tác vụ Windows bằng `Disable-ScheduledTask -TaskName GrandSoniq-WeeklyCharts-Hourly`. Kiểm tra thêm một lượt tự động. Nếu cần quay lại, tắt workflow GitHub, chờ các lượt đang chạy kết thúc rồi dùng `Enable-ScheduledTask -TaskName GrandSoniq-WeeklyCharts-Hourly`.
 
 Kiểm thử cục bộ bằng `node --test scripts/firebase/test/weekly-charts.test.js` từ gốc repo. Kiểm thử này dùng dữ liệu mẫu. BXH xếp theo phần tăng trong tối đa 168 giờ, sau đó theo 24 giờ và ID. Hạng trước lấy từ lần công bố cuối ngày hôm qua theo giờ Việt Nam.
+
+## Khám phá · BXH tuần và ngày phát hành
+
+### Chuẩn bị Firestore
+
+- Áp dụng quy tắc trong `firestore.rules` sau khi kiểm tra ở môi trường thử. Ứng dụng chỉ đọc `weekly_charts/global` cho BXH. Trang thể loại tải tối đa 50 bài đã duyệt theo `genre_id` và lưu đệm một giờ. Điện thoại sắp các bài đã tải theo ngày phát hành mới nhất trước, dùng ngày đăng khi thiếu ngày phát hành và đưa bài thiếu cả hai ngày xuống cuối. Không cấp quyền ghi cho máy khách.
+- Kiểm tra chỉ mục kết hợp cho `songs` với `moderation_status` tăng dần và `created_at` giảm dần.
+- Chỉ truyền `release_at` khi đã xác minh ngày công bố bản thu. Dùng số nguyên mili giây UTC. Ví dụ `Date.parse("2026-12-20T00:00:00+07:00")` cho đầu ngày tại Việt Nam. Nếu không biết thì bỏ trường này. Ngày nhập kho không phải bằng chứng về ngày phát hành.
+- Mới phát hành hiển thị tối đa 10 bài đã duyệt và phát được, theo ngày đăng `created_at` mới nhất. Loại bài hẹn ngày tương lai. Bài chưa được phép công khai cần giữ trạng thái chưa duyệt.
+
+- Lần đầu tạo mốc và công bố bảng trống. Những lần sau chỉ xếp bài có lượt tăng kể từ mốc đầu trong tối đa 168 giờ. Không tính tổng nhập từ nguồn cũ. Khi bộ đếm giảm hoặc bài biến mất, bắt đầu lại từ mốc mới của bài đó.
+- Tài liệu nội bộ `weekly_charts/global/internal/hourly` lưu các mốc và bảng so sánh hôm qua. Máy khách chỉ được đọc tài liệu cấp trên. Cập nhật BXH chung và mốc trong cùng một lần ghi có kiểm tra phiên bản để tránh ghi đè khi hai tác vụ chạy đồng thời.
+- Xếp bài có nguồn phát theo lượt tăng trong kỳ, lượt gần đây rồi mã bài. Lấy tối đa 50 bài cho BXH chung. Tác vụ không cập nhật hoặc xóa các bảng thể loại cũ. Dấu lên xuống so với lần công bố cuối của ngày hôm trước theo giờ Việt Nam. Không có hạng hôm trước thì dùng dấu gạch ngang.
+- Theo dõi kích thước tài liệu mốc và quota. Tác vụ dừng trước khi ghi nếu dữ liệu mốc vượt 950.000 byte. Mỗi lần đọc toàn bộ tài liệu bài hát, BXH chung khi cần đổi ngày, mốc và nguồn phát liên quan. Với 57 tài liệu trong `songs`, riêng bước quét kho giảm từ 1.368 xuống 57 lượt đọc/ngày nếu chạy đúng lịch. Mỗi lần chạy tay sẽ quét kho thêm một lần. Giữ lịch Windows tắt để tránh chạy trùng.

@@ -811,12 +811,12 @@
     <string name="nav_library">Library</string>
     <string name="nav_friends">Friends</string>
     <string name="discover_search_hint">Songs, artists, albums…</string>
-    <string name="discover_recognize">Recognize music around you</string>
+    <string name="discover_recognize">Search songs by voice</string>
     <string name="header_notifications">Notifications</string>
     <string name="discover_genres">Explore genres</string>
     <string name="discover_genres_empty">No genres yet.</string>
     <string name="discover_genres_load_failed">Unable to load genres.</string>
-    <string name="discover_chart">Charts</string>
+    <string name="discover_chart">Weekly chart</string>
     <string name="discover_favorites_title">Favorite songs</string>
     <string name="discover_favorites_count">%1$d songs</string>
     <string name="discover_favorites_empty_hint">Tap the heart while listening to save favorite songs.</string>
@@ -1233,8 +1233,6 @@
     <string name="home_load_failed">Unable to load Home data</string>
 
     <!-- Discover, Album & Artist -->
-    <string name="discover_top_50_genre">Top 50 %1$s</string>
-    <string name="discover_featured_songs_count">%1$d featured songs</string>
     <string name="discover_offline_title">Discover is offline</string>
     <string name="discover_offline_subtitle">Connect to view Charts, New Releases, and Genres, or listen to downloaded music.</string>
     <string name="album_share_chooser">Share album link</string>
@@ -1372,14 +1370,14 @@
     <string name="rec_query_too_short">Enter at least 2 characters of a song title or lyrics</string>
     <string name="rec_no_match_query">No song matching \"%1$s\" found</string>
     <string name="rec_not_in_catalog">This song is not in the online GrandSoniq catalog to add to a playlist.</string>
-    <string name="rec_hint_idle">Tap the mic to listen to music playing nearby</string>
+    <string name="rec_hint_idle">Say a song title, artist or lyrics</string>
     <string name="rec_hint_listening">Listening to surrounding audio…</string>
     <string name="rec_hint_analyzing">Analyzing melody…</string>
     <string name="rec_hint_query_prompt">Enter a few lyric words or a song title to match</string>
     <string name="rec_hint_matching">Matching in music catalog…</string>
     <string name="rec_hint_matched">Song recognized!</string>
     <string name="rec_no_stream_source">\"%1$s\" has no direct streaming source in GrandSoniq yet.</string>
-    <string name="rec_source_title">Song recognition</string>
+    <string name="rec_source_title">Find a song</string>
     <string name="rec_load_playlists_failed">Unable to load playlists</string>
     <string name="rec_added_to_playlist">Added \"%1$s\" to playlist \"%2$s\"</string>
     <string name="rec_already_in_playlist">\"%1$s\" is already in \"%2$s\"</string>
@@ -1408,10 +1406,8 @@
     <string name="voice_audio_err">Microphone audio error</string>
     <string name="voice_retry">Unable to recognize speech, please try again</string>
     <string name="voice_unclear">Could not understand what you said</string>
-    <string name="voice_listening">Listening...</string>
     <string name="voice_prompt">Listening... Say a song title or artist name</string>
     <string name="voice_mic_toast">Microphone permission is required for voice search</string>
-    <string name="voice_record_desc">Record</string>
     <string name="lyrics_back_to_player">Back to player</string>
     <string name="lyrics_title">Lyrics</string>
     <string name="lyrics_empty_title">No lyrics available for this song</string>
@@ -2505,4 +2501,20 @@
     <string name="gov_pub_delete_song_confirm_body">This song will be deleted immediately without moderation approval. This action cannot be undone.</string>
     <string name="gov_pub_song_deleted_msg">Deleted song \'%1$s\'</string>
     <string name="gov_pub_song_delete_failed">Unable to delete song</string>
+    <string name="chart_no_previous">No previous rank</string>
+    <string name="chart_up">Moved up</string>
+    <string name="chart_down">Moved down</string>
+    <string name="chart_same">Unchanged</string>
+    <string name="weekly_chart_label">CHART</string>
+    <string name="weekly_chart_title">This week’s Top 50</string>
+    <string name="weekly_chart_date">Updated %1$s</string>
+    <string name="weekly_chart_shuffle">Shuffle</string>
+    <string name="weekly_chart_queue">Add chart to queue</string>
+    <string name="weekly_chart_queued">Added %1$d songs to queue</string>
+    <string name="weekly_chart_in_queue">All songs are already in the queue</string>
+    <string name="chart_pending">Preparing the weekly chart</string>
+    <string name="music_identify">Identify nearby music</string>
+    <string name="music_unavailable">Music recognition unavailable. Say or type a song title.</string>
+    <string name="music_consent">GrandSoniq will record about 5 seconds of audio and send it to AudD to identify the song.</string>
+    <string name="mic_settings">Open settings</string>
 </resources>

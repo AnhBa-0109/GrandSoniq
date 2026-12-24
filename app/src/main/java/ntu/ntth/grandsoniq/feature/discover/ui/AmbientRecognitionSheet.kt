@@ -42,7 +42,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -93,6 +101,7 @@ import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmbientRecognitionSheet(
+    onSearch: (String) -> Unit,
     onDismiss: () -> Unit,
     onOpenPlayer: () -> Unit = {},
     autoStartListening: Boolean = false,
@@ -100,17 +109,45 @@ fun AmbientRecognitionSheet(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val voiceMicToastMessage = stringResource(R.string.voice_mic_toast)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val speechManager = remember { VoiceSpeechManager(context) }
 
+    var music by remember { mutableStateOf(false) }
+    var confirmMusic by remember { mutableStateOf(false) }
+    var waitingForPermission by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+
+    fun cancelSession() {
+        waitingForPermission = false
+        speechManager.stopListening()
+        viewModel.cancelRecognition()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { cancelSession() }
+
+    fun search(text: String) {
+        val query = text.trim()
+        cancelSession()
+        if (query.length < 2) {
+            viewModel.onVoiceError(resources.getString(R.string.rec_query_too_short))
+            return
+        }
+        onDismiss()
+        onSearch(query)
+    }
+
     fun beginVoiceListening() {
+        if (music) {
+            viewModel.startMicrophoneRecognition()
+            return
+        }
         viewModel.onVoiceListeningStarted()
         speechManager.startListening(
             onRmsChanged = viewModel::onVoiceRmsChanged,
             onPartialResult = viewModel::onVoicePartialResult,
-            onFinalResult = viewModel::onVoiceFinalResult,
+            onFinalResult = ::search,
             onError = viewModel::onVoiceError
         )
     }
@@ -118,16 +155,23 @@ fun AmbientRecognitionSheet(
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        if (!waitingForPermission) return@rememberLauncherForActivityResult
+        waitingForPermission = false
         if (granted) {
             beginVoiceListening()
         } else {
+            settings = (context as? android.app.Activity)?.shouldShowRequestPermissionRationale(
+                Manifest.permission.RECORD_AUDIO
+            ) == false
             coroutineScope.launch {
                 snackbarHostState.showFeedback(voiceMicToastMessage)
             }
         }
     }
 
-    val startWithPermission: () -> Unit = {
+    fun startWithPermission(ambient: Boolean) {
+        if (waitingForPermission) return
+        music = ambient
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
@@ -135,13 +179,14 @@ fun AmbientRecognitionSheet(
         if (granted) {
             beginVoiceListening()
         } else {
+            waitingForPermission = true
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
     LaunchedEffect(autoStartListening) {
         if (autoStartListening && state.phase == RecognitionPhase.IDLE) {
-            startWithPermission()
+            startWithPermission(false)
         }
     }
 
@@ -164,6 +209,27 @@ fun AmbientRecognitionSheet(
         }
     }
 
+    if (confirmMusic || settings) {
+        val permission = settings
+        val dismiss = { confirmMusic = false; settings = false }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            text = { Text(stringResource(if (permission) R.string.voice_mic_toast else R.string.music_consent)) },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    dismiss()
+                    if (permission) {
+                        context.startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + context.packageName)
+                        ))
+                    } else startWithPermission(true)
+                }) { Text(stringResource(if (permission) R.string.mic_settings else R.string.music_identify)) }
+            }
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = GrandSoniqPanel,
@@ -172,14 +238,17 @@ fun AmbientRecognitionSheet(
         Box(modifier = Modifier.fillMaxWidth()) {
             AmbientRecognitionSheetContent(
                 state = state,
-                onStartListening = startWithPermission,
-                onStopEarly = { speechManager.stopAndFinish() },
-                onCancel = {
-                    speechManager.stopListening()
-                    viewModel.onVoiceCancelled()
+                onStartListening = { startWithPermission(false) },
+                onMusic = {
+                    cancelSession()
+                    if (resources.getString(R.string.audd_api_token).isBlank()) {
+                        viewModel.onVoiceError(resources.getString(R.string.music_unavailable))
+                    } else confirmMusic = true
                 },
+                onStopEarly = { if (music) viewModel.stopListeningEarly() else speechManager.stopAndFinish() },
+                onCancel = ::cancelSession,
                 onQueryChange = viewModel::updateQueryText,
-                onSubmitQuery = { viewModel.recognizeByQuery() },
+                onSubmitQuery = { search(state.queryText) },
                 onPlayRecord = viewModel::playRecord,
                 onAddToPlaylist = viewModel::requestAddToPlaylist,
                 onDeleteHistoryItem = viewModel::deleteHistoryItem,
@@ -223,7 +292,8 @@ internal fun AmbientRecognitionSheetContent(
     onAddToPlaylist: (RecognitionRecord) -> Unit,
     onDeleteHistoryItem: (Long) -> Unit,
     onClearHistory: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onMusic: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -283,7 +353,7 @@ internal fun AmbientRecognitionSheetContent(
             RecognitionTabButton(
                 label = stringResource(R.string.rec_tab_history, state.history.size),
                 selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
+                onClick = { onCancel(); selectedTab = 1 },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -292,6 +362,7 @@ internal fun AmbientRecognitionSheetContent(
             RecognitionCapturePane(
                 state = state,
                 onStartListening = onStartListening,
+                onMusic = onMusic,
                 onStopEarly = onStopEarly,
                 onCancel = onCancel,
                 onQueryChange = onQueryChange,
@@ -338,6 +409,7 @@ private fun RecognitionTabButton(
 
 @Composable
 private fun RecognitionCapturePane(
+    onMusic: () -> Unit,
     state: RecognitionUiState,
     onStartListening: () -> Unit,
     onStopEarly: () -> Unit,
@@ -356,7 +428,7 @@ private fun RecognitionCapturePane(
     )
 
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -437,7 +509,15 @@ private fun RecognitionCapturePane(
             }
         }
 
+        if (!isMatching) {
+            OutlinedButton(onClick = onMusic) {
+                Text(stringResource(R.string.music_identify), color = GrandSoniqTextPrimary)
+            }
+        }
         state.matchedRecord?.let { match ->
+            if (match.songId.isBlank()) {
+                Text(stringResource(R.string.rec_not_in_catalog), color = GrandSoniqTextMuted)
+            }
             MatchedSongResultCard(
                 record = match,
                 onPlayNow = { onPlayRecord(match) },
@@ -547,6 +627,7 @@ private fun MatchedSongResultCard(
             ) {
                 Button(
                     onClick = onPlayNow,
+                    enabled = record.songId.isNotBlank() || record.audioUrl.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = GrandSoniqAccent,
                         contentColor = GrandSoniqOnAccent
@@ -558,6 +639,7 @@ private fun MatchedSongResultCard(
                     Text(stringResource(R.string.rec_listen_now), fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
+                    enabled = record.songId.isNotBlank(),
                     onClick = onAddToPlaylist,
                     modifier = Modifier.weight(1f)
                 ) {
