@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
+import ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode
 import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackNotice
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
@@ -112,6 +114,7 @@ import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
+import ntu.ntth.grandsoniq.feature.discover.ui.BannerDetailRoute
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.HomeScreen
@@ -150,7 +153,7 @@ import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
-private val AvailableTabs = MainTab.entries.toSet()
+private val AvailableTabs = MainTab.entries.filterNot { it == MainTab.Profile }.toSet()
 private const val ProfileOriginTab = "profile_origin_tab"
 
 private val ListenerProtectedRoutes = setOf(
@@ -173,6 +176,35 @@ private val ListenerProtectedRoutes = setOf(
     AppDestination.PersonalData.route,
     AppDestination.FollowLists.route,
     AppDestination.UserProfile.route
+)
+
+private val AdminBlockedListenerRoutes = ListenerProtectedRoutes - setOf(
+    AppDestination.Home.route,
+    AppDestination.Discover.route,
+    AppDestination.ArtistDetail.route,
+    AppDestination.AlbumDetail.route,
+    AppDestination.PlaylistDetail.route,
+    AppDestination.PublisherDetail.route
+)
+
+private val PublisherBlockedListenerRoutes = setOf(
+    AppDestination.Friends.route,
+    AppDestination.Premium.route,
+    AppDestination.PremiumManagement.route,
+    AppDestination.Offline.route,
+    AppDestination.MusicDna.route,
+    AppDestination.AiPlaylist.route,
+    AppDestination.Widgets.route,
+    AppDestination.PersonalData.route
+)
+
+private val EditorBlockedRoutes = setOf(
+    AppDestination.Library.route,
+    AppDestination.Friends.route,
+    AppDestination.FollowLists.route,
+    AppDestination.UserProfile.route,
+    AppDestination.MusicDna.route,
+    AppDestination.Widgets.route
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -205,7 +237,11 @@ internal fun GrandSoniqNavHost(
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     val accessSummary = remember(sessionUser) { PermissionChecker.summarize(sessionUser) }
+    val isAdminWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.ADMIN
+    val isPublisherWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
+    val isEditorWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.EDITOR
     val isStrictGovernanceWorkspace = accessSummary.isStrictGovernanceWorkspace
+    val isRestrictedFromPersonalSocial = accessSummary.isRestrictedFromPersonalSocial
     val isArtistRestrictedFromFriendsAndLiveJam = accessSummary.isArtistRestrictedFromFriendsAndLiveJam
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
@@ -234,6 +270,7 @@ internal fun GrandSoniqNavHost(
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
     var lockedSongNotice by remember { mutableStateOf<OfflinePlaybackNotice?>(null) }
+    var stopPlaybackOnPlayerBack by remember { mutableStateOf(false) }
 
     val askGuestToSignIn: (String) -> Unit = { message ->
         val next = PermissionCheckResult.Denied(
@@ -269,12 +306,14 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.Settings.route ||
             currentRoute == AppDestination.Widgets.route ||
             currentRoute == AppDestination.Governance.route ||
+            currentRoute == AppDestination.Forbidden.route ||
             currentRoute == AppDestination.PersonalData.route ||
             currentRoute == AppDestination.PersonalInfo.route ||
             currentRoute == AppDestination.ChangeEmail.route ||
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||
             currentRoute == AppDestination.AiPlaylist.route ||
+            currentRoute == AppDestination.BannerDetail.route ||
             currentRoute == AppDestination.Notifications.route
 
     LaunchedEffect(pendingAuthMessage) {
@@ -302,36 +341,66 @@ internal fun GrandSoniqNavHost(
         else openPaymentOrigin(origin)
     }
 
-    LaunchedEffect(isStrictGovernanceWorkspace, isArtistRestrictedFromFriendsAndLiveJam, currentRoute, sessionUser?.uid) {
-        if (isStrictGovernanceWorkspace) {
+    var previousAccountUid by remember { mutableStateOf(accountUid) }
+    LaunchedEffect(accountUid) {
+        if (previousAccountUid != null && previousAccountUid != accountUid) {
             playbackController.stopPlayback()
-            if (currentRoute == null || currentRoute in ListenerProtectedRoutes) {
+        }
+        previousAccountUid = accountUid
+    }
+
+    var hasRedirectedAdminToGovernance by rememberSaveable(accountUid) { mutableStateOf(false) }
+
+    LaunchedEffect(
+        isAdminWorkspace,
+        isPublisherWorkspace,
+        isEditorWorkspace,
+        isRestrictedFromPersonalSocial,
+        isArtistRestrictedFromFriendsAndLiveJam,
+        currentRoute,
+        sessionUser?.uid
+    ) {
+        if (currentRoute == AppDestination.Forbidden.route) return@LaunchedEffect
+        if (isAdminWorkspace) {
+            playbackController.stopPlayback()
+            if (!hasRedirectedAdminToGovernance && (currentRoute == null || currentRoute == AppDestination.Home.route)) {
+                hasRedirectedAdminToGovernance = true
                 navController.navigate(AppDestination.Governance.route) {
                     popUpTo(navController.graph.findStartDestination().id) {
                         inclusive = true
                     }
                     launchSingleTop = true
                 }
+            } else if (currentRoute in AdminBlockedListenerRoutes) {
+                navController.navigate(AppDestination.Forbidden.route) {
+                    launchSingleTop = true
+                }
+            }
+        } else if (isPublisherWorkspace) {
+            if (currentRoute in PublisherBlockedListenerRoutes) {
+                navController.navigate(AppDestination.Forbidden.route) {
+                    launchSingleTop = true
+                }
+            }
+        } else if (isEditorWorkspace || isRestrictedFromPersonalSocial) {
+            if (currentRoute in EditorBlockedRoutes) {
+                navController.navigate(AppDestination.Forbidden.route) {
+                    launchSingleTop = true
+                }
             }
         } else if (isArtistRestrictedFromFriendsAndLiveJam && currentRoute == AppDestination.Friends.route) {
-            navController.navigate(AppDestination.Home.route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    inclusive = false
-                }
+            navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
         } else if (sessionUser == null && currentRoute == AppDestination.Governance.route) {
-            navController.navigate(AppDestination.Home.route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    inclusive = true
-                }
+            navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
         }
     }
 
     LaunchedEffect(openPlayerTrigger) {
-        if (openPlayerTrigger > 0 && !isStrictGovernanceWorkspace && currentRoute != AppDestination.Player.route) {
+        if (openPlayerTrigger > 0 && !isAdminWorkspace && currentRoute != AppDestination.Player.route) {
             navController.navigate(AppDestination.Player.route) {
                 launchSingleTop = true
             }
@@ -342,11 +411,18 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(widgetNavigationRequest?.seq) {
         val req = widgetNavigationRequest ?: return@LaunchedEffect
-        if (isStrictGovernanceWorkspace) {
+        if (isAdminWorkspace) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
-        val targetRoute = when (req.destination) {
+        val targetRoute = if (isPublisherWorkspace) {
+            when (req.destination) {
+                WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
+                WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
+                WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) AppDestination.Profile.route else AppDestination.Auth.route
+                else -> AppDestination.Governance.route
+            }
+        } else when (req.destination) {
             WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
             WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
             WidgetDeepLinks.DEST_DISCOVER -> AppDestination.Discover.route
@@ -407,7 +483,7 @@ internal fun GrandSoniqNavHost(
 
     val navigateFromPush: (PushNavigationRequest) -> Unit = { req ->
         val route = req.targetRoute.trim()
-        if (isStrictGovernanceWorkspace) {
+        if (isAdminWorkspace) {
             val governanceAllowedTarget = when {
                 route == AppDestination.Governance.route -> AppDestination.Governance.route
                 route == AppDestination.Settings.route -> AppDestination.Settings.route
@@ -415,6 +491,11 @@ internal fun GrandSoniqNavHost(
                 else -> AppDestination.Governance.route
             }
             navController.navigate(governanceAllowedTarget) { launchSingleTop = true }
+        } else if (isPublisherWorkspace &&
+            (route.startsWith("livejam/") || route in PublisherBlockedListenerRoutes) &&
+            req.songId.isBlank()
+        ) {
+            navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
         } else when {
             route.startsWith("livejam/") -> {
                 if (isArtistRestrictedFromFriendsAndLiveJam) {
@@ -539,7 +620,7 @@ internal fun GrandSoniqNavHost(
 
     LaunchedEffect(shareDeepLinkRequest?.seq) {
         val req = shareDeepLinkRequest ?: return@LaunchedEffect
-        if (isStrictGovernanceWorkspace) {
+        if (isAdminWorkspace) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
@@ -771,7 +852,7 @@ internal fun GrandSoniqNavHost(
                         onRetry = home::reload,
                         currentSongId = playbackSnapshot.currentSong?.id,
                         isPlaying = playbackSnapshot.isPlaying,
-                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
@@ -808,6 +889,11 @@ internal fun GrandSoniqNavHost(
                                 onTargetUnavailable = { message ->
                                     coroutineScope.launch {
                                         snackbarHostState.showFeedback(message)
+                                    }
+                                },
+                                onNavigateNews = { newsBanner ->
+                                    navController.navigate(AppDestination.BannerDetail.createRoute(newsBanner.id)) {
+                                        launchSingleTop = true
                                     }
                                 }
                             )
@@ -860,7 +946,7 @@ internal fun GrandSoniqNavHost(
                         onPublisherClick = { publisherId ->
                             navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
                         },
-                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
@@ -949,7 +1035,7 @@ internal fun GrandSoniqNavHost(
 
                 composable(AppDestination.Friends.route) {
                     FriendsScreen(
-                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         resetTrigger = friendsResetTrigger,
                         onOpenFollowList = openFollowLists,
@@ -1084,6 +1170,30 @@ internal fun GrandSoniqNavHost(
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
+                        onOpenBanner = { banner ->
+                            when {
+                                banner.isNewsBanner || banner.targetId.isBlank() -> {
+                                    navController.navigate(AppDestination.BannerDetail.createRoute(banner.id)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ALBUM -> {
+                                    navController.navigate(AppDestination.AlbumDetail.createRoute(banner.targetId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ARTIST -> {
+                                    navController.navigate(AppDestination.ArtistDetail.createRoute(banner.targetId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                else -> {
+                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(banner.targetId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            }
+                        },
                         onOpenMusicDna = {
                             navController.navigate(AppDestination.MusicDna.route) {
                                 launchSingleTop = true
@@ -1157,7 +1267,8 @@ internal fun GrandSoniqNavHost(
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        }
+                        },
+                        allowFollow = !isRestrictedFromPersonalSocial
                     )
                 }
 
@@ -1175,7 +1286,20 @@ internal fun GrandSoniqNavHost(
                         },
                         onPlaylistClick = { playlistId ->
                             navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        }
+                        },
+                        allowFollow = !isRestrictedFromPersonalSocial
+                    )
+                }
+
+                composable(
+                    route = AppDestination.BannerDetail.route,
+                    arguments = listOf(navArgument("bannerId") { type = NavType.StringType })
+                ) { entry ->
+                    val bannerId = entry.arguments?.getString("bannerId").orEmpty()
+                    BannerDetailRoute(
+                        bannerId = bannerId,
+                        cachedBanners = home.state.banners,
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -1213,9 +1337,17 @@ internal fun GrandSoniqNavHost(
                     popEnterTransition = { fadeIn(tween(320)) },
                     popExitTransition = { fadeOut(tween(260)) }
                 ) {
+                    val handlePlayerBack: () -> Unit = {
+                        if (stopPlaybackOnPlayerBack) {
+                            stopPlaybackOnPlayerBack = false
+                            playbackController.stopPlayback()
+                        }
+                        navController.popBackStack()
+                    }
+                    BackHandler(onBack = handlePlayerBack)
                     PlayerRoute(
                         viewModel = playerViewModel,
-                        onCollapse = { navController.popBackStack() },
+                        onCollapse = handlePlayerBack,
                         onOpenLyrics = {
                             navController.navigate(AppDestination.Lyrics.route) {
                                 launchSingleTop = true
@@ -1230,6 +1362,7 @@ internal fun GrandSoniqNavHost(
                         onNavigatePublisher = { publisherId ->
                             navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
                         },
+                        allowFollow = !isRestrictedFromPersonalSocial,
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this
                     )
@@ -1401,24 +1534,45 @@ internal fun GrandSoniqNavHost(
                         user = sessionUser,
                         tierConfig = tierConfig,
                         governanceService = authViewModel.governanceService,
-                        isDedicatedWorkspace = isStrictGovernanceWorkspace,
+                        isDedicatedWorkspace = true,
                         onBack = {
                             if (!isStrictGovernanceWorkspace) {
                                 navController.popBackStack()
                             }
                         },
+                        onGoHome = {
+                            if (isAdminWorkspace) hasRedirectedAdminToGovernance = true
+                            navigateToMainTab(navController, AppDestination.Home.route)
+                        },
                         onOpenArtistProfile = { artistId ->
-                            if (!isStrictGovernanceWorkspace) {
+                            if (!isAdminWorkspace) {
                                 navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                             }
                         },
                         onPlaySong = { song, queue ->
-                            if (!isStrictGovernanceWorkspace) {
+                            if (!isAdminWorkspace) {
+                                val title = if (isPublisherWorkspace) {
+                                    resources.getString(R.string.gov_tab_publisher)
+                                } else {
+                                    resources.getString(R.string.gov_workspace_editor_title)
+                                }
                                 playbackController.playSong(
                                     song = song,
                                     queue = queue,
-                                    sourceTitle = resources.getString(R.string.gov_workspace_editor_title)
+                                    sourceTitle = title
                                 )
+                                if (isPublisherWorkspace) {
+                                    stopPlaybackOnPlayerBack = true
+                                    navController.navigate(AppDestination.Player.route) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            }
+                        },
+                        onStopSongPlayback = { targetId ->
+                            val current = playbackSnapshot.currentSong
+                            if (current != null && (current.id == targetId || current.albumId == targetId)) {
+                                playbackController.stopPlayback()
                             }
                         },
                         onOpenAccountDrawer = openUserDrawer,
@@ -1430,6 +1584,7 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
                         },
                         onSignOut = {
+                            playbackController.stopPlayback()
                             authViewModel.signOut()
                         },
                         unreadNotificationCount = unreadNotificationCount
@@ -1448,6 +1603,24 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Auth.route) {
                                 popUpTo(navController.graph.startDestinationId) {
                                     inclusive = false
+                                }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(AppDestination.Forbidden.route) {
+                    val safeDest = if (isStrictGovernanceWorkspace) {
+                        AppDestination.Governance.route
+                    } else {
+                        AppDestination.Home.route
+                    }
+                    ForbiddenScreen(
+                        onBackToSafeHome = {
+                            navController.navigate(safeDest) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = true
                                 }
                                 launchSingleTop = true
                             }
@@ -1476,13 +1649,15 @@ internal fun GrandSoniqNavHost(
                     } else Modifier,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-        var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }
+        var lastMiniPlayerSong by remember(accountUid) { mutableStateOf<Song?>(null) }
         if (playbackSnapshot.currentSong != null) {
             lastMiniPlayerSong = playbackSnapshot.currentSong
+        } else {
+            lastMiniPlayerSong = null
         }
 
         AnimatedVisibility(
-            visible = !isStrictGovernanceWorkspace &&
+            visible = !isAdminWorkspace &&
                 !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route &&
                 playbackSnapshot.currentSong != null,
@@ -1519,7 +1694,7 @@ internal fun GrandSoniqNavHost(
         }
 
         AnimatedVisibility(
-            visible = !isStrictGovernanceWorkspace &&
+            visible = (!isStrictGovernanceWorkspace || isPublisherWorkspace) &&
                 !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route,
             enter = expandVertically(tween(280)) + fadeIn(tween(240)),
@@ -1527,10 +1702,10 @@ internal fun GrandSoniqNavHost(
         ) {
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
-                enabledTabs = if (isArtistRestrictedFromFriendsAndLiveJam) {
-                    AvailableTabs - MainTab.Friends
-                } else {
-                    AvailableTabs
+                enabledTabs = when {
+                    isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
+                    isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace -> (AvailableTabs - MainTab.Friends) + MainTab.Profile
+                    else -> AvailableTabs
                 },
                 selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
                 unselectedColor = if (usesBrowsePalette) BrowseDesign.Muted else HomeDesign.Muted,
@@ -1546,6 +1721,7 @@ internal fun GrandSoniqNavHost(
                             MainTab.Discover -> discoverResetTrigger++
                             MainTab.Library -> libraryResetTrigger++
                             MainTab.Friends -> friendsResetTrigger++
+                            MainTab.Profile -> Unit
                         }
                     } else {
                         navigateToMainTab(navController, targetRoute)
@@ -1717,8 +1893,8 @@ internal fun GrandSoniqNavHost(
                 playerViewModel.closeCreditsSheetForSong()
                 navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
             },
-            onToggleFollow = playerViewModel::toggleFollowArtist,
-            onToggleFollowPublisher = playerViewModel::toggleFollowPublisher,
+            onToggleFollow = if (!isRestrictedFromPersonalSocial) playerViewModel::toggleFollowArtist else null,
+            onToggleFollowPublisher = if (!isRestrictedFromPersonalSocial) playerViewModel::toggleFollowPublisher else null,
             onDismiss = playerViewModel::closeCreditsSheetForSong
         )
     }
@@ -1764,6 +1940,7 @@ private fun MainTab.route(): String = when (this) {
     MainTab.Discover -> AppDestination.Discover.route
     MainTab.Library -> AppDestination.Library.route
     MainTab.Friends -> AppDestination.Friends.route
+    MainTab.Profile -> AppDestination.Profile.route
 }
 
 private fun hasRouteOnBackStack(navController: NavController, route: String): Boolean =
@@ -1787,6 +1964,7 @@ private fun resolveSelectedTab(
     currentRoute == AppDestination.Home.route -> MainTab.Home
     currentRoute == AppDestination.Discover.route -> MainTab.Discover
     currentRoute == AppDestination.Friends.route -> MainTab.Friends
+    currentRoute == AppDestination.Profile.route -> MainTab.Profile
     currentRoute == AppDestination.Library.route ||
         currentRoute == AppDestination.Offline.route -> MainTab.Library
     hasRouteOnBackStack(navController, AppDestination.Library.route) -> MainTab.Library

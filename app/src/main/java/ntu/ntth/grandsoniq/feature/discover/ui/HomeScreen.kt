@@ -110,6 +110,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import kotlinx.coroutines.delay
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.DynamicFluidBannerSurface
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
@@ -409,6 +410,81 @@ private fun HomeBannerCarousel(
 ) {
     val rowState = rememberLazyListState()
     val fling = rememberSnapFlingBehavior(lazyListState = rowState)
+    LazyRow(
+        state = rowState,
+        flingBehavior = fling,
+        contentPadding = PaddingValues(horizontal = SidePadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(banners, key = { it.id }) { banner ->
+            Box(
+                modifier = Modifier
+                    .width(pageWidth)
+                    .height(142.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Panel)
+                    .border(1.dp, Divider, RoundedCornerShape(18.dp))
+                    .clickable { onBannerClick(banner) }
+            ) {
+                if (banner.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = banner.imageUrl,
+                        contentDescription = banner.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (banner.title.isNotBlank() || banner.subtitle.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.78f),
+                                            Color.Black.copy(alpha = 0.35f),
+                                            Color.Black.copy(alpha = 0.12f)
+                                        )
+                                    )
+                                )
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.Bottom
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                if (banner.title.isNotBlank()) {
+                                    Text(
+                                        text = banner.title,
+                                        color = Color.White,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (banner.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = banner.subtitle,
+                                        color = Color.White.copy(alpha = 0.86f),
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    DynamicFluidBannerSurface(
+                        seed = banner.id.ifBlank { banner.title },
+                        title = banner.title,
+                        subtitle = banner.subtitle,
+                        ctaLabel = if (banner.isNewsBanner) stringResource(R.string.gov_banner_cta_label) else "",
+                        compact = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
     val activeIndex by remember {
         derivedStateOf {
             val layoutInfo = rowState.layoutInfo

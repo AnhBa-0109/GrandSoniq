@@ -93,9 +93,9 @@ enum class ReportStatus(
 
     companion object {
         fun fromKey(raw: String?): ReportStatus = when (raw?.trim()?.lowercase()) {
-            "in_review" -> IN_REVIEW
+            "in_review", "in_progress" -> IN_REVIEW
             "resolved" -> RESOLVED
-            "dismissed" -> DISMISSED
+            "dismissed", "closed" -> DISMISSED
             else -> OPEN
         }
     }
@@ -108,12 +108,16 @@ data class FeedbackReport(
     val id: String = "",
     val userId: String = "",
     val category: String = "feedback", // feedback | bug | content_violation
+    val feedbackType: String = "feedback", // feedback | bug | song_issue | content_violation
+    val relatedSongId: String = "",
     val targetType: String = "app", // song | album | artist | app
     val targetId: String = "",
+    val publisherId: String = "",
     val title: String = "",
     val content: String = "",
     val status: ReportStatus = ReportStatus.OPEN,
     val resolutionNote: String = "",
+    val adminReply: String = "",
     val handledBy: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
@@ -128,7 +132,10 @@ data class SubmissionTrackPreview(
     val artistName: String = "",
     val coverUrl: String = "",
     val audioUrl: String = "",
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val lyrics: String = "",
+    val shortVideoUrl: String = "",
+    val audioUrls: AudioUrls = AudioUrls()
 )
 
 /**
@@ -163,11 +170,14 @@ data class CatalogSubmission(
     val lyrics: String = "",
     val durationMs: Long = 0L,
     val genreId: String = "",
+    val genreName: String = "",
     val songIds: List<String> = emptyList(),
     val albumTracks: List<SubmissionTrackPreview> = emptyList(),
     val submittedByUid: String = "",
+    val submittedByName: String = "",
     val moderationStatus: ModerationStatus = ModerationStatus.PENDING,
     val reviewedBy: String = "",
+    val reviewedByName: String = "",
     val reviewedAt: Long? = null,
     val reviewNote: String = "",
     val playCount: Long = 0L,
@@ -223,6 +233,9 @@ data class HomeBanner(
     val subtitle: String = "",
     val detailContent: String = "",
     val imageUrl: String = "",
+    val attachmentUrl: String = "",
+    val attachmentName: String = "",
+    val attachmentMimeType: String = "",
     val targetType: String = TARGET_PLAYLIST, // playlist | album | artist | news (legacy: song)
     val targetId: String = "",
     val priority: Int = 0,
@@ -288,4 +301,40 @@ data class PaymentOrderRecord(
     val provider: String = "vnpay",
     val createdAt: Long = 0L,
     val paidAt: Long? = null
+)
+
+/**
+ * Thể loại âm nhạc (`genres/{genreId}`) kèm số bài hát tham chiếu (chống xóa `ON DELETE RESTRICT`).
+ */
+data class GenreItem(
+    val id: String = "",
+    val name: String = "",
+    val songCount: Int = 0
+)
+
+/**
+ * Thông tin phòng Live Jam đang mở để Admin giám sát & xử lý sự cố.
+ */
+data class OpenLiveJamSummary(
+    val roomId: String = "",
+    val title: String = "",
+    val hostId: String = "",
+    val hostName: String = "",
+    val memberCount: Int = 0,
+    val maxMembers: Int = 6,
+    val trackTitle: String = "",
+    val isPlaying: Boolean = false,
+    val updatedAtMs: Long = 0L
+)
+
+/**
+ * Nhật ký xuất dữ liệu ẩn danh (`data_export_logs/{logId}`), chỉ Admin được phép xem tổng quan.
+ */
+data class DataExportLogEntry(
+    val id: String = "",
+    val userId: String = "",
+    val format: String = "json",
+    val scope: String = "personal_data",
+    val status: String = "completed",
+    val createdAt: Long = 0L
 )

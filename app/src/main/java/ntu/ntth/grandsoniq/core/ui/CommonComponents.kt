@@ -92,6 +92,52 @@ fun GrandSoniqArtwork(
     }
 }
 
+/**
+ * Avatar hình tròn chuẩn cho Nhà phát hành (`PUBLISHERS`):
+ * khi `logoUrl` null/trống hoặc tải ảnh lỗi sẽ tự fallback sang chữ cái đầu viết hoa của tên nhà phát hành.
+ */
+@Composable
+fun PublisherAvatar(
+    name: String,
+    logoUrl: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp
+) {
+    val cleanUrl = logoUrl.trim()
+    val initial = remember(name) {
+        name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+    }
+    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(GrandSoniqAccent.copy(alpha = 0.16f))
+            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initial,
+            color = GrandSoniqAccent,
+            fontSize = (size.value * 0.42f).sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        if (cleanUrl.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&
+            !loadFailed
+        ) {
+            AsyncImage(
+                model = cleanUrl,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+    }
+}
+
 @Composable
 fun PrimaryPlayPillButton(
     text: String = stringResource(R.string.common_play),

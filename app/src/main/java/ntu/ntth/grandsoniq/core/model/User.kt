@@ -19,6 +19,7 @@ data class User(
     val email: String = "",
     val emailVerified: Boolean = false,
     val emailVerifiedAt: Long? = null,
+    val twoFactorEnabled: Boolean = false,
     val avatarUrl: String = "",
     val gender: String = "unspecified",
     val birthDate: Long? = null,
@@ -58,6 +59,40 @@ data class User(
             .filter { it.isActive && it.id.isNotBlank() && (it.representativeUid.isBlank() || it.representativeUid == uid) }
             .map { it.id }
             .distinct()
+
+    /** Avatar/logo thật hiệu lực của tài khoản (ưu tiên ảnh thật thay vì ảnh mặc định `/logo.svg`). */
+    val effectiveAvatarUrl: String
+        get() = if (representedPublishers.isNotEmpty() && AdminRole.PUBLISHER in adminRoles) {
+            pickRealAvatarUrl(
+                representedPublishers.firstOrNull { !isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl,
+                avatarUrl
+            )
+        } else {
+            pickRealAvatarUrl(
+                avatarUrl,
+                representedPublishers.firstOrNull { !isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl
+            )
+        }
+}
+
+/**
+ * Kiểm tra URL ảnh có phải ảnh trống hoặc ảnh mặc định hệ thống (`/logo.svg`) hay không.
+ */
+fun isPlaceholderAvatarUrl(url: String?): Boolean {
+    val clean = url?.trim().orEmpty()
+    if (clean.isBlank()) return true
+    val path = clean.substringBefore('?').substringBefore('#').lowercase()
+    return path.endsWith("/logo.svg") || path == "logo.svg"
+}
+
+/**
+ * Chọn URL ảnh thật đầu tiên (khác rỗng và không phải ảnh mặc định `/logo.svg`).
+ * Chỉ rơi về URL rỗng nếu không có ứng viên hợp lệ nào; giữ placeholder chỉ khi không có ảnh thật nào.
+ */
+fun pickRealAvatarUrl(vararg candidates: String?): String {
+    val cleaned = candidates.mapNotNull { it?.trim()?.takeIf(String::isNotBlank) }
+    return cleaned.firstOrNull { !isPlaceholderAvatarUrl(it) }
+        ?: cleaned.firstOrNull().orEmpty()
 }
 
 /**

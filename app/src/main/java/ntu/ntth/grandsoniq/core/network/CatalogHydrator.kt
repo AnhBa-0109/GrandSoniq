@@ -325,9 +325,12 @@ class CatalogHydrator @Inject constructor(
         val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (cleanIds.isEmpty()) return@coroutineScope emptyMap()
 
-        val missing = cleanIds.filterNot { publisherCache.containsKey(it) }
+        val missing = cleanIds.filterNot { id ->
+            val cached = publisherCache[id]
+            cached != null && !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cached.logoUrl)
+        }
         if (missing.isNotEmpty()) {
-            missing.chunked(WHERE_IN_LIMIT).map { chunk ->
+            val fetched = missing.chunked(WHERE_IN_LIMIT).map { chunk ->
                 async {
                     runCatching {
                         firestore.collection(Collections.PUBLISHERS)
@@ -338,8 +341,44 @@ class CatalogHydrator @Inject constructor(
                             .mapNotNull { it.toPublisherSafe() }
                     }.getOrDefault(emptyList())
                 }
-            }.awaitAll().flatten().forEach { pub ->
-                if (pub.id.isNotBlank()) publisherCache[pub.id] = pub
+            }.awaitAll().flatten()
+
+            val repUidsNeedingAvatar = fetched
+                .filter { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) && it.representativeUid.isNotBlank() }
+                .map { it.representativeUid.trim() }
+                .distinct()
+            val repAvatarByUid = if (repUidsNeedingAvatar.isNotEmpty()) {
+                repUidsNeedingAvatar.chunked(WHERE_IN_LIMIT).map { chunk ->
+                    async {
+                        runCatching {
+                            firestore.collection("users")
+                                .whereIn(FieldPath.documentId(), chunk)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { doc ->
+                                    val av = (doc.getString("avatar_url") ?: doc.getString("avatarUrl"))?.trim()
+                                    if (!ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(av)) {
+                                        doc.id to av.orEmpty()
+                                    } else {
+                                        null
+                                    }
+                                }
+                        }.getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten().toMap()
+            } else {
+                emptyMap()
+            }
+
+            fetched.forEach { pub ->
+                if (pub.id.isNotBlank()) {
+                    val syncedLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        pub.logoUrl,
+                        repAvatarByUid[pub.representativeUid.trim()]
+                    )
+                    publisherCache[pub.id] = pub.copy(logoUrl = syncedLogo)
+                }
             }
         }
         cleanIds.mapNotNull { id -> publisherCache[id]?.let { id to it } }.toMap()

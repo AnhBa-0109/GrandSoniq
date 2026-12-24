@@ -113,7 +113,9 @@ class SettingsViewModel @Inject constructor(
             notifPremiumUpdatesEnabled = notifPrefs.premiumUpdatesEnabled,
             notifSystemAnnouncementsEnabled = notifPrefs.systemAnnouncementsEnabled,
             isSignedIn = user != null,
-            isStrictGovernanceWorkspace = PermissionChecker.summarize(user).isStrictGovernanceWorkspace,
+            isStrictGovernanceWorkspace = PermissionChecker.summarize(user).let {
+                it.isStrictGovernanceWorkspace || it.isRestrictedFromPersonalSettings
+            },
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
             userAvatarUrl = user?.avatarUrl.orEmpty(),
