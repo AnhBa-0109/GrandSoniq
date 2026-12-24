@@ -2573,4 +2573,6 @@
     <string name="notif_chart_rank_up_body">Bài hát tăng từ hạng #%1$d lên hạng #%2$d (+%3$d bậc) trên bảng xếp hạng.</string>
     <string name="notif_chart_rank_down_title">Bài hát “%1$s” giảm hạng</string>
     <string name="notif_chart_rank_down_body">Bài hát giảm từ hạng #%1$d xuống hạng #%2$d (-%3$d bậc) trên bảng xếp hạng.</string>
+    <string name="gov_draft_restored_hint">Đã khôi phục bản nháp chưa gửi để bạn tiếp tục.</string>
+    <string name="gov_draft_clear_btn">Xóa nháp</string>
 </resources>

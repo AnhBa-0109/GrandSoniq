@@ -532,6 +532,34 @@ async function main() {
       "documentId=log_art1_full_ok"
     );
     assert.equal(auditRes.status, 200, JSON.stringify(auditRes.body));
+
+    // Artist MUST be able to run a list query for their own pending/removed submissions
+    const listOwnRaw = await fetch(`${FIRESTORE_BASE}:runQuery`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokens.artist}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "songs" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "submitted_by_uid" },
+              op: "EQUAL",
+              value: { stringValue: "uid_artist" }
+            }
+          }
+        }
+      })
+    });
+    const listOwnSongsRes = { status: listOwnRaw.status, body: await listOwnRaw.json() };
+    assert.equal(listOwnSongsRes.status, 200, JSON.stringify(listOwnSongsRes.body));
+    const returnedIds = (listOwnSongsRes.body || [])
+      .map((row) => row.document?.name?.split("/").pop())
+      .filter(Boolean);
+    assert.ok(returnedIds.includes("song_art1_full_ok"), `Expected song_art1_full_ok in ${returnedIds}`);
+    assert.ok(returnedIds.includes("song_art1_pending"), `Expected song_art1_pending in ${returnedIds}`);
   });
 
   await test("Rules: editor can manage editorial playlists & home_banners directly, artist cannot", async () => {

@@ -1,6 +1,8 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
+import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +46,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.auth.AdminRole
@@ -190,6 +196,81 @@ internal fun ArtistGovernanceSection(
     var isReadingLyrics by remember { mutableStateOf(false) }
     var lyricsLoadedFileName by remember { mutableStateOf("") }
     var pendingDeleteSong by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var draftHydratedForArtist by remember(selectedArtist.artistId) { mutableStateOf(false) }
+    var showRestoredDraftBanner by remember(selectedArtist.artistId) { mutableStateOf(false) }
+
+    LaunchedEffect(selectedArtist.artistId) {
+        val saved = readArtistStudioDraft(context, selectedArtist.artistId)
+        if (saved != null && saved.hasContent()) {
+            songMode = saved.songMode
+            songTitle = saved.songTitle
+            songLyrics = saved.songLyrics
+            lyricsLoadedFileName = saved.lyricsLoadedFileName
+            editingSongId = saved.editingSongId.ifBlank { null }
+            albumTitle = saved.albumTitle
+            if (saved.selectedGenreId.isNotBlank() && genreOptions.any { it.first == saved.selectedGenreId }) {
+                selectedGenreId = saved.selectedGenreId
+            }
+            selectedAlbumId = saved.selectedAlbumId
+            albumSongIds = saved.albumSongIds
+            itemCoverUrl = saved.itemCoverUrl
+            shortVideoUrl = saved.shortVideoUrl
+            shortVideoName = saved.shortVideoName
+            shortVideoDurationMs = saved.shortVideoDurationMs
+            songAudioState = saved.audioState
+            if (saved.artistCredits.isNotEmpty()) {
+                songArtistCredits = saved.artistCredits
+            }
+            showRestoredDraftBanner = true
+        }
+        draftHydratedForArtist = true
+    }
+
+    LaunchedEffect(
+        draftHydratedForArtist,
+        selectedArtist.artistId,
+        songMode,
+        songTitle,
+        songLyrics,
+        lyricsLoadedFileName,
+        editingSongId,
+        albumTitle,
+        selectedGenreId,
+        selectedAlbumId,
+        albumSongIds,
+        itemCoverUrl,
+        shortVideoUrl,
+        shortVideoName,
+        shortVideoDurationMs,
+        songAudioState,
+        songArtistCredits
+    ) {
+        if (!draftHydratedForArtist) return@LaunchedEffect
+        delay(250L)
+        val draft = ArtistStudioDraft(
+            songMode = songMode,
+            songTitle = songTitle,
+            songLyrics = songLyrics,
+            lyricsLoadedFileName = lyricsLoadedFileName,
+            editingSongId = editingSongId.orEmpty(),
+            albumTitle = albumTitle,
+            selectedGenreId = selectedGenreId,
+            selectedAlbumId = selectedAlbumId,
+            albumSongIds = albumSongIds,
+            itemCoverUrl = itemCoverUrl,
+            shortVideoUrl = shortVideoUrl,
+            shortVideoName = shortVideoName,
+            shortVideoDurationMs = shortVideoDurationMs,
+            audioState = songAudioState,
+            artistCredits = songArtistCredits
+        )
+        if (draft.hasContent()) {
+            saveArtistStudioDraft(context, selectedArtist.artistId, draft)
+        } else {
+            showRestoredDraftBanner = false
+            clearArtistStudioDraft(context, selectedArtist.artistId)
+        }
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -300,6 +381,8 @@ internal fun ArtistGovernanceSection(
         songArtistCredits = listOf(
             SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)
         )
+        showRestoredDraftBanner = false
+        clearArtistStudioDraft(context, selectedArtist.artistId)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -516,6 +599,40 @@ internal fun ArtistGovernanceSection(
 
         // 3. Đăng & chỉnh sửa bài hát / album
         GovernanceSectionCard(title = stringResource(R.string.gov_artist_submit_header)) {
+            if (showRestoredDraftBanner) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(GrandSoniqAccent.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.gov_draft_restored_hint),
+                        color = GrandSoniqAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            editingSongId = null
+                            selectedAlbumId = ""
+                            albumTitle = ""
+                            albumSongIds = emptyList()
+                            resetSongForm()
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_draft_clear_btn),
+                            color = GrandSoniqError,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GovernanceChip(
                     label = stringResource(R.string.gov_artist_song_tab),
@@ -762,6 +879,12 @@ internal fun ArtistGovernanceSection(
                         albumTitle = ""
                         itemCoverUrl = ""
                         albumSongIds = emptyList()
+                        shortVideoUrl = ""
+                        shortVideoName = ""
+                        shortVideoDurationMs = 0L
+                        shortVideoError = null
+                        showRestoredDraftBanner = false
+                        clearArtistStudioDraft(context, selectedArtist.artistId)
                     }
                 )
             }
@@ -1356,23 +1479,167 @@ private fun AlbumSubmissionForm(
         }
     }
 
-    private fun queryPickedDisplayName(context: android.content.Context, uri: Uri): String =
-        runCatching {
-            context.contentResolver.query(
-                uri,
-                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
-                } else {
-                    null
+private const val ARTIST_DRAFT_PREFS_NAME = "artist_studio_drafts"
+private const val ARTIST_DRAFT_KEY_PREFIX = "draft_"
+
+private data class ArtistStudioDraft(
+    val songMode: Boolean = true,
+    val songTitle: String = "",
+    val songLyrics: String = "",
+    val lyricsLoadedFileName: String = "",
+    val editingSongId: String = "",
+    val albumTitle: String = "",
+    val selectedGenreId: String = "",
+    val selectedAlbumId: String = "",
+    val albumSongIds: List<String> = emptyList(),
+    val itemCoverUrl: String = "",
+    val shortVideoUrl: String = "",
+    val shortVideoName: String = "",
+    val shortVideoDurationMs: Long = 0L,
+    val audioState: AudioTierFormState = AudioTierFormState(),
+    val artistCredits: List<SongArtistCredit> = emptyList()
+) {
+    fun hasContent(): Boolean =
+        songTitle.isNotBlank() ||
+            songLyrics.isNotBlank() ||
+            albumTitle.isNotBlank() ||
+            albumSongIds.isNotEmpty() ||
+            itemCoverUrl.isNotBlank() ||
+            shortVideoUrl.isNotBlank() ||
+            audioState.normalUrl.isNotBlank() ||
+            audioState.highUrl.isNotBlank() ||
+            audioState.losslessUrl.isNotBlank()
+}
+
+private fun readArtistStudioDraft(context: Context, artistId: String): ArtistStudioDraft? {
+    val cleanId = artistId.trim()
+    if (cleanId.isEmpty()) return null
+    val raw = context.getSharedPreferences(ARTIST_DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
+        .getString("$ARTIST_DRAFT_KEY_PREFIX$cleanId", null)
+        ?.takeIf { it.isNotBlank() }
+        ?: return null
+    return runCatching {
+        val obj = JSONObject(raw)
+        val songIdsArr = obj.optJSONArray("album_song_ids")
+        val albumSongIds = buildList {
+            if (songIdsArr != null) {
+                for (i in 0 until songIdsArr.length()) {
+                    val id = songIdsArr.optString(i).trim()
+                    if (id.isNotEmpty()) add(id)
                 }
             }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        }
+        val creditsArr = obj.optJSONArray("artist_credits")
+        val artistCredits = buildList {
+            if (creditsArr != null) {
+                for (i in 0 until creditsArr.length()) {
+                    val c = creditsArr.optJSONObject(i) ?: continue
+                    val aid = c.optString("artist_id").trim()
+                    if (aid.isEmpty()) continue
+                    val roleKey = c.optString("role")
+                    val role = SongArtistRole.entries.firstOrNull { it.key == roleKey } ?: SongArtistRole.FEATURED
+                    add(SongArtistCredit(artistId = aid, role = role, position = c.optInt("position", i + 1)))
+                }
+            }
+        }
+        ArtistStudioDraft(
+            songMode = obj.optBoolean("song_mode", true),
+            songTitle = obj.optString("song_title", ""),
+            songLyrics = obj.optString("song_lyrics", ""),
+            lyricsLoadedFileName = obj.optString("lyrics_loaded_file_name", ""),
+            editingSongId = obj.optString("editing_song_id", ""),
+            albumTitle = obj.optString("album_title", ""),
+            selectedGenreId = obj.optString("selected_genre_id", ""),
+            selectedAlbumId = obj.optString("selected_album_id", ""),
+            albumSongIds = albumSongIds,
+            itemCoverUrl = obj.optString("item_cover_url", ""),
+            shortVideoUrl = obj.optString("short_video_url", ""),
+            shortVideoName = obj.optString("short_video_name", ""),
+            shortVideoDurationMs = obj.optLong("short_video_duration_ms", 0L),
+            audioState = AudioTierFormState(
+                normalUrl = obj.optString("normal_url", ""),
+                normalName = obj.optString("normal_name", ""),
+                highUrl = obj.optString("high_url", ""),
+                highName = obj.optString("high_name", ""),
+                losslessUrl = obj.optString("lossless_url", ""),
+                losslessName = obj.optString("lossless_name", ""),
+                durationMs = obj.optLong("duration_ms", 0L)
+            ),
+            artistCredits = artistCredits
+        )
+    }.getOrNull()
+}
+
+private fun saveArtistStudioDraft(context: Context, artistId: String, draft: ArtistStudioDraft) {
+    val cleanId = artistId.trim()
+    if (cleanId.isEmpty()) return
+    runCatching {
+        val obj = JSONObject().apply {
+            put("song_mode", draft.songMode)
+            put("song_title", draft.songTitle)
+            put("song_lyrics", draft.songLyrics)
+            put("lyrics_loaded_file_name", draft.lyricsLoadedFileName)
+            put("editing_song_id", draft.editingSongId)
+            put("album_title", draft.albumTitle)
+            put("selected_genre_id", draft.selectedGenreId)
+            put("selected_album_id", draft.selectedAlbumId)
+            put("album_song_ids", JSONArray(draft.albumSongIds))
+            put("item_cover_url", draft.itemCoverUrl)
+            put("short_video_url", draft.shortVideoUrl)
+            put("short_video_name", draft.shortVideoName)
+            put("short_video_duration_ms", draft.shortVideoDurationMs)
+            put("normal_url", draft.audioState.normalUrl)
+            put("normal_name", draft.audioState.normalName)
+            put("high_url", draft.audioState.highUrl)
+            put("high_name", draft.audioState.highName)
+            put("lossless_url", draft.audioState.losslessUrl)
+            put("lossless_name", draft.audioState.losslessName)
+            put("duration_ms", draft.audioState.durationMs)
+            val creditsArr = JSONArray()
+            draft.artistCredits.forEach { credit ->
+                creditsArr.put(
+                    JSONObject().apply {
+                        put("artist_id", credit.artistId)
+                        put("role", credit.role.key)
+                        put("position", credit.position)
+                    }
+                )
+            }
+            put("artist_credits", creditsArr)
+        }
+        context.getSharedPreferences(ARTIST_DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("$ARTIST_DRAFT_KEY_PREFIX$cleanId", obj.toString())
+            .apply()
+    }
+}
+
+private fun clearArtistStudioDraft(context: Context, artistId: String) {
+    val cleanId = artistId.trim()
+    if (cleanId.isEmpty()) return
+    context.getSharedPreferences(ARTIST_DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove("$ARTIST_DRAFT_KEY_PREFIX$cleanId")
+        .apply()
+}
+
+private fun queryPickedDisplayName(context: Context, uri: Uri): String =
+    runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
 
     @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Artist Governance")
     @Composable

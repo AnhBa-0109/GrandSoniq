@@ -2573,4 +2573,6 @@
     <string name="notif_chart_rank_up_body">Your song moved up from #%1$d to #%2$d (+%3$d) on the chart.</string>
     <string name="notif_chart_rank_down_title">Song “%1$s” moved down</string>
     <string name="notif_chart_rank_down_body">Your song moved down from #%1$d to #%2$d (-%3$d) on the chart.</string>
+    <string name="gov_draft_restored_hint">Restored your unsent draft so you can continue.</string>
+    <string name="gov_draft_clear_btn">Clear draft</string>
 </resources>

@@ -302,21 +302,42 @@ service cloud.firestore {
         )
       );
 
-      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+      allow update: if isActiveAccount() && (
         (
+          noCamelCaseOnUpdate() &&
           request.auth.uid == uid &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedUserFields())
         ) ||
         (
+          noCamelCaseOnUpdate() &&
           isAdmin() && (
             request.resource.data.get('account_status', 'active') != 'locked' ||
             (request.resource.data.get('lock_reason', '') is string &&
              request.resource.data.get('lock_reason', '').trim().size() > 0)
           )
+        ) ||
+        (
+          request.auth.uid != uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount']) &&
+          (request.resource.data.get('followerCount', 0) - resource.data.get('followerCount', 0)) in [-1, 1]
         )
       );
 
       allow delete: if false;
+
+      // Danh sách đang theo dõi của `uid`
+      match /following/{targetUid} {
+        allow read: if isSignedIn();
+        allow create: if isActiveAccount() && request.auth.uid == uid && targetUid != uid;
+        allow delete: if isActiveAccount() && (request.auth.uid == uid || isAdmin());
+      }
+
+      // Danh sách người theo dõi `uid` (chính người theo dõi tự ghi/xóa)
+      match /followers/{followerUid} {
+        allow read: if isSignedIn();
+        allow create: if isActiveAccount() && request.auth.uid == followerUid && uid != followerUid;
+        allow delete: if isActiveAccount() && (request.auth.uid == followerUid || request.auth.uid == uid || isAdmin());
+      }
 
       match /weeklyDna/{weekKey} {
         allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
@@ -547,7 +568,9 @@ service cloud.firestore {
     }
 
     match /albums/{albumId} {
-      allow read: if resource.data.get('moderation_status', 'approved') == 'approved' ||
+      allow read: if resource.data.moderation_status == 'approved' ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
         (isActiveAccount() && (
           isEditorRaw() ||
           isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
@@ -592,7 +615,9 @@ service cloud.firestore {
     }
 
     match /songs/{songId} {
-      allow read: if resource.data.get('moderation_status', 'approved') == 'approved' ||
+      allow read: if resource.data.moderation_status == 'approved' ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
         (isActiveAccount() && (
           isEditorRaw() ||
           isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
@@ -931,13 +956,26 @@ service cloud.firestore {
               ['member_ids', 'memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at', 'updated_at_ms']
             ) ||
             (
+              request.auth.uid in resource.data.get('invitedIds', []) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invitedIds'])
+            ) ||
+            (
               isRoomMember(resource.data) &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'last_reaction_emoji', 'lastReactionEmoji',
-                'last_reaction_from', 'lastReactionFrom',
-                'reaction_at_ms', 'reactionAtMs',
+                'host_id', 'hostId',
+                'member_ids', 'memberIds',
+                'track_id', 'trackId',
+                'track_title', 'trackTitle',
+                'track_artist', 'trackArtist',
+                'coverUrl', 'addedByUid', 'addedByName', 'durationSeconds',
+                'is_playing', 'isPlaying',
+                'position_ms', 'positionMs',
                 'updated_at_ms', 'updatedAtMs',
-                'updated_at', 'updatedAt'
+                'last_reaction_emoji', 'lastReactionEmoji',
+                'last_reaction_from', 'lastReactionFrom', 'lastReactionFromName',
+                'reaction_at_ms', 'reactionAtMs',
+                'queue', 'invitedIds', 'invitedBy',
+                'updatedAt', 'updated_at'
               ])
             )
           )
