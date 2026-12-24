@@ -2669,4 +2669,9 @@
     <string name="music_unavailable">Music recognition unavailable. Say or type a song title.</string>
     <string name="music_consent">GrandSoniq will record about 5 seconds of audio and send it to AudD to identify the song.</string>
     <string name="mic_settings">Open settings</string>
+    <string name="home_banner_badge_song">Featured</string>
+    <string name="home_banner_cta_listen">Listen now</string>
+    <string name="home_banner_cta_play">Play now</string>
+    <string name="home_banner_cta_explore">Explore</string>
+    <string name="home_banner_cta_detail">Details</string>
 </resources>
