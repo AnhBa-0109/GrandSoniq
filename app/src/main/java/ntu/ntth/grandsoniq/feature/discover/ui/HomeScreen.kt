@@ -410,81 +410,6 @@ private fun HomeBannerCarousel(
 ) {
     val rowState = rememberLazyListState()
     val fling = rememberSnapFlingBehavior(lazyListState = rowState)
-    LazyRow(
-        state = rowState,
-        flingBehavior = fling,
-        contentPadding = PaddingValues(horizontal = SidePadding),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(banners, key = { it.id }) { banner ->
-            Box(
-                modifier = Modifier
-                    .width(pageWidth)
-                    .height(142.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Panel)
-                    .border(1.dp, Divider, RoundedCornerShape(18.dp))
-                    .clickable { onBannerClick(banner) }
-            ) {
-                if (banner.imageUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = banner.imageUrl,
-                        contentDescription = banner.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (banner.title.isNotBlank() || banner.subtitle.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Black.copy(alpha = 0.78f),
-                                            Color.Black.copy(alpha = 0.35f),
-                                            Color.Black.copy(alpha = 0.12f)
-                                        )
-                                    )
-                                )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.Bottom
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                if (banner.title.isNotBlank()) {
-                                    Text(
-                                        text = banner.title,
-                                        color = Color.White,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (banner.subtitle.isNotBlank()) {
-                                    Text(
-                                        text = banner.subtitle,
-                                        color = Color.White.copy(alpha = 0.86f),
-                                        fontSize = 12.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    DynamicFluidBannerSurface(
-                        seed = banner.id.ifBlank { banner.title },
-                        title = banner.title,
-                        subtitle = banner.subtitle,
-                        ctaLabel = if (banner.isNewsBanner) stringResource(R.string.gov_banner_cta_label) else "",
-                        compact = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
     val activeIndex by remember {
         derivedStateOf {
             val layoutInfo = rowState.layoutInfo
@@ -546,6 +471,22 @@ private fun HomeBannerCard(
     pageWidth: Dp,
     onClick: () -> Unit
 ) {
+    if (banner.imageUrl.isBlank()) {
+        DynamicFluidBannerSurface(
+            seed = banner.id.ifBlank { banner.title },
+            title = banner.title,
+            subtitle = banner.subtitle,
+            ctaLabel = if (banner.isNewsBanner) stringResource(R.string.gov_banner_cta_label) else "",
+            compact = true,
+            modifier = Modifier
+                .width(pageWidth)
+                .height(172.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .clickable(onClick = onClick)
+        )
+        return
+    }
+
     val targetType = banner.normalizedTargetType
     val (badgeRes, ctaRes, isPlayAction) = when (targetType) {
         HomeBanner.TARGET_ALBUM -> Triple(R.string.home_banner_badge_album, R.string.home_banner_cta_listen, true)
@@ -567,39 +508,41 @@ private fun HomeBannerCard(
     }
 
     val coverTint = rememberCoverColor(banner.imageUrl, HomeDesign.Artwork)
-    val baseDark = remember(coverTint) { lerp(coverTint, HomeDesign.Background, 0.72f) }
-    val baseDeep = remember { Color(0xFF101311) }
+    val baseLeft = remember(coverTint) { lerp(coverTint, Color.Black, 0.44f) }
+    val baseDeep = remember(coverTint) { lerp(coverTint, Color.Black, 0.62f) }
+    val glowCenter = remember(coverTint) { lerp(coverTint, Color.White, 0.26f) }
+    val ctaIconTint = remember(coverTint) { lerp(coverTint, Color.Black, 0.72f) }
 
     Box(
         modifier = Modifier
             .width(pageWidth)
             .height(172.dp)
             .clip(RoundedCornerShape(26.dp))
-            .background(Brush.linearGradient(listOf(baseDark, baseDeep)))
+            .background(Brush.linearGradient(listOf(baseLeft, baseDeep)))
             .drawWithCache {
                 val rightGlow = Brush.radialGradient(
                     colors = listOf(
-                        coverTint.copy(alpha = 0.82f),
-                        coverTint.copy(alpha = 0.36f),
+                        glowCenter.copy(alpha = 0.86f),
+                        coverTint.copy(alpha = 0.46f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.80f, size.height * 0.42f),
-                    radius = size.width * 0.70f
+                    center = Offset(size.width * 0.78f, size.height * 0.42f),
+                    radius = size.width * 0.78f
                 )
-                val accentGlow = Brush.radialGradient(
+                val leftAmbientGlow = Brush.radialGradient(
                     colors = listOf(
-                        HomeDesign.Lime.copy(alpha = 0.16f),
+                        coverTint.copy(alpha = 0.34f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.18f, size.height * 0.92f),
-                    radius = size.width * 0.55f
+                    center = Offset(size.width * 0.14f, size.height * 0.82f),
+                    radius = size.width * 0.65f
                 )
                 onDrawBehind {
                     drawRect(rightGlow)
-                    drawRect(accentGlow)
+                    drawRect(leftAmbientGlow)
                 }
             }
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
             .clickable(onClick = onClick)
             .padding(16.dp)
     ) {
@@ -614,13 +557,21 @@ private fun HomeBannerCard(
                     .fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = stringResource(badgeRes),
-                    color = HomeDesign.Lime,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = stringResource(badgeRes).uppercase(),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (banner.title.isNotBlank()) {
@@ -637,7 +588,7 @@ private fun HomeBannerCard(
                     if (banner.subtitle.isNotBlank()) {
                         Text(
                             text = banner.subtitle,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.80f),
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -646,21 +597,26 @@ private fun HomeBannerCard(
                 }
 
                 Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(HomeDesign.Lime),
+                            .background(Color.White),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlayAction) GrandSoniqIcons.Play else GrandSoniqIcons.ChevronRight,
                             contentDescription = null,
-                            tint = HomeDesign.Background,
-                            modifier = Modifier.size(16.dp)
+                            tint = ctaIconTint,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                     Text(
