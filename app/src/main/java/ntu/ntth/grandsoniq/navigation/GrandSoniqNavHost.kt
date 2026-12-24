@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -175,6 +176,15 @@ private val ListenerProtectedRoutes = setOf(
     AppDestination.PersonalData.route,
     AppDestination.FollowLists.route,
     AppDestination.UserProfile.route
+)
+
+private val AdminBlockedListenerRoutes = ListenerProtectedRoutes - setOf(
+    AppDestination.Home.route,
+    AppDestination.Discover.route,
+    AppDestination.ArtistDetail.route,
+    AppDestination.AlbumDetail.route,
+    AppDestination.PlaylistDetail.route,
+    AppDestination.PublisherDetail.route
 )
 
 private val PublisherBlockedListenerRoutes = setOf(
@@ -339,6 +349,8 @@ internal fun GrandSoniqNavHost(
         previousAccountUid = accountUid
     }
 
+    var hasRedirectedAdminToGovernance by rememberSaveable(accountUid) { mutableStateOf(false) }
+
     LaunchedEffect(
         isAdminWorkspace,
         isPublisherWorkspace,
@@ -349,17 +361,17 @@ internal fun GrandSoniqNavHost(
         sessionUser?.uid
     ) {
         if (currentRoute == AppDestination.Forbidden.route) return@LaunchedEffect
-        val hasBackEntry = navController.previousBackStackEntry != null
         if (isAdminWorkspace) {
             playbackController.stopPlayback()
-            if (currentRoute == null || (currentRoute == AppDestination.Home.route && !hasBackEntry)) {
+            if (!hasRedirectedAdminToGovernance && (currentRoute == null || currentRoute == AppDestination.Home.route)) {
+                hasRedirectedAdminToGovernance = true
                 navController.navigate(AppDestination.Governance.route) {
                     popUpTo(navController.graph.findStartDestination().id) {
                         inclusive = true
                     }
                     launchSingleTop = true
                 }
-            } else if (currentRoute in ListenerProtectedRoutes) {
+            } else if (currentRoute in AdminBlockedListenerRoutes) {
                 navController.navigate(AppDestination.Forbidden.route) {
                     launchSingleTop = true
                 }
@@ -1522,11 +1534,15 @@ internal fun GrandSoniqNavHost(
                         user = sessionUser,
                         tierConfig = tierConfig,
                         governanceService = authViewModel.governanceService,
-                        isDedicatedWorkspace = isStrictGovernanceWorkspace || isEditorWorkspace,
+                        isDedicatedWorkspace = true,
                         onBack = {
                             if (!isStrictGovernanceWorkspace) {
                                 navController.popBackStack()
                             }
+                        },
+                        onGoHome = {
+                            if (isAdminWorkspace) hasRedirectedAdminToGovernance = true
+                            navigateToMainTab(navController, AppDestination.Home.route)
                         },
                         onOpenArtistProfile = { artistId ->
                             if (!isAdminWorkspace) {

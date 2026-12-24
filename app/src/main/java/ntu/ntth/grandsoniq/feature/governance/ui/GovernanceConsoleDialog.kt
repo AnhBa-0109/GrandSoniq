@@ -102,6 +102,7 @@ import ntu.ntth.grandsoniq.feature.governance.data.ArtistChartEntry
 import ntu.ntth.grandsoniq.feature.governance.data.computeArtistChartEntries
 import org.json.JSONObject
 import ntu.ntth.grandsoniq.feature.governance.data.BannerTargetStatus
+import ntu.ntth.grandsoniq.feature.governance.data.EditorModerationDirectory
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -137,6 +138,7 @@ private class GovernanceScreenState(initialTab: GovernanceTab) {
     var publisherSubmissions by mutableStateOf<List<CatalogSubmission>>(emptyList())
     var publisherArtistReports by mutableStateOf<List<FeedbackReport>>(emptyList())
     var moderationQueue by mutableStateOf<List<CatalogSubmission>>(emptyList())
+    var editorModerationDirectory by mutableStateOf(EditorModerationDirectory())
     var managedArtists by mutableStateOf<List<Artist>>(emptyList())
     var editorCatalogSongs by mutableStateOf<List<Song>>(emptyList())
     var editorCatalogAlbums by mutableStateOf<List<Album>>(emptyList())
@@ -173,6 +175,7 @@ fun GovernanceScreen(
     governanceService: AdminGovernanceService,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onGoHome: () -> Unit = onBack,
     onOpenArtistProfile: (String) -> Unit = {},
     onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
     onStopSongPlayback: (String) -> Unit = {},
@@ -194,7 +197,12 @@ fun GovernanceScreen(
             listOf(GovernanceTab.ADMIN)
         } else {
             buildList {
-                if (!isDedicatedWorkspace && PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
+                val isArtistOnlyTab = AdminRole.ARTIST in summary.adminRoles &&
+                    AdminRole.PUBLISHER !in summary.adminRoles &&
+                    AdminRole.EDITOR !in summary.adminRoles
+                if ((!isDedicatedWorkspace || isArtistOnlyTab) &&
+                    PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed
+                ) {
                     add(GovernanceTab.ARTIST)
                 }
                 if (AdminRole.PUBLISHER in summary.adminRoles) {
@@ -203,7 +211,7 @@ fun GovernanceScreen(
                 if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
                     add(GovernanceTab.EDITOR)
                 }
-                if (isDedicatedWorkspace && isEmpty()) {
+                if (isDedicatedWorkspace && isEmpty() && !isArtistOnlyTab) {
                     add(GovernanceTab.PUBLISHER)
                 }
             }.ifEmpty { listOf(GovernanceTab.ARTIST) }
@@ -396,6 +404,11 @@ fun GovernanceScreen(
                             albumsTask.await().onSuccess { state.editorCatalogAlbums = it }
                             playlistsTask.await().onSuccess { state.editorialPlaylists = it }
                             reportsTask.await().onSuccess { state.feedbackReports = it }
+                            governanceService.loadEditorModerationDirectory(
+                                songs = state.editorCatalogSongs,
+                                albums = state.editorCatalogAlbums,
+                                queue = state.moderationQueue
+                            ).onSuccess { state.editorModerationDirectory = it }
                         }
                         EditorSubSection.ARTISTS -> {
                             loadOptions()
@@ -499,6 +512,7 @@ fun GovernanceScreen(
         onOpenProfile = onOpenProfile,
         onSignOut = onSignOut,
         onBack = onBack,
+        onGoHome = onGoHome,
         onRefresh = {
             state.statusMessage = null
             refreshCatalog()
@@ -822,6 +836,7 @@ fun GovernanceScreen(
                 catalogOptions = state.catalogOptions,
                 catalogSongs = state.editorCatalogSongs.ifEmpty { state.catalogOptions.songs },
                 catalogAlbums = state.editorCatalogAlbums.ifEmpty { state.catalogOptions.albums },
+                moderationDirectory = state.editorModerationDirectory,
                 onUploadImage = { uri, folder ->
                     governanceService.uploadImageMedia(uri, folder)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
@@ -1273,6 +1288,7 @@ private fun GovernanceScreenScaffold(
     onOpenProfile: () -> Unit = {},
     onSignOut: () -> Unit = {},
     onBack: () -> Unit,
+    onGoHome: () -> Unit = onBack,
     onRefresh: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -1509,9 +1525,9 @@ private fun GovernanceScreenScaffold(
                 onClose = {
                     drawerScope.launch { roleDrawerState.close() }
                 },
-                onBackToMusic = {
+                onGoHome = {
                     drawerScope.launch { roleDrawerState.close() }
-                    onBack()
+                    onGoHome()
                 },
                 onSelectTab = { tab ->
                     onSelectTab(tab)
@@ -1557,7 +1573,7 @@ private fun RoleWorkspaceSidebarSheet(
     publisherSection: PublisherSubSection,
     unreadNotificationCount: Int,
     onClose: () -> Unit,
-    onBackToMusic: () -> Unit,
+    onGoHome: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
     onSelectAdminSection: (AdminSubSection) -> Unit,
     onSelectEditorSection: (EditorSubSection) -> Unit,
@@ -1659,19 +1675,23 @@ private fun RoleWorkspaceSidebarSheet(
                             onClick = { onSelectPublisherSection(item) }
                         )
                     }
-                    GovernanceTab.ARTIST -> Unit
+                    GovernanceTab.ARTIST -> item(key = "sidebar_artist_studio") {
+                        GovernanceSidebarSectionRow(
+                            label = stringResource(R.string.gov_tab_artist),
+                            selected = true,
+                            onClick = onClose
+                        )
+                    }
                 }
             }
 
             HorizontalDivider(color = GrandSoniqDivider)
-            if (selectedTab == GovernanceTab.EDITOR) {
-                GovernanceSidebarSectionRow(
-                    label = stringResource(R.string.gov_sidebar_listen_music),
-                    selected = false,
-                    icon = GrandSoniqIcons.Home,
-                    onClick = onBackToMusic
-                )
-            }
+            GovernanceSidebarSectionRow(
+                label = stringResource(R.string.gov_sidebar_home),
+                selected = false,
+                icon = GrandSoniqIcons.Home,
+                onClick = onGoHome
+            )
             GovernanceSidebarSectionRow(
                 label = stringResource(R.string.drawer_notifications),
                 selected = false,

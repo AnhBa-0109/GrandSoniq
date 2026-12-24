@@ -2564,6 +2564,7 @@
     <string name="gov_err_invalid_genre">Invalid genre ID or name.</string>
     <string name="gov_artist_name_label">Artist name</string>
     <string name="gov_sidebar_listen_music">Listen to Music (Home)</string>
+    <string name="gov_sidebar_home">Home</string>
     <string name="gov_pub_charts_title">Top Song Charts</string>
     <string name="gov_pub_charts_empty">No chart data available yet.</string>
     <string name="gov_pub_change_avatar_btn">Change avatar</string>
@@ -2646,6 +2647,12 @@
     <string name="gov_editor_detail_no_lyrics">No lyrics provided</string>
     <string name="gov_editor_detail_audio">Audio preview</string>
     <string name="gov_editor_detail_tracks">Album tracks (%1$d)</string>
+    <string name="gov_editor_detail_genre">Genre</string>
+    <string name="gov_editor_detail_submitted_at">Submitted date</string>
+    <string name="gov_editor_detail_reviewed_at">Reviewed date</string>
+    <string name="gov_editor_detail_reviewed_by">Reviewed by</string>
+    <string name="gov_editor_detail_independent_publisher">Independent release (no publisher)</string>
+    <string name="gov_editor_detail_unknown">Not available</string>
     <string name="chart_no_previous">No previous rank</string>
     <string name="chart_up">Moved up</string>
     <string name="chart_down">Moved down</string>

@@ -106,6 +106,13 @@ data class GovernanceCatalogOptions(
     val playlists: List<Playlist> = emptyList()
 )
 
+data class EditorModerationDirectory(
+    val publisherNamesById: Map<String, String> = emptyMap(),
+    val artistNamesById: Map<String, String> = emptyMap(),
+    val userNamesByUid: Map<String, String> = emptyMap(),
+    val genreNamesById: Map<String, String> = emptyMap()
+)
+
 data class BannerTargetStatus(
     val isAvailable: Boolean = true,
     val displayName: String = "",
@@ -2547,13 +2554,18 @@ class AdminGovernanceService @Inject constructor(
     suspend fun loadModerationQueue(): Result<List<CatalogSubmission>> = withContext(Dispatchers.IO) {
         runCatching {
             accessControlManager.requireFresh(AppPermission.REVIEW_SUBMISSIONS)
-            val publishers = firestore.collection("publishers")
-                .limit(100)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toPublisherSafe() }
-                .associateBy { it.id }
+            val publishersDeferred = async {
+                firestore.collection("publishers")
+                    .limit(100)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toPublisherSafe() }
+                    .associateBy { it.id }
+            }
+            val genresDeferred = async {
+                loadGenreNamesMap()
+            }
 
             val pendingValues = listOf("pending", "pending_review", "rejected")
             val pendingSongDocsRaw = firestore.collection("songs")
@@ -2573,6 +2585,8 @@ class AdminGovernanceService @Inject constructor(
                 .documents
                 .mapNotNull { it.toAlbumSafe() }
 
+            val publishers = publishersDeferred.await()
+            val genreNamesById = genresDeferred.await()
             val tracksByAlbumId = resolveTracksByAlbum(pendingAlbumDocs)
             val audioUrlsBySongId = fetchAudioUrlsBySongIds(pendingSongDocs.map { it.id })
             val allArtistIds = (
@@ -2580,28 +2594,11 @@ class AdminGovernanceService @Inject constructor(
                     pendingAlbumDocs.map { it.artistId }
                 ).filter { it.isNotBlank() }.distinct()
             val artistNamesById = resolveArtistNamesByIds(allArtistIds)
-            val submitterUids = (
-                pendingSongDocs.map { it.submittedByUid } +
-                    pendingAlbumDocs.map { it.submittedByUid }
+            val userUids = (
+                pendingSongDocs.flatMap { listOf(it.submittedByUid, it.reviewedBy) } +
+                    pendingAlbumDocs.flatMap { listOf(it.submittedByUid, it.reviewedBy) }
                 ).filter { it.isNotBlank() }.distinct()
-            val submitterNamesByUid = buildMap {
-                submitterUids.chunked(10).forEach { chunk ->
-                    runCatching {
-                        firestore.collection("users")
-                            .whereIn("uid", chunk)
-                            .get()
-                            .await()
-                            .documents
-                            .forEach { doc ->
-                                val uid = doc.getString("uid")?.ifBlank { doc.id } ?: doc.id
-                                val name = doc.getString("display_name")?.trim().orEmpty()
-                                    .ifBlank { doc.getString("displayName")?.trim().orEmpty() }
-                                    .ifBlank { doc.getString("email")?.trim().orEmpty() }
-                                if (name.isNotBlank()) put(uid, name)
-                            }
-                    }
-                }
-            }
+            val userNamesByUid = resolveUserNamesByUids(userUids)
 
             val pendingSongs = pendingSongDocs.map { s ->
                 val tierUrls = audioUrlsBySongId[s.id] ?: s.audioUrls
@@ -2627,14 +2624,14 @@ class AdminGovernanceService @Inject constructor(
                         ?.let { s.resolvedArtistNames().getOrNull(it) }
                         .orEmpty()
                     credit.artistId to (artistNamesById[credit.artistId]
-                        ?: fallbackPosName.ifBlank { credit.artistId })
+                        ?: fallbackPosName)
                 }
                 CatalogSubmission(
                     id = s.id,
                     type = "song",
                     title = s.title,
                     publisherId = s.publisherId,
-                    publisherName = publishers[s.publisherId]?.name ?: s.publisherId,
+                    publisherName = publishers[s.publisherId]?.name.orEmpty(),
                     artistId = s.artistId,
                     artistName = s.artistName,
                     coverUrl = s.coverUrl,
@@ -2643,10 +2640,12 @@ class AdminGovernanceService @Inject constructor(
                     lyrics = s.lyrics,
                     durationMs = s.duration,
                     genreId = s.genreID,
+                    genreName = s.genre.ifBlank { genreNamesById[s.genreID].orEmpty() },
                     submittedByUid = s.submittedByUid,
-                    submittedByName = submitterNamesByUid[s.submittedByUid].orEmpty(),
+                    submittedByName = userNamesByUid[s.submittedByUid].orEmpty(),
                     moderationStatus = s.moderationStatus,
                     reviewedBy = s.reviewedBy,
+                    reviewedByName = userNamesByUid[s.reviewedBy].orEmpty(),
                     reviewedAt = s.reviewedAt,
                     reviewNote = s.reviewNote,
                     playCount = s.playCount,
@@ -2682,16 +2681,17 @@ class AdminGovernanceService @Inject constructor(
                     type = "album",
                     title = a.title,
                     publisherId = a.publisherId,
-                    publisherName = publishers[a.publisherId]?.name ?: a.publisherId,
+                    publisherName = publishers[a.publisherId]?.name.orEmpty(),
                     artistId = a.artistId,
                     artistName = a.artistName.ifBlank { artistNamesById[a.artistId].orEmpty() },
                     coverUrl = resolvedCover,
                     songIds = a.songIds.ifEmpty { tracks.map { it.id } },
                     albumTracks = tracks,
                     submittedByUid = a.submittedByUid,
-                    submittedByName = submitterNamesByUid[a.submittedByUid].orEmpty(),
+                    submittedByName = userNamesByUid[a.submittedByUid].orEmpty(),
                     moderationStatus = a.moderationStatus,
                     reviewedBy = a.reviewedBy,
+                    reviewedByName = userNamesByUid[a.reviewedBy].orEmpty(),
                     reviewedAt = a.reviewedAt,
                     reviewNote = a.reviewNote,
                     createdAt = a.createdAt
@@ -3467,6 +3467,119 @@ class AdminGovernanceService @Inject constructor(
                 }.flatMap { it.await() }.associate { it.id to it.name }
             }
         }
+
+    private suspend fun loadGenreNamesMap(): Map<String, String> = withContext(Dispatchers.IO) {
+        val fromFirestore = runCatching {
+            catalogDocuments("genres", 80).mapNotNull { doc ->
+                val id = (doc.getString("id") ?: doc.id).trim().lowercase()
+                val name = doc.getString("name")?.trim().orEmpty().ifBlank { id }
+                id.takeIf { it.isNotBlank() }?.let { it to name }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+        if (fromFirestore.isNotEmpty()) {
+            fromFirestore
+        } else {
+            ntu.ntth.grandsoniq.feature.governance.ui.DEFAULT_GENRES.toMap()
+        }
+    }
+
+    private suspend fun resolveUserNamesByUids(uids: List<String>): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            val cleanUids = uids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (cleanUids.isEmpty()) return@withContext emptyMap()
+            val resolved = mutableMapOf<String, String>()
+            coroutineScope {
+                cleanUids.chunked(10).map { chunk ->
+                    async {
+                        runCatching {
+                            firestore.collection("users")
+                                .whereIn(FieldPath.documentId(), chunk)
+                                .get()
+                                .await()
+                                .documents
+                        }.getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten().forEach { doc ->
+                    val name = doc.getString("display_name")?.trim().orEmpty()
+                        .ifBlank { doc.getString("displayName")?.trim().orEmpty() }
+                        .ifBlank { doc.getString("email")?.trim().orEmpty() }
+                    if (name.isNotBlank()) {
+                        resolved[doc.id] = name
+                        doc.getString("uid")?.trim()?.takeIf { it.isNotBlank() }?.let { fieldUid ->
+                            resolved[fieldUid] = name
+                        }
+                    }
+                }
+                val missing = cleanUids.filterNot { resolved.containsKey(it) }
+                if (missing.isNotEmpty()) {
+                    missing.chunked(10).map { chunk ->
+                        async {
+                            runCatching {
+                                firestore.collection("users")
+                                    .whereIn("uid", chunk)
+                                    .get()
+                                    .await()
+                                    .documents
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll().flatten().forEach { doc ->
+                        val name = doc.getString("display_name")?.trim().orEmpty()
+                            .ifBlank { doc.getString("displayName")?.trim().orEmpty() }
+                            .ifBlank { doc.getString("email")?.trim().orEmpty() }
+                        if (name.isNotBlank()) {
+                            resolved[doc.id] = name
+                            doc.getString("uid")?.trim()?.takeIf { it.isNotBlank() }?.let { fieldUid ->
+                                resolved[fieldUid] = name
+                            }
+                        }
+                    }
+                }
+            }
+            resolved
+        }
+
+    suspend fun loadEditorModerationDirectory(
+        songs: List<Song>,
+        albums: List<Album>,
+        queue: List<CatalogSubmission>
+    ): Result<EditorModerationDirectory> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val publishersDeferred = async {
+                    runCatching {
+                        firestore.collection("publishers")
+                            .limit(100)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toPublisherSafe() }
+                            .associate { it.id to it.name }
+                    }.getOrDefault(emptyMap())
+                }
+                val genresDeferred = async { loadGenreNamesMap() }
+                val artistIds = (
+                    songs.flatMap { s -> s.resolvedArtistIds() + s.artistCredits.map { it.artistId } } +
+                        albums.flatMap { a -> listOf(a.artistId) + a.tracks.flatMap { it.resolvedArtistIds() } } +
+                        queue.flatMap { q -> listOf(q.artistId) + q.artistCredits.map { it.artistId } }
+                    ).filter { it.isNotBlank() }.distinct()
+                val userUids = (
+                    songs.flatMap { listOf(it.submittedByUid, it.reviewedBy) } +
+                        albums.flatMap { listOf(it.submittedByUid, it.reviewedBy) } +
+                        queue.flatMap { listOf(it.submittedByUid, it.reviewedBy) }
+                    ).filter { it.isNotBlank() }.distinct()
+
+                val artistsDeferred = async { resolveArtistNamesByIds(artistIds) }
+                val usersDeferred = async { resolveUserNamesByUids(userUids) }
+
+                EditorModerationDirectory(
+                    publisherNamesById = publishersDeferred.await(),
+                    artistNamesById = artistsDeferred.await(),
+                    userNamesByUid = usersDeferred.await(),
+                    genreNamesById = genresDeferred.await()
+                )
+            }
+        }
+    }
 
     suspend fun loadEditorialPlaylists(): Result<List<Playlist>> = withContext(Dispatchers.IO) {
         runCatching {

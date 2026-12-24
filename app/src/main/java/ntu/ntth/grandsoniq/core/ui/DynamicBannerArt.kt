@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -99,6 +100,7 @@ fun DynamicFluidBannerSurface(
         val idx = (seed.hashCode() and Int.MAX_VALUE) % FluidBannerPalettes.size
         FluidBannerPalettes[idx]
     }
+    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val hasTextOverlay = title.isNotBlank() || subtitle.isNotBlank() || (ctaLabel.isNotBlank() && compact)
     Box(
         modifier = modifier
@@ -240,7 +242,7 @@ fun DynamicFluidBannerSurface(
                             .padding(horizontal = 14.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = ctaLabel.uppercase(Locale.getDefault()),
+                            text = ctaLabel.uppercase(currentLocale),
                             color = palette.textColor,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,

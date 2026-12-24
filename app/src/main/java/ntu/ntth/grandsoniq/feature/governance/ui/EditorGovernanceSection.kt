@@ -99,6 +99,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
 import ntu.ntth.grandsoniq.feature.governance.data.BannerTargetStatus
+import ntu.ntth.grandsoniq.feature.governance.data.EditorModerationDirectory
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -370,6 +371,7 @@ internal fun EditorGovernanceSection(
     catalogOptions: GovernanceCatalogOptions,
     catalogSongs: List<Song> = catalogOptions.songs,
     catalogAlbums: List<Album> = catalogOptions.albums,
+    moderationDirectory: EditorModerationDirectory = EditorModerationDirectory(),
     onUploadImage: suspend (Uri, String) -> Result<String>,
     onUploadAvatar: suspend (Uri, ntu.ntth.grandsoniq.core.network.AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onUploadBannerAttachment: suspend (Uri) -> Result<ntu.ntth.grandsoniq.core.network.UploadedAttachmentMedia> = {
@@ -728,6 +730,7 @@ internal fun EditorGovernanceSection(
                 artists = artists,
                 catalogSongs = catalogSongs,
                 catalogAlbums = catalogAlbums,
+                moderationDirectory = moderationDirectory,
                 editorDateFormatter = editorDateFormatter,
                 numberFormatter = numberFormatter,
                 approveDefaultNote = approveDefaultNote,
@@ -795,6 +798,7 @@ internal fun EditorGovernanceSection(
         EditorSubmissionDetailDialog(
             item = detailItem,
             state = state,
+            moderationDirectory = moderationDirectory,
             editorDateFormatter = SimpleDateFormat("dd/MM/yyyy HH:mm", LocalConfiguration.current.locales[0] ?: Locale.ROOT),
             onTogglePreviewAudio = togglePreviewAudio,
             onSeekPreviewAudio = seekPreviewAudio,
@@ -815,6 +819,7 @@ private fun EditorModerationTabContent(
     artists: List<Artist>,
     catalogSongs: List<Song>,
     catalogAlbums: List<Album>,
+    moderationDirectory: EditorModerationDirectory = EditorModerationDirectory(),
     editorDateFormatter: SimpleDateFormat,
     numberFormatter: NumberFormat,
     approveDefaultNote: String,
@@ -988,14 +993,22 @@ private fun EditorModerationTabContent(
                 val catAudioUrl = song.audioUrls.bestFallbackUrl(song.audioUrl)
                 val isCatActive = state.activeAudioKey == catSongKey
                 val isCatPlaying = isCatActive && state.isAudioPlaying
-                val songAsSubmission = remember(song, catAudioUrl) {
-                    val credits = song.artistCredits
-                    val names = artists.associate { it.id to it.name }
+                val songAsSubmission = remember(song, catAudioUrl, artists, moderationDirectory) {
+                    val credits = song.resolvedArtistCredits()
+                    val names = buildMap {
+                        putAll(song.resolvedArtists().toMap())
+                        artists.forEach { if (it.name.isNotBlank()) put(it.id, it.name) }
+                        moderationDirectory.artistNamesById.forEach { (id, name) ->
+                            if (name.isNotBlank()) put(id, name)
+                        }
+                    }
                     CatalogSubmission(
                         id = song.id,
                         type = "song",
                         title = song.title,
                         publisherId = song.publisherId,
+                        publisherName = song.publisher?.name?.ifBlank { null }
+                            ?: moderationDirectory.publisherNamesById[song.publisherId].orEmpty(),
                         artistId = song.artistId,
                         artistName = song.artistName,
                         coverUrl = song.coverUrl,
@@ -1004,8 +1017,13 @@ private fun EditorModerationTabContent(
                         lyrics = song.lyrics,
                         durationMs = song.duration,
                         genreId = song.genreID,
+                        genreName = song.genre.ifBlank { moderationDirectory.genreNamesById[song.genreID].orEmpty() },
                         submittedByUid = song.submittedByUid,
+                        submittedByName = moderationDirectory.userNamesByUid[song.submittedByUid].orEmpty(),
                         moderationStatus = modStatus,
+                        reviewedBy = song.reviewedBy,
+                        reviewedByName = moderationDirectory.userNamesByUid[song.reviewedBy].orEmpty(),
+                        reviewedAt = song.reviewedAt,
                         reviewNote = song.reviewNote,
                         playCount = song.playCount,
                         createdAt = song.createdAt,
@@ -1237,8 +1255,9 @@ private fun EditorModerationTabContent(
                     type = "album",
                     title = album.title,
                     publisherId = album.publisherId,
+                    publisherName = moderationDirectory.publisherNamesById[album.publisherId].orEmpty(),
                     artistId = album.artistId,
-                    artistName = album.artistName,
+                    artistName = album.artistName.ifBlank { moderationDirectory.artistNamesById[album.artistId].orEmpty() },
                     coverUrl = album.coverUrl,
                     songIds = resolvedSongIds,
                     albumTracks = albumTracks.map { tr ->
@@ -1255,7 +1274,12 @@ private fun EditorModerationTabContent(
                         )
                     },
                     submittedByUid = album.submittedByUid,
+                    submittedByName = moderationDirectory.userNamesByUid[album.submittedByUid].orEmpty(),
                     moderationStatus = modStatus,
+                    reviewedBy = album.reviewedBy,
+                    reviewedByName = moderationDirectory.userNamesByUid[album.reviewedBy].orEmpty(),
+                    reviewedAt = album.reviewedAt,
+                    reviewNote = album.reviewNote,
                     createdAt = album.createdAt
                 )
                 val albumActions = buildList {
@@ -3311,6 +3335,7 @@ private fun formatNameAndId(name: String, id: String): String {
 private fun EditorSubmissionDetailDialog(
     item: CatalogSubmission,
     state: EditorGovernanceState,
+    moderationDirectory: EditorModerationDirectory = EditorModerationDirectory(),
     editorDateFormatter: SimpleDateFormat,
     onTogglePreviewAudio: (key: String, url: String) -> Unit,
     onSeekPreviewAudio: (Long) -> Unit,
@@ -3409,30 +3434,47 @@ private fun EditorSubmissionDetailDialog(
 
                     HorizontalDivider(color = GrandSoniqDivider)
 
-                    // Người đăng & Nhà phát hành (kèm cả ID và tên rõ ràng)
-                    if (item.submittedByName.isNotBlank() || item.submittedByUid.isNotBlank()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            PickerLabelText(stringResource(R.string.gov_editor_detail_submitter))
-                            val submitterText = formatNameAndId(item.submittedByName, item.submittedByUid)
-                            Text(submitterText, color = GrandSoniqTextPrimary, fontSize = 13.sp)
-                        }
+                    val resolvedPublisherName = item.publisherName.ifBlank {
+                        moderationDirectory.publisherNamesById[item.publisherId].orEmpty()
                     }
-                    if (item.publisherName.isNotBlank() || item.publisherId.isNotBlank()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            PickerLabelText(stringResource(R.string.gov_editor_detail_publisher))
-                            val publisherText = formatNameAndId(item.publisherName, item.publisherId)
-                            Text(publisherText, color = GrandSoniqTextPrimary, fontSize = 13.sp)
+                    val resolvedSubmitterName = item.submittedByName.ifBlank {
+                        moderationDirectory.userNamesByUid[item.submittedByUid].orEmpty()
+                    }
+                    val resolvedReviewerName = item.reviewedByName.ifBlank {
+                        moderationDirectory.userNamesByUid[item.reviewedBy].orEmpty()
+                    }
+                    val resolvedGenreName = item.genreName.ifBlank {
+                        moderationDirectory.genreNamesById[item.genreId].orEmpty()
+                    }
+
+                    // 1. Đơn vị phát hành (ID + tên)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        PickerLabelText(stringResource(R.string.gov_editor_detail_publisher))
+                        if (item.publisherId.isNotBlank() || resolvedPublisherName.isNotBlank()) {
+                            Text(
+                                text = formatNameAndId(resolvedPublisherName, item.publisherId),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.gov_editor_detail_independent_publisher),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 12.sp
+                            )
                         }
                     }
 
-                    // Nghệ sĩ tham gia kèm vai trò & ID
+                    // 2. Nghệ sĩ tham gia kèm vai trò & ID
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         PickerLabelText(stringResource(R.string.gov_editor_detail_artists))
                         if (item.artistCredits.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 item.artistCredits.forEach { credit ->
                                     val artistDisplayName = item.artistCreditNames[credit.artistId]
-                                        ?.takeIf { it.isNotBlank() }
+                                        ?.takeIf { it.isNotBlank() && it != credit.artistId }
+                                        ?: moderationDirectory.artistNamesById[credit.artistId]
+                                            ?.takeIf { it.isNotBlank() }
                                         .orEmpty()
                                     val label = formatNameAndId(artistDisplayName, credit.artistId)
                                     val roleLabel = stringResource(credit.role.labelRes())
@@ -3443,11 +3485,81 @@ private fun EditorSubmissionDetailDialog(
                                 }
                             }
                         } else {
+                            val fallbackArtistName = item.artistName.ifBlank {
+                                moderationDirectory.artistNamesById[item.artistId].orEmpty()
+                            }
                             Text(
                                 text = formatNameAndId(
-                                    name = item.artistName.ifBlank { stringResource(R.string.common_artist) },
+                                    name = fallbackArtistName.ifBlank { stringResource(R.string.common_artist) },
                                     id = item.artistId
                                 ),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    // 3. Người đăng (ID + tên)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        PickerLabelText(stringResource(R.string.gov_editor_detail_submitter))
+                        if (item.submittedByUid.isNotBlank() || resolvedSubmitterName.isNotBlank()) {
+                            Text(
+                                text = formatNameAndId(resolvedSubmitterName, item.submittedByUid),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.gov_editor_detail_unknown),
+                                color = GrandSoniqTextMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    // 4. Thể loại (đối với bài hát)
+                    if (item.type == "song" && (item.genreId.isNotBlank() || resolvedGenreName.isNotBlank())) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PickerLabelText(stringResource(R.string.gov_editor_detail_genre))
+                            Text(
+                                text = formatNameAndId(resolvedGenreName, item.genreId),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    // 5. Ngày gửi duyệt
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        PickerLabelText(stringResource(R.string.gov_editor_detail_submitted_at))
+                        Text(
+                            text = if (item.createdAt > 0L) {
+                                editorDateFormatter.format(Date(item.createdAt))
+                            } else {
+                                stringResource(R.string.gov_editor_detail_unknown)
+                            },
+                            color = if (item.createdAt > 0L) GrandSoniqTextPrimary else GrandSoniqTextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    // 6. Ngày duyệt & Người duyệt (nếu có)
+                    val reviewedAtMs = item.reviewedAt
+                    if (reviewedAtMs != null && reviewedAtMs > 0L) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PickerLabelText(stringResource(R.string.gov_editor_detail_reviewed_at))
+                            Text(
+                                text = editorDateFormatter.format(Date(reviewedAtMs)),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    if (item.reviewedBy.isNotBlank() || resolvedReviewerName.isNotBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PickerLabelText(stringResource(R.string.gov_editor_detail_reviewed_by))
+                            Text(
+                                text = formatNameAndId(resolvedReviewerName, item.reviewedBy),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 13.sp
                             )

@@ -2564,6 +2564,7 @@
     <string name="gov_err_invalid_genre">Mã hoặc tên thể loại không hợp lệ.</string>
     <string name="gov_artist_name_label">Tên nghệ sĩ</string>
     <string name="gov_sidebar_listen_music">Nghe nhạc (Trang chủ)</string>
+    <string name="gov_sidebar_home">Trang chủ</string>
     <string name="gov_pub_charts_title">Bảng xếp hạng Top bài hát</string>
     <string name="gov_pub_charts_empty">Chưa có dữ liệu bảng xếp hạng.</string>
     <string name="gov_pub_change_avatar_btn">Đổi ảnh</string>
@@ -2646,6 +2647,12 @@
     <string name="gov_editor_detail_no_lyrics">Chưa có lời bài hát</string>
     <string name="gov_editor_detail_audio">Nghe thử âm thanh</string>
     <string name="gov_editor_detail_tracks">Danh sách bài hát trong album (%1$d)</string>
+    <string name="gov_editor_detail_genre">Thể loại</string>
+    <string name="gov_editor_detail_submitted_at">Ngày gửi duyệt</string>
+    <string name="gov_editor_detail_reviewed_at">Ngày duyệt</string>
+    <string name="gov_editor_detail_reviewed_by">Người duyệt</string>
+    <string name="gov_editor_detail_independent_publisher">Phát hành độc lập (không có đơn vị phát hành)</string>
+    <string name="gov_editor_detail_unknown">Chưa có thông tin</string>
     <string name="chart_no_previous">Chưa có hạng để so sánh</string>
     <string name="chart_up">Tăng hạng</string>
     <string name="chart_down">Giảm hạng</string>
