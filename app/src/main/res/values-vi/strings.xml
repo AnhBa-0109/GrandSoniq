@@ -2617,4 +2617,10 @@
     <string name="notif_artist_report_body">Nghệ sĩ đã gửi yêu cầu chỉnh sửa: %1$s</string>
     <string name="notif_publisher_report_resolved_title">Nhà phát hành đã xử lý yêu cầu “%1$s”</string>
     <string name="notif_publisher_report_resolved_body">%1$s</string>
+    <string name="gov_pub_overview_search_hint">Tìm nhanh bài hát, album, playlist...</string>
+    <string name="gov_pub_recent_edited_songs">Bài hát vừa chỉnh sửa (%1$d)</string>
+    <string name="gov_pub_recent_edited_albums">Album vừa chỉnh sửa (%1$d)</string>
+    <string name="gov_pub_edit_album_btn">Lưu thay đổi album</string>
+    <string name="gov_pub_album_updated_msg">Đã cập nhật album “%1$s”.</string>
+    <string name="gov_err_album_title_required">Vui lòng nhập tên album trước khi lưu.</string>
 </resources>

@@ -375,9 +375,6 @@ fun GovernanceScreen(
                         .onFailure {
                             state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_publisher_failed))
                         }
-                    if (state.publisherSection == PublisherSubSection.CHARTS || state.chartSongs.isEmpty()) {
-                        governanceService.loadTopCharts().onSuccess { state.chartSongs = it }
-                    }
                 } else {
                     state.publisherSummaries = emptyList()
                     state.publisherSubmissions = emptyList()
@@ -748,6 +745,16 @@ fun GovernanceScreen(
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_album_failed)) }
                         .also { state.isBusy = false }
                 },
+                onUpdateAlbum = { albumId, pubId, artistId, title, coverUrl, songIds ->
+                    state.isBusy = true
+                    governanceService.updatePublisherAlbum(albumId, pubId, artistId, title, coverUrl, songIds)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_album_updated_msg, title)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        .also { state.isBusy = false }
+                },
                 onUpdatePublisherName = { pubId, newName ->
                     scope.launch {
                         state.isBusy = true
@@ -773,7 +780,6 @@ fun GovernanceScreen(
                     }
                 },
                 onOpenArtistProfile = onOpenArtistProfile,
-                chartSongs = state.chartSongs,
                 onPlaySong = onPlaySong,
                 onUpdatePublisherLogo = { pubId, curName, logoUrl ->
                     scope.launch {

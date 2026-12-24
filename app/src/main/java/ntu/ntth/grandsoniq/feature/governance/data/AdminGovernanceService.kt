@@ -2086,6 +2086,73 @@ class AdminGovernanceService @Inject constructor(
         }
     }
 
+    suspend fun updatePublisherAlbum(
+        albumId: String,
+        publisherId: String,
+        artistId: String,
+        title: String,
+        coverUrl: String,
+        songIds: List<String>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanAlbumId = albumId.trim()
+            val cleanTitle = title.trim()
+            require(cleanAlbumId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_submission_not_found) }
+            require(cleanTitle.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_album_title_required) }
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHER_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val summary = PermissionChecker.summarize(actor)
+            val isAdmin = AdminRole.ADMIN in summary.adminRoles
+            if (!isAdmin && publisherId !in summary.activePublisherIds) {
+                error(appLocaleManager.getString(R.string.gov_err_permission_denied))
+            }
+            val cleanSongIds = songIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            val artistName = if (artistId.isNotBlank()) {
+                resolveArtistNamesByIds(listOf(artistId))[artistId].orEmpty()
+            } else ""
+            val now = Timestamp.now()
+            val albumUpdates = mutableMapOf<String, Any?>(
+                "title" to cleanTitle,
+                "title_lowercase" to cleanTitle.lowercase(),
+                "cover_url" to coverUrl.trim().ifBlank { null },
+                "song_ids" to cleanSongIds,
+                "updated_at" to now
+            )
+            if (artistId.isNotBlank()) {
+                albumUpdates["artist_id"] = artistId.trim()
+                if (artistName.isNotBlank()) albumUpdates["artist_name"] = artistName
+            }
+            firestore.collection("albums").document(cleanAlbumId)
+                .update(FirestoreSchemaGuard.assertSnakeCasePayload(albumUpdates, "albums/$cleanAlbumId"))
+                .await()
+            cleanSongIds.forEachIndexed { idx, sid ->
+                runCatching {
+                    val sSnap = firestore.collection("songs").document(sid).get().await()
+                    val sPub = sSnap.getString("publisher_id").orEmpty()
+                    if (isAdmin || sPub == publisherId) {
+                        firestore.collection("songs").document(sid).update(
+                            mapOf(
+                                "album_id" to cleanAlbumId,
+                                "track_number" to idx + 1,
+                                "updated_at" to now
+                            )
+                        ).await()
+                    }
+                }
+            }
+            recordAuditLog(
+                actor = actor,
+                action = "UPDATE_PUBLISHER_ALBUM",
+                targetType = "album",
+                targetId = cleanAlbumId,
+                summary = "Nhà phát hành cập nhật album '$cleanTitle'",
+                details = mapOf("publisher_id" to publisherId, "song_count" to cleanSongIds.size)
+            )
+            playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+            Unit
+        }
+    }
+
     /**
      * Publisher tự xóa bài hát thuộc quyền quản lý của mình mà không cần chờ duyệt lại.
      */

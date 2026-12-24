@@ -475,6 +475,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun signOut() {
+        playbackController.stopPlayback()
         authRepository.signOut()
         viewModelScope.launch {
             _events.emit(ProfileUiEvent.SignedOut)

@@ -177,9 +177,6 @@ private val ListenerProtectedRoutes = setOf(
 )
 
 private val PublisherBlockedListenerRoutes = setOf(
-    AppDestination.Home.route,
-    AppDestination.Discover.route,
-    AppDestination.Library.route,
     AppDestination.Friends.route,
     AppDestination.Premium.route,
     AppDestination.PremiumManagement.route,
@@ -262,6 +259,7 @@ internal fun GrandSoniqNavHost(
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
     var lockedSongNotice by remember { mutableStateOf<OfflinePlaybackNotice?>(null) }
+    var stopPlaybackOnPlayerBack by remember { mutableStateOf(false) }
 
     val askGuestToSignIn: (String) -> Unit = { message ->
         val next = PermissionCheckResult.Denied(
@@ -366,14 +364,7 @@ internal fun GrandSoniqNavHost(
                 }
             }
         } else if (isPublisherWorkspace) {
-            if (currentRoute == null || (currentRoute == AppDestination.Home.route && !hasBackEntry)) {
-                navController.navigate(AppDestination.Governance.route) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        inclusive = true
-                    }
-                    launchSingleTop = true
-                }
-            } else if (currentRoute in PublisherBlockedListenerRoutes) {
+            if (currentRoute in PublisherBlockedListenerRoutes) {
                 navController.navigate(AppDestination.Forbidden.route) {
                     launchSingleTop = true
                 }
@@ -1266,9 +1257,17 @@ internal fun GrandSoniqNavHost(
                     popEnterTransition = { fadeIn(tween(320)) },
                     popExitTransition = { fadeOut(tween(260)) }
                 ) {
+                    val handlePlayerBack: () -> Unit = {
+                        if (stopPlaybackOnPlayerBack) {
+                            stopPlaybackOnPlayerBack = false
+                            playbackController.stopPlayback()
+                        }
+                        navController.popBackStack()
+                    }
+                    BackHandler(onBack = handlePlayerBack)
                     PlayerRoute(
                         viewModel = playerViewModel,
-                        onCollapse = { navController.popBackStack() },
+                        onCollapse = handlePlayerBack,
                         onOpenLyrics = {
                             navController.navigate(AppDestination.Lyrics.route) {
                                 launchSingleTop = true
@@ -1469,7 +1468,7 @@ internal fun GrandSoniqNavHost(
                         onPlaySong = { song, queue ->
                             if (!isAdminWorkspace) {
                                 val title = if (isPublisherWorkspace) {
-                                    resources.getString(R.string.gov_sub_charts)
+                                    resources.getString(R.string.gov_tab_publisher)
                                 } else {
                                     resources.getString(R.string.gov_workspace_editor_title)
                                 }
@@ -1478,6 +1477,12 @@ internal fun GrandSoniqNavHost(
                                     queue = queue,
                                     sourceTitle = title
                                 )
+                                if (isPublisherWorkspace) {
+                                    stopPlaybackOnPlayerBack = true
+                                    navController.navigate(AppDestination.Player.route) {
+                                        launchSingleTop = true
+                                    }
+                                }
                             }
                         },
                         onStopSongPlayback = { targetId ->
@@ -1559,16 +1564,15 @@ internal fun GrandSoniqNavHost(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
         var lastMiniPlayerSong by remember(accountUid) { mutableStateOf<Song?>(null) }
-        if (accountUid != null && playbackSnapshot.currentSong != null) {
+        if (playbackSnapshot.currentSong != null) {
             lastMiniPlayerSong = playbackSnapshot.currentSong
-        } else if (accountUid == null || playbackSnapshot.currentSong == null) {
+        } else {
             lastMiniPlayerSong = null
         }
 
         AnimatedVisibility(
-            visible = accountUid != null &&
-                !isAdminWorkspace &&
-                (!isFullScreenPlayerRoute || (isPublisherWorkspace && currentRoute == AppDestination.Governance.route)) &&
+            visible = !isAdminWorkspace &&
+                !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route &&
                 playbackSnapshot.currentSong != null,
             enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
@@ -1604,7 +1608,7 @@ internal fun GrandSoniqNavHost(
         }
 
         AnimatedVisibility(
-            visible = !isStrictGovernanceWorkspace &&
+            visible = (!isStrictGovernanceWorkspace || isPublisherWorkspace) &&
                 !isFullScreenPlayerRoute &&
                 currentRoute != AppDestination.Premium.route,
             enter = expandVertically(tween(280)) + fadeIn(tween(240)),
@@ -1614,7 +1618,7 @@ internal fun GrandSoniqNavHost(
                 selectedTab = selectedTab,
                 enabledTabs = when {
                     isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
-                    isArtistRestrictedFromFriendsAndLiveJam -> (AvailableTabs - MainTab.Friends) + MainTab.Profile
+                    isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace -> (AvailableTabs - MainTab.Friends) + MainTab.Profile
                     else -> AvailableTabs
                 },
                 selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,

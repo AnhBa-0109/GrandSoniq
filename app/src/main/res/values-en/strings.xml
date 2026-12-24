@@ -2617,4 +2617,10 @@
     <string name="notif_artist_report_body">The artist requested a revision: %1$s</string>
     <string name="notif_publisher_report_resolved_title">Publisher resolved request for “%1$s”</string>
     <string name="notif_publisher_report_resolved_body">%1$s</string>
+    <string name="gov_pub_overview_search_hint">Search songs, albums, playlists...</string>
+    <string name="gov_pub_recent_edited_songs">Recently edited songs (%1$d)</string>
+    <string name="gov_pub_recent_edited_albums">Recently edited albums (%1$d)</string>
+    <string name="gov_pub_edit_album_btn">Save album changes</string>
+    <string name="gov_pub_album_updated_msg">Updated album “%1$s”.</string>
+    <string name="gov_err_album_title_required">Please enter an album title before saving.</string>
 </resources>
