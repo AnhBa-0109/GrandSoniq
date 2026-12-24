@@ -57,8 +57,11 @@ import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.model.SubmissionTrackPreview
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.AvatarScope
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
+import ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders
+import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.FirestoreSchemaGuard
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
 import ntu.ntth.grandsoniq.core.network.UploadedVideoMedia
@@ -114,6 +117,44 @@ data class AuditLogPage(
     val hasMore: Boolean = false
 )
 
+data class ArtistChartEntry(
+    val song: Song,
+    val rank: Int,
+    val previousRank: Int? = null,
+    val rankDelta: Int = 0
+)
+
+internal fun computeArtistChartEntries(
+    topSongs: List<Song>,
+    artistIds: Set<String>,
+    previousRanks: Map<String, Int>
+): List<ArtistChartEntry> {
+    val normalizedArtistIds = artistIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    if (normalizedArtistIds.isEmpty() || topSongs.isEmpty()) return emptyList()
+    return topSongs.mapIndexedNotNull { index, song ->
+        val songArtistIds = buildSet {
+            song.resolvedArtistIds().forEach { id ->
+                val clean = id.trim()
+                if (clean.isNotEmpty()) add(clean)
+            }
+            song.artistCredits.forEach { credit ->
+                val clean = credit.artistId.trim()
+                if (clean.isNotEmpty()) add(clean)
+            }
+        }
+        if (songArtistIds.none { it in normalizedArtistIds }) return@mapIndexedNotNull null
+        val rank = index + 1
+        val prev = previousRanks[song.id]?.takeIf { it > 0 }
+        val delta = if (prev != null) prev - rank else 0
+        ArtistChartEntry(
+            song = song,
+            rank = rank,
+            previousRank = prev,
+            rankDelta = delta
+        )
+    }
+}
+
 @Singleton
 class AdminGovernanceService @Inject constructor(
     private val accessControlManager: AccessControlManager,
@@ -137,14 +178,24 @@ class AdminGovernanceService @Inject constructor(
         folder: String
     ): Result<String> = cloudinaryImageUploader.uploadImage(imageUri = imageUri, folder = folder)
 
+    suspend fun uploadAvatarMedia(
+        imageUri: Uri,
+        scope: AvatarScope,
+        ownerId: String = ""
+    ): Result<String> = cloudinaryImageUploader.uploadAvatar(
+        imageUri = imageUri,
+        scope = scope,
+        ownerId = ownerId
+    )
+
     suspend fun uploadAudioMedia(
         audioUri: Uri,
-        folder: String = "grandsoniq/songs"
+        folder: String = CloudinaryMediaFolders.AUDIO_TRACKS
     ): Result<UploadedAudioMedia> = cloudinaryImageUploader.uploadAudio(audioUri = audioUri, folder = folder)
 
     suspend fun uploadShortVideoMedia(
         videoUri: Uri,
-        folder: String = "grandsoniq/canvas"
+        folder: String = CloudinaryMediaFolders.CANVAS_VIDEOS
     ): Result<UploadedVideoMedia> = cloudinaryImageUploader.uploadShortVideo(videoUri = videoUri, folder = folder)
 
     suspend fun readLyricsMedia(
@@ -4673,6 +4724,46 @@ class AdminGovernanceService @Inject constructor(
                 .documents.mapNotNull { it.toArtistSafe() }.associate { it.id to it.name }
             firestore.hydrateSongArtists(rawSongs, artistNames)
         }
+    }
+
+    suspend fun notifyArtistChartRankChanges(
+        targetUid: String,
+        artistId: String,
+        changes: List<ArtistChartEntry>
+    ) = withContext(Dispatchers.IO) {
+        val cleanUid = targetUid.trim()
+        val cleanArtistId = artistId.trim()
+        if (cleanUid.isBlank() || cleanArtistId.isBlank()) return@withContext
+        changes
+            .filter { it.previousRank != null && it.rankDelta != 0 }
+            .forEach { entry ->
+                val prev = entry.previousRank ?: return@forEach
+                val isUp = entry.rankDelta > 0
+                val title = if (isUp) {
+                    appLocaleManager.getString(R.string.notif_chart_rank_up_title, entry.song.title)
+                } else {
+                    appLocaleManager.getString(R.string.notif_chart_rank_down_title, entry.song.title)
+                }
+                val body = if (isUp) {
+                    appLocaleManager.getString(R.string.notif_chart_rank_up_body, prev, entry.rank, entry.rankDelta)
+                } else {
+                    appLocaleManager.getString(R.string.notif_chart_rank_down_body, prev, entry.rank, -entry.rankDelta)
+                }
+                AppNotificationTriggers.notifySafely(
+                    userNotificationRepository = userNotificationRepository,
+                    targetUid = cleanUid,
+                    request = PushNavigationRequest(
+                        notificationId = "chart_${cleanArtistId}_${entry.song.id}_${prev}_to_${entry.rank}",
+                        category = PushNotificationCategory.ACCOUNT,
+                        title = title,
+                        body = body,
+                        songId = entry.song.id,
+                        artistId = cleanArtistId,
+                        targetRoute = AppDestination.Governance.route
+                    ),
+                    source = FirestoreSchema.NotificationSources.GOVERNANCE
+                )
+            }
     }
 
     suspend fun loadOpenLiveJamRooms(): Result<List<OpenLiveJamSummary>> = withContext(Dispatchers.IO) {

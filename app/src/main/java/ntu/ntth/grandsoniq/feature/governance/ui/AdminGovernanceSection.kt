@@ -138,6 +138,7 @@ internal fun AdminGovernanceSection(
     paymentOrders: List<PaymentOrderRecord>,
     auditLogs: List<AuditLogEntry>,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, ntu.ntth.grandsoniq.core.network.AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onToggleLock: (User, String) -> Unit,
     onToggleSuspend: (User, String) -> Unit = { _, _ -> },
     onToggleRole: (User, AdminRole) -> Unit,
@@ -242,6 +243,7 @@ internal fun AdminGovernanceSection(
                 publishers = publishers,
                 initialUserRoleFilter = initialUserRoleFilter,
                 onUploadImage = onUploadImage,
+                onUploadAvatar = onUploadAvatar,
                 onCreateAccount = onCreateAccount,
                 onRequestAction = { pendingAccountAction = it },
                 onTogglePublisherVerified = onTogglePublisherVerified
@@ -382,6 +384,7 @@ private fun AdminUsersTabContent(
     publishers: List<Publisher>,
     initialUserRoleFilter: String,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, ntu.ntth.grandsoniq.core.network.AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onCreateAccount: (email: String, password: String, displayName: String, roles: Set<AdminRole>, publisherName: String, avatarUrl: String) -> Unit,
     onRequestAction: (PendingAccountAction) -> Unit,
     onTogglePublisherVerified: (Publisher, Boolean) -> Unit = { _, _ -> }
@@ -426,6 +429,7 @@ private fun AdminUsersTabContent(
     AdminCreateAccountCard(
         userRoleFilter = userRoleFilter,
         onUploadImage = onUploadImage,
+        onUploadAvatar = onUploadAvatar,
         onCreateAccount = onCreateAccount
     )
 
@@ -508,6 +512,7 @@ private fun AdminUsersTabContent(
 private fun AdminCreateAccountCard(
     userRoleFilter: String,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, ntu.ntth.grandsoniq.core.network.AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onCreateAccount: (email: String, password: String, displayName: String, roles: Set<AdminRole>, publisherName: String, avatarUrl: String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -532,7 +537,8 @@ private fun AdminCreateAccountCard(
         if (uri != null) {
             scope.launch {
                 isUploadingImage = true
-                onUploadImage(uri, "grandsoniq/avatars").onSuccess { newAccountAvatarUrl = it }
+                val avatarScope = ntu.ntth.grandsoniq.core.network.AvatarScope.forAccountType(newAccountRoleType)
+                onUploadAvatar(uri, avatarScope, "").onSuccess { newAccountAvatarUrl = it }
                 isUploadingImage = false
             }
         }

@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.core.network
 
+import ntu.ntth.grandsoniq.core.auth.AdminRole
+import ntu.ntth.grandsoniq.core.model.User
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +20,45 @@ class CloudinaryImageUploaderTest {
         assertEquals(1, CloudinaryImageUploader.calculateInSampleSize(1024, 1024, 1280))
         assertEquals(2, CloudinaryImageUploader.calculateInSampleSize(4000, 3000, 1280))
         assertEquals(4, CloudinaryImageUploader.calculateInSampleSize(8000, 6000, 1280))
+    }
+
+    @Test
+    fun `AvatarScope maps every role and multi-role priority to standardized Cloudinary folders`() {
+        assertEquals(CloudinaryMediaFolders.AVATARS_USERS, AvatarScope.forUser(null).folder)
+        assertEquals(CloudinaryMediaFolders.AVATARS_USERS, AvatarScope.forUser(User(uid = "u1")).folder)
+        assertEquals(
+            CloudinaryMediaFolders.AVATARS_ARTISTS,
+            AvatarScope.forUser(User(uid = "a1", adminRoles = listOf(AdminRole.ARTIST))).folder
+        )
+        assertEquals(
+            CloudinaryMediaFolders.AVATARS_PUBLISHERS,
+            AvatarScope.forUser(User(uid = "p1", adminRoles = listOf(AdminRole.PUBLISHER, AdminRole.ARTIST))).folder
+        )
+        assertEquals(
+            CloudinaryMediaFolders.AVATARS_EDITORS,
+            AvatarScope.forUser(User(uid = "e1", adminRoles = listOf(AdminRole.EDITOR, AdminRole.PUBLISHER))).folder
+        )
+        assertEquals(
+            CloudinaryMediaFolders.AVATARS_ADMINS,
+            AvatarScope.forUser(User(uid = "ad1", adminRoles = listOf(AdminRole.ADMIN, AdminRole.EDITOR))).folder
+        )
+        assertEquals(AvatarScope.PUBLISHER, AvatarScope.forAccountType("publisher"))
+        assertEquals(AvatarScope.EDITOR, AvatarScope.forAccountType("editor"))
+        assertEquals(AvatarScope.ARTIST, AvatarScope.forAccountType("artist"))
+        assertEquals(AvatarScope.ADMIN, AvatarScope.forAccountType("admin"))
+        assertEquals(AvatarScope.USER, AvatarScope.forAccountType("user"))
+    }
+
+    @Test
+    fun `buildAvatarFileName normalizes owner id and prefixes role`() {
+        assertEquals(
+            "artist_art_son_tung_m-tp_12345.jpg",
+            CloudinaryImageUploader.buildAvatarFileName(AvatarScope.ARTIST, "Art Son Tung M-TP!!", 12345L)
+        )
+        assertEquals(
+            "publisher_12345.jpg",
+            CloudinaryImageUploader.buildAvatarFileName(AvatarScope.PUBLISHER, "   ", 12345L)
+        )
     }
 
     @Test

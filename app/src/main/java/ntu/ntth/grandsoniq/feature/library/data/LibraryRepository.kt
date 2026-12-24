@@ -1065,7 +1065,7 @@ class LibraryRepository @Inject constructor(
 
             val syncedUser = if (primaryArtist != null) {
                 user.copy(
-                    displayName = user.displayName.ifBlank { primaryArtist.name },
+                    displayName = primaryArtist.name.ifBlank { user.displayName },
                     avatarUrl = primaryArtist.avatarUrl.ifBlank { user.avatarUrl },
                     managedArtistIds = artistIds
                 )

@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +90,7 @@ import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.Subscription
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.AvatarScope
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
 import ntu.ntth.grandsoniq.core.ui.FeedbackType
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -95,6 +98,9 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
+import ntu.ntth.grandsoniq.feature.governance.data.ArtistChartEntry
+import ntu.ntth.grandsoniq.feature.governance.data.computeArtistChartEntries
+import org.json.JSONObject
 import ntu.ntth.grandsoniq.feature.governance.data.BannerTargetStatus
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -126,6 +132,7 @@ private class GovernanceScreenState(initialTab: GovernanceTab) {
     var catalogOptions by mutableStateOf(GovernanceCatalogOptions())
     var artistSummaries by mutableStateOf<List<ArtistAnalyticsSummary>>(emptyList())
     var artistSubmissions by mutableStateOf<List<CatalogSubmission>>(emptyList())
+    var artistChartEntriesByArtist by mutableStateOf<Map<String, List<ArtistChartEntry>>>(emptyMap())
     var publisherSummaries by mutableStateOf<List<PublisherAnalyticsSummary>>(emptyList())
     var publisherSubmissions by mutableStateOf<List<CatalogSubmission>>(emptyList())
     var moderationQueue by mutableStateOf<List<CatalogSubmission>>(emptyList())
@@ -176,6 +183,7 @@ fun GovernanceScreen(
     unreadNotificationCount: Int = 0
 ) {
     val resources by rememberUpdatedState(LocalResources.current)
+    val context = LocalContext.current
     val summary = remember(user) { PermissionChecker.summarize(user) }
     val availableTabs = remember(summary, isDedicatedWorkspace) {
         if (AdminRole.ADMIN in summary.adminRoles) {
@@ -299,17 +307,56 @@ fun GovernanceScreen(
             GovernanceTab.ARTIST -> {
                 if (PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
                     loadOptions()
+                    var loadedSummaries: List<ArtistAnalyticsSummary> = emptyList()
                     governanceService.loadMyArtistOverview()
                         .onSuccess { (sums, subs) ->
+                            loadedSummaries = sums
                             state.artistSummaries = sums
                             state.artistSubmissions = subs
                         }
                         .onFailure {
                             state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_artist_failed))
                         }
+                    if (loadedSummaries.isNotEmpty()) {
+                        governanceService.loadTopCharts(limit = 50)
+                            .onSuccess { topSongs ->
+                                state.chartSongs = topSongs
+                                val prefs = context.getSharedPreferences(ARTIST_CHART_PREFS_NAME, Context.MODE_PRIVATE)
+                                val editor = prefs.edit()
+                                val targetUid = user?.uid.orEmpty()
+                                val entriesByArtist = mutableMapOf<String, List<ArtistChartEntry>>()
+                                loadedSummaries.forEach { summary ->
+                                    val artistId = summary.artistId.trim()
+                                    if (artistId.isEmpty()) return@forEach
+                                    val prefKey = "$ARTIST_CHART_KEY_PREFIX$artistId"
+                                    val previousRanks = readChartSnapshot(prefs.getString(prefKey, null))
+                                    val entries = computeArtistChartEntries(
+                                        topSongs = topSongs,
+                                        artistIds = setOf(artistId),
+                                        previousRanks = previousRanks
+                                    )
+                                    entriesByArtist[artistId] = entries
+                                    val movedEntries = entries.filter { it.previousRank != null && it.rankDelta != 0 }
+                                    if (movedEntries.isNotEmpty() && targetUid.isNotBlank()) {
+                                        governanceService.notifyArtistChartRankChanges(
+                                            targetUid = targetUid,
+                                            artistId = artistId,
+                                            changes = movedEntries
+                                        )
+                                    }
+                                    val currentRanks = entries.associate { it.song.id to it.rank }
+                                    editor.putString(prefKey, writeChartSnapshot(currentRanks))
+                                }
+                                editor.apply()
+                                state.artistChartEntriesByArtist = entriesByArtist
+                            }
+                    } else {
+                        state.artistChartEntriesByArtist = emptyMap()
+                    }
                 } else {
                     state.artistSummaries = emptyList()
                     state.artistSubmissions = emptyList()
+                    state.artistChartEntriesByArtist = emptyMap()
                 }
             }
 
@@ -469,6 +516,10 @@ fun GovernanceScreen(
                     governanceService.uploadImageMedia(uri, folder)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                 },
+                onUploadAvatar = { uri, avatarScope, ownerId ->
+                    governanceService.uploadAvatarMedia(uri, avatarScope, ownerId)
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                },
                 onUploadAudio = { uri ->
                     governanceService.uploadAudioMedia(uri)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
@@ -595,7 +646,9 @@ fun GovernanceScreen(
                             }
                         state.isBusy = false
                     }
-                }
+                },
+                chartEntriesByArtist = state.artistChartEntriesByArtist,
+                onPlaySong = onPlaySong
             )
 
             GovernanceTab.PUBLISHER -> PublisherGovernanceSection(
@@ -605,6 +658,10 @@ fun GovernanceScreen(
                 catalogOptions = state.catalogOptions,
                 onUploadImage = { uri, folder ->
                     governanceService.uploadImageMedia(uri, folder)
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                },
+                onUploadAvatar = { uri, avatarScope, ownerId ->
+                    governanceService.uploadAvatarMedia(uri, avatarScope, ownerId)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                 },
                 onUploadAudio = { uri ->
@@ -722,6 +779,10 @@ fun GovernanceScreen(
                 catalogAlbums = state.editorCatalogAlbums.ifEmpty { state.catalogOptions.albums },
                 onUploadImage = { uri, folder ->
                     governanceService.uploadImageMedia(uri, folder)
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
+                },
+                onUploadAvatar = { uri, avatarScope, ownerId ->
+                    governanceService.uploadAvatarMedia(uri, avatarScope, ownerId)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                 },
                 onReview = { sub, status, note ->
@@ -906,6 +967,10 @@ fun GovernanceScreen(
                 auditLogs = state.auditLogs,
                 onUploadImage = { uri, folder ->
                     governanceService.uploadImageMedia(uri, folder)
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
+                },
+                onUploadAvatar = { uri, avatarScope, ownerId ->
+                    governanceService.uploadAvatarMedia(uri, avatarScope, ownerId)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                 },
                 onToggleLock = { target, reason ->
@@ -1660,4 +1725,32 @@ fun GovernanceConsoleDialog(
         },
         confirmButton = {}
     )
+}
+
+private const val ARTIST_CHART_PREFS_NAME = "artist_chart_snapshots"
+private const val ARTIST_CHART_KEY_PREFIX = "artist_"
+
+private fun readChartSnapshot(rawJson: String?): Map<String, Int> {
+    if (rawJson.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        val obj = JSONObject(rawJson)
+        val result = mutableMapOf<String, Int>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val rank = obj.optInt(key, 0)
+            if (rank > 0) result[key] = rank
+        }
+        result
+    }.getOrDefault(emptyMap())
+}
+
+private fun writeChartSnapshot(ranks: Map<String, Int>): String {
+    val obj = JSONObject()
+    ranks.forEach { (songId, rank) ->
+        if (songId.isNotBlank() && rank > 0) {
+            obj.put(songId, rank)
+        }
+    }
+    return obj.toString()
 }

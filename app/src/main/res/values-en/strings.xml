@@ -2561,4 +2561,12 @@
     <string name="gov_pub_charts_title">Top Song Charts</string>
     <string name="gov_pub_charts_empty">No chart data available yet.</string>
     <string name="gov_pub_change_avatar_btn">Change avatar</string>
+    <string name="gov_artist_chart_up">▲ +%1$d</string>
+    <string name="gov_artist_chart_down">▼ -%1$d</string>
+    <string name="gov_artist_chart_new">New</string>
+    <string name="gov_artist_chart_same">—</string>
+    <string name="notif_chart_rank_up_title">Song “%1$s” moved up</string>
+    <string name="notif_chart_rank_up_body">Your song moved up from #%1$d to #%2$d (+%3$d) on the chart.</string>
+    <string name="notif_chart_rank_down_title">Song “%1$s” moved down</string>
+    <string name="notif_chart_rank_down_body">Your song moved down from #%1$d to #%2$d (-%3$d) on the chart.</string>
 </resources>

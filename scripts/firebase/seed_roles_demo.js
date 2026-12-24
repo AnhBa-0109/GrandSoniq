@@ -32,7 +32,7 @@ function buildDemoRoleDefinitions(nowMs) {
     {
       uid: "demo_artist_01",
       email: "artist@grandsoniq.demo",
-      displayName: "Nghệ sĩ GrandSoniq",
+      displayName: "Sơn Tùng M-TP",
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 30 * ONE_DAY_MS),

@@ -284,6 +284,7 @@ internal fun EditorGovernanceSection(
     catalogSongs: List<Song> = catalogOptions.songs,
     catalogAlbums: List<Album> = catalogOptions.albums,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, ntu.ntth.grandsoniq.core.network.AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onReview: (CatalogSubmission, ModerationStatus, String) -> Unit,
     onRemoveSong: (songId: String, title: String, reason: String) -> Unit = { _, _, _ -> },
     onRemoveAlbum: (albumId: String, title: String, reason: String) -> Unit = { _, _, _ -> },
@@ -328,7 +329,7 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, "grandsoniq/artists/avatars").onSuccess { state.artistAvatar = it }
+                onUploadAvatar(uri, ntu.ntth.grandsoniq.core.network.AvatarScope.ARTIST, state.editingArtistId.orEmpty()).onSuccess { state.artistAvatar = it }
                 state.isUploadingImage = false
             }
         }
@@ -337,7 +338,7 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, "grandsoniq/artists/covers").onSuccess { state.artistCover = it }
+                onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.ARTIST_COVERS).onSuccess { state.artistCover = it }
                 state.isUploadingImage = false
             }
         }
@@ -346,7 +347,7 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, "grandsoniq/playlists").onSuccess { state.editorialCoverUrl = it }
+                onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.PLAYLIST_COVERS).onSuccess { state.editorialCoverUrl = it }
                 state.isUploadingImage = false
             }
         }
@@ -355,7 +356,7 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, "grandsoniq/banners").onSuccess { state.bannerImageUrl = it }
+                onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.BANNERS).onSuccess { state.bannerImageUrl = it }
                 state.isUploadingImage = false
             }
         }

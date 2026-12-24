@@ -68,6 +68,8 @@ import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.AvatarScope
+import ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders
 import ntu.ntth.grandsoniq.core.network.UploadedAudioMedia
 import ntu.ntth.grandsoniq.core.network.UploadedVideoMedia
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -224,6 +226,7 @@ internal fun PublisherGovernanceSection(
     submissions: List<CatalogSubmission>,
     catalogOptions: GovernanceCatalogOptions,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
     onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia> = { Result.failure(UnsupportedOperationException()) },
     onReadLyrics: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
@@ -306,6 +309,7 @@ internal fun PublisherGovernanceSection(
                 catalogOptions = catalogOptions,
                 audioPreviewState = audioPreviewState,
                 onUploadImage = onUploadImage,
+                onUploadAvatar = onUploadAvatar,
                 onUpdatePublisherName = onUpdatePublisherName,
                 onUpdatePublisherLogo = onUpdatePublisherLogo,
                 onOpenArtistProfile = onOpenArtistProfile,
@@ -439,6 +443,7 @@ private fun PublisherOverviewTabContent(
     catalogOptions: GovernanceCatalogOptions,
     audioPreviewState: GovernanceAudioPreviewState,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onUpdatePublisherName: (publisherId: String, newName: String) -> Unit,
     onUpdatePublisherLogo: (publisherId: String, name: String, logoUrl: String) -> Unit,
     onOpenArtistProfile: (String) -> Unit,
@@ -450,7 +455,7 @@ private fun PublisherOverviewTabContent(
         if (uri != null) {
             scope.launch {
                 uploadingLogo = true
-                onUploadImage(uri, "grandsoniq/publishers/logos").onSuccess { url ->
+                onUploadAvatar(uri, AvatarScope.PUBLISHER, selectedPub.publisherId).onSuccess { url ->
                     onUpdatePublisherLogo(selectedPub.publisherId, selectedPub.publisherName, url)
                 }
                 uploadingLogo = false
@@ -1115,6 +1120,7 @@ private fun PublisherSubmitSongTabContent(
     artistOptions: List<Artist>,
     genreOptions: List<Pair<String, String>>,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
     onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia>,
     onReadLyrics: suspend (Uri) -> Result<String>,
@@ -1126,7 +1132,7 @@ private fun PublisherSubmitSongTabContent(
         if (uri != null) {
             scope.launch {
                 state.isUploadingMedia = true
-                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { state.coverUrl = it }
+                onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { state.coverUrl = it }
                 state.isUploadingMedia = false
             }
         }
@@ -1431,6 +1437,7 @@ private fun PublisherSubmitAlbumTabContent(
     catalogSongs: List<Song>,
     audioPreviewState: GovernanceAudioPreviewState,
     onUploadImage: suspend (Uri, String) -> Result<String>,
+    onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
     onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia>,
     onReadLyrics: suspend (Uri) -> Result<String>,
@@ -1443,7 +1450,7 @@ private fun PublisherSubmitAlbumTabContent(
         if (uri != null) {
             scope.launch {
                 state.isUploadingMedia = true
-                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { state.albumCoverUrl = it }
+                onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { state.albumCoverUrl = it }
                 state.isUploadingMedia = false
             }
         }
@@ -1452,7 +1459,7 @@ private fun PublisherSubmitAlbumTabContent(
         if (uri != null) {
             scope.launch {
                 state.inlineUploadingMedia = true
-                onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { state.inlineTrackCoverUrl = it }
+                onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { state.inlineTrackCoverUrl = it }
                 state.inlineUploadingMedia = false
             }
         }

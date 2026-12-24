@@ -30,8 +30,11 @@ import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.core.network.AvatarScope
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
+import ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
@@ -92,7 +95,8 @@ class ProfileViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
-    private val playlistSyncCoordinator: PlaylistSyncCoordinator
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val governanceService: AdminGovernanceService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -254,9 +258,14 @@ class ProfileViewModel @Inject constructor(
                             current.managedArtistIds != prev.managedArtistIds
                     }
                     val merged = if (current != null && prev?.uid == current.uid) {
+                        val linkedArtist = state.linkedArtists.firstOrNull()
+                        val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
+                            ?: current.displayName.ifBlank { prev.displayName }
+                        val syncedAvatar = linkedArtist?.avatarUrl?.takeIf { it.isNotBlank() }
+                            ?: current.avatarUrl.ifBlank { prev.avatarUrl }
                         current.copy(
-                            avatarUrl = current.avatarUrl.ifBlank { prev.avatarUrl },
-                            displayName = current.displayName.ifBlank { prev.displayName }
+                            avatarUrl = syncedAvatar,
+                            displayName = syncedName
                         )
                     } else {
                         current
@@ -381,10 +390,18 @@ class ProfileViewModel @Inject constructor(
                     appLocaleManager.getString(R.string.cloudinary_err_offline)
                 }
                 val avatarUrl = if (photo != null) {
-                    val upload = cloudinaryImageUploader.uploadImage(photo, folder = "grandsoniq/avatar", crop = crop)
+                    val upload = cloudinaryImageUploader.uploadAvatar(
+                        imageUri = photo,
+                        scope = AvatarScope.forUser(user),
+                        ownerId = user.uid,
+                        crop = crop
+                    )
                     if (upload.isFailure) {
                         _uiState.update {
-                            it.copy(profileSaveError = appLocaleManager.getString(R.string.cloudinary_err_generic))
+                            it.copy(
+                                profileSaveError = upload.exceptionOrNull()?.localizedMessage
+                                    ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
+                            )
                         }
                         return@launch
                     }
@@ -449,6 +466,50 @@ class ProfileViewModel @Inject constructor(
         authRepository.signOut()
         viewModelScope.launch {
             _events.emit(ProfileUiEvent.SignedOut)
+        }
+    }
+
+    suspend fun uploadArtistAvatar(uri: Uri, artistId: String): Result<String> =
+        governanceService.uploadAvatarMedia(uri, AvatarScope.ARTIST, artistId)
+
+    suspend fun uploadArtistCover(uri: Uri): Result<String> =
+        governanceService.uploadImageMedia(uri, CloudinaryMediaFolders.ARTIST_COVERS)
+
+    fun saveArtistProfile(
+        artistId: String,
+        name: String,
+        bio: String,
+        avatarUrl: String,
+        coverUrl: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        if (_uiState.value.isSavingProfile) return
+        _uiState.update { it.copy(isSavingProfile = true, profileSaveError = null) }
+        viewModelScope.launch {
+            governanceService.updateOwnArtistProfile(
+                artistId = artistId,
+                bio = bio,
+                avatarUrl = avatarUrl,
+                coverUrl = coverUrl,
+                name = name
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSavingProfile = false,
+                        feedbackMessage = appLocaleManager.getString(R.string.gov_artist_profile_updated)
+                    )
+                }
+                refresh()
+                onComplete(true)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProfile = false,
+                        profileSaveError = err.localizedMessage ?: appLocaleManager.getString(R.string.gov_update_failed)
+                    )
+                }
+                onComplete(false)
+            }
         }
     }
 
