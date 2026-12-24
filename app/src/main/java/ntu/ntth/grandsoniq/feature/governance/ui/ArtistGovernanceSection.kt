@@ -264,7 +264,7 @@ internal fun ArtistGovernanceSection(
                 try {
                     onReadLyrics(uri).onSuccess { loaded ->
                         songLyrics = loaded
-                        lyricsLoadedFileName = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+                        lyricsLoadedFileName = queryPickedDisplayName(context, uri)
                     }
                 } finally {
                     isReadingLyrics = false
@@ -1109,6 +1109,7 @@ private fun InlineAlbumTrackUploader(
     ) -> Result<String>,
     onTrackCreated: (Song) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var genreId by remember(genreOptions) { mutableStateOf(genreOptions.first().first) }
@@ -1132,8 +1133,11 @@ private fun InlineAlbumTrackUploader(
         if (uri != null) {
             scope.launch {
                 uploadingMedia = true
-                onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { coverUrl = it }
-                uploadingMedia = false
+                try {
+                    onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { coverUrl = it }
+                } finally {
+                    uploadingMedia = false
+                }
             }
         }
     }
@@ -1141,12 +1145,15 @@ private fun InlineAlbumTrackUploader(
         if (uri != null) {
             scope.launch {
                 uploadingVideo = true
-                onUploadShortVideo(uri).onSuccess { media ->
-                    videoUrl = media.url
-                    videoName = media.displayName
-                    videoDurationMs = media.durationMs
+                try {
+                    onUploadShortVideo(uri).onSuccess { media ->
+                        videoUrl = media.url
+                        videoName = media.displayName
+                        videoDurationMs = media.durationMs
+                    }
+                } finally {
+                    uploadingVideo = false
                 }
-                uploadingVideo = false
             }
         }
     }
@@ -1171,11 +1178,14 @@ private fun InlineAlbumTrackUploader(
         if (uri != null) {
             scope.launch {
                 readingLyrics = true
-                onReadLyrics(uri).onSuccess { loaded ->
-                    lyrics = loaded
-                    lyricsFile = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+                try {
+                    onReadLyrics(uri).onSuccess { loaded ->
+                        lyrics = loaded
+                        lyricsFile = queryPickedDisplayName(context, uri)
+                    }
+                } finally {
+                    readingLyrics = false
                 }
-                readingLyrics = false
             }
         }
     }
@@ -1299,6 +1309,24 @@ private fun InlineAlbumTrackUploader(
         }
     }
 }
+
+private fun queryPickedDisplayName(context: android.content.Context, uri: Uri): String =
+    runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
 
 @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Artist Governance")
 @Composable

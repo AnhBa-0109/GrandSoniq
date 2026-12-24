@@ -115,9 +115,9 @@ class CloudinaryImageUploader @Inject constructor(
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(300, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(360, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .build()
 
@@ -268,7 +268,8 @@ class CloudinaryImageUploader @Inject constructor(
             val resolver = context.contentResolver
             val displayName = resolveDisplayName(audioUri) ?: "track_${System.currentTimeMillis()}.mp3"
             val ext = displayName.substringAfterLast('.', "mp3").lowercase().takeIf { it.isNotBlank() } ?: "mp3"
-            val mimeType = resolver.getType(audioUri)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
+            val rawMime = resolver.getType(audioUri)?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            val mimeType = rawMime.takeIf { it.startsWith("audio/") } ?: audioMimeTypeForExtension(ext)
             val tempFile = copyUriToTempFile(
                 uri = audioUri,
                 prefix = "gs_audio_",
@@ -350,10 +351,10 @@ class CloudinaryImageUploader @Inject constructor(
 
             val resolver = context.contentResolver
             val displayName = resolveDisplayName(videoUri) ?: "canvas_${System.currentTimeMillis()}.mp4"
-            val detectedMime = resolver.getType(videoUri)?.trim()?.lowercase().orEmpty()
+            val detectedMime = resolver.getType(videoUri)?.substringBefore(';')?.trim()?.lowercase().orEmpty()
             val ext = displayName.substringAfterLast('.', "").lowercase()
             val isSupportedFormat = detectedMime in SUPPORTED_VIDEO_MIME_TYPES ||
-                (detectedMime.startsWith("video/") && ext in SUPPORTED_VIDEO_EXTENSIONS) ||
+                detectedMime.startsWith("video/") ||
                 ext in SUPPORTED_VIDEO_EXTENSIONS
             if (!isSupportedFormat) {
                 return@withContext Result.failure(
@@ -361,8 +362,10 @@ class CloudinaryImageUploader @Inject constructor(
                 )
             }
 
-            val mimeType = detectedMime.takeIf { it in SUPPORTED_VIDEO_MIME_TYPES } ?: "video/mp4"
-            val videoExt = ext.takeIf { it in SUPPORTED_VIDEO_EXTENSIONS } ?: "mp4"
+            val mimeType = detectedMime.takeIf { it in SUPPORTED_VIDEO_MIME_TYPES || it.startsWith("video/") }
+                ?: videoMimeTypeForExtension(ext)
+            val videoExt = ext.takeIf { it in SUPPORTED_VIDEO_EXTENSIONS }
+                ?: videoExtensionForMimeType(mimeType)
             val tempFile = copyUriToTempFile(
                 uri = videoUri,
                 prefix = "gs_video_",
@@ -542,7 +545,7 @@ class CloudinaryImageUploader @Inject constructor(
                 IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_lyrics_unreadable))
             )
 
-            val raw = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").trim()
+            val raw = decodeLyricsBytes(bytes).trim()
             if (raw.isBlank() || raw.contains('\u0000')) {
                 return@withContext Result.failure(
                     IllegalArgumentException(appLocaleManager.getString(R.string.gov_err_lyrics_unreadable))
@@ -709,11 +712,63 @@ class CloudinaryImageUploader @Inject constructor(
         private const val MAX_AVATAR_OWNER_ID_LEN = 40
         private const val TARGET_MAX_BYTES = 1_500_000
         private const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-        private const val MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024
+        private const val MAX_AUDIO_UPLOAD_BYTES = 60 * 1024 * 1024
         private const val MAX_SHORT_VIDEO_BYTES = 25 * 1024 * 1024
-        private const val MAX_SHORT_VIDEO_DURATION_MS = 30_000L
-        private val SUPPORTED_VIDEO_MIME_TYPES = setOf("video/mp4", "video/quicktime", "video/webm")
-        private val SUPPORTED_VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm")
+        private const val MAX_SHORT_VIDEO_DURATION_MS = 30_999L
+        private val SUPPORTED_VIDEO_MIME_TYPES = setOf("video/mp4", "video/quicktime", "video/webm", "video/x-m4v")
+        private val SUPPORTED_VIDEO_EXTENSIONS = setOf("mp4", "mov", "webm", "m4v")
+
+        internal fun audioMimeTypeForExtension(ext: String): String = when (ext.lowercase().trimStart('.')) {
+            "flac" -> "audio/flac"
+            "wav" -> "audio/wav"
+            "m4a", "mp4", "alac" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "ogg", "opus" -> "audio/ogg"
+            "aiff", "aif" -> "audio/aiff"
+            "wma" -> "audio/x-ms-wma"
+            else -> "audio/mpeg"
+        }
+
+        internal fun videoMimeTypeForExtension(ext: String): String = when (ext.lowercase().trimStart('.')) {
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "m4v" -> "video/x-m4v"
+            else -> "video/mp4"
+        }
+
+        internal fun videoExtensionForMimeType(mime: String): String = when (mime.lowercase()) {
+            "video/quicktime" -> "mov"
+            "video/webm" -> "webm"
+            "video/x-m4v" -> "m4v"
+            else -> "mp4"
+        }
+
+        internal fun decodeLyricsBytes(bytes: ByteArray): String {
+            if (bytes.isEmpty()) return ""
+            return when {
+                bytes.size >= 3 &&
+                    bytes[0] == 0xEF.toByte() &&
+                    bytes[1] == 0xBB.toByte() &&
+                    bytes[2] == 0xBF.toByte() ->
+                    bytes.copyOfRange(3, bytes.size).toString(Charsets.UTF_8)
+                bytes.size >= 2 &&
+                    bytes[0] == 0xFF.toByte() &&
+                    bytes[1] == 0xFE.toByte() ->
+                    bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16LE)
+                bytes.size >= 2 &&
+                    bytes[0] == 0xFE.toByte() &&
+                    bytes[1] == 0xFF.toByte() ->
+                    bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16BE)
+                else -> {
+                    val utf8 = bytes.toString(Charsets.UTF_8)
+                    if (utf8.contains('\uFFFD')) {
+                        bytes.toString(Charsets.ISO_8859_1)
+                    } else {
+                        utf8
+                    }
+                }
+            }.removePrefix("\uFEFF")
+        }
         private const val MAX_LYRICS_BYTES = 512 * 1024
         private const val DEFAULT_AUDIO_DURATION_MS = 210_000L
         private const val INITIAL_JPEG_QUALITY = 88

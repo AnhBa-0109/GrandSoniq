@@ -137,10 +137,13 @@ class AuthRepositoryImpl @Inject constructor(
         ensureFacebookSdkInitialized()
         var userDocListener: ListenerRegistration? = null
         var publishersListener: ListenerRegistration? = null
+        var artistsListener: ListenerRegistration? = null
         var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
         var latestArtistIds: List<String> = emptyList()
+        var latestArtistName: String? = null
+        var latestArtistAvatar: String? = null
         var latestPublishers: List<Publisher> = emptyList()
         var currentUid: String? = null
 
@@ -149,6 +152,8 @@ class AuthRepositoryImpl @Inject constructor(
             userDocListener = null
             publishersListener?.remove()
             publishersListener = null
+            artistsListener?.remove()
+            artistsListener = null
             metadataLoadJob?.cancel()
             metadataLoadJob = null
         }
@@ -164,9 +169,24 @@ class AuthRepositoryImpl @Inject constructor(
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
                 .distinct()
+            val isPureArtist = AdminRole.ARTIST in effectiveRoles &&
+                AdminRole.ADMIN !in effectiveRoles &&
+                AdminRole.EDITOR !in effectiveRoles &&
+                AdminRole.PUBLISHER !in effectiveRoles
+            val syncedDisplayName = if (isPureArtist) {
+                latestArtistName?.takeIf { it.isNotBlank() } ?: base.displayName
+            } else {
+                base.displayName
+            }
+            val syncedAvatar = if (isPureArtist) {
+                latestArtistAvatar?.takeIf { it.isNotBlank() } ?: mergedAvatar
+            } else {
+                mergedAvatar
+            }
             trySend(
                 base.copy(
-                    avatarUrl = mergedAvatar,
+                    displayName = syncedDisplayName,
+                    avatarUrl = syncedAvatar,
                     adminRoles = effectiveRoles,
                     managedArtistIds = effectiveArtists,
                     representedPublishers = latestPublishers
@@ -182,6 +202,9 @@ class AuthRepositoryImpl @Inject constructor(
                 currentUid = null
                 latestUserDoc = null
                 latestRoles = emptyList()
+                latestArtistIds = emptyList()
+                latestArtistName = null
+                latestArtistAvatar = null
                 latestPublishers = emptyList()
                 _userSnapshotSync.value = null
                 trySend(null)
@@ -192,6 +215,8 @@ class AuthRepositoryImpl @Inject constructor(
                     latestUserDoc = null
                     latestRoles = emptyList()
                     latestArtistIds = emptyList()
+                    latestArtistName = null
+                    latestArtistAvatar = null
                     latestPublishers = emptyList()
                 }
                 val initialUser = firebaseUser.toFallbackUser()
@@ -271,6 +296,25 @@ class AuthRepositoryImpl @Inject constructor(
                             .orEmpty()
                         if (syncedPubs != latestPublishers) {
                             latestPublishers = syncedPubs
+                            emitMergedUser(firebaseUser, initialUser)
+                        }
+                    }
+
+                artistsListener = firestore.collection("artists")
+                    .whereEqualTo("owner_uid", uid)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null || currentUid != uid) return@addSnapshotListener
+                        val docs = snapshot?.documents.orEmpty()
+                        val ids = docs.mapNotNull { it.id.takeIf(String::isNotBlank) }
+                        val primaryDoc = docs.firstOrNull()
+                        val nextName = primaryDoc?.getString("name")?.trim()?.takeIf { it.isNotBlank() }
+                        val nextAvatar = (primaryDoc?.getString("avatar_url") ?: primaryDoc?.getString("avatarUrl"))
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                        if (ids != latestArtistIds || nextName != latestArtistName || nextAvatar != latestArtistAvatar) {
+                            latestArtistIds = (latestArtistIds + ids).distinct()
+                            latestArtistName = nextName
+                            latestArtistAvatar = nextAvatar
                             emitMergedUser(firebaseUser, initialUser)
                         }
                     }

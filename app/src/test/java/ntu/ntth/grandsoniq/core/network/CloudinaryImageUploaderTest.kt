@@ -95,4 +95,30 @@ class CloudinaryImageUploaderTest {
         val message = result.exceptionOrNull()?.message.orEmpty()
         assertTrue(message.contains("grandsoniq_unsigned"))
     }
+
+    @Test
+    fun `audio and video mime helpers map lossless and canvas formats accurately`() {
+        assertEquals("audio/flac", CloudinaryImageUploader.audioMimeTypeForExtension("flac"))
+        assertEquals("audio/wav", CloudinaryImageUploader.audioMimeTypeForExtension(".WAV"))
+        assertEquals("audio/mp4", CloudinaryImageUploader.audioMimeTypeForExtension("m4a"))
+        assertEquals("audio/mpeg", CloudinaryImageUploader.audioMimeTypeForExtension("unknown"))
+
+        assertEquals("video/quicktime", CloudinaryImageUploader.videoMimeTypeForExtension("mov"))
+        assertEquals("video/webm", CloudinaryImageUploader.videoMimeTypeForExtension("webm"))
+        assertEquals("mov", CloudinaryImageUploader.videoExtensionForMimeType("video/quicktime"))
+        assertEquals("mp4", CloudinaryImageUploader.videoExtensionForMimeType("video/mp4"))
+    }
+
+    @Test
+    fun `decodeLyricsBytes handles UTF-8 BOM, UTF-16LE BOM, and UTF-16BE BOM`() {
+        val sample = "[00:01.00]Xin chào GrandSoniq"
+        val utf8Bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + sample.toByteArray(Charsets.UTF_8)
+        val utf16LeBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + sample.toByteArray(Charsets.UTF_16LE)
+        val utf16BeBom = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + sample.toByteArray(Charsets.UTF_16BE)
+
+        assertEquals(sample, CloudinaryImageUploader.decodeLyricsBytes(utf8Bom))
+        assertEquals(sample, CloudinaryImageUploader.decodeLyricsBytes(utf16LeBom))
+        assertEquals(sample, CloudinaryImageUploader.decodeLyricsBytes(utf16BeBom))
+        assertEquals(sample, CloudinaryImageUploader.decodeLyricsBytes(sample.toByteArray(Charsets.UTF_8)))
+    }
 }

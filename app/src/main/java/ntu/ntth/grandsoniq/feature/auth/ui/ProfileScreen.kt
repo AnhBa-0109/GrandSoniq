@@ -181,44 +181,71 @@ fun ProfileRoute(
             .fillMaxSize()
             .background(GrandSoniqBackground)
     ) {
-        ProfileScreenContent(
-            state = state,
-            onBack = onBack,
-            onEditProfileClick = {
-                if (isArtistOwner) {
-                    showArtistEditDialog = true
-                } else {
-                    viewModel.setProfileSheet(ProfileSheet.EDIT)
+        if (state.isLoading || state.user == null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 8.dp, top = 6.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.42f))
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Back,
+                        contentDescription = stringResource(R.string.common_back),
+                        tint = Color.White
+                    )
                 }
-            },
-            onSettingsClick = {
-                if (accessSummary.isStrictGovernanceWorkspace || accessSummary.isRestrictedFromPersonalSettings) {
-                    onOpenAppSettings()
-                } else {
-                    viewModel.setProfileSheet(ProfileSheet.PRIVACY)
-                }
-            },
-            onCreatePlaylistClick = { viewModel.setCreatePlaylistDialogVisible(true) },
-            onPlaylistClick = onOpenPlaylist,
-            onSelectRecentTab = viewModel::selectRecentTab,
-            onToggleShowAllRecent = viewModel::toggleShowAllRecent,
-            onArtistClick = onOpenArtist,
-            onPlayRecentSong = viewModel::playRecentSong,
-            onOpenMusicDna = onOpenMusicDna,
-            onOpenFollowers = { state.user?.let { onOpenFollowList(it, true) } },
-            onOpenFollowing = { state.user?.let { onOpenFollowList(it, false) } },
-            onAlbumClick = { albumId ->
-                if (accessSummary.workspaceMode != AppWorkspaceMode.ADMIN) onOpenAlbum(albumId)
-            },
-            canOpenPlaylists = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN,
-            modifier = Modifier.homeScrollBlur(blurTop = false),
-            contentBottomPadding = HomeDesign.DockContentPadding
-        )
+                CircularProgressIndicator(
+                    color = GrandSoniqAccent,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(34.dp)
+                )
+            }
+        } else {
+            ProfileScreenContent(
+                state = state,
+                onBack = onBack,
+                onEditProfileClick = {
+                    if (isArtistOwner) {
+                        showArtistEditDialog = true
+                    } else {
+                        viewModel.setProfileSheet(ProfileSheet.EDIT)
+                    }
+                },
+                onSettingsClick = {
+                    if (accessSummary.isStrictGovernanceWorkspace || accessSummary.isRestrictedFromPersonalSettings) {
+                        onOpenAppSettings()
+                    } else {
+                        viewModel.setProfileSheet(ProfileSheet.PRIVACY)
+                    }
+                },
+                onCreatePlaylistClick = { viewModel.setCreatePlaylistDialogVisible(true) },
+                onPlaylistClick = onOpenPlaylist,
+                onSelectRecentTab = viewModel::selectRecentTab,
+                onToggleShowAllRecent = viewModel::toggleShowAllRecent,
+                onArtistClick = onOpenArtist,
+                onPlayRecentSong = viewModel::playRecentSong,
+                onOpenMusicDna = onOpenMusicDna,
+                onOpenFollowers = { state.user?.let { onOpenFollowList(it, true) } },
+                onOpenFollowing = { state.user?.let { onOpenFollowList(it, false) } },
+                onAlbumClick = { albumId ->
+                    if (accessSummary.workspaceMode != AppWorkspaceMode.ADMIN) onOpenAlbum(albumId)
+                },
+                canOpenPlaylists = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN,
+                modifier = Modifier.homeScrollBlur(blurTop = false),
+                contentBottomPadding = HomeDesign.DockContentPadding
+            )
 
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .height(HomeDesign.DockFade).homeEdgeTint(top = false)
-        )
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .height(HomeDesign.DockFade).homeEdgeTint(top = false)
+            )
+        }
 
         GrandSoniqSnackbarHost(
             hostState = snackbarHostState,

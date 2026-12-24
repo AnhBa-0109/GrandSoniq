@@ -432,6 +432,108 @@ async function main() {
     assert.equal(playPlusOne.status, 200, JSON.stringify(playPlusOne.body));
   });
 
+  await test("Rules: artist full submit flow (song + song_artists + song_audio_tiers + album + audit_log)", async () => {
+    const songRes = await fsRequest(
+      "POST",
+      "songs",
+      tokens.artist,
+      toFirestoreDoc({
+        id: "song_art1_full_ok",
+        title: "Full Flow Track",
+        title_lowercase: "full flow track",
+        artist_id: "art_1",
+        artist_ids: ["art_1"],
+        artist_name: "Artist One",
+        genre_id: "vpop",
+        album_id: null,
+        track_number: 0,
+        publisher_id: "",
+        cover_url: null,
+        short_video_url: null,
+        duration_ms: 210000,
+        play_count: 0,
+        lyrics: "[00:01.00]Hello",
+        is_premium: false,
+        moderation_status: "pending",
+        submitted_by_uid: "uid_artist",
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null
+      }),
+      "documentId=song_art1_full_ok"
+    );
+    assert.equal(songRes.status, 200, JSON.stringify(songRes.body));
+
+    const creditRes = await fsRequest(
+      "POST",
+      "song_artists",
+      tokens.artist,
+      toFirestoreDoc({
+        song_id: "song_art1_full_ok",
+        artist_id: "art_1",
+        role: "main",
+        position: 1
+      }),
+      "documentId=song_art1_full_ok__art_1"
+    );
+    assert.equal(creditRes.status, 200, JSON.stringify(creditRes.body));
+
+    const tierRes = await fsRequest(
+      "POST",
+      "song_audio_tiers",
+      tokens.artist,
+      toFirestoreDoc({
+        song_id: "song_art1_full_ok",
+        normal_url: null,
+        high_url: "https://cdn.test/song.mp3",
+        lossless_url: "https://cdn.test/song.flac"
+      }),
+      "documentId=song_art1_full_ok"
+    );
+    assert.equal(tierRes.status, 200, JSON.stringify(tierRes.body));
+
+    const albumRes = await fsRequest(
+      "POST",
+      "albums",
+      tokens.artist,
+      toFirestoreDoc({
+        id: "album_art1_full_ok",
+        title: "Full Flow Album",
+        title_lowercase: "full flow album",
+        artist_id: "art_1",
+        artist_name: "Artist One",
+        publisher_id: "",
+        cover_url: null,
+        song_ids: ["song_art1_full_ok"],
+        moderation_status: "pending",
+        submitted_by_uid: "uid_artist",
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null
+      }),
+      "documentId=album_art1_full_ok"
+    );
+    assert.equal(albumRes.status, 200, JSON.stringify(albumRes.body));
+
+    const auditRes = await fsRequest(
+      "POST",
+      "audit_logs",
+      tokens.artist,
+      toFirestoreDoc({
+        id: "log_art1_full_ok",
+        actor_uid: "uid_artist",
+        actor_email: "artist@test.local",
+        actor_roles: ["artist"],
+        action: "SUBMIT_ARTIST_SONG",
+        target_type: "song",
+        target_id: "song_art1_full_ok",
+        summary: "Đăng bài hát chờ duyệt"
+      }),
+      "documentId=log_art1_full_ok"
+    );
+    assert.equal(auditRes.status, 200, JSON.stringify(auditRes.body));
+  });
+
   await test("Rules: editor can manage editorial playlists & home_banners directly, artist cannot", async () => {
     const bannerOk = await fsRequest(
       "POST",

@@ -639,7 +639,7 @@
     <string name="gov_banner_active_toggle">Hiển thị banner: %1$s</string>
     <string name="gov_load_publisher_failed">Không tải được dữ liệu Nhà phát hành</string>
     <string name="db_err_camelcase_not_allowed">Dữ liệu chưa đúng định dạng hệ thống (%1$s), thao tác lưu đã bị từ chối.</string>
-    <string name="cloudinary_err_audio_too_large">Tệp nhạc vượt quá giới hạn 25 MB</string>
+    <string name="cloudinary_err_audio_too_large">Tệp nhạc vượt quá giới hạn 60 MB</string>
     <string name="cloudinary_err_audio_unreadable">Không đọc được tệp âm thanh đã chọn</string>
     <string name="gov_preview_section_label">Bản xem trước</string>
     <string name="gov_auto_id_notice">Mã định danh sẽ được hệ thống tự động tạo khi lưu</string>

@@ -205,10 +205,22 @@ class ProfileViewModel @Inject constructor(
         latestPrivacy = null
         privacyRevision++
         _uiState.update {
-            it.copy(privacy = null, privacyConfirmed = false, privacyFeedback = false, myPlaylists = emptyList(),
-                recentArtists = emptyList(), recentSongs = emptyList())
+            it.copy(
+                isLoading = uid != null && lastOverviewUid != uid,
+                privacy = null,
+                privacyConfirmed = false,
+                privacyFeedback = false,
+                myPlaylists = emptyList(),
+                recentArtists = emptyList(),
+                recentSongs = emptyList(),
+                linkedArtists = if (uid != null && lastOverviewUid == uid) it.linkedArtists else emptyList()
+            )
         }
-        if (uid == null) return
+        if (uid == null) {
+            lastOverviewUid = null
+            lastOverviewLoadedMs = 0L
+            return
+        }
         privacyJob = viewModelScope.launch {
             try {
                 settingsRepository.observeOwnPrivacy(uid).collect { snapshot ->
@@ -298,7 +310,7 @@ class ProfileViewModel @Inject constructor(
         val versionAtStart = playlistSyncCoordinator.mutationVersion.value
         overviewJob?.cancel()
         overviewJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = !_uiState.value.user?.uid.equals(uid)) }
+            _uiState.update { it.copy(isLoading = lastOverviewUid != uid) }
             runCatching { libraryRepository.loadProfileOverview(visibility) }
                 .onSuccess { data ->
                     if (privacyUid != uid || data.user.uid != uid) return@launch

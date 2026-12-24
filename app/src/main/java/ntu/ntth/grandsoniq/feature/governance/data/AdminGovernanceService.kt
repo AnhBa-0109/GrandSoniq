@@ -764,9 +764,7 @@ class AdminGovernanceService @Inject constructor(
                 rawCredits = artistCredits
             )
             val allArtistIds = normalizedCredits.map { it.artistId }
-            val mainArtistId = cleanArtistId.takeIf { id ->
-                normalizedCredits.any { it.artistId == id && it.role == SongArtistRole.MAIN }
-            } ?: normalizedCredits.firstOrNull { it.role == SongArtistRole.MAIN }?.artistId ?: cleanArtistId
+            val mainArtistId = cleanArtistId
             val payload = JSONObject().apply {
                 put("artistId", mainArtistId)
                 put("artistIds", JSONArray(allArtistIds))
@@ -1544,6 +1542,7 @@ class AdminGovernanceService @Inject constructor(
 
         val byTitleDocs = runCatching {
             firestore.collection("songs")
+                .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
                 .whereEqualTo("title_lowercase", cleanTitle.lowercase())
                 .limit(30)
                 .get()
