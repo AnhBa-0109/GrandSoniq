@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,10 +45,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -56,6 +61,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -101,13 +107,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import kotlinx.coroutines.delay
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.SkeletonBox
 import ntu.ntth.grandsoniq.core.ui.homeBackdrop
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.core.ui.rememberShimmerProgress
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 import java.util.Calendar
@@ -195,6 +204,7 @@ internal fun HomeScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pageWidth = minOf(HomeDesign.SongPage, (maxWidth - 58.dp).coerceAtLeast(1.dp))
+        val bannerWidth = minOf(360.dp, (maxWidth - 48.dp).coerceAtLeast(1.dp))
         val songSectionTitle = stringResource(
             if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
         )
@@ -256,7 +266,7 @@ internal fun HomeScreen(
                     item {
                         HomeBannerCarousel(
                             banners = state.banners,
-                            pageWidth = pageWidth,
+                            pageWidth = bannerWidth,
                             onBannerClick = { banner ->
                                 if (onBannerClick != null) {
                                     onBannerClick(banner)
@@ -399,72 +409,376 @@ private fun HomeBannerCarousel(
 ) {
     val rowState = rememberLazyListState()
     val fling = rememberSnapFlingBehavior(lazyListState = rowState)
-    LazyRow(
-        state = rowState,
-        flingBehavior = fling,
-        contentPadding = PaddingValues(horizontal = SidePadding),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(banners, key = { it.id }) { banner ->
-            Box(
-                modifier = Modifier
-                    .width(pageWidth)
-                    .height(142.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Panel)
-                    .border(1.dp, Divider, RoundedCornerShape(18.dp))
-                    .clickable { onBannerClick(banner) }
+    val activeIndex by remember {
+        derivedStateOf {
+            val layoutInfo = rowState.layoutInfo
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+            layoutInfo.visibleItemsInfo.minByOrNull { item ->
+                kotlin.math.abs((item.offset + item.size / 2) - viewportCenter)
+            }?.index ?: rowState.firstVisibleItemIndex
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(
+            state = rowState,
+            flingBehavior = fling,
+            contentPadding = PaddingValues(horizontal = SidePadding),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(banners, key = { it.id }) { banner ->
+                HomeBannerCard(
+                    banner = banner,
+                    pageWidth = pageWidth,
+                    onClick = { onBannerClick(banner) }
+                )
+            }
+        }
+
+        if (banners.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (banner.imageUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = banner.imageUrl,
-                        contentDescription = banner.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                banners.forEachIndexed { index, _ ->
+                    val isSelected = index == activeIndex
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (isSelected) 20.dp else 6.dp,
+                        animationSpec = tween(220),
+                        label = "Banner indicator width"
                     )
-                }
-                if (banner.title.isNotBlank() || banner.subtitle.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .height(6.dp)
+                            .width(dotWidth)
+                            .clip(CircleShape)
                             .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.78f),
-                                        Color.Black.copy(alpha = 0.35f),
-                                        Color.Black.copy(alpha = 0.12f)
-                                    )
-                                )
+                                if (isSelected) HomeDesign.Lime
+                                else Color.White.copy(alpha = 0.24f)
                             )
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.Bottom
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            if (banner.title.isNotBlank()) {
-                                Text(
-                                    text = banner.title,
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (banner.subtitle.isNotBlank()) {
-                                Text(
-                                    text = banner.subtitle,
-                                    color = Color.White.copy(alpha = 0.86f),
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeBannerCard(
+    banner: HomeBanner,
+    pageWidth: Dp,
+    onClick: () -> Unit
+) {
+    val targetType = banner.normalizedTargetType
+    val (badgeRes, ctaRes, isPlayAction) = when (targetType) {
+        HomeBanner.TARGET_ALBUM -> Triple(R.string.home_banner_badge_album, R.string.home_banner_cta_listen, true)
+        HomeBanner.TARGET_ARTIST -> Triple(R.string.home_banner_badge_artist, R.string.home_banner_cta_explore, false)
+        HomeBanner.TARGET_NEWS -> Triple(R.string.home_banner_badge_news, R.string.home_banner_cta_detail, false)
+        HomeBanner.TARGET_SONG -> Triple(R.string.home_banner_badge_song, R.string.home_banner_cta_play, true)
+        else -> Triple(R.string.home_banner_badge_playlist, R.string.home_banner_cta_play, true)
+    }
+
+    if (targetType == HomeBanner.TARGET_NEWS) {
+        HomeNewsGlassBannerCard(
+            banner = banner,
+            pageWidth = pageWidth,
+            badgeRes = badgeRes,
+            ctaRes = ctaRes,
+            onClick = onClick
+        )
+        return
+    }
+
+    val coverTint = rememberCoverColor(banner.imageUrl, HomeDesign.Artwork)
+    val baseDark = remember(coverTint) { lerp(coverTint, HomeDesign.Background, 0.72f) }
+    val baseDeep = remember { Color(0xFF101311) }
+
+    Box(
+        modifier = Modifier
+            .width(pageWidth)
+            .height(172.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(baseDark, baseDeep)))
+            .drawWithCache {
+                val rightGlow = Brush.radialGradient(
+                    colors = listOf(
+                        coverTint.copy(alpha = 0.82f),
+                        coverTint.copy(alpha = 0.36f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.80f, size.height * 0.42f),
+                    radius = size.width * 0.70f
+                )
+                val accentGlow = Brush.radialGradient(
+                    colors = listOf(
+                        HomeDesign.Lime.copy(alpha = 0.16f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.18f, size.height * 0.92f),
+                    radius = size.width * 0.55f
+                )
+                onDrawBehind {
+                    drawRect(rightGlow)
+                    drawRect(accentGlow)
+                }
+            }
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(badgeRes),
+                    color = HomeDesign.Lime,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (banner.title.isNotBlank()) {
+                        Text(
+                            text = banner.title,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    if (banner.subtitle.isNotBlank()) {
+                        Text(
+                            text = banner.subtitle,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(HomeDesign.Lime),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlayAction) GrandSoniqIcons.Play else GrandSoniqIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = HomeDesign.Background,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(ctaRes),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            BannerRightVisual(
+                targetType = targetType,
+                imageUrl = banner.imageUrl,
+                title = banner.title
+            )
+        }
+    }
+}
+
+@Composable
+private fun BannerRightVisual(
+    targetType: String,
+    imageUrl: String,
+    title: String
+) {
+    when (targetType) {
+        HomeBanner.TARGET_ARTIST -> {
+            val ringBrush = Brush.linearGradient(
+                listOf(HomeDesign.Lime, Color(0xFFC084FC), Color(0xFFF472B6))
+            )
+            Box(
+                modifier = Modifier
+                    .size(110.dp)
+                    .clip(CircleShape)
+                    .background(ringBrush)
+                    .padding(3.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = imageUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = CircleShape,
+                    fallbackIcon = GrandSoniqIcons.Person,
+                    iconSizeFraction = 0.42f
+                )
+            }
+        }
+
+        HomeBanner.TARGET_PLAYLIST -> {
+            Box(modifier = Modifier.size(114.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(106.dp)
+                        .graphicsLayer {
+                            rotationZ = 6f
+                            translationX = 6.dp.toPx()
+                            translationY = (-5).dp.toPx()
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                )
+                GrandSoniqArtwork(
+                    url = imageUrl,
+                    modifier = Modifier
+                        .size(108.dp)
+                        .dropShadow(
+                            RoundedCornerShape(18.dp),
+                            Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.45f), offset = DpOffset(0.dp, 8.dp))
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp)),
+                    shape = RoundedCornerShape(18.dp),
+                    fallbackIcon = GrandSoniqIcons.QueueMusic,
+                    iconSizeFraction = 0.36f
+                )
+            }
+        }
+
+        else -> {
+            GrandSoniqArtwork(
+                url = imageUrl,
+                modifier = Modifier
+                    .size(112.dp)
+                    .graphicsLayer { rotationZ = 3f }
+                    .dropShadow(
+                        RoundedCornerShape(18.dp),
+                        Shadow(radius = 22.dp, color = Color.Black.copy(alpha = 0.45f), offset = DpOffset(0.dp, 10.dp))
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(18.dp)),
+                shape = RoundedCornerShape(18.dp),
+                fallbackIcon = GrandSoniqIcons.Album,
+                iconSizeFraction = 0.36f
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeNewsGlassBannerCard(
+    banner: HomeBanner,
+    pageWidth: Dp,
+    badgeRes: Int,
+    ctaRes: Int,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(pageWidth)
+            .height(172.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Panel)
+            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(26.dp))
+            .clickable(onClick = onClick)
+    ) {
+        if (banner.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = banner.imageUrl,
+                contentDescription = banner.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(badgeRes),
+                color = HomeDesign.Lime,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.52f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (banner.title.isNotBlank()) {
+                        Text(
+                            text = banner.title,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (banner.subtitle.isNotBlank()) {
+                        Text(
+                            text = banner.subtitle,
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(HomeDesign.Lime)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(ctaRes),
+                        color = HomeDesign.Background,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        imageVector = GrandSoniqIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = HomeDesign.Background,
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
             }
         }

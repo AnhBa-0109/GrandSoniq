@@ -2528,4 +2528,9 @@
     <string name="music_unavailable">Dịch vụ nhận nhạc chưa khả dụng. Hãy nói hoặc nhập tên bài hát.</string>
     <string name="music_consent">GrandSoniq sẽ thu khoảng 5 giây âm thanh và gửi đến AudD để nhận diện bài hát.</string>
     <string name="mic_settings">Mở cài đặt</string>
+    <string name="home_banner_badge_song">Nổi bật</string>
+    <string name="home_banner_cta_listen">Nghe ngay</string>
+    <string name="home_banner_cta_play">Phát ngay</string>
+    <string name="home_banner_cta_explore">Khám phá</string>
+    <string name="home_banner_cta_detail">Xem chi tiết</string>
 </resources>
