@@ -383,6 +383,7 @@ internal fun HomeBannerPreviewCard(
         HomeBanner.TARGET_NEWS -> stringResource(R.string.home_banner_badge_news)
         HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
         HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
+        HomeBanner.TARGET_PREMIUM -> stringResource(R.string.home_banner_badge_premium)
         HomeBanner.TARGET_SONG -> stringResource(R.string.home_banners_badge)
         else -> stringResource(R.string.home_banner_badge_playlist)
     }

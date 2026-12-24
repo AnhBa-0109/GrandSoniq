@@ -948,8 +948,12 @@
     <string name="premium_back">Back</string>
     <string name="premium_plan_benefits">Premium Benefits</string>
     <string name="premium_no_ads_benefit">Ad-free music listening</string>
-    <string name="premium_ai_playlist_benefit">5 AI playlist generations</string>
     <string name="premium_offline_benefit">Download music for offline playback</string>
+    <string name="premium_queue_reorder_benefit">Customize and reorder your queue</string>
+    <string name="premium_high_audio_benefit">High-quality audio streaming</string>
+    <string name="premium_unlimited_skips_benefit">Unlimited song skips</string>
+    <string name="premium_ai_playlist_benefit">Create playlists with AI</string>
+    <string name="premium_live_jam_benefit">Host Live Jam rooms with friends</string>
     <string name="premium_month">Monthly plan</string>
     <string name="premium_price">29,000 ₫/month</string>
     <string name="premium_continue_payment">Continue to payment</string>
@@ -2670,8 +2674,15 @@
     <string name="music_consent">GrandSoniq will record about 5 seconds of audio and send it to AudD to identify the song.</string>
     <string name="mic_settings">Open settings</string>
     <string name="home_banner_badge_song">Featured</string>
+    <string name="home_banner_badge_premium">Premium</string>
     <string name="home_banner_cta_listen">Listen now</string>
     <string name="home_banner_cta_play">Play now</string>
     <string name="home_banner_cta_explore">Explore</string>
     <string name="home_banner_cta_detail">Details</string>
+    <string name="home_banner_cta_upgrade">Upgrade now</string>
+    <string name="home_banner_premium_chip_no_ads">Ad-free</string>
+    <string name="home_banner_premium_chip_offline">Offline downloads</string>
+    <string name="home_banner_premium_chip_ai">AI Playlist</string>
+    <string name="home_banner_premium_more_benefits">+%1$d more benefits</string>
+    <string name="home_banner_premium_all_benefits_note">%1$d Premium perks</string>
 </resources>

@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -471,6 +473,15 @@ private fun HomeBannerCard(
     pageWidth: Dp,
     onClick: () -> Unit
 ) {
+    if (banner.isPremiumBanner) {
+        HomePremiumBannerCard(
+            banner = banner,
+            pageWidth = pageWidth,
+            onClick = onClick
+        )
+        return
+    }
+
     if (banner.imageUrl.isBlank()) {
         DynamicFluidBannerSurface(
             seed = banner.id.ifBlank { banner.title },
@@ -633,6 +644,219 @@ private fun HomeBannerCard(
                 imageUrl = banner.imageUrl,
                 title = banner.title
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomePremiumBannerCard(
+    banner: HomeBanner,
+    pageWidth: Dp,
+    onClick: () -> Unit
+) {
+    val totalBenefitCount = 7
+    val highlightedChips = listOf(
+        stringResource(R.string.home_banner_premium_chip_no_ads),
+        stringResource(R.string.home_banner_premium_chip_offline),
+        stringResource(R.string.home_banner_premium_chip_ai)
+    )
+    val overflowChip = stringResource(
+        R.string.home_banner_premium_more_benefits,
+        totalBenefitCount - highlightedChips.size
+    )
+
+    Box(
+        modifier = Modifier
+            .width(pageWidth)
+            .height(172.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1E3216), Color(0xFF101711))
+                )
+            )
+            .drawWithCache {
+                val topRightGlow = Brush.radialGradient(
+                    colors = listOf(
+                        HomeDesign.Lime.copy(alpha = 0.28f),
+                        Color(0xFF4CAF50).copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.86f, size.height * 0.22f),
+                    radius = size.width * 0.65f
+                )
+                val bottomLeftGlow = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF3E8E3E).copy(alpha = 0.22f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.12f, size.height * 0.88f),
+                    radius = size.width * 0.55f
+                )
+                onDrawBehind {
+                    drawRect(topRightGlow)
+                    drawRect(bottomLeftGlow)
+                }
+            }
+            .border(1.dp, HomeDesign.Lime.copy(alpha = 0.28f), RoundedCornerShape(26.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Sparkle,
+                        contentDescription = null,
+                        tint = HomeDesign.Lime,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.home_banner_badge_premium).uppercase(),
+                        color = Color.White,
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.premium_price),
+                    color = HomeDesign.Lime,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(HomeDesign.Lime.copy(alpha = 0.16f))
+                        .border(1.dp, HomeDesign.Lime.copy(alpha = 0.34f), CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = banner.title.ifBlank { stringResource(R.string.premium_upgrade) },
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                FlowRow(
+                    maxLines = 2,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    highlightedChips.forEach { label ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.11f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Check,
+                                contentDescription = null,
+                                tint = HomeDesign.Lime,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Text(
+                                text = label,
+                                color = Color.White.copy(alpha = 0.94f),
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = overflowChip,
+                        color = HomeDesign.Lime,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(HomeDesign.Lime.copy(alpha = 0.14f))
+                            .border(1.dp, HomeDesign.Lime.copy(alpha = 0.28f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .padding(start = 3.dp, end = 12.dp, top = 3.dp, bottom = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(HomeDesign.Lime),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = HomeDesign.Background,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.home_banner_cta_upgrade),
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.home_banner_premium_all_benefits_note, totalBenefitCount),
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }

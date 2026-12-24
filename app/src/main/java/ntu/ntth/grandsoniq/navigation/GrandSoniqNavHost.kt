@@ -236,6 +236,11 @@ internal fun GrandSoniqNavHost(
     val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
+    fun openPremiumForAccount() {
+        val route = if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
+        else AppDestination.Premium.route
+        navController.navigate(route) { launchSingleTop = true }
+    }
     val accessSummary = remember(sessionUser) { PermissionChecker.summarize(sessionUser) }
     val isAdminWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.ADMIN
     val isPublisherWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
@@ -752,10 +757,7 @@ internal fun GrandSoniqNavHost(
                 },
                 onUpgradeClick = {
                     coroutineScope.launch { drawerState.close() }
-                    navController.navigate(
-                        if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
-                        else AppDestination.Premium.route
-                    ) { launchSingleTop = true }
+                    openPremiumForAccount()
                 },
                 onSettingsClick = {
                     coroutineScope.launch { drawerState.close() }
@@ -891,6 +893,7 @@ internal fun GrandSoniqNavHost(
                                         snackbarHostState.showFeedback(message)
                                     }
                                 },
+                                onNavigatePremium = ::openPremiumForAccount,
                                 onNavigateNews = { newsBanner ->
                                     navController.navigate(AppDestination.BannerDetail.createRoute(newsBanner.id)) {
                                         launchSingleTop = true
@@ -1172,6 +1175,7 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenBanner = { banner ->
                             when {
+                                banner.isPremiumBanner -> openPremiumForAccount()
                                 banner.isNewsBanner || banner.targetId.isBlank() -> {
                                     navController.navigate(AppDestination.BannerDetail.createRoute(banner.id)) {
                                         launchSingleTop = true
