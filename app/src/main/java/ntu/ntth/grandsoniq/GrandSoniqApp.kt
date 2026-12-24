@@ -177,10 +177,15 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
             }
         }
         appScope.launch {
+            var lastSignedInUid: String? = null
             authRepository.observeCurrentUser()
                 .map { it?.uid }
                 .distinctUntilChanged()
                 .collect { uid ->
+                    if (lastSignedInUid != null && lastSignedInUid != uid) {
+                        playbackController.stopPlayback()
+                    }
+                    lastSignedInUid = uid
                     if (uid.isNullOrBlank()) {
                         settingsRepository.stopRemoteLanguageSync()
                     } else {

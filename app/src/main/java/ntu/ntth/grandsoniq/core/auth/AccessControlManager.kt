@@ -310,6 +310,54 @@ class AccessControlManager @Inject constructor(
         }
     }
 
+    /** Guard dùng chung theo tập vai trò, đồng bộ lại user từ Firestore trước khi cho phép thao tác. */
+    suspend fun requireRoles(
+        allowedRoles: Set<AdminRole>,
+        actionTitle: String = "thao tác quản trị",
+        emitDenialEvent: Boolean = true
+    ): User {
+        val freshUser = fetchFreshUser(includeAdminMetadata = true)
+        when (val check = localizeResult(
+            PermissionChecker.requireRoles(
+                user = freshUser,
+                allowedRoles = allowedRoles,
+                actionTitle = actionTitle
+            )
+        )) {
+            PermissionCheckResult.Allowed -> return freshUser!!
+            is PermissionCheckResult.Denied -> {
+                if (emitDenialEvent) _denialEvents.tryEmit(check)
+                throw PermissionDeniedException(check)
+            }
+        }
+    }
+
+    /** Guard dùng chung kiểm tra quyền sở hữu tài nguyên (ownerUid / publisherId / artistIds). */
+    suspend fun requireOwnership(
+        ownerUid: String? = null,
+        publisherId: String? = null,
+        artistIds: Collection<String> = emptyList(),
+        bypassRoles: Set<AdminRole> = setOf(AdminRole.ADMIN),
+        emitDenialEvent: Boolean = true
+    ): User {
+        val freshUser = fetchFreshUser(includeAdminMetadata = true)
+        when (val check = localizeResult(
+            PermissionChecker.requireOwnership(
+                user = freshUser,
+                ownerUid = ownerUid,
+                publisherId = publisherId,
+                artistIds = artistIds,
+                bypassRoles = bypassRoles
+            )
+        )) {
+            PermissionCheckResult.Allowed -> return freshUser!!
+            is PermissionCheckResult.Denied -> {
+                if (emitDenialEvent) _denialEvents.tryEmit(check)
+                throw PermissionDeniedException(check)
+            }
+        }
+    }
+
     suspend fun fetchFreshUser(includeAdminMetadata: Boolean = true): User? = coroutineScope {
         val uid = auth.currentUser?.uid ?: run {
             _currentUser.value = null

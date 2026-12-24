@@ -265,7 +265,7 @@ async function main() {
     assert.equal(res.status, 403);
   });
 
-  await test("Rules: editor cannot grant admin role in user_roles, but can edit tier_policies", async () => {
+  await test("Rules: editor cannot grant admin role in user_roles and cannot edit tier_policies", async () => {
     const roleRes = await fsRequest(
       "POST",
       "user_roles",
@@ -282,7 +282,7 @@ async function main() {
       toFirestoreDoc({ daily_skip_limit: 9 }),
       "updateMask.fieldPaths=daily_skip_limit"
     );
-    assert.equal(tierRes.status, 200, JSON.stringify(tierRes.body));
+    assert.equal(tierRes.status, 403, JSON.stringify(tierRes.body));
   });
 
   await test("Rules: artist and editor cannot read audit_logs; admin can read but cannot update/delete", async () => {
@@ -328,24 +328,38 @@ async function main() {
     assert.equal(camelBannerCreate.status, 403);
   });
 
-  await test("Rules: artist can update bio/avatar/cover on own artist profile, blocked on name & other artist", async () => {
+  await test("Rules: artist can update name/bio/avatar/cover on own artist profile, blocked on is_verified/owner_uid & other artist", async () => {
     const ownOk = await fsRequest(
       "PATCH",
       "artists/art_1",
       tokens.artist,
-      toFirestoreDoc({ bio: "Updated bio via rules", avatar_url: "https://cdn.test/a.jpg" }),
-      "updateMask.fieldPaths=bio&updateMask.fieldPaths=avatar_url"
+      toFirestoreDoc({
+        name: "Artist One",
+        name_lowercase: "artist one",
+        bio: "Updated bio via rules",
+        avatar_url: "https://cdn.test/a.jpg"
+      }),
+      "updateMask.fieldPaths=name&updateMask.fieldPaths=name_lowercase&updateMask.fieldPaths=bio&updateMask.fieldPaths=avatar_url"
     );
     assert.equal(ownOk.status, 200, JSON.stringify(ownOk.body));
 
-    const nameTamper = await fsRequest(
+    const verifiedTamper = await fsRequest(
       "PATCH",
       "artists/art_1",
       tokens.artist,
-      toFirestoreDoc({ name: "Hacked Name" }),
-      "updateMask.fieldPaths=name"
+      toFirestoreDoc({ is_verified: true }),
+      "updateMask.fieldPaths=is_verified"
     );
-    assert.equal(nameTamper.status, 403);
+    assert.equal(verifiedTamper.status, 403);
+
+    const ownerTamper = await fsRequest(
+      "PATCH",
+      "artists/art_1",
+      tokens.artist,
+      toFirestoreDoc({ owner_uid: "uid_other" }),
+      "updateMask.fieldPaths=owner_uid"
+    );
+    assert.equal(ownerTamper.status, 403);
 
     const otherFail = await fsRequest(
       "PATCH",
@@ -416,6 +430,136 @@ async function main() {
       "updateMask.fieldPaths=play_count"
     );
     assert.equal(playPlusOne.status, 200, JSON.stringify(playPlusOne.body));
+  });
+
+  await test("Rules: artist full submit flow (song + song_artists + song_audio_tiers + album + audit_log)", async () => {
+    const songRes = await fsRequest(
+      "POST",
+      "songs",
+      tokens.artist,
+      toFirestoreDoc({
+        id: "song_art1_full_ok",
+        title: "Full Flow Track",
+        title_lowercase: "full flow track",
+        artist_id: "art_1",
+        artist_ids: ["art_1"],
+        artist_name: "Artist One",
+        genre_id: "vpop",
+        album_id: null,
+        track_number: 0,
+        publisher_id: "",
+        cover_url: null,
+        short_video_url: null,
+        duration_ms: 210000,
+        play_count: 0,
+        lyrics: "[00:01.00]Hello",
+        is_premium: false,
+        moderation_status: "pending",
+        submitted_by_uid: "uid_artist",
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null
+      }),
+      "documentId=song_art1_full_ok"
+    );
+    assert.equal(songRes.status, 200, JSON.stringify(songRes.body));
+
+    const creditRes = await fsRequest(
+      "POST",
+      "song_artists",
+      tokens.artist,
+      toFirestoreDoc({
+        song_id: "song_art1_full_ok",
+        artist_id: "art_1",
+        role: "main",
+        position: 1
+      }),
+      "documentId=song_art1_full_ok__art_1"
+    );
+    assert.equal(creditRes.status, 200, JSON.stringify(creditRes.body));
+
+    const tierRes = await fsRequest(
+      "POST",
+      "song_audio_tiers",
+      tokens.artist,
+      toFirestoreDoc({
+        song_id: "song_art1_full_ok",
+        normal_url: null,
+        high_url: "https://cdn.test/song.mp3",
+        lossless_url: "https://cdn.test/song.flac"
+      }),
+      "documentId=song_art1_full_ok"
+    );
+    assert.equal(tierRes.status, 200, JSON.stringify(tierRes.body));
+
+    const albumRes = await fsRequest(
+      "POST",
+      "albums",
+      tokens.artist,
+      toFirestoreDoc({
+        id: "album_art1_full_ok",
+        title: "Full Flow Album",
+        title_lowercase: "full flow album",
+        artist_id: "art_1",
+        artist_name: "Artist One",
+        publisher_id: "",
+        cover_url: null,
+        song_ids: ["song_art1_full_ok"],
+        moderation_status: "pending",
+        submitted_by_uid: "uid_artist",
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null
+      }),
+      "documentId=album_art1_full_ok"
+    );
+    assert.equal(albumRes.status, 200, JSON.stringify(albumRes.body));
+
+    const auditRes = await fsRequest(
+      "POST",
+      "audit_logs",
+      tokens.artist,
+      toFirestoreDoc({
+        id: "log_art1_full_ok",
+        actor_uid: "uid_artist",
+        actor_email: "artist@test.local",
+        actor_roles: ["artist"],
+        action: "SUBMIT_ARTIST_SONG",
+        target_type: "song",
+        target_id: "song_art1_full_ok",
+        summary: "Đăng bài hát chờ duyệt"
+      }),
+      "documentId=log_art1_full_ok"
+    );
+    assert.equal(auditRes.status, 200, JSON.stringify(auditRes.body));
+
+    // Artist MUST be able to run a list query for their own pending/removed submissions
+    const listOwnRaw = await fetch(`${FIRESTORE_BASE}:runQuery`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokens.artist}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "songs" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "submitted_by_uid" },
+              op: "EQUAL",
+              value: { stringValue: "uid_artist" }
+            }
+          }
+        }
+      })
+    });
+    const listOwnSongsRes = { status: listOwnRaw.status, body: await listOwnRaw.json() };
+    assert.equal(listOwnSongsRes.status, 200, JSON.stringify(listOwnSongsRes.body));
+    const returnedIds = (listOwnSongsRes.body || [])
+      .map((row) => row.document?.name?.split("/").pop())
+      .filter(Boolean);
+    assert.ok(returnedIds.includes("song_art1_full_ok"), `Expected song_art1_full_ok in ${returnedIds}`);
+    assert.ok(returnedIds.includes("song_art1_pending"), `Expected song_art1_pending in ${returnedIds}`);
   });
 
   await test("Rules: editor can manage editorial playlists & home_banners directly, artist cannot", async () => {
@@ -538,7 +682,7 @@ async function main() {
     const tierRes = await callFunction("updateTierQuotaConfig", tokens.editor, {
       freeDailySkipLimit: 9
     });
-    assert.equal(tierRes.status, 200, JSON.stringify(tierRes.json));
+    assert.equal(tierRes.status, 403);
   });
 
   await test("Functions: admin manages roles, account lock, tier quotas & generates Audit Logs", async () => {

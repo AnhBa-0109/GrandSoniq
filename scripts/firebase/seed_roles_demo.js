@@ -30,18 +30,6 @@ function buildDemoRoleDefinitions(nowMs) {
       lockReason: ""
     },
     {
-      uid: "demo_artist_01",
-      email: "artist@grandsoniq.demo",
-      displayName: "Nghệ sĩ GrandSoniq",
-      listeningTier: "premium",
-      isPremium: true,
-      premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 30 * ONE_DAY_MS),
-      adminRoles: ["artist"],
-      managedArtistIds: ["art_son_tung_m_tp"],
-      accountStatus: "active",
-      lockReason: ""
-    },
-    {
       uid: "demo_artist_premium_01",
       email: "artist.premium@grandsoniq.demo",
       displayName: "GrandSoniq",
@@ -257,6 +245,17 @@ async function main() {
     { merge: true }
   );
   console.log("✓ tier_policies/{free,premium} đã đồng bộ cấu hình hạn mức snake_case lên Firestore.");
+
+  await db.collection("artists").doc("art_son_tung_m_tp").set(
+    {
+      id: "art_son_tung_m_tp",
+      name: "Sơn Tùng M-TP",
+      name_lowercase: "sơn tùng m-tp",
+      owner_uid: "fvhP6cy9a6Y0BTkMbsY0aQVk22b2",
+      updated_at: admin.firestore.Timestamp.fromMillis(nowMs)
+    },
+    { merge: true }
+  );
 
   await db.collection("publishers").doc("pub_grandsoniq").set(
     {

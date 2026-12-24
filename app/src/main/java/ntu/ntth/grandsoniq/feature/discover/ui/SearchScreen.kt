@@ -901,7 +901,11 @@ private fun SearchPublisherRow(publisher: Publisher, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Artwork(publisher.logoUrl, Modifier.size(52.dp), CircleShape)
+        ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+            name = publisher.name,
+            logoUrl = publisher.logoUrl,
+            size = 52.dp
+        )
         Column(Modifier.weight(1f)) {
             Text(
                 text = publisher.name,

@@ -63,7 +63,7 @@ object DemoRoleAccounts {
             tierBadgeRes = null,
             roleBadgeRes = R.string.demo_role_artist,
             statusBadgeRes = null,
-            email = "artist@grandsoniq.demo",
+            email = "huonghuong1250@gmail.com",
             password = DEMO_PASSWORD,
             descriptionRes = R.string.demo_artist_desc
         ),

@@ -137,10 +137,15 @@ class AuthRepositoryImpl @Inject constructor(
         ensureFacebookSdkInitialized()
         var userDocListener: ListenerRegistration? = null
         var publishersListener: ListenerRegistration? = null
+        var artistsListener: ListenerRegistration? = null
+        var managedArtistDocListener: ListenerRegistration? = null
+        var watchedManagedArtistId: String? = null
         var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
         var latestArtistIds: List<String> = emptyList()
+        var latestArtistName: String? = null
+        var latestArtistAvatar: String? = null
         var latestPublishers: List<Publisher> = emptyList()
         var currentUid: String? = null
 
@@ -149,6 +154,11 @@ class AuthRepositoryImpl @Inject constructor(
             userDocListener = null
             publishersListener?.remove()
             publishersListener = null
+            artistsListener?.remove()
+            artistsListener = null
+            managedArtistDocListener?.remove()
+            managedArtistDocListener = null
+            watchedManagedArtistId = null
             metadataLoadJob?.cancel()
             metadataLoadJob = null
         }
@@ -164,9 +174,46 @@ class AuthRepositoryImpl @Inject constructor(
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
                 .distinct()
+            val isPureArtist = AdminRole.ARTIST in effectiveRoles &&
+                AdminRole.ADMIN !in effectiveRoles &&
+                AdminRole.EDITOR !in effectiveRoles &&
+                AdminRole.PUBLISHER !in effectiveRoles
+            val isPurePublisher = AdminRole.PUBLISHER in effectiveRoles &&
+                AdminRole.ADMIN !in effectiveRoles &&
+                AdminRole.EDITOR !in effectiveRoles
+            val realPublisherLogo = latestPublishers
+                .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) }
+                ?.logoUrl
+            val realArtistAvatar = latestArtistAvatar
+                ?.takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
+            val syncedDisplayName = when {
+                isPureArtist -> latestArtistName?.takeIf { it.isNotBlank() } ?: base.displayName
+                isPurePublisher -> latestPublishers.firstOrNull { it.name.isNotBlank() }?.name ?: base.displayName
+                else -> base.displayName
+            }
+            val syncedAvatar = when {
+                AdminRole.ARTIST in effectiveRoles && !realArtistAvatar.isNullOrBlank() ->
+                    if (isPureArtist || ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar)) {
+                        realArtistAvatar
+                    } else {
+                        mergedAvatar
+                    }
+                AdminRole.PUBLISHER in effectiveRoles && !realPublisherLogo.isNullOrBlank() ->
+                    if (isPurePublisher || ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar)) {
+                        realPublisherLogo
+                    } else {
+                        mergedAvatar
+                    }
+                !realPublisherLogo.isNullOrBlank() && ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar) ->
+                    realPublisherLogo
+                !realArtistAvatar.isNullOrBlank() && ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar) ->
+                    realArtistAvatar
+                else -> mergedAvatar
+            }
             trySend(
                 base.copy(
-                    avatarUrl = mergedAvatar,
+                    displayName = syncedDisplayName,
+                    avatarUrl = syncedAvatar,
                     adminRoles = effectiveRoles,
                     managedArtistIds = effectiveArtists,
                     representedPublishers = latestPublishers
@@ -182,6 +229,9 @@ class AuthRepositoryImpl @Inject constructor(
                 currentUid = null
                 latestUserDoc = null
                 latestRoles = emptyList()
+                latestArtistIds = emptyList()
+                latestArtistName = null
+                latestArtistAvatar = null
                 latestPublishers = emptyList()
                 _userSnapshotSync.value = null
                 trySend(null)
@@ -192,6 +242,8 @@ class AuthRepositoryImpl @Inject constructor(
                     latestUserDoc = null
                     latestRoles = emptyList()
                     latestArtistIds = emptyList()
+                    latestArtistName = null
+                    latestArtistAvatar = null
                     latestPublishers = emptyList()
                 }
                 val initialUser = firebaseUser.toFallbackUser()
@@ -220,6 +272,29 @@ class AuthRepositoryImpl @Inject constructor(
                         )
                         if (synced != null) {
                             latestUserDoc = synced
+                            val primaryManagedId = synced.managedArtistIds
+                                .map { it.trim() }
+                                .firstOrNull { it.isNotBlank() }
+                            if (primaryManagedId != null && primaryManagedId != watchedManagedArtistId) {
+                                managedArtistDocListener?.remove()
+                                watchedManagedArtistId = primaryManagedId
+                                managedArtistDocListener = firestore.collection("artists")
+                                    .document(primaryManagedId)
+                                    .addSnapshotListener { artSnap, artErr ->
+                                        if (artErr != null || currentUid != uid || artSnap == null || !artSnap.exists()) {
+                                            return@addSnapshotListener
+                                        }
+                                        val nextName = artSnap.getString("name")?.trim()?.takeIf { it.isNotBlank() }
+                                        val nextAvatar = (artSnap.getString("avatar_url") ?: artSnap.getString("avatarUrl"))
+                                            ?.trim()
+                                            ?.takeIf { it.isNotBlank() }
+                                        if (nextName != latestArtistName || nextAvatar != latestArtistAvatar) {
+                                            latestArtistName = nextName
+                                            latestArtistAvatar = nextAvatar
+                                            emitMergedUser(firebaseUser, initialUser)
+                                        }
+                                    }
+                            }
                             emitMergedUser(firebaseUser, initialUser)
                             val mergedAvatar = choosePreferredAvatar(
                                 primary = synced.avatarUrl,
@@ -271,6 +346,35 @@ class AuthRepositoryImpl @Inject constructor(
                             .orEmpty()
                         if (syncedPubs != latestPublishers) {
                             latestPublishers = syncedPubs
+                            emitMergedUser(firebaseUser, initialUser)
+                        }
+                    }
+
+                artistsListener = firestore.collection("artists")
+                    .whereEqualTo("owner_uid", uid)
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null || currentUid != uid) return@addSnapshotListener
+                        val docs = snapshot?.documents.orEmpty()
+                        val ids = docs.mapNotNull { it.id.takeIf(String::isNotBlank) }
+                        val primaryManagedId = latestUserDoc?.managedArtistIds
+                            ?.map { it.trim() }
+                            ?.firstOrNull { it.isNotBlank() }
+                        val primaryDoc = docs.firstOrNull { it.id == primaryManagedId }
+                            ?: docs.firstOrNull { doc ->
+                                val av = (doc.getString("avatar_url") ?: doc.getString("avatarUrl"))?.trim()
+                                !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(av)
+                            }
+                            ?: docs.firstOrNull()
+                        val nextName = primaryDoc?.getString("name")?.trim()?.takeIf { it.isNotBlank() }
+                        val nextAvatar = docs
+                            .mapNotNull { doc ->
+                                (doc.getString("avatar_url") ?: doc.getString("avatarUrl"))?.trim()
+                            }
+                            .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
+                        if (ids != latestArtistIds || nextName != latestArtistName || nextAvatar != latestArtistAvatar) {
+                            latestArtistIds = (latestArtistIds + ids).distinct()
+                            if (nextName != null) latestArtistName = nextName
+                            if (nextAvatar != null) latestArtistAvatar = nextAvatar
                             emitMergedUser(firebaseUser, initialUser)
                         }
                     }
@@ -460,6 +564,95 @@ class AuthRepositoryImpl @Inject constructor(
         if (fields.isNotEmpty()) {
             firestore.collection(COLLECTION_USERS).document(uid).update(fields).await()
         }
+        if (displayName != null || avatarUrl != null) {
+            runCatching {
+                val reqBuilder = UserProfileChangeRequest.Builder()
+                displayName?.let { reqBuilder.setDisplayName(it) }
+                avatarUrl?.takeIf { it.isNotBlank() }?.let { reqBuilder.setPhotoUri(it.toUri()) }
+                auth.currentUser?.updateProfile(reqBuilder.build())?.await()
+            }
+            // Đồng bộ tên / ảnh đại diện sang hồ sơ Nghệ sĩ (`artists`) & Nhà phát hành (`publishers`)
+            runCatching {
+                val now = com.google.firebase.Timestamp.now()
+                val ownedByUid = firestore.collection("artists")
+                    .whereEqualTo("owner_uid", uid)
+                    .get()
+                    .await()
+                    .documents
+                val userSnap = firestore.collection(COLLECTION_USERS).document(uid).get().await()
+                val managedIds = (userSnap.get("managed_artist_ids") as? List<*>)
+                    ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+                    ?.distinct()
+                    .orEmpty()
+                val existingOwnedIds = ownedByUid.map { it.id }.toSet()
+                val extraArtistDocs = managedIds
+                    .filter { it !in existingOwnedIds }
+                    .chunked(10)
+                    .flatMap { chunk ->
+                        firestore.collection("artists")
+                            .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }
+                val ownedArtists = (ownedByUid + extraArtistDocs).distinctBy { it.id }
+                if (ownedArtists.isNotEmpty()) {
+                    val artistUpdates = buildMap<String, Any> {
+                        displayName?.let {
+                            put("name", it)
+                            put("name_lowercase", it.trim().lowercase())
+                        }
+                        avatarUrl?.let { put("avatar_url", it) }
+                        put("updated_at", now)
+                    }
+                    val ownedArtistIds = ownedArtists.map { it.id }
+                    firestore.runBatch { batch ->
+                        ownedArtists.forEach { artDoc ->
+                            batch.update(artDoc.reference, artistUpdates)
+                        }
+                    }.await()
+                    if (displayName != null) {
+                        ownedArtistIds.chunked(10).forEach { idChunk ->
+                            val songDocs = firestore.collection("songs")
+                                .whereIn("artist_id", idChunk)
+                                .get()
+                                .await()
+                                .documents
+                            val albumDocs = firestore.collection("albums")
+                                .whereIn("artist_id", idChunk)
+                                .get()
+                                .await()
+                                .documents
+                            (songDocs + albumDocs).chunked(400).forEach { batchDocs ->
+                                firestore.runBatch { batch ->
+                                    batchDocs.forEach { doc ->
+                                        batch.update(doc.reference, mapOf("artist_name" to displayName, "updated_at" to now))
+                                    }
+                                }.await()
+                            }
+                        }
+                    }
+                }
+                val ownedPublishers = firestore.collection("publishers")
+                    .whereEqualTo("representative_uid", uid)
+                    .get()
+                    .await()
+                    .documents
+                if (ownedPublishers.isNotEmpty()) {
+                    val pubUpdates = buildMap<String, Any> {
+                        displayName?.let { put("name", it) }
+                        avatarUrl?.let { put("logo_url", it) }
+                    }
+                    if (pubUpdates.isNotEmpty()) {
+                        firestore.runBatch { batch ->
+                            ownedPublishers.forEach { pubDoc ->
+                                batch.update(pubDoc.reference, pubUpdates)
+                            }
+                        }.await()
+                    }
+                }
+            }
+        }
     }
 
     override fun hasPasswordProvider(): Boolean =
@@ -537,7 +730,15 @@ class AuthRepositoryImpl @Inject constructor(
     private fun choosePreferredAvatar(primary: String, fallback: String): String {
         val cleanPrimary = primary.trim()
         val cleanFallback = fallback.trim()
+        val primaryIsReal = cleanPrimary.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanPrimary) &&
+            !isBrokenOrExpiredFacebookAvatarUrl(cleanPrimary)
+        val fallbackIsReal = cleanFallback.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanFallback) &&
+            !isBrokenOrExpiredFacebookAvatarUrl(cleanFallback)
         return when {
+            primaryIsReal -> cleanPrimary
+            fallbackIsReal -> cleanFallback
             cleanPrimary.isNotBlank() && !isBrokenOrExpiredFacebookAvatarUrl(cleanPrimary) -> cleanPrimary
             cleanFallback.isNotBlank() && !isBrokenOrExpiredFacebookAvatarUrl(cleanFallback) -> cleanFallback
             cleanPrimary.isNotBlank() -> cleanPrimary

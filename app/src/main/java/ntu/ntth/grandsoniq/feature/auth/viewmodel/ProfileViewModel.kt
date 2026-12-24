@@ -20,17 +20,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
+import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
+import ntu.ntth.grandsoniq.core.network.AvatarScope
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
+import ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
+import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
@@ -52,6 +58,11 @@ data class ProfileUiState(
     val myPlaylists: List<Playlist> = emptyList(),
     val publishedAlbums: List<Album> = emptyList(),
     val publishedSongs: List<Song> = emptyList(),
+    val pendingSubmissions: List<CatalogSubmission> = emptyList(),
+    val relatedPlaylists: List<Playlist> = emptyList(),
+    val linkedArtists: List<Artist> = emptyList(),
+    val recentBanners: List<HomeBanner> = emptyList(),
+    val isTwoFactorEnabled: Boolean = false,
     val recentSongs: List<Song> = emptyList(),
     val recentArtists: List<Artist> = emptyList(),
     val selectedRecentTab: ProfileRecentTab = ProfileRecentTab.ARTISTS,
@@ -87,7 +98,8 @@ class ProfileViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
-    private val playlistSyncCoordinator: PlaylistSyncCoordinator
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val governanceService: AdminGovernanceService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -196,10 +208,22 @@ class ProfileViewModel @Inject constructor(
         latestPrivacy = null
         privacyRevision++
         _uiState.update {
-            it.copy(privacy = null, privacyConfirmed = false, privacyFeedback = false, myPlaylists = emptyList(),
-                recentArtists = emptyList(), recentSongs = emptyList())
+            it.copy(
+                isLoading = uid != null && lastOverviewUid != uid,
+                privacy = null,
+                privacyConfirmed = false,
+                privacyFeedback = false,
+                myPlaylists = emptyList(),
+                recentArtists = emptyList(),
+                recentSongs = emptyList(),
+                linkedArtists = if (uid != null && lastOverviewUid == uid) it.linkedArtists else emptyList()
+            )
         }
-        if (uid == null) return
+        if (uid == null) {
+            lastOverviewUid = null
+            lastOverviewLoadedMs = 0L
+            return
+        }
         privacyJob = viewModelScope.launch {
             try {
                 settingsRepository.observeOwnPrivacy(uid).collect { snapshot ->
@@ -228,16 +252,53 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             networkMonitor.status.collect { status -> _uiState.update { it.copy(isOnline = status.isOnline) } }
         }
+        viewModelScope.launch {
+            playlistSyncCoordinator.mutationVersion.collect { version ->
+                if (version > lastOverviewMutationVersion && privacyUid != null) {
+                    refresh()
+                }
+            }
+        }
     }
 
     private fun observeUser() {
         viewModelScope.launch {
             authRepository.observeCurrentUser().collect { current ->
+                var profileChanged = false
                 _uiState.update { state ->
-                    val merged = if (current != null && state.user?.uid == current.uid) {
+                    val prev = state.user
+                    if (current != null && prev != null && current.uid == prev.uid) {
+                        profileChanged = current.displayName != prev.displayName ||
+                            current.avatarUrl != prev.avatarUrl ||
+                            current.managedArtistIds != prev.managedArtistIds
+                    }
+                    val merged = if (current != null && prev?.uid == current.uid) {
+                        val linkedArtist = state.linkedArtists.firstOrNull()
+                        val mergedPubs = (current.representedPublishers + prev.representedPublishers)
+                            .groupBy { it.id }
+                            .map { (_, group) ->
+                                val head = group.first()
+                                head.copy(
+                                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                        *group.map { it.logoUrl }.toTypedArray()
+                                    )
+                                )
+                            }
+                        val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
+                            ?: mergedPubs.firstOrNull()?.name?.takeIf {
+                                AdminRole.PUBLISHER in current.adminRoles && it.isNotBlank()
+                            }
+                            ?: current.displayName.ifBlank { prev.displayName }
+                        val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                            linkedArtist?.avatarUrl,
+                            mergedPubs.firstOrNull()?.logoUrl,
+                            current.effectiveAvatarUrl,
+                            prev.effectiveAvatarUrl
+                        )
                         current.copy(
-                            avatarUrl = current.avatarUrl.ifBlank { state.user.avatarUrl },
-                            displayName = current.displayName.ifBlank { state.user.displayName }
+                            avatarUrl = syncedAvatar,
+                            displayName = syncedName,
+                            representedPublishers = mergedPubs
                         )
                     } else {
                         current
@@ -245,6 +306,7 @@ class ProfileViewModel @Inject constructor(
                     state.copy(user = merged)
                 }
                 observePrivacy(current?.uid)
+                if (profileChanged) refresh()
             }
         }
     }
@@ -269,7 +331,7 @@ class ProfileViewModel @Inject constructor(
         val versionAtStart = playlistSyncCoordinator.mutationVersion.value
         overviewJob?.cancel()
         overviewJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = !_uiState.value.user?.uid.equals(uid)) }
+            _uiState.update { it.copy(isLoading = lastOverviewUid != uid) }
             runCatching { libraryRepository.loadProfileOverview(visibility) }
                 .onSuccess { data ->
                     if (privacyUid != uid || data.user.uid != uid) return@launch
@@ -288,7 +350,10 @@ class ProfileViewModel @Inject constructor(
                             isLoading = false,
                             user = state.user?.let { existing ->
                                 data.user.copy(
-                                    avatarUrl = data.user.avatarUrl.ifBlank { existing.avatarUrl },
+                                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                        data.user.effectiveAvatarUrl,
+                                        existing.effectiveAvatarUrl
+                                    ),
                                     displayName = data.user.displayName.ifBlank { existing.displayName },
                                     adminRoles = data.user.adminRoles.ifEmpty { existing.adminRoles },
                                     managedArtistIds = (existing.managedArtistIds + data.user.managedArtistIds).distinct(),
@@ -298,6 +363,14 @@ class ProfileViewModel @Inject constructor(
                             myPlaylists = data.myPlaylists.distinctBy { it.id },
                             publishedAlbums = data.publishedAlbums.distinctBy { it.id },
                             publishedSongs = data.publishedSongs.distinctBy { it.id },
+                            pendingSubmissions = data.pendingSubmissions.distinctBy { "${it.type}_${it.id}" },
+                            relatedPlaylists = data.relatedPlaylists.distinctBy { it.id },
+                            linkedArtists = data.linkedArtists.distinctBy { it.id },
+                            recentBanners = data.recentBanners.distinctBy { it.id },
+                            isTwoFactorEnabled = data.user.twoFactorEnabled || runCatching {
+                                com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                                    ?.multiFactor?.enrolledFactors?.isNotEmpty() == true
+                            }.getOrDefault(false),
                             recentSongs = data.recentSongs,
                             recentArtists = data.recentArtists,
                             selectedRecentTab = resolvedTab,
@@ -354,10 +427,18 @@ class ProfileViewModel @Inject constructor(
                     appLocaleManager.getString(R.string.cloudinary_err_offline)
                 }
                 val avatarUrl = if (photo != null) {
-                    val upload = cloudinaryImageUploader.uploadImage(photo, folder = "grandsoniq/avatar", crop = crop)
+                    val upload = cloudinaryImageUploader.uploadAvatar(
+                        imageUri = photo,
+                        scope = AvatarScope.forUser(user),
+                        ownerId = user.uid,
+                        crop = crop
+                    )
                     if (upload.isFailure) {
                         _uiState.update {
-                            it.copy(profileSaveError = appLocaleManager.getString(R.string.cloudinary_err_generic))
+                            it.copy(
+                                profileSaveError = upload.exceptionOrNull()?.localizedMessage
+                                    ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
+                            )
                         }
                         return@launch
                     }
@@ -370,6 +451,8 @@ class ProfileViewModel @Inject constructor(
                     return@launch
                 }
                 authRepository.updateProfile(user.uid, changedName, avatarUrl)
+                playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                refresh()
                 savedStateHandle["profile_sheet"] = null
                 _uiState.update {
                     it.copy(feedbackMessage = appLocaleManager.getString(R.string.profile_updated_msg))
@@ -417,9 +500,78 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun signOut() {
+        playbackController.stopPlayback()
         authRepository.signOut()
         viewModelScope.launch {
             _events.emit(ProfileUiEvent.SignedOut)
+        }
+    }
+
+    suspend fun uploadArtistAvatar(uri: Uri, artistId: String): Result<String> =
+        governanceService.uploadAvatarMedia(uri, AvatarScope.ARTIST, artistId)
+
+    suspend fun uploadArtistCover(uri: Uri): Result<String> =
+        governanceService.uploadImageMedia(uri, CloudinaryMediaFolders.ARTIST_COVERS)
+
+    fun saveArtistProfile(
+        artistId: String,
+        name: String,
+        bio: String,
+        avatarUrl: String,
+        coverUrl: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        if (_uiState.value.isSavingProfile) return
+        _uiState.update { it.copy(isSavingProfile = true, profileSaveError = null) }
+        viewModelScope.launch {
+            governanceService.updateOwnArtistProfile(
+                artistId = artistId,
+                bio = bio,
+                avatarUrl = avatarUrl,
+                coverUrl = coverUrl,
+                name = name
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSavingProfile = false,
+                        feedbackMessage = appLocaleManager.getString(R.string.gov_artist_profile_updated)
+                    )
+                }
+                refresh()
+                onComplete(true)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProfile = false,
+                        profileSaveError = err.localizedMessage ?: appLocaleManager.getString(R.string.gov_update_failed)
+                    )
+                }
+                onComplete(false)
+            }
+        }
+    }
+
+    fun reportPublisherSongRevision(song: Song, reason: String) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isBlank() || song.publisherId.isBlank()) return
+        viewModelScope.launch {
+            governanceService.submitArtistPublisherRevisionReport(
+                songId = song.id,
+                publisherId = song.publisherId,
+                songTitle = song.title,
+                reason = cleanReason
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.profile_report_publisher_sent))
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.profile_report_publisher_failed)
+                    )
+                }
+            }
         }
     }
 
