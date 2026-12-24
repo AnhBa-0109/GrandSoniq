@@ -462,36 +462,41 @@ internal class DiscoverRepository @Inject constructor(
             val key = CatalogCacheStore.KEY_DISCOVER_CHART
             val fullKey = key + "_full"
             val now = System.currentTimeMillis()
-            val stampBefore = cacheStore.readTimestamp(key)
-            val fresh = !forceRefresh && isChartFresh(stampBefore, now)
-            if (fresh && (!expanded || cacheStore.readTimestamp(fullKey) == cacheStore.readTimestamp(key))) {
-                return@withLock cacheStore.readSongs(key)
+            val (cached, checkedAt) = cacheStore.readSongsWithTimestamp(key) ?: (emptyList<Song>() to null)
+            val publishedAt = cached.firstOrNull()?.weeklyRank?.publishedAt
+            if (!forceRefresh && !expanded && canReuseChartPreview(checkedAt, publishedAt, now)) {
+                return@withLock cached
             }
             val ref = firestore.collection("weekly_charts").document("global")
-            val snapshot = if (fresh) {
-                runCatching { ref.get(Source.CACHE).await() }.getOrNull()?.takeIf { it.exists() }
-            } else null
-            // Let read failures reach the UI. Only a real chart may replace cached ranks.
-            val doc = snapshot ?: ref.get(Source.SERVER).await()
+            val doc = ref.get(Source.SERVER).await()
+            val updatedAt = doc.getLong("updated_at")
+            if (!forceRefresh && updatedAt != null && updatedAt == publishedAt) {
+                val full = cacheStore.readTimestamp(fullKey) == checkedAt
+                if (!expanded || full) {
+                    cacheStore.saveSongs(key, cached, now)
+                    if (full) cacheStore.saveSongs(fullKey, emptyList(), now)
+                    return@withLock cached
+                }
+            }
             val rows = (doc.get("rows") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
             if (rows.isEmpty()) {
                 cacheStore.saveSongs(key, emptyList(), now)
                 cacheStore.saveSongs(fullKey, emptyList(), now)
                 return@withLock emptyList<Song>()
             }
-            val date = doc.getLong("updated_at")?.let { updated ->
+            val date = updatedAt?.let { updated ->
                 java.text.SimpleDateFormat("HH:mm dd/MM/yyyy", java.util.Locale.getDefault())
                     .format(java.util.Date(updated))
             } ?: doc.getString("date").orEmpty()
             val limit = if (expanded) 50 else 5
             val ranks = rows.take(limit).mapIndexedNotNull { index, row ->
                 val id = row["id"] as? String ?: return@mapIndexedNotNull null
-                id to WeeklyRank(index + 1, (row["previous"] as? Number)?.toInt(), date)
+                id to WeeklyRank(index + 1, (row["previous"] as? Number)?.toInt(), date, updatedAt)
             }.toMap()
             val songs = catalogHydrator.fetchApprovedSongsByIds(ranks.keys.toList())
                 .filterPlayableOrEmpty().map { it.copy(weeklyRank = ranks[it.id]) }
             check(ranks.isEmpty() || songs.isNotEmpty()) { "Chart songs unavailable" }
-            val stamp = System.currentTimeMillis()
+            val stamp = now
             cacheStore.saveSongs(key, songs, stamp)
             if ((expanded || rows.size <= limit) && songs.size == ranks.size) {
                 cacheStore.saveSongs(fullKey, emptyList(), stamp)
@@ -1084,3 +1089,12 @@ internal fun untilNextChart(now: Long): Long =
 
 internal fun isChartFresh(saved: Long?, now: Long): Boolean =
     saved != null && saved <= now && now - saved < untilNextChart(saved)
+
+internal const val CHART_RECHECK_MS = 15L * 60_000L
+
+internal fun canReuseChartPreview(checkedAt: Long?, publishedAt: Long?, now: Long): Boolean {
+    if (checkedAt == null || publishedAt == null || !isChartFresh(checkedAt, now)) return false
+    // At 00:45 ICT expect a publication from 00:15 ICT or later. Retry delayed runs.
+    val expected = now + untilNextChart(now) - CHART_PERIOD - 30L * 60_000L
+    return publishedAt >= expected || now - checkedAt < CHART_RECHECK_MS
+}

@@ -153,4 +153,4 @@ data class AudioUrls(
 )
 
 
-data class WeeklyRank(val rank: Int, val previous: Int?, val date: String)
+data class WeeklyRank(val rank: Int, val previous: Int?, val date: String, val publishedAt: Long? = null)

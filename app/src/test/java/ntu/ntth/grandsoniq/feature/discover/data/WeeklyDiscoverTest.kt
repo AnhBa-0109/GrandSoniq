@@ -10,6 +10,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WeeklyDiscoverTest {
+    @Test fun latePublicationDoesNotFreezeYesterdayUntilTomorrow() {
+        fun time(value: String) = java.time.Instant.parse(value + "+07:00").toEpochMilli()
+        val yesterday = time("2026-12-23T22:34:00")
+        val checked = time("2026-12-24T00:45:00")
+        val published = time("2026-12-24T07:48:26")
+        assertFalse(canReuseChartPreview(checked, null, checked))
+        assertTrue(canReuseChartPreview(checked, yesterday, checked + CHART_RECHECK_MS - 1))
+        assertFalse(canReuseChartPreview(checked, yesterday, checked + CHART_RECHECK_MS))
+        assertFalse(canReuseChartPreview(checked, yesterday, published))
+        assertTrue(canReuseChartPreview(checked, time("2026-12-24T00:15:00"), published))
+        assertTrue(canReuseChartPreview(published, published, time("2026-12-25T00:44:59")))
+        assertFalse(canReuseChartPreview(published, published, time("2026-12-25T00:45:00")))
+    }
+
     @Test fun chartCacheExpiresDailyAt0045VietnamTime() {
         val scheduled = java.time.Instant.parse("2026-12-31T17:15:00Z").toEpochMilli()
         val boundary = java.time.Instant.parse("2027-01-01T00:45:00+07:00").toEpochMilli()
@@ -83,7 +97,7 @@ class WeeklyDiscoverTest {
 
     @Test fun chartMetadataAndLosslessSurviveRoomPayload() {
         val song = Song(id = "one", title = "Song", audioUrl = "track.flac", releaseAt = 1700000000000L,
-            weeklyRank = WeeklyRank(4, 7, "2026-12-22"), artistNames = listOf("An", "Bình"))
+            weeklyRank = WeeklyRank(4, 7, "2026-12-22", 1798073306310L), artistNames = listOf("An", "Bình"))
         val cached = CatalogCacheCodec.decodeSongs(CatalogCacheCodec.encodeSongs(listOf(song))).single()
         assertEquals(song.weeklyRank, cached.weeklyRank)
         assertEquals(song.releaseAt, cached.releaseAt)
