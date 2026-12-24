@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -150,13 +151,18 @@ class PlayerViewModel @Inject constructor(
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
 
+    // combine waits for every input. Playback must work even if a Firestore
+    // listener never delivers its first snapshot.
     private val remoteFavoriteIdsFlow = playerRepository.observeFavoriteSongIds()
+        .onStart { emit(emptySet()) }
         .catch { emit(emptySet()) }
 
     private val remoteFollowingArtistIdsFlow = playerRepository.observeFollowingArtistIds()
+        .onStart { emit(emptySet()) }
         .catch { emit(emptySet()) }
 
     private val remoteFollowingPublisherIdsFlow = playerRepository.observeFollowingPublisherIds()
+        .onStart { emit(emptySet()) }
         .catch { emit(emptySet()) }
 
     private val canReorderQueueFlow = accessControlManager.currentUser
