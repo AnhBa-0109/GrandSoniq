@@ -29,6 +29,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -36,6 +37,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -278,18 +283,13 @@ private fun ChangeEmailInputStep(
                 )
 
                 if (requiresCurrentPassword) {
-                    OutlinedTextField(
+                    AuthPasswordOutlinedField(
                         value = currentPassword,
                         onValueChange = onCurrentPasswordChange,
-                        label = { Text(stringResource(R.string.change_email_password_label)) },
-                        placeholder = { Text(stringResource(R.string.change_email_password_placeholder)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        label = stringResource(R.string.change_email_password_label),
+                        placeholder = stringResource(R.string.change_email_password_placeholder),
                         enabled = !isSubmitting,
-                        colors = fieldColors,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        colors = fieldColors
                     )
                 }
             }
@@ -624,6 +624,44 @@ private fun ChangeEmailSuccessStep(
             onClick = onDone
         )
     }
+}
+
+@Composable
+internal fun AuthPasswordOutlinedField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    colors: androidx.compose.material3.TextFieldColors,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    enabled: Boolean = true
+) {
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        singleLine = true,
+        enabled = enabled,
+        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = enabled) {
+                Icon(
+                    imageVector = if (passwordVisible) GrandSoniqIcons.Visibility else GrandSoniqIcons.VisibilityOff,
+                    contentDescription = stringResource(
+                        if (passwordVisible) R.string.auth_hide_password else R.string.auth_show_password
+                    ),
+                    tint = GrandSoniqTextMuted
+                )
+            }
+        },
+        colors = colors,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.fillMaxWidth()
+    )
 }
 
 @Composable

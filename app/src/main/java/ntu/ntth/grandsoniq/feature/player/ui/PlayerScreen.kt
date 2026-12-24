@@ -23,6 +23,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -674,7 +675,7 @@ fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = if (state.hasSyncedLyrics) 8.dp else 28.dp)
+                    .padding(top = if (state.hasSyncedLyrics) 8.dp else 20.dp)
                     .padding(horizontal = PlayerDesign.Gutter),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -686,14 +687,17 @@ fun PlayerScreen(
                         fontSize = 26.sp,
                         lineHeight = 32.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("player_song_title")
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee()
+                            .testTag("player_song_title")
                             .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
                     )
                     if (displayArtists.isNotBlank()) {
                         Box(
                             Modifier.padding(top = 4.dp)
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(onClick = onOpenArtists)
                                 .testTag("player_artist_line"),
@@ -704,9 +708,11 @@ fun PlayerScreen(
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 lineHeight = 19.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .basicMarquee()
+                                    .sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
                             )
                         }
                     }
@@ -1130,10 +1136,10 @@ private fun PlayerTopBar(
             text = songTitle.ifBlank { "GrandSoniq" },
             modifier = Modifier.weight(1f).testTag("player_header_title"),
             color = Color.White,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )

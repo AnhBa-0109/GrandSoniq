@@ -73,7 +73,7 @@
     <string name="auth_err_firebase_create">Không tạo được tài khoản Firebase</string>
     <string name="auth_err_user_collision">Email này đã được dùng với một phương thức khác. Hãy đăng nhập bằng phương thức đã dùng trước đây, chẳng hạn Google hoặc email và mật khẩu.</string>
     <string name="auth_err_weak_password">Mật khẩu quá yếu. Vui lòng chọn mật khẩu tối thiểu 6 ký tự.</string>
-    <string name="auth_err_invalid_credentials">Thông tin đăng nhập không hợp lệ hoặc phiên Facebook đã hết hạn.</string>
+    <string name="auth_err_invalid_credentials">Thông tin đăng nhập không chính xác.</string>
     <string name="auth_err_invalid_user">Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.</string>
     <string name="auth_err_network">Không có kết nối mạng. Vui lòng kiểm tra Internet và thử lại.</string>
     <string name="auth_err_different_credential">Email này đã được dùng với một phương thức khác. Hãy đăng nhập bằng phương thức đã dùng trước đây.</string>
@@ -2199,7 +2199,11 @@
     <string name="personal_info_confirm_password_btn">Xác nhận đổi mật khẩu</string>
     <string name="personal_info_save_changes">Lưu thay đổi</string>
     <string name="personal_info_password_empty_err">Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.</string>
-    <string name="personal_info_password_length_err">Mật khẩu mới cần có ít nhất 6 ký tự.</string>
+    <string name="personal_info_password_same_err">Mật khẩu mới phải khác mật khẩu hiện tại.</string>
+    <string name="auth_password_whitespace">Mật khẩu không được chứa khoảng trắng.</string>
+    <string name="auth_password_characters">Chỉ dùng chữ cái không dấu, chữ số và ký hiệu bàn phím thông dụng.</string>
+    <string name="auth_password_too_long">Mật khẩu được dài tối đa 64 ký tự.</string>
+    <string name="auth_password_requirements">Mật khẩu phải có ít nhất một chữ hoa, một chữ thường, một chữ số và một ký tự đặc biệt.</string>
     <string name="personal_info_password_mismatch_err">Mật khẩu xác nhận không khớp.</string>
     <string name="personal_info_password_updated_msg">Đã đổi mật khẩu thành công.</string>
     <string name="personal_info_password_failed_msg">Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.</string>
