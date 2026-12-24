@@ -2206,7 +2206,11 @@
     <string name="personal_info_confirm_password_btn">Xác nhận đổi mật khẩu</string>
     <string name="personal_info_save_changes">Lưu thay đổi</string>
     <string name="personal_info_password_empty_err">Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.</string>
-    <string name="personal_info_password_length_err">Mật khẩu mới cần có ít nhất 6 ký tự.</string>
+    <string name="personal_info_password_same_err">Mật khẩu mới phải khác mật khẩu hiện tại.</string>
+    <string name="auth_password_whitespace">Mật khẩu không được chứa khoảng trắng.</string>
+    <string name="auth_password_characters">Chỉ dùng chữ cái không dấu, chữ số và ký hiệu bàn phím thông dụng.</string>
+    <string name="auth_password_too_long">Mật khẩu được dài tối đa 64 ký tự.</string>
+    <string name="auth_password_requirements">Mật khẩu phải có ít nhất một chữ hoa, một chữ thường, một chữ số và một ký tự đặc biệt.</string>
     <string name="personal_info_password_mismatch_err">Mật khẩu xác nhận không khớp.</string>
     <string name="personal_info_password_updated_msg">Đã đổi mật khẩu thành công.</string>
     <string name="personal_info_password_failed_msg">Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.</string>

@@ -73,7 +73,7 @@
     <string name="auth_err_firebase_create">Unable to create Firebase account</string>
     <string name="auth_err_user_collision">This email is already linked to another sign-in method. Please use your previous method, such as Google or email and password.</string>
     <string name="auth_err_weak_password">Password is too weak. Please choose a password with at least 6 characters.</string>
-    <string name="auth_err_invalid_credentials">Invalid credentials or expired Facebook session.</string>
+    <string name="auth_err_invalid_credentials">Invalid credentials.</string>
     <string name="auth_err_invalid_user">Account does not exist or has been disabled.</string>
     <string name="auth_err_network">No internet connection. Please check your network and try again.</string>
     <string name="auth_err_different_credential">This email is already used with another sign-in method. Please sign in with that method.</string>
@@ -2199,7 +2199,11 @@
     <string name="personal_info_confirm_password_btn">Confirm password change</string>
     <string name="personal_info_save_changes">Save changes</string>
     <string name="personal_info_password_empty_err">Please enter both your current and new password.</string>
-    <string name="personal_info_password_length_err">New password must be at least 6 characters.</string>
+    <string name="personal_info_password_same_err">Your new password must be different from your current password.</string>
+    <string name="auth_password_whitespace">Passwords cannot contain whitespace.</string>
+    <string name="auth_password_characters">Use only unaccented Latin letters, digits, and standard keyboard symbols.</string>
+    <string name="auth_password_too_long">Password cannot exceed 64 characters.</string>
+    <string name="auth_password_requirements">Use at least one uppercase letter, one lowercase letter, one digit, and one special character.</string>
     <string name="personal_info_password_mismatch_err">Password confirmation does not match.</string>
     <string name="personal_info_password_updated_msg">Password updated successfully.</string>
     <string name="personal_info_password_failed_msg">Could not update password. Please check your current password.</string>
