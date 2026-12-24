@@ -4,6 +4,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.SnapshotMetadata
 import com.google.firebase.auth.FirebaseAuth
 import ntu.ntth.grandsoniq.core.auth.AccessControlManager
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
@@ -124,7 +125,8 @@ class FirestoreReadRegressionTest {
         val service = AdminGovernanceService(
             mock(AccessControlManager::class.java), mock(AppLocaleManager::class.java),
             mock(FirebaseAuth::class.java), db, mock(CloudinaryImageUploader::class.java),
-            mock(UserNotificationRepository::class.java)
+            mock(UserNotificationRepository::class.java),
+            mock(PlaylistSyncCoordinator::class.java)
         )
         service.loadGovernanceCatalogOptions(
             includeGenres = false, includeAlbums = false, includePlaylists = false, includeAudio = false

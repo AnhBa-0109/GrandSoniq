@@ -97,6 +97,7 @@ internal fun ArtistDetailScreen(
     onPremiumRequired: () -> Unit,
     onAlbumClick: (String) -> Unit = {},
     onPlaylistClick: (String) -> Unit = {},
+    allowFollow: Boolean = true,
     viewModel: ArtistDetailViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -145,6 +146,7 @@ internal fun ArtistDetailScreen(
             onSongClick = viewModel::playSong,
             onAlbumClick = onAlbumClick,
             onPlaylistClick = onPlaylistClick,
+            allowFollow = allowFollow,
             onSongMoreClick = { song ->
                 onOpenSongMenu(
                     SongMenuRequest(
@@ -195,7 +197,8 @@ internal fun ArtistDetailContent(
     modifier: Modifier = Modifier,
     onAddSongToQueue: (Song) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
-    onPlaylistClick: (String) -> Unit = {}
+    onPlaylistClick: (String) -> Unit = {},
+    allowFollow: Boolean = true
 ) {
     if (state.isLoading && state.artist.id.isBlank() && state.topSongs.isEmpty()) {
         Box(modifier.fillMaxSize().background(CatalogDetailDesign.Background)) {
@@ -312,33 +315,36 @@ internal fun ArtistDetailContent(
         item {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = if (allowFollow) Arrangement.SpaceBetween else Arrangement.Start,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onToggleFollow,
-                    modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp),
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.40f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    contentPadding = PaddingValues(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
-                ) {
-                    Icon(
-                        if (state.isFollowing) GrandSoniqIcons.Check else GrandSoniqIcons.PersonAdd,
-                        null, modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(if (state.isFollowing) R.string.now_playing_following else R.string.now_playing_follow),
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold
-                    )
+                if (allowFollow) {
+                    OutlinedButton(
+                        onClick = onToggleFollow,
+                        modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.40f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        contentPadding = PaddingValues(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
+                    ) {
+                        Icon(
+                            if (state.isFollowing) GrandSoniqIcons.Check else GrandSoniqIcons.PersonAdd,
+                            null, modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(if (state.isFollowing) R.string.now_playing_following else R.string.now_playing_follow),
+                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
                 CatalogPlaybackButtons(
                     isShuffle = playbackSnapshot.isShuffle,
                     onToggleShuffle = onToggleShuffle,
                     onPlay = onPlayAll,
-                    modifier = headerState.trackHeroPlay()
+                    modifier = headerState.trackHeroPlay(),
+                    expandedLayout = !allowFollow
                 )
             }
         }

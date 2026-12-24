@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -18,13 +19,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,12 +75,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -88,6 +92,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -151,6 +156,7 @@ fun PlayerRoute(
     onNavigateArtist: (String) -> Unit,
     onNavigateAlbum: (String) -> Unit,
     onNavigatePublisher: (String) -> Unit = {},
+    allowFollow: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -275,7 +281,7 @@ fun PlayerRoute(
             },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
-            onToggleFollowArtist = viewModel::toggleFollowArtist,
+            onToggleFollowArtist = if (allowFollow) viewModel::toggleFollowArtist else null,
             onDismissError = viewModel::clearError,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
@@ -462,8 +468,8 @@ fun PlayerRoute(
                 showArtistsSheet = false
                 onNavigatePublisher(publisherId)
             },
-            onToggleFollow = viewModel::toggleFollowArtist,
-            onToggleFollowPublisher = viewModel::toggleFollowPublisher,
+            onToggleFollow = if (allowFollow) viewModel::toggleFollowArtist else null,
+            onToggleFollowPublisher = if (allowFollow) viewModel::toggleFollowPublisher else null,
             onDismiss = { showArtistsSheet = false }
         )
     }
@@ -681,16 +687,16 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    PingPongMarqueeText(
                         text = song.title,
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .basicMarquee()
                             .testTag("player_song_title")
                             .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
                     )
@@ -703,15 +709,15 @@ fun PlayerScreen(
                                 .testTag("player_artist_line"),
                             contentAlignment = Alignment.TopStart
                         ) {
-                            Text(
+                            PingPongMarqueeText(
                                 text = displayArtists,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                lineHeight = 19.sp,
-                                maxLines = 1,
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    lineHeight = 19.sp
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .basicMarquee()
                                     .sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
                             )
                         }
@@ -879,6 +885,46 @@ fun PlayerScreen(
 }
 
 @Composable
+private fun PingPongMarqueeText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(text, scrollState.maxValue) {
+        scrollState.scrollTo(0)
+        val maxOffset = scrollState.maxValue
+        if (maxOffset <= 0) return@LaunchedEffect
+        val durationMs = (maxOffset * 14L).toInt().coerceAtLeast(1400)
+        while (true) {
+            delay(1200)
+            scrollState.animateScrollTo(
+                value = maxOffset,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+            )
+            delay(1200)
+            scrollState.animateScrollTo(
+                value = 0,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .horizontalScroll(scrollState, enabled = false)
+    ) {
+        Text(
+            text = text,
+            style = style,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun NowPlayingLyric(index: Int, line: String) {
     AnimatedContent(
         targetState = index to line,
@@ -919,16 +965,19 @@ private fun NowPlayingVideo(
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var hasFrame by remember { mutableStateOf(false) }
+    var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
     DisposableEffect(context, videoKey, videoUrl) {
         val videoPlayer = ExoPlayer.Builder(context, playbackRenderersFactory(context)).build().apply {
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
         }
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { hasFrame = true }
+            override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onPlayerError(error: PlaybackException) { hasFrame = false }
         }
         videoPlayer.addListener(listener)
@@ -951,22 +1000,40 @@ private fun NowPlayingVideo(
             onStopOrDispose { videoPlayer.playWhenReady = false }
         }
     }
-    Box(modifier) {
+    Box(modifier.clipToBounds()) {
         AndroidView(
             factory = { viewContext ->
                 (LayoutInflater.from(viewContext)
                     .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    clipChildren = true
+                    clipToPadding = true
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
             },
             update = { view ->
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.clipChildren = true
+                view.clipToPadding = true
                 view.player = player
                 view.alpha = if (hasFrame) 1f else 0f
+                val layoutKey = "${videoSize.width}x${videoSize.height}@${videoSize.pixelWidthHeightRatio}:$hasFrame"
+                if (view.tag != layoutKey) {
+                    view.tag = layoutKey
+                    view.post {
+                        view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        view.videoSurfaceView?.requestLayout()
+                        view.requestLayout()
+                    }
+                }
             },
             onRelease = { it.player = null },
-            modifier = Modifier.matchParentSize()
+            modifier = Modifier.matchParentSize().clipToBounds()
         )
         if (hasFrame) {
             Box(
@@ -1464,12 +1531,10 @@ private fun PlayerCreditsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GrandSoniqArtwork(
-                        url = publisher.logoUrl,
-                        modifier = Modifier.size(44.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        fallbackIcon = GrandSoniqIcons.Album,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = publisher.name,
+                        logoUrl = publisher.logoUrl,
+                        size = 44.dp
                     )
                     Column(
                         Modifier.weight(1f),

@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -490,8 +492,70 @@ internal fun CatalogPlaybackButtons(
     isShuffle: Boolean,
     onToggleShuffle: () -> Unit,
     onPlay: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expandedLayout: Boolean = false
 ) {
+    if (expandedLayout) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = onPlay,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 50.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GrandSoniqAccent,
+                    contentColor = GrandSoniqOnAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+            ) {
+                Icon(painterResource(R.drawable.ic_play), null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.common_play),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = onToggleShuffle,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 50.dp),
+                shape = CircleShape,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isShuffle) GrandSoniqAccent else Color.White.copy(alpha = 0.32f)
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (isShuffle) GrandSoniqAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+                    contentColor = if (isShuffle) GrandSoniqAccent else Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.Shuffle,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.common_shuffle),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

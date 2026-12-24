@@ -89,10 +89,15 @@ internal class HomeViewModel @Inject constructor(
         onNavigateAlbum: (String) -> Unit,
         onNavigateArtist: (String) -> Unit,
         onPlaySong: (Song) -> Unit,
-        onTargetUnavailable: (String) -> Unit
+        onTargetUnavailable: (String) -> Unit,
+        onNavigateNews: ((HomeBanner) -> Unit)? = null
     ) {
         if (banner.isNewsBanner) {
-            state = state.copy(selectedNewsBanner = banner)
+            if (onNavigateNews != null) {
+                onNavigateNews(banner)
+            } else {
+                state = state.copy(selectedNewsBanner = banner)
+            }
             return
         }
         bannerResolveJob?.cancel()
@@ -111,7 +116,10 @@ internal class HomeViewModel @Inject constructor(
                 is BannerClickOutcome.NavigateAlbum -> onNavigateAlbum(outcome.albumId)
                 is BannerClickOutcome.NavigateArtist -> onNavigateArtist(outcome.artistId)
                 is BannerClickOutcome.PlaySong -> onPlaySong(outcome.song)
-                is BannerClickOutcome.OpenNewsDetail -> state = state.copy(selectedNewsBanner = outcome.banner)
+                is BannerClickOutcome.OpenNewsDetail -> {
+                    if (onNavigateNews != null) onNavigateNews(outcome.banner)
+                    else state = state.copy(selectedNewsBanner = outcome.banner)
+                }
                 is BannerClickOutcome.Unavailable -> onTargetUnavailable(outcome.message)
             }
         }

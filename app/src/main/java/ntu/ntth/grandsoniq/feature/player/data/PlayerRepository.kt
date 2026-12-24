@@ -286,9 +286,15 @@ class PlayerRepositoryImpl private constructor(
             runCatching {
                 coroutineScope {
                     val publisherDeferred = async {
-                        song.publisher ?: song.publisherId.trim()
-                            .takeIf { it.isNotBlank() }
-                            ?.let { catalogHydrator.fetchPublisherById(it) }
+                        val embedded = song.publisher
+                        val targetPublisherId = song.publisherId.trim().ifBlank { embedded?.id.orEmpty().trim() }
+                        if (embedded != null && !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(embedded.logoUrl)) {
+                            embedded
+                        } else if (targetPublisherId.isNotBlank()) {
+                            catalogHydrator.fetchPublisherById(targetPublisherId) ?: embedded
+                        } else {
+                            embedded
+                        }
                     }
                     val resolvedArtistIds = song.resolvedArtistIds()
                         .ifEmpty { catalogHydrator.fetchSongArtistIds(song.id) }

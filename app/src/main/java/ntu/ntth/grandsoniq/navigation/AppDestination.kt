@@ -30,6 +30,10 @@ sealed class AppDestination(val route: String) {
         fun createRoute(publisherId: String): String = "publisher/${encodeRouteSegment(publisherId)}"
     }
 
+    data object BannerDetail : AppDestination("banner/{bannerId}") {
+        fun createRoute(bannerId: String): String = "banner/${encodeRouteSegment(bannerId)}"
+    }
+
     data object Premium : AppDestination("premium")
     data object PremiumManagement : AppDestination("premium_management")
     data object Player : AppDestination("player")
@@ -55,6 +59,7 @@ sealed class AppDestination(val route: String) {
     data object MusicDna : AppDestination("music_dna")
     data object AiPlaylist : AppDestination("ai_playlist")
     data object Notifications : AppDestination("notifications")
+    data object Forbidden : AppDestination("forbidden")
 }
 
 internal fun PaymentOrigin.destinationForPayment(): AppDestination = when (this) {
