@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +106,6 @@ private data class AudioTierFormState(
         AudioQuality.LOSSLESS -> copy(losslessUrl = "", losslessName = "")
     }
 }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ArtistGovernanceSection(
@@ -129,6 +129,7 @@ internal fun ArtistGovernanceSection(
     initialSongMode: Boolean = true
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val baseCheck = PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS)
     if (baseCheck is PermissionCheckResult.Denied) {
@@ -175,6 +176,7 @@ internal fun ArtistGovernanceSection(
     var shortVideoUrl by remember { mutableStateOf("") }
     var shortVideoName by remember { mutableStateOf("") }
     var shortVideoDurationMs by remember { mutableLongStateOf(0L) }
+    var shortVideoError by remember { mutableStateOf<String?>(null) }
     var isUploadingVideo by remember { mutableStateOf(false) }
     var songAudioState by remember { mutableStateOf(AudioTierFormState()) }
     var activeAudioPickTierName by rememberSaveable { mutableStateOf(AudioQuality.HIGH.name) }
@@ -183,7 +185,8 @@ internal fun ArtistGovernanceSection(
     }
     var itemCoverUrl by remember { mutableStateOf("") }
     var isUploadingMedia by remember { mutableStateOf(false) }
-    var uploadingTier by remember { mutableStateOf<AudioQuality?>(null) }
+    var uploadingTiers by remember { mutableStateOf<Set<AudioQuality>>(emptySet()) }
+    val isAnyAudioUploading = uploadingTiers.isNotEmpty()
     var isReadingLyrics by remember { mutableStateOf(false) }
     var lyricsLoadedFileName by remember { mutableStateOf("") }
     var pendingDeleteSong by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -228,12 +231,19 @@ internal fun ArtistGovernanceSection(
         if (uri != null) {
             scope.launch {
                 isUploadingVideo = true
+                shortVideoError = null
                 try {
-                    onUploadShortVideo(uri).onSuccess { media ->
-                        shortVideoUrl = media.url
-                        shortVideoName = media.displayName
-                        shortVideoDurationMs = media.durationMs
-                    }
+                    onUploadShortVideo(uri)
+                        .onSuccess { media ->
+                            shortVideoUrl = media.url
+                            shortVideoName = media.displayName
+                            shortVideoDurationMs = media.durationMs
+                            shortVideoError = null
+                        }
+                        .onFailure { err ->
+                            shortVideoError = err.localizedMessage
+                                ?: resources.getString(R.string.gov_canvas_upload_failed)
+                        }
                 } finally {
                     isUploadingVideo = false
                 }
@@ -244,15 +254,13 @@ internal fun ArtistGovernanceSection(
         if (uri != null) {
             val targetTier = AudioQuality.entries.firstOrNull { it.name == activeAudioPickTierName } ?: AudioQuality.HIGH
             scope.launch {
-                isUploadingMedia = true
-                uploadingTier = targetTier
+                uploadingTiers = uploadingTiers + targetTier
                 try {
                     onUploadAudio(uri).onSuccess { media ->
                         songAudioState = songAudioState.withMedia(targetTier, media)
                     }
                 } finally {
-                    uploadingTier = null
-                    isUploadingMedia = false
+                    uploadingTiers = uploadingTiers - targetTier
                 }
             }
         }
@@ -288,6 +296,7 @@ internal fun ArtistGovernanceSection(
         shortVideoUrl = ""
         shortVideoName = ""
         shortVideoDurationMs = 0L
+        shortVideoError = null
         songArtistCredits = listOf(
             SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)
         )
@@ -612,13 +621,20 @@ internal fun ArtistGovernanceSection(
                     durationMs = shortVideoDurationMs,
                     displayName = shortVideoName,
                     isUploading = isUploadingVideo,
+                    errorMessage = shortVideoError,
                     onPickVideo = {
-                        shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        shortVideoError = null
+                        runCatching {
+                            shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        }.onFailure { err ->
+                            shortVideoError = err.localizedMessage ?: resources.getString(R.string.cloudinary_err_video_unreadable)
+                        }
                     },
                     onClearVideo = {
                         shortVideoUrl = ""
                         shortVideoName = ""
                         shortVideoDurationMs = 0L
+                        shortVideoError = null
                     }
                 )
                 AudioTierUploadSlots(
@@ -628,11 +644,12 @@ internal fun ArtistGovernanceSection(
                     highName = songAudioState.highName,
                     losslessUrl = songAudioState.losslessUrl,
                     losslessName = songAudioState.losslessName,
-                    isUploading = isUploadingMedia,
-                    uploadingTier = uploadingTier,
+                    isUploading = isAnyAudioUploading,
+                    uploadingTier = uploadingTiers.firstOrNull(),
+                    uploadingTiers = uploadingTiers,
                     onPickTier = { tier ->
                         activeAudioPickTierName = tier.name
-                        audioPicker.launch(arrayOf("audio/*"))
+                        runCatching { audioPicker.launch(arrayOf("audio/*")) }
                     },
                     onClearTier = { tier -> songAudioState = songAudioState.clearTier(tier) }
                 )
@@ -644,9 +661,9 @@ internal fun ArtistGovernanceSection(
                     },
                     loadedFileName = lyricsLoadedFileName,
                     isReading = isReadingLyrics,
-                    onPickLyricsFile = { lyricsPicker.launch(arrayOf("*/*")) }
+                    onPickLyricsFile = { runCatching { lyricsPicker.launch(arrayOf("*/*")) } }
                 )
-                val canSubmitSong = songTitle.isNotBlank() && !isUploadingMedia && !isUploadingVideo && (editingSongId != null || currentAudioTiers.hasAnyUrl)
+                val canSubmitSong = songTitle.isNotBlank() && !isUploadingMedia && !isAnyAudioUploading && !isUploadingVideo && (editingSongId != null || currentAudioTiers.hasAnyUrl)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     PrimaryActionButton(
                         text = stringResource(if (editingSongId != null) R.string.gov_artist_edit_song_btn else R.string.gov_submit_song_btn),
@@ -717,14 +734,23 @@ internal fun ArtistGovernanceSection(
                     shortVideoUrl = shortVideoUrl,
                     shortVideoName = shortVideoName,
                     shortVideoDurationMs = shortVideoDurationMs,
-                    isUploadingMedia = isUploadingMedia,
+                    shortVideoError = shortVideoError,
+                    isUploadingMedia = isUploadingMedia || isAnyAudioUploading,
                     isUploadingVideo = isUploadingVideo,
-                    onPickAlbumCover = { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    onPickShortVideo = { shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                    onPickAlbumCover = { runCatching { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                    onPickShortVideo = {
+                        shortVideoError = null
+                        runCatching {
+                            shortVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        }.onFailure { err ->
+                            shortVideoError = err.localizedMessage ?: resources.getString(R.string.cloudinary_err_video_unreadable)
+                        }
+                    },
                     onClearShortVideo = {
                         shortVideoUrl = ""
                         shortVideoName = ""
                         shortVideoDurationMs = 0L
+                        shortVideoError = null
                     },
                     onUploadImage = onUploadImage,
                     onUploadAudio = onUploadAudio,
@@ -947,6 +973,7 @@ private fun AlbumSubmissionForm(
     shortVideoUrl: String,
     shortVideoName: String,
     shortVideoDurationMs: Long,
+    shortVideoError: String? = null,
     isUploadingMedia: Boolean,
     isUploadingVideo: Boolean,
     onPickAlbumCover: () -> Unit,
@@ -1060,397 +1087,416 @@ private fun AlbumSubmissionForm(
 
     OutlinedButton(
         onClick = onPickAlbumCover,
-        enabled = !isUploadingMedia && !isUploadingVideo,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+            enabled = !isUploadingMedia && !isUploadingVideo,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+        }
+        ShortVideoCanvasPicker(
+            shortVideoUrl = shortVideoUrl,
+            durationMs = shortVideoDurationMs,
+            displayName = shortVideoName,
+            isUploading = isUploadingVideo,
+            onPickVideo = onPickShortVideo,
+            onClearVideo = onClearShortVideo,
+            errorMessage = shortVideoError
+        )
+        if (isUploadingMedia) {
+            Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+        }
+        PrimaryActionButton(
+            text = stringResource(R.string.gov_submit_album_btn),
+            enabled = albumTitle.isNotBlank() && !isUploadingMedia,
+            onClick = onSubmitAlbum
+        )
+    }
+
+    @Composable
+    private fun InlineAlbumTrackUploader(
+        selectedArtist: ArtistAnalyticsSummary,
+        catalogArtists: List<Artist>,
+        genreOptions: List<Pair<String, String>>,
+        fallbackCoverUrl: String,
+        onUploadImage: suspend (Uri, String) -> Result<String>,
+        onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
+        onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
+        onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia>,
+        onReadLyrics: suspend (Uri) -> Result<String>,
+        onSubmitAlbumSong: suspend (
+            artistId: String,
+            title: String,
+            genreId: String,
+            audioTiers: AudioTierUploadInput,
+            coverUrl: String,
+            lyrics: String,
+            durationMs: Long,
+            participatingArtistIds: List<String>,
+            shortVideoUrl: String,
+            artistCredits: List<SongArtistCredit>
+        ) -> Result<String>,
+        onTrackCreated: (Song) -> Unit
     ) {
-        Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-    }
-    ShortVideoCanvasPicker(
-        shortVideoUrl = shortVideoUrl,
-        durationMs = shortVideoDurationMs,
-        displayName = shortVideoName,
-        isUploading = isUploadingVideo,
-        onPickVideo = onPickShortVideo,
-        onClearVideo = onClearShortVideo
-    )
-    if (isUploadingMedia) {
-        Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
-    }
-    PrimaryActionButton(
-        text = stringResource(R.string.gov_submit_album_btn),
-        enabled = albumTitle.isNotBlank() && !isUploadingMedia,
-        onClick = onSubmitAlbum
-    )
-}
+        val context = LocalContext.current
+        val resources = LocalResources.current
+        val scope = rememberCoroutineScope()
+        var title by remember { mutableStateOf("") }
+        var genreId by remember(genreOptions) { mutableStateOf(genreOptions.first().first) }
+        var coverUrl by remember { mutableStateOf("") }
+        var lyrics by remember { mutableStateOf("") }
+        var lyricsFile by remember { mutableStateOf("") }
+        var videoUrl by remember { mutableStateOf("") }
+        var videoName by remember { mutableStateOf("") }
+        var videoDurationMs by remember { mutableLongStateOf(0L) }
+        var videoError by remember { mutableStateOf<String?>(null) }
+        var audioState by remember { mutableStateOf(AudioTierFormState()) }
+        var activeAudioTierName by rememberSaveable { mutableStateOf(AudioQuality.HIGH.name) }
+        var credits by remember(selectedArtist.artistId) {
+            mutableStateOf(listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)))
+        }
+        var uploadingMedia by remember { mutableStateOf(false) }
+        var uploadingTiers by remember { mutableStateOf<Set<AudioQuality>>(emptySet()) }
+        val anyAudioUploading = uploadingTiers.isNotEmpty()
+        var uploadingVideo by remember { mutableStateOf(false) }
+        var readingLyrics by remember { mutableStateOf(false) }
 
-@Composable
-private fun InlineAlbumTrackUploader(
-    selectedArtist: ArtistAnalyticsSummary,
-    catalogArtists: List<Artist>,
-    genreOptions: List<Pair<String, String>>,
-    fallbackCoverUrl: String,
-    onUploadImage: suspend (Uri, String) -> Result<String>,
-    onUploadAvatar: suspend (Uri, AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
-    onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
-    onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia>,
-    onReadLyrics: suspend (Uri) -> Result<String>,
-    onSubmitAlbumSong: suspend (
-        artistId: String,
-        title: String,
-        genreId: String,
-        audioTiers: AudioTierUploadInput,
-        coverUrl: String,
-        lyrics: String,
-        durationMs: Long,
-        participatingArtistIds: List<String>,
-        shortVideoUrl: String,
-        artistCredits: List<SongArtistCredit>
-    ) -> Result<String>,
-    onTrackCreated: (Song) -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var genreId by remember(genreOptions) { mutableStateOf(genreOptions.first().first) }
-    var coverUrl by remember { mutableStateOf("") }
-    var lyrics by remember { mutableStateOf("") }
-    var lyricsFile by remember { mutableStateOf("") }
-    var videoUrl by remember { mutableStateOf("") }
-    var videoName by remember { mutableStateOf("") }
-    var videoDurationMs by remember { mutableLongStateOf(0L) }
-    var audioState by remember { mutableStateOf(AudioTierFormState()) }
-    var activeAudioTierName by rememberSaveable { mutableStateOf(AudioQuality.HIGH.name) }
-    var credits by remember(selectedArtist.artistId) {
-        mutableStateOf(listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)))
-    }
-    var uploadingMedia by remember { mutableStateOf(false) }
-    var uploadingTier by remember { mutableStateOf<AudioQuality?>(null) }
-    var uploadingVideo by remember { mutableStateOf(false) }
-    var readingLyrics by remember { mutableStateOf(false) }
-
-    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                uploadingMedia = true
-                try {
-                    onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { coverUrl = it }
-                } finally {
-                    uploadingMedia = false
-                }
-            }
-        }
-    }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                uploadingVideo = true
-                try {
-                    onUploadShortVideo(uri).onSuccess { media ->
-                        videoUrl = media.url
-                        videoName = media.displayName
-                        videoDurationMs = media.durationMs
+        val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    uploadingMedia = true
+                    try {
+                        onUploadImage(uri, CloudinaryMediaFolders.CATALOG_COVERS).onSuccess { coverUrl = it }
+                    } finally {
+                        uploadingMedia = false
                     }
-                } finally {
-                    uploadingVideo = false
                 }
             }
         }
-    }
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val targetTier = AudioQuality.entries.firstOrNull { it.name == activeAudioTierName } ?: AudioQuality.HIGH
-            scope.launch {
-                uploadingMedia = true
-                uploadingTier = targetTier
-                try {
-                    onUploadAudio(uri).onSuccess { media ->
-                        audioState = audioState.withMedia(targetTier, media)
+        val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    uploadingVideo = true
+                    videoError = null
+                    try {
+                        onUploadShortVideo(uri)
+                            .onSuccess { media ->
+                                videoUrl = media.url
+                                videoName = media.displayName
+                                videoDurationMs = media.durationMs
+                                videoError = null
+                            }
+                            .onFailure { err ->
+                                videoError = err.localizedMessage
+                                    ?: resources.getString(R.string.gov_canvas_upload_failed)
+                            }
+                    } finally {
+                        uploadingVideo = false
                     }
-                } finally {
-                    uploadingTier = null
-                    uploadingMedia = false
                 }
             }
         }
-    }
-    val lyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                readingLyrics = true
-                try {
-                    onReadLyrics(uri).onSuccess { loaded ->
-                        lyrics = loaded
-                        lyricsFile = queryPickedDisplayName(context, uri)
-                    }
-                } finally {
-                    readingLyrics = false
-                }
-            }
-        }
-    }
-
-    val tiersInput = audioState.toInput()
-    GovernanceItemCard {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            GovernanceField(
-                value = title,
-                onValueChange = { title = it },
-                label = stringResource(R.string.gov_song_title_label)
-            )
-            ParticipatingArtistsPicker(
-                label = stringResource(R.string.gov_participating_artists_optional_label),
-                allArtists = catalogArtists,
-                selectedArtistIds = credits.map { it.artistId }.filter { it != selectedArtist.artistId },
-                lockedPrimaryArtist = Artist(
-                    id = selectedArtist.artistId,
-                    name = selectedArtist.artistName,
-                    avatarUrl = selectedArtist.avatarUrl,
-                    isVerified = selectedArtist.isVerified
-                ),
-                allowReorderPrimary = false,
-                onSelectedArtistIdsChange = {},
-                selectedCredits = credits,
-                onSelectedCreditsChange = { credits = it }
-            )
-            PickerLabelText(stringResource(R.string.gov_genre_picker_label))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(genreOptions, key = { "art_inline_${it.first}" }) { (gid, gname) ->
-                    GovernanceChip(
-                        label = gname,
-                        selected = genreId == gid,
-                        onClick = { genreId = gid }
-                    )
-                }
-            }
-            OutlinedButton(
-                onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                enabled = !uploadingMedia && !uploadingVideo,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-            }
-            ShortVideoCanvasPicker(
-                shortVideoUrl = videoUrl,
-                durationMs = videoDurationMs,
-                displayName = videoName,
-                isUploading = uploadingVideo,
-                onPickVideo = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
-                onClearVideo = {
-                    videoUrl = ""
-                    videoName = ""
-                    videoDurationMs = 0L
-                }
-            )
-            AudioTierUploadSlots(
-                normalUrl = audioState.normalUrl,
-                normalName = audioState.normalName,
-                highUrl = audioState.highUrl,
-                highName = audioState.highName,
-                losslessUrl = audioState.losslessUrl,
-                losslessName = audioState.losslessName,
-                isUploading = uploadingMedia,
-                uploadingTier = uploadingTier,
-                onPickTier = { tier ->
-                    activeAudioTierName = tier.name
-                    audioPicker.launch(arrayOf("audio/*"))
-                },
-                onClearTier = { tier -> audioState = audioState.clearTier(tier) }
-            )
-            LyricsInputWithFileUpload(
-                lyrics = lyrics,
-                onLyricsChange = {
-                    lyrics = it
-                    if (it.isBlank()) lyricsFile = ""
-                },
-                loadedFileName = lyricsFile,
-                isReading = readingLyrics,
-                onPickLyricsFile = { lyricsPicker.launch(arrayOf("*/*")) }
-            )
-            PrimaryActionButton(
-                text = stringResource(R.string.gov_album_upload_add_btn),
-                enabled = title.isNotBlank() && tiersInput.hasAnyUrl && !uploadingMedia && !uploadingVideo,
-                onClick = {
-                    scope.launch {
-                        val creditsToSend = credits.ifEmpty {
-                            listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+        val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                val targetTier = AudioQuality.entries.firstOrNull { it.name == activeAudioTierName } ?: AudioQuality.HIGH
+                scope.launch {
+                    uploadingTiers = uploadingTiers + targetTier
+                    try {
+                        onUploadAudio(uri).onSuccess { media ->
+                            audioState = audioState.withMedia(targetTier, media)
                         }
-                        val extraIds = creditsToSend.map { it.artistId }.filter { it != selectedArtist.artistId }
-                        val resolvedTrackCover = coverUrl.trim()
-                            .ifBlank { fallbackCoverUrl.trim() }
-                            .ifBlank { selectedArtist.avatarUrl.ifBlank { selectedArtist.coverUrl } }
-                        onSubmitAlbumSong(
-                            selectedArtist.artistId,
-                            title.trim(),
-                            genreId,
-                            tiersInput,
-                            resolvedTrackCover,
-                            lyrics,
-                            audioState.durationMs,
-                            extraIds,
-                            videoUrl,
-                            creditsToSend
-                        ).onSuccess { newSongId ->
-                            val newSong = Song(
-                                id = newSongId,
-                                title = title.trim(),
-                                artistId = selectedArtist.artistId,
-                                artistName = selectedArtist.artistName,
-                                coverUrl = resolvedTrackCover,
-                                duration = audioState.durationMs,
-                                moderationStatus = ModerationStatus.PENDING
-                            )
-                            onTrackCreated(newSong)
+                    } finally {
+                        uploadingTiers = uploadingTiers - targetTier
+                    }
+                }
+            }
+        }
+        val lyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    readingLyrics = true
+                    try {
+                        onReadLyrics(uri).onSuccess { loaded ->
+                            lyrics = loaded
+                            lyricsFile = queryPickedDisplayName(context, uri)
+                        }
+                    } finally {
+                        readingLyrics = false
+                    }
+                }
+            }
+        }
+
+        val tiersInput = audioState.toInput()
+        GovernanceItemCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GovernanceField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = stringResource(R.string.gov_song_title_label)
+                )
+                ParticipatingArtistsPicker(
+                    label = stringResource(R.string.gov_participating_artists_optional_label),
+                    allArtists = catalogArtists,
+                    selectedArtistIds = credits.map { it.artistId }.filter { it != selectedArtist.artistId },
+                    lockedPrimaryArtist = Artist(
+                        id = selectedArtist.artistId,
+                        name = selectedArtist.artistName,
+                        avatarUrl = selectedArtist.avatarUrl,
+                        isVerified = selectedArtist.isVerified
+                    ),
+                    allowReorderPrimary = false,
+                    onSelectedArtistIdsChange = {},
+                    selectedCredits = credits,
+                    onSelectedCreditsChange = { credits = it }
+                )
+                PickerLabelText(stringResource(R.string.gov_genre_picker_label))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(genreOptions, key = { "art_inline_${it.first}" }) { (gid, gname) ->
+                        GovernanceChip(
+                            label = gname,
+                            selected = genreId == gid,
+                            onClick = { genreId = gid }
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = !uploadingMedia && !uploadingVideo,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                }
+                ShortVideoCanvasPicker(
+                    shortVideoUrl = videoUrl,
+                    durationMs = videoDurationMs,
+                    displayName = videoName,
+                    isUploading = uploadingVideo,
+                    errorMessage = videoError,
+                    onPickVideo = {
+                        videoError = null
+                        runCatching {
+                            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        }.onFailure { err ->
+                            videoError = err.localizedMessage ?: resources.getString(R.string.cloudinary_err_video_unreadable)
+                        }
+                    },
+                    onClearVideo = {
+                        videoUrl = ""
+                        videoName = ""
+                        videoDurationMs = 0L
+                        videoError = null
+                    }
+                )
+                AudioTierUploadSlots(
+                    normalUrl = audioState.normalUrl,
+                    normalName = audioState.normalName,
+                    highUrl = audioState.highUrl,
+                    highName = audioState.highName,
+                    losslessUrl = audioState.losslessUrl,
+                    losslessName = audioState.losslessName,
+                    isUploading = anyAudioUploading,
+                    uploadingTier = uploadingTiers.firstOrNull(),
+                    uploadingTiers = uploadingTiers,
+                    onPickTier = { tier ->
+                        activeAudioTierName = tier.name
+                        runCatching { audioPicker.launch(arrayOf("audio/*")) }
+                    },
+                    onClearTier = { tier -> audioState = audioState.clearTier(tier) }
+                )
+                LyricsInputWithFileUpload(
+                    lyrics = lyrics,
+                    onLyricsChange = {
+                        lyrics = it
+                        if (it.isBlank()) lyricsFile = ""
+                    },
+                    loadedFileName = lyricsFile,
+                    isReading = readingLyrics,
+                    onPickLyricsFile = { runCatching { lyricsPicker.launch(arrayOf("*/*")) } }
+                )
+                PrimaryActionButton(
+                    text = stringResource(R.string.gov_album_upload_add_btn),
+                    enabled = title.isNotBlank() && tiersInput.hasAnyUrl && !uploadingMedia && !anyAudioUploading && !uploadingVideo,
+                    onClick = {
+                        scope.launch {
+                            val creditsToSend = credits.ifEmpty {
+                                listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                            }
+                            val extraIds = creditsToSend.map { it.artistId }.filter { it != selectedArtist.artistId }
+                            val resolvedTrackCover = coverUrl.trim()
+                                .ifBlank { fallbackCoverUrl.trim() }
+                                .ifBlank { selectedArtist.avatarUrl.ifBlank { selectedArtist.coverUrl } }
+                            onSubmitAlbumSong(
+                                selectedArtist.artistId,
+                                title.trim(),
+                                genreId,
+                                tiersInput,
+                                resolvedTrackCover,
+                                lyrics,
+                                audioState.durationMs,
+                                extraIds,
+                                videoUrl,
+                                creditsToSend
+                            ).onSuccess { newSongId ->
+                                val newSong = Song(
+                                    id = newSongId,
+                                    title = title.trim(),
+                                    artistId = selectedArtist.artistId,
+                                    artistName = selectedArtist.artistName,
+                                    coverUrl = resolvedTrackCover,
+                                    duration = audioState.durationMs,
+                                    moderationStatus = ModerationStatus.PENDING
+                                )
+                                onTrackCreated(newSong)
+                            }
                         }
                     }
-                }
-            )
+                )
+            }
         }
     }
-}
 
-private fun queryPickedDisplayName(context: android.content.Context, uri: Uri): String =
-    runCatching {
-        context.contentResolver.query(
-            uri,
-            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
-            } else {
+    private fun queryPickedDisplayName(context: android.content.Context, uri: Uri): String =
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
                 null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+                } else {
+                    null
+                }
             }
-        }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Artist Governance")
-@Composable
-private fun ArtistGovernanceSectionPreview() {
-    val previewUser = User(
-        uid = "artist_001",
-        email = "artist@grandsoniq.com",
-        adminRoles = listOf(AdminRole.ARTIST),
-        managedArtistIds = listOf("a1"),
-        accountStatus = "active"
-    )
-    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(modifier = Modifier.background(GrandSoniqBackground).padding(16.dp)) {
-            ArtistGovernanceSection(
-                user = previewUser,
-                summaries = listOf(
-                    ArtistAnalyticsSummary(
-                        artistId = "a1",
-                        artistName = "Sơn Tùng M-TP",
-                        bio = "Ca sĩ / Nhạc sĩ V-Pop",
-                        isVerified = true,
-                        totalSongs = 12,
-                        approvedSongs = 10,
-                        pendingSongs = 2,
-                        totalAlbums = 3,
-                        totalSongPlays = 1_250_000L
-                    )
-                ),
-                submissions = listOf(
-                    CatalogSubmission(
-                        id = "s1",
-                        type = "song",
-                        title = "Chúng Ta Của Tương Lai",
-                        artistName = "Sơn Tùng M-TP",
-                        moderationStatus = ModerationStatus.PENDING,
-                        playCount = 0L
-                    )
-                ),
-                catalogOptions = previewCatalogSample,
-                onUploadImage = { _, _ -> Result.success("") },
-                onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onUpdateProfile = { _, _, _, _, _ -> },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
-                onSubmitAlbum = { _, _, _, _ -> },
-                chartEntriesByArtist = mapOf(
-                    "a1" to listOf(
-                        ArtistChartEntry(
-                            song = Song(
-                                id = "s1",
-                                title = "Chúng Ta Của Tương Lai",
-                                artistId = "a1",
-                                artistName = "Sơn Tùng M-TP",
-                                playCount = 1_250_000L
+    @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Artist Governance")
+    @Composable
+    private fun ArtistGovernanceSectionPreview() {
+        val previewUser = User(
+            uid = "artist_001",
+            email = "artist@grandsoniq.com",
+            adminRoles = listOf(AdminRole.ARTIST),
+            managedArtistIds = listOf("a1"),
+            accountStatus = "active"
+        )
+        GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+            Column(modifier = Modifier.background(GrandSoniqBackground).padding(16.dp)) {
+                ArtistGovernanceSection(
+                    user = previewUser,
+                    summaries = listOf(
+                        ArtistAnalyticsSummary(
+                            artistId = "a1",
+                            artistName = "Sơn Tùng M-TP",
+                            bio = "Ca sĩ / Nhạc sĩ V-Pop",
+                            isVerified = true,
+                            totalSongs = 12,
+                            approvedSongs = 10,
+                            pendingSongs = 2,
+                            totalAlbums = 3,
+                            totalSongPlays = 1_250_000L
+                        )
+                    ),
+                    submissions = listOf(
+                        CatalogSubmission(
+                            id = "s1",
+                            type = "song",
+                            title = "Chúng Ta Của Tương Lai",
+                            artistName = "Sơn Tùng M-TP",
+                            moderationStatus = ModerationStatus.PENDING,
+                            playCount = 0L
+                        )
+                    ),
+                    catalogOptions = previewCatalogSample,
+                    onUploadImage = { _, _ -> Result.success("") },
+                    onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
+                    onUpdateProfile = { _, _, _, _, _ -> },
+                    onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onSubmitAlbum = { _, _, _, _ -> },
+                    chartEntriesByArtist = mapOf(
+                        "a1" to listOf(
+                            ArtistChartEntry(
+                                song = Song(
+                                    id = "s1",
+                                    title = "Chúng Ta Của Tương Lai",
+                                    artistId = "a1",
+                                    artistName = "Sơn Tùng M-TP",
+                                    playCount = 1_250_000L
+                                ),
+                                rank = 1,
+                                previousRank = 3,
+                                rankDelta = 2
                             ),
-                            rank = 1,
-                            previousRank = 3,
-                            rankDelta = 2
-                        ),
-                        ArtistChartEntry(
-                            song = Song(
-                                id = "s2",
-                                title = "Đừng Làm Trái Tim Anh Đau",
-                                artistId = "a1",
-                                artistName = "Sơn Tùng M-TP",
-                                playCount = 890_000L
-                            ),
-                            rank = 4,
-                            previousRank = 2,
-                            rankDelta = -2
+                            ArtistChartEntry(
+                                song = Song(
+                                    id = "s2",
+                                    title = "Đừng Làm Trái Tim Anh Đau",
+                                    artistId = "a1",
+                                    artistName = "Sơn Tùng M-TP",
+                                    playCount = 890_000L
+                                ),
+                                rank = 4,
+                                previousRank = 2,
+                                rankDelta = -2
+                            )
                         )
                     )
                 )
-            )
+            }
         }
     }
-}
 
-@Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Artist Governance - Album")
-@Composable
-private fun ArtistGovernanceAlbumPreview() {
-    val previewUser = User(
-        uid = "artist_001",
-        email = "artist@grandsoniq.com",
-        adminRoles = listOf(AdminRole.ARTIST),
-        managedArtistIds = listOf("a1"),
-        accountStatus = "active"
-    )
-    GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
-        Column(modifier = Modifier.background(GrandSoniqBackground).padding(16.dp)) {
-            ArtistGovernanceSection(
-                user = previewUser,
-                summaries = listOf(
-                    ArtistAnalyticsSummary(
-                        artistId = "a1",
-                        artistName = "Sơn Tùng M-TP",
-                        bio = "Ca sĩ / Nhạc sĩ V-Pop",
-                        isVerified = true,
-                        totalSongs = 12,
-                        approvedSongs = 10,
-                        pendingSongs = 2,
-                        totalAlbums = 3,
-                        totalSongPlays = 1_250_000L
-                    )
-                ),
-                submissions = listOf(
-                    CatalogSubmission(
-                        id = "s1",
-                        type = "song",
-                        title = "Chúng Ta Của Tương Lai",
-                        artistName = "Sơn Tùng M-TP",
-                        moderationStatus = ModerationStatus.PENDING,
-                        playCount = 0L
-                    )
-                ),
-                catalogOptions = previewCatalogSample,
-                onUploadImage = { _, _ -> Result.success("") },
-                onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onUpdateProfile = { _, _, _, _, _ -> },
-                onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
-                onSubmitAlbum = { _, _, _, _ -> },
-                initialSongMode = false
-            )
+    @Preview(showBackground = true, backgroundColor = 0xFF111514, name = "Artist Governance - Album")
+    @Composable
+    private fun ArtistGovernanceAlbumPreview() {
+        val previewUser = User(
+            uid = "artist_001",
+            email = "artist@grandsoniq.com",
+            adminRoles = listOf(AdminRole.ARTIST),
+            managedArtistIds = listOf("a1"),
+            accountStatus = "active"
+        )
+        GrandSoniqTheme(darkTheme = true, dynamicColor = false) {
+            Column(modifier = Modifier.background(GrandSoniqBackground).padding(16.dp)) {
+                ArtistGovernanceSection(
+                    user = previewUser,
+                    summaries = listOf(
+                        ArtistAnalyticsSummary(
+                            artistId = "a1",
+                            artistName = "Sơn Tùng M-TP",
+                            bio = "Ca sĩ / Nhạc sĩ V-Pop",
+                            isVerified = true,
+                            totalSongs = 12,
+                            approvedSongs = 10,
+                            pendingSongs = 2,
+                            totalAlbums = 3,
+                            totalSongPlays = 1_250_000L
+                        )
+                    ),
+                    submissions = listOf(
+                        CatalogSubmission(
+                            id = "s1",
+                            type = "song",
+                            title = "Chúng Ta Của Tương Lai",
+                            artistName = "Sơn Tùng M-TP",
+                            moderationStatus = ModerationStatus.PENDING,
+                            playCount = 0L
+                        )
+                    ),
+                    catalogOptions = previewCatalogSample,
+                    onUploadImage = { _, _ -> Result.success("") },
+                    onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
+                    onUpdateProfile = { _, _, _, _, _ -> },
+                    onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onSubmitAlbum = { _, _, _, _ -> },
+                    initialSongMode = false
+                )
+            }
         }
     }
-}

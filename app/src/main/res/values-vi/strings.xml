@@ -640,6 +640,7 @@
     <string name="gov_load_publisher_failed">Không tải được dữ liệu Nhà phát hành</string>
     <string name="db_err_camelcase_not_allowed">Dữ liệu chưa đúng định dạng hệ thống (%1$s), thao tác lưu đã bị từ chối.</string>
     <string name="cloudinary_err_audio_too_large">Tệp nhạc vượt quá giới hạn 60 MB</string>
+    <string name="cloudinary_err_audio_too_large_detail">Tệp nhạc (%1$s MB) vượt quá giới hạn tối đa %2$s MB</string>
     <string name="cloudinary_err_audio_unreadable">Không đọc được tệp âm thanh đã chọn</string>
     <string name="gov_preview_section_label">Bản xem trước</string>
     <string name="gov_auto_id_notice">Mã định danh sẽ được hệ thống tự động tạo khi lưu</string>
@@ -2277,8 +2278,11 @@
     <string name="gov_item_actions_desc">Thao tác</string>
     <string name="gov_search_no_results">Không tìm thấy kết quả phù hợp</string>
     <string name="cloudinary_err_video_format">Video Canvas phải là định dạng MP4, MOV hoặc WebM</string>
+    <string name="cloudinary_err_video_format_detail">Định dạng %1$s chưa được hỗ trợ. Chỉ hỗ trợ MP4, MOV, WebM hoặc M4V.</string>
     <string name="cloudinary_err_video_too_large">Video ngắn vượt quá dung lượng tối đa 25 MB</string>
+    <string name="cloudinary_err_video_too_large_detail">Video ngắn (%1$s MB) vượt quá dung lượng tối đa %2$s MB</string>
     <string name="cloudinary_err_video_too_long">Video ngắn vượt quá thời lượng tối đa 30 giây</string>
+    <string name="cloudinary_err_video_too_long_detail">Video dài %1$d giây, vượt quá thời lượng tối đa 30 giây</string>
     <string name="cloudinary_err_video_unreadable">Không thể đọc tệp video đã chọn</string>
     <string name="denial_msg_governance_no_listener_access">Tài khoản %1$s chỉ sử dụng không gian quản trị/phát hành, không dùng tính năng nghe nhạc.</string>
     <string name="drawer_account_title">Tài khoản</string>

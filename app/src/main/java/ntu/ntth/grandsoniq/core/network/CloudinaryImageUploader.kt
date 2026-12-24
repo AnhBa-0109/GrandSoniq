@@ -270,12 +270,16 @@ class CloudinaryImageUploader @Inject constructor(
             val ext = displayName.substringAfterLast('.', "mp3").lowercase().takeIf { it.isNotBlank() } ?: "mp3"
             val rawMime = resolver.getType(audioUri)?.substringBefore(';')?.trim()?.lowercase().orEmpty()
             val mimeType = rawMime.takeIf { it.startsWith("audio/") } ?: audioMimeTypeForExtension(ext)
+            val mediaType = runCatching { mimeType.toMediaType() }
+                .getOrElse { "audio/mpeg".toMediaType() }
             val tempFile = copyUriToTempFile(
                 uri = audioUri,
                 prefix = "gs_audio_",
                 suffix = ".$ext",
                 maxBytes = MAX_AUDIO_UPLOAD_BYTES.toLong(),
-                tooLargeMessageRes = R.string.cloudinary_err_audio_too_large,
+                tooLargeDetailProvider = { sizeMb, maxMb ->
+                    appLocaleManager.getString(R.string.cloudinary_err_audio_too_large_detail, sizeMb, maxMb)
+                },
                 unreadableMessageRes = R.string.cloudinary_err_audio_unreadable
             ).getOrElse { return@withContext Result.failure(it) }
 
@@ -289,7 +293,7 @@ class CloudinaryImageUploader @Inject constructor(
                     .addFormDataPart(
                         "file",
                         displayName,
-                        tempFile.asRequestBody(mimeType.toMediaType())
+                        tempFile.asRequestBody(mediaType)
                     )
                     .build()
 
@@ -357,8 +361,12 @@ class CloudinaryImageUploader @Inject constructor(
                 detectedMime.startsWith("video/") ||
                 ext in SUPPORTED_VIDEO_EXTENSIONS
             if (!isSupportedFormat) {
+                val formatLabel = listOf(ext.takeIf { it.isNotBlank() }?.let { ".$it" }, detectedMime.takeIf { it.isNotBlank() })
+                    .filterNotNull()
+                    .joinToString(" / ")
+                    .ifBlank { "?" }
                 return@withContext Result.failure(
-                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_format))
+                    IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_format_detail, formatLabel))
                 )
             }
 
@@ -366,20 +374,25 @@ class CloudinaryImageUploader @Inject constructor(
                 ?: videoMimeTypeForExtension(ext)
             val videoExt = ext.takeIf { it in SUPPORTED_VIDEO_EXTENSIONS }
                 ?: videoExtensionForMimeType(mimeType)
+            val mediaType = runCatching { mimeType.toMediaType() }
+                .getOrElse { "video/mp4".toMediaType() }
             val tempFile = copyUriToTempFile(
                 uri = videoUri,
                 prefix = "gs_video_",
                 suffix = ".$videoExt",
                 maxBytes = MAX_SHORT_VIDEO_BYTES.toLong(),
-                tooLargeMessageRes = R.string.cloudinary_err_video_too_large,
+                tooLargeDetailProvider = { sizeMb, maxMb ->
+                    appLocaleManager.getString(R.string.cloudinary_err_video_too_large_detail, sizeMb, maxMb)
+                },
                 unreadableMessageRes = R.string.cloudinary_err_video_unreadable
             ).getOrElse { return@withContext Result.failure(it) }
 
             try {
                 val durationMs = extractMediaDurationMs(tempFile, videoUri, fallbackMs = 0L)
                 if (durationMs > MAX_SHORT_VIDEO_DURATION_MS) {
+                    val actualSec = ((durationMs + 500L) / 1000L).coerceAtLeast(31L)
                     return@withContext Result.failure(
-                        IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_too_long))
+                        IllegalArgumentException(appLocaleManager.getString(R.string.cloudinary_err_video_too_long_detail, actualSec))
                     )
                 }
 
@@ -391,7 +404,7 @@ class CloudinaryImageUploader @Inject constructor(
                     .addFormDataPart(
                         "file",
                         displayName,
-                        tempFile.asRequestBody(mimeType.toMediaType())
+                        tempFile.asRequestBody(mediaType)
                     )
                     .build()
 
@@ -440,14 +453,37 @@ class CloudinaryImageUploader @Inject constructor(
         }
     }.getOrNull()
 
+    private fun resolveDeclaredSizeBytes(uri: Uri): Long? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx).takeIf { it > 0L } else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+
+    private fun formatSizeMb(bytes: Long): String {
+        val mb = bytes.toDouble() / (1024.0 * 1024.0)
+        return String.format(java.util.Locale.US, "%.1f", mb)
+    }
+
     private fun copyUriToTempFile(
         uri: Uri,
         prefix: String,
         suffix: String,
         maxBytes: Long,
-        tooLargeMessageRes: Int,
+        tooLargeDetailProvider: (actualMb: String, maxMb: String) -> String,
         unreadableMessageRes: Int
     ): Result<File> {
+        val maxMb = (maxBytes / (1024L * 1024L)).toString()
+        val declaredSize = resolveDeclaredSizeBytes(uri)
+        if (declaredSize != null && declaredSize > maxBytes) {
+            return Result.failure(
+                IllegalArgumentException(tooLargeDetailProvider(formatSizeMb(declaredSize), maxMb))
+            )
+        }
         var tempFile: File? = null
         return try {
             val safeSuffix = suffix.replace(Regex("[^a-zA-Z0-9.]"), "").ifBlank { ".tmp" }
@@ -460,14 +496,16 @@ class CloudinaryImageUploader @Inject constructor(
             var total = 0L
             inputStream.use { input ->
                 FileOutputStream(tempFile).use { output ->
-                    val chunk = ByteArray(16 * 1024)
+                    val chunk = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(chunk)
                         if (read <= 0) break
                         total += read
                         if (total > maxBytes) {
                             tempFile.delete()
-                            return Result.failure(IllegalArgumentException(appLocaleManager.getString(tooLargeMessageRes)))
+                            return Result.failure(
+                                IllegalArgumentException(tooLargeDetailProvider(formatSizeMb(total), maxMb))
+                            )
                         }
                         output.write(chunk, 0, read)
                     }
@@ -482,44 +520,37 @@ class CloudinaryImageUploader @Inject constructor(
             }
         } catch (error: Throwable) {
             runCatching { tempFile?.delete() }
+            val detail = error.localizedMessage?.takeIf { it.isNotBlank() }
+            val base = appLocaleManager.getString(unreadableMessageRes)
             Result.failure(
                 IllegalArgumentException(
-                    appLocaleManager.getString(unreadableMessageRes),
+                    if (detail != null && error !is SecurityException) "$base ($detail)" else base,
                     error
                 )
             )
         }
     }
 
-    private fun extractAudioDurationMs(tempFile: File, fallbackUri: Uri): Long =
+    private fun extractAudioDurationMs(tempFile: File, @Suppress("UNUSED_PARAMETER") fallbackUri: Uri): Long =
         extractMediaDurationMs(tempFile, fallbackUri, fallbackMs = DEFAULT_AUDIO_DURATION_MS)
 
-    private fun extractMediaDurationMs(tempFile: File, fallbackUri: Uri, fallbackMs: Long): Long {
-        val fromFile = runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(tempFile.absolutePath)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull()
-                    ?.takeIf { it > 0L }
-            } finally {
-                runCatching { retriever.release() }
-            }
-        }.getOrNull()
-        if (fromFile != null) return fromFile
-
-        return runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, fallbackUri)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull()
-                    ?.takeIf { it > 0L }
-                    ?: fallbackMs
-            } finally {
-                runCatching { retriever.release() }
-            }
-        }.getOrDefault(fallbackMs)
+    private fun extractMediaDurationMs(
+        tempFile: File,
+        @Suppress("UNUSED_PARAMETER") fallbackUri: Uri,
+        fallbackMs: Long
+    ): Long = try {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(tempFile.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.takeIf { it > 0L }
+                ?: fallbackMs
+        } finally {
+            runCatching { retriever.release() }
+        }
+    } catch (_: Throwable) {
+        fallbackMs
     }
 
     internal suspend fun readLyricsFile(uri: Uri): Result<String> = withContext(Dispatchers.IO) {

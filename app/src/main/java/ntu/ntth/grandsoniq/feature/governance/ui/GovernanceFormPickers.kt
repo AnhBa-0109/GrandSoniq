@@ -740,7 +740,8 @@ internal fun ShortVideoCanvasPicker(
     displayName: String,
     isUploading: Boolean,
     onPickVideo: () -> Unit,
-    onClearVideo: () -> Unit
+    onClearVideo: () -> Unit,
+    errorMessage: String? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PickerLabelText(stringResource(R.string.gov_canvas_picker_label))
@@ -803,6 +804,19 @@ internal fun ShortVideoCanvasPicker(
                     )
                 }
             }
+        }
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                color = GrandSoniqError,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(GrandSoniqError.copy(alpha = 0.12f))
+                    .border(1.dp, GrandSoniqError.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
         }
         OutlinedButton(
             onClick = onPickVideo,
@@ -1443,7 +1457,8 @@ internal fun AudioTierUploadSlots(
     isUploading: Boolean,
     uploadingTier: AudioQuality?,
     onPickTier: (AudioQuality) -> Unit,
-    onClearTier: (AudioQuality) -> Unit
+    onClearTier: (AudioQuality) -> Unit,
+    uploadingTiers: Set<AudioQuality> = if (isUploading) setOfNotNull(uploadingTier) else emptySet()
 ) {
     val tierEntries = listOf(
         Triple(AudioQuality.NORMAL, R.string.gov_tier_normal_short, normalUrl to normalName),
@@ -1454,7 +1469,7 @@ internal fun AudioTierUploadSlots(
         PickerLabelText(stringResource(R.string.gov_audio_tiers_label))
         tierEntries.forEach { (tier, labelRes, urlAndName) ->
             val (url, fileName) = urlAndName
-            val isTierUploading = isUploading && uploadingTier == tier
+            val isTierUploading = tier in uploadingTiers
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1478,6 +1493,11 @@ internal fun AudioTierUploadSlots(
                     )
                     when {
                         isTierUploading -> {
+                            LinearProgressIndicator(
+                                color = GrandSoniqAccent,
+                                trackColor = GrandSoniqElevated,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             Text(
                                 text = stringResource(R.string.gov_uploading_media),
                                 color = GrandSoniqAccent,
@@ -1502,7 +1522,7 @@ internal fun AudioTierUploadSlots(
                         }
                     }
                 }
-                if (url.isNotBlank() && !isUploading) {
+                if (url.isNotBlank() && !isTierUploading) {
                     IconButton(
                         onClick = { onClearTier(tier) },
                         modifier = Modifier.size(28.dp)
@@ -1517,7 +1537,7 @@ internal fun AudioTierUploadSlots(
                 }
                 OutlinedButton(
                     onClick = { onPickTier(tier) },
-                    enabled = !isUploading,
+                    enabled = !isTierUploading,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp)
                 ) {

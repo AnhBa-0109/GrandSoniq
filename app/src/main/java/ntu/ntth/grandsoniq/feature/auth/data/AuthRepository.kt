@@ -138,6 +138,8 @@ class AuthRepositoryImpl @Inject constructor(
         var userDocListener: ListenerRegistration? = null
         var publishersListener: ListenerRegistration? = null
         var artistsListener: ListenerRegistration? = null
+        var managedArtistDocListener: ListenerRegistration? = null
+        var watchedManagedArtistId: String? = null
         var metadataLoadJob: kotlinx.coroutines.Job? = null
         var latestUserDoc: User? = null
         var latestRoles: List<AdminRole> = emptyList()
@@ -154,6 +156,9 @@ class AuthRepositoryImpl @Inject constructor(
             publishersListener = null
             artistsListener?.remove()
             artistsListener = null
+            managedArtistDocListener?.remove()
+            managedArtistDocListener = null
+            watchedManagedArtistId = null
             metadataLoadJob?.cancel()
             metadataLoadJob = null
         }
@@ -245,6 +250,29 @@ class AuthRepositoryImpl @Inject constructor(
                         )
                         if (synced != null) {
                             latestUserDoc = synced
+                            val primaryManagedId = synced.managedArtistIds
+                                .map { it.trim() }
+                                .firstOrNull { it.isNotBlank() }
+                            if (primaryManagedId != null && primaryManagedId != watchedManagedArtistId) {
+                                managedArtistDocListener?.remove()
+                                watchedManagedArtistId = primaryManagedId
+                                managedArtistDocListener = firestore.collection("artists")
+                                    .document(primaryManagedId)
+                                    .addSnapshotListener { artSnap, artErr ->
+                                        if (artErr != null || currentUid != uid || artSnap == null || !artSnap.exists()) {
+                                            return@addSnapshotListener
+                                        }
+                                        val nextName = artSnap.getString("name")?.trim()?.takeIf { it.isNotBlank() }
+                                        val nextAvatar = (artSnap.getString("avatar_url") ?: artSnap.getString("avatarUrl"))
+                                            ?.trim()
+                                            ?.takeIf { it.isNotBlank() }
+                                        if (nextName != latestArtistName || nextAvatar != latestArtistAvatar) {
+                                            latestArtistName = nextName
+                                            latestArtistAvatar = nextAvatar
+                                            emitMergedUser(firebaseUser, initialUser)
+                                        }
+                                    }
+                            }
                             emitMergedUser(firebaseUser, initialUser)
                             val mergedAvatar = choosePreferredAvatar(
                                 primary = synced.avatarUrl,
@@ -313,8 +341,8 @@ class AuthRepositoryImpl @Inject constructor(
                             ?.takeIf { it.isNotBlank() }
                         if (ids != latestArtistIds || nextName != latestArtistName || nextAvatar != latestArtistAvatar) {
                             latestArtistIds = (latestArtistIds + ids).distinct()
-                            latestArtistName = nextName
-                            latestArtistAvatar = nextAvatar
+                            if (nextName != null) latestArtistName = nextName
+                            if (nextAvatar != null) latestArtistAvatar = nextAvatar
                             emitMergedUser(firebaseUser, initialUser)
                         }
                     }
