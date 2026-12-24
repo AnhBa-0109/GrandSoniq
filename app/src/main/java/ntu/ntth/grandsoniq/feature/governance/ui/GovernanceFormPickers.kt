@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1537,6 +1542,17 @@ internal fun LyricsInputWithFileUpload(
     isReading: Boolean,
     onPickLyricsFile: () -> Unit
 ) {
+    // Giữ TextFieldValue cục bộ + giới hạn chiều cao cuộn nội bộ để không bị đơ/mất con trỏ khi dán LRC dài rồi nhấn Enter.
+    var fieldValue by remember { mutableStateOf(TextFieldValue(lyrics)) }
+    LaunchedEffect(lyrics) {
+        if (lyrics != fieldValue.text) {
+            fieldValue = TextFieldValue(
+                text = lyrics,
+                selection = androidx.compose.ui.text.TextRange(lyrics.length)
+            )
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
             onClick = onPickLyricsFile,
@@ -1557,11 +1573,45 @@ internal fun LyricsInputWithFileUpload(
                 fontSize = 11.sp
             )
         }
-        GovernanceField(
-            value = lyrics,
-            onValueChange = onLyricsChange,
-            label = stringResource(R.string.gov_lyrics_label),
-            singleLine = false
+        OutlinedTextField(
+            value = fieldValue,
+            onValueChange = { next ->
+                val textChanged = next.text != fieldValue.text
+                fieldValue = next
+                if (textChanged) {
+                    onLyricsChange(next.text)
+                }
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.gov_lyrics_label),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = false,
+            minLines = 5,
+            maxLines = 10,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Default
+            ),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = GrandSoniqTextPrimary,
+                unfocusedTextColor = GrandSoniqTextPrimary,
+                focusedBorderColor = GrandSoniqAccent,
+                unfocusedBorderColor = GrandSoniqDivider,
+                focusedLabelColor = GrandSoniqAccent,
+                unfocusedLabelColor = GrandSoniqTextMuted,
+                cursorColor = GrandSoniqAccent,
+                focusedContainerColor = GrandSoniqBackground,
+                unfocusedContainerColor = GrandSoniqBackground
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 128.dp, max = 240.dp)
         )
     }
 }

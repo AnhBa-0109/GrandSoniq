@@ -533,7 +533,7 @@ service cloud.firestore {
         ) ||
         (ownsArtistProfileRaw(artistId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'bio', 'avatar_url', 'avatarUrl', 'cover_url', 'coverUrl', 'updated_at', 'updatedAt'
+            'name', 'name_lowercase', 'bio', 'avatar_url', 'avatarUrl', 'cover_url', 'coverUrl', 'updated_at', 'updatedAt'
           ])
         ) ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['follower_count', 'followerCount'])

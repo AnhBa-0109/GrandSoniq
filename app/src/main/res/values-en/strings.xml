@@ -2556,4 +2556,9 @@
     <string name="gov_pub_delete_btn">Delete Publisher</string>
     <string name="gov_lock_reason_label">Account lock reason (required)</string>
     <string name="gov_err_invalid_genre">Invalid genre ID or name.</string>
+    <string name="gov_artist_name_label">Artist name</string>
+    <string name="gov_sidebar_listen_music">Listen to Music (Home)</string>
+    <string name="gov_pub_charts_title">Top Song Charts</string>
+    <string name="gov_pub_charts_empty">No chart data available yet.</string>
+    <string name="gov_pub_change_avatar_btn">Change avatar</string>
 </resources>

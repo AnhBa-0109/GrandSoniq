@@ -585,6 +585,8 @@ internal fun GovernanceField(
     label: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 6,
     leadingIcon: ImageVector? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None
@@ -594,6 +596,8 @@ internal fun GovernanceField(
         onValueChange = onValueChange,
         label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = singleLine,
+        minLines = if (singleLine) 1 else minLines,
+        maxLines = if (singleLine) 1 else maxLines,
         leadingIcon = leadingIcon?.let {
             { Icon(it, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(18.dp)) }
         },

@@ -75,7 +75,7 @@ fun SongArtistsBottomSheet(
     isLoading: Boolean,
     followingArtistIds: Set<String>,
     onSelectArtist: (String) -> Unit,
-    onToggleFollow: (Artist) -> Unit,
+    onToggleFollow: ((Artist) -> Unit)?,
     onDismiss: () -> Unit,
     publisher: Publisher? = song.publisher,
     showPublisher: Boolean = publisher != null,
@@ -128,7 +128,7 @@ internal fun SongArtistsBottomSheetContent(
     validPublisher: Publisher? = null,
     showPublisher: Boolean = validPublisher != null,
     onSelectArtist: (String) -> Unit = {},
-    onToggleFollow: (Artist) -> Unit = {},
+    onToggleFollow: ((Artist) -> Unit)? = null,
     onSelectPublisher: (Publisher) -> Unit = {},
     onToggleFollowPublisher: ((Publisher) -> Unit)? = null
 ) {
@@ -170,13 +170,14 @@ internal fun SongArtistsBottomSheetContent(
                         artist = artist,
                         role = artistRole,
                         canNavigate = canNavigate,
+                        canFollow = canNavigate && onToggleFollow != null,
                         isFollowing = isFollowing,
                         onClick = {
                             if (canNavigate) {
                                 onSelectArtist(artist.id)
                             }
                         },
-                        onToggleFollow = { onToggleFollow(artist) }
+                        onToggleFollow = { onToggleFollow?.invoke(artist) }
                     )
                 }
             }
@@ -209,6 +210,7 @@ private fun SongArtistSheetRow(
     artist: Artist,
     role: SongArtistRole? = null,
     canNavigate: Boolean,
+    canFollow: Boolean = canNavigate,
     isFollowing: Boolean,
     onClick: () -> Unit,
     onToggleFollow: () -> Unit
@@ -281,7 +283,7 @@ private fun SongArtistSheetRow(
             }
         }
 
-        if (canNavigate) {
+        if (canFollow) {
             Spacer(modifier = Modifier.width(10.dp))
             OutlinedButton(
                 onClick = onToggleFollow,

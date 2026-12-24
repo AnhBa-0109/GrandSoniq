@@ -209,7 +209,7 @@ fun GovernanceScreen(
             else -> availableTabs.first()
         }
     }
-    val state = remember(user?.uid, summary) { GovernanceScreenState(initialTab) }
+    val state = remember(user?.uid, initialTab) { GovernanceScreenState(initialTab) }
     LaunchedEffect(initialTab) {
         state.selectedTab = initialTab
     }
@@ -273,7 +273,9 @@ fun GovernanceScreen(
         val result = governanceService.loadGovernanceCatalogOptions(
             includeGenres = state.selectedTab != GovernanceTab.EDITOR,
             includeAlbums = state.selectedTab == GovernanceTab.ARTIST || key.second == EditorSubSection.CURATION,
-            includePlaylists = state.selectedTab == GovernanceTab.PUBLISHER || key.second == EditorSubSection.CURATION,
+            includePlaylists = state.selectedTab == GovernanceTab.ARTIST ||
+                state.selectedTab == GovernanceTab.PUBLISHER ||
+                key.second == EditorSubSection.CURATION,
             includeAudio = state.selectedTab != GovernanceTab.ADMIN
         )
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -283,7 +285,15 @@ fun GovernanceScreen(
         }
     }
 
-    LaunchedEffect(state.selectedTab, user?.uid, summary, state.refreshNonce, state.adminSection, state.editorSection) {
+    LaunchedEffect(
+        state.selectedTab,
+        user?.uid,
+        user?.representedPublishers,
+        state.refreshNonce,
+        state.adminSection,
+        state.editorSection,
+        state.publisherSection
+    ) {
         state.isBusy = true
         when (state.selectedTab) {
             GovernanceTab.ARTIST -> {
@@ -314,6 +324,9 @@ fun GovernanceScreen(
                         .onFailure {
                             state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_publisher_failed))
                         }
+                    if (state.publisherSection == PublisherSubSection.CHARTS || state.chartSongs.isEmpty()) {
+                        governanceService.loadTopCharts().onSuccess { state.chartSongs = it }
+                    }
                 } else {
                     state.publisherSummaries = emptyList()
                     state.publisherSubmissions = emptyList()
@@ -468,10 +481,16 @@ fun GovernanceScreen(
                     governanceService.readLyricsMedia(uri)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_err_lyrics_unreadable)) }
                 },
-                onUpdateProfile = { artistId, bio, avatarUrl, coverUrl ->
+                onUpdateProfile = { artistId, name, bio, avatarUrl, coverUrl ->
                     scope.launch {
                         state.isBusy = true
-                        governanceService.updateOwnArtistProfile(artistId, bio, avatarUrl, coverUrl)
+                        governanceService.updateOwnArtistProfile(
+                            artistId = artistId,
+                            bio = bio,
+                            avatarUrl = avatarUrl,
+                            coverUrl = coverUrl,
+                            name = name
+                        )
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_artist_profile_updated)
                                 refreshCatalog()
@@ -538,6 +557,42 @@ fun GovernanceScreen(
                                 refreshCatalog()
                             }
                             .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_album_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onSubmitAlbumSong = { artistId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, featuredArtistIds, shortVideoUrl, artistCredits ->
+                    state.isBusy = true
+                    governanceService.submitArtistSong(
+                        artistId = artistId,
+                        title = title,
+                        genreId = genreId,
+                        audioUrl = audioTiers.primaryFallbackUrl(),
+                        coverUrl = coverUrl,
+                        lyrics = lyrics,
+                        durationMs = durationMs,
+                        participatingArtistIds = featuredArtistIds,
+                        audioTiers = audioTiers,
+                        shortVideoUrl = shortVideoUrl,
+                        artistCredits = artistCredits
+                    )
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_song_submitted, title)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
+                        .also { state.isBusy = false }
+                },
+                onDeleteSong = { songId, songTitle ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.deleteArtistSong(songId)
+                            .onSuccess {
+                                state.statusMessage = true to resources.getString(R.string.gov_pub_song_deleted_msg, songTitle)
+                                refreshCatalog()
+                            }
+                            .onFailure {
+                                state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_pub_song_delete_failed))
+                            }
                         state.isBusy = false
                     }
                 }
@@ -622,6 +677,20 @@ fun GovernanceScreen(
                     }
                 },
                 onOpenArtistProfile = onOpenArtistProfile,
+                chartSongs = state.chartSongs,
+                onPlaySong = onPlaySong,
+                onUpdatePublisherLogo = { pubId, curName, logoUrl ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.updatePublisherProfile(pubId, curName, logoUrl = logoUrl)
+                            .onSuccess {
+                                state.statusMessage = true to resources.getString(R.string.gov_pub_updated)
+                                refreshCatalog()
+                            }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
                 onDeleteSong = { songId, songTitle ->
                     state.isBusy = true
                     governanceService.deletePublisherSong(songId)
@@ -677,7 +746,7 @@ fun GovernanceScreen(
                         governanceService.removeViolatingContent("song", songId, reason)
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_song_removed_msg, songTitle)
-                                state.refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
                         state.isBusy = false
@@ -689,7 +758,7 @@ fun GovernanceScreen(
                         governanceService.removeViolatingContent("album", albumId, reason)
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_album_removed_msg, albumTitle)
-                                state.refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_review_failed)) }
                         state.isBusy = false
@@ -1320,6 +1389,10 @@ private fun GovernanceScreenScaffold(
                 onClose = {
                     drawerScope.launch { roleDrawerState.close() }
                 },
+                onBackToMusic = {
+                    drawerScope.launch { roleDrawerState.close() }
+                    onBack()
+                },
                 onSelectTab = { tab ->
                     onSelectTab(tab)
                 },
@@ -1364,6 +1437,7 @@ private fun RoleWorkspaceSidebarSheet(
     publisherSection: PublisherSubSection,
     unreadNotificationCount: Int,
     onClose: () -> Unit,
+    onBackToMusic: () -> Unit,
     onSelectTab: (GovernanceTab) -> Unit,
     onSelectAdminSection: (AdminSubSection) -> Unit,
     onSelectEditorSection: (EditorSubSection) -> Unit,
@@ -1470,6 +1544,14 @@ private fun RoleWorkspaceSidebarSheet(
             }
 
             HorizontalDivider(color = GrandSoniqDivider)
+            if (selectedTab == GovernanceTab.EDITOR) {
+                GovernanceSidebarSectionRow(
+                    label = stringResource(R.string.gov_sidebar_listen_music),
+                    selected = false,
+                    icon = GrandSoniqIcons.Home,
+                    onClick = onBackToMusic
+                )
+            }
             GovernanceSidebarSectionRow(
                 label = stringResource(R.string.drawer_notifications),
                 selected = false,
@@ -1538,7 +1620,7 @@ private fun GovernanceScreenScaffoldPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onUpdateProfile = { _, _, _, _ -> },
+                onUpdateProfile = { _, _, _, _, _ -> },
                 onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }

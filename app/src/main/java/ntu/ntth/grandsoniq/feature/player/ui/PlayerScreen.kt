@@ -150,6 +150,7 @@ fun PlayerRoute(
     onNavigateArtist: (String) -> Unit,
     onNavigateAlbum: (String) -> Unit,
     onNavigatePublisher: (String) -> Unit = {},
+    allowFollow: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -274,7 +275,7 @@ fun PlayerRoute(
             },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
-            onToggleFollowArtist = viewModel::toggleFollowArtist,
+            onToggleFollowArtist = if (allowFollow) viewModel::toggleFollowArtist else null,
             onDismissError = viewModel::clearError,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
@@ -461,8 +462,8 @@ fun PlayerRoute(
                 showArtistsSheet = false
                 onNavigatePublisher(publisherId)
             },
-            onToggleFollow = viewModel::toggleFollowArtist,
-            onToggleFollowPublisher = viewModel::toggleFollowPublisher,
+            onToggleFollow = if (allowFollow) viewModel::toggleFollowArtist else null,
+            onToggleFollowPublisher = if (allowFollow) viewModel::toggleFollowPublisher else null,
             onDismiss = { showArtistsSheet = false }
         )
     }

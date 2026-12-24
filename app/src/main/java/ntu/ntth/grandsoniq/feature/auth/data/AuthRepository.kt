@@ -460,6 +460,95 @@ class AuthRepositoryImpl @Inject constructor(
         if (fields.isNotEmpty()) {
             firestore.collection(COLLECTION_USERS).document(uid).update(fields).await()
         }
+        if (displayName != null || avatarUrl != null) {
+            runCatching {
+                val reqBuilder = UserProfileChangeRequest.Builder()
+                displayName?.let { reqBuilder.setDisplayName(it) }
+                avatarUrl?.takeIf { it.isNotBlank() }?.let { reqBuilder.setPhotoUri(it.toUri()) }
+                auth.currentUser?.updateProfile(reqBuilder.build())?.await()
+            }
+            // Đồng bộ tên / ảnh đại diện sang hồ sơ Nghệ sĩ (`artists`) & Nhà phát hành (`publishers`)
+            runCatching {
+                val now = com.google.firebase.Timestamp.now()
+                val ownedByUid = firestore.collection("artists")
+                    .whereEqualTo("owner_uid", uid)
+                    .get()
+                    .await()
+                    .documents
+                val userSnap = firestore.collection(COLLECTION_USERS).document(uid).get().await()
+                val managedIds = (userSnap.get("managed_artist_ids") as? List<*>)
+                    ?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
+                    ?.distinct()
+                    .orEmpty()
+                val existingOwnedIds = ownedByUid.map { it.id }.toSet()
+                val extraArtistDocs = managedIds
+                    .filter { it !in existingOwnedIds }
+                    .chunked(10)
+                    .flatMap { chunk ->
+                        firestore.collection("artists")
+                            .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }
+                val ownedArtists = (ownedByUid + extraArtistDocs).distinctBy { it.id }
+                if (ownedArtists.isNotEmpty()) {
+                    val artistUpdates = buildMap<String, Any> {
+                        displayName?.let {
+                            put("name", it)
+                            put("name_lowercase", it.trim().lowercase())
+                        }
+                        avatarUrl?.let { put("avatar_url", it) }
+                        put("updated_at", now)
+                    }
+                    val ownedArtistIds = ownedArtists.map { it.id }
+                    firestore.runBatch { batch ->
+                        ownedArtists.forEach { artDoc ->
+                            batch.update(artDoc.reference, artistUpdates)
+                        }
+                    }.await()
+                    if (displayName != null) {
+                        ownedArtistIds.chunked(10).forEach { idChunk ->
+                            val songDocs = firestore.collection("songs")
+                                .whereIn("artist_id", idChunk)
+                                .get()
+                                .await()
+                                .documents
+                            val albumDocs = firestore.collection("albums")
+                                .whereIn("artist_id", idChunk)
+                                .get()
+                                .await()
+                                .documents
+                            (songDocs + albumDocs).chunked(400).forEach { batchDocs ->
+                                firestore.runBatch { batch ->
+                                    batchDocs.forEach { doc ->
+                                        batch.update(doc.reference, mapOf("artist_name" to displayName, "updated_at" to now))
+                                    }
+                                }.await()
+                            }
+                        }
+                    }
+                }
+                val ownedPublishers = firestore.collection("publishers")
+                    .whereEqualTo("representative_uid", uid)
+                    .get()
+                    .await()
+                    .documents
+                if (ownedPublishers.isNotEmpty()) {
+                    val pubUpdates = buildMap<String, Any> {
+                        displayName?.let { put("name", it) }
+                        avatarUrl?.let { put("logo_url", it) }
+                    }
+                    if (pubUpdates.isNotEmpty()) {
+                        firestore.runBatch { batch ->
+                            ownedPublishers.forEach { pubDoc ->
+                                batch.update(pubDoc.reference, pubUpdates)
+                            }
+                        }.await()
+                    }
+                }
+            }
+        }
     }
 
     override fun hasPasswordProvider(): Boolean =

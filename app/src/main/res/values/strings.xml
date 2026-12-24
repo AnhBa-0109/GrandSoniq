@@ -2563,4 +2563,9 @@
     <string name="gov_pub_delete_btn">Xóa đơn vị</string>
     <string name="gov_lock_reason_label">Lý do khóa tài khoản (bắt buộc)</string>
     <string name="gov_err_invalid_genre">Mã hoặc tên thể loại không hợp lệ.</string>
+    <string name="gov_artist_name_label">Tên nghệ sĩ</string>
+    <string name="gov_sidebar_listen_music">Nghe nhạc (Trang chủ)</string>
+    <string name="gov_pub_charts_title">Bảng xếp hạng Top bài hát</string>
+    <string name="gov_pub_charts_empty">Chưa có dữ liệu bảng xếp hạng.</string>
+    <string name="gov_pub_change_avatar_btn">Đổi ảnh</string>
 </resources>

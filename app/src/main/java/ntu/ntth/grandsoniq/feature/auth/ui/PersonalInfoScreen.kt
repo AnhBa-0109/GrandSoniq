@@ -79,6 +79,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -221,7 +222,7 @@ internal fun PersonalInfoRoute(
                 }
                 PersonalSection(title = stringResource(R.string.personal_info_plan_section)) {
                     YourPlanCard(
-                        isPremium = user.isPremium || user.listeningTier.equals("premium", ignoreCase = true),
+                        isPremium = user.hasEffectivePremium(),
                         expiryDate = expiryText
                     )
                 }

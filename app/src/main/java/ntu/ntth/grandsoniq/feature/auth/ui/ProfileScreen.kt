@@ -170,7 +170,7 @@ fun ProfileRoute(
             onBack = onBack,
             onEditProfileClick = { viewModel.setProfileSheet(ProfileSheet.EDIT) },
             onSettingsClick = {
-                if (accessSummary.isStrictGovernanceWorkspace) {
+                if (accessSummary.isStrictGovernanceWorkspace || accessSummary.isRestrictedFromPersonalSettings) {
                     onOpenAppSettings()
                 } else {
                     viewModel.setProfileSheet(ProfileSheet.PRIVACY)
@@ -186,9 +186,9 @@ fun ProfileRoute(
             onOpenFollowers = { state.user?.let { onOpenFollowList(it, true) } },
             onOpenFollowing = { state.user?.let { onOpenFollowList(it, false) } },
             onAlbumClick = { albumId ->
-                if (!accessSummary.isStrictGovernanceWorkspace) onOpenAlbum(albumId)
+                if (accessSummary.workspaceMode != AppWorkspaceMode.ADMIN) onOpenAlbum(albumId)
             },
-            canOpenPlaylists = !accessSummary.isStrictGovernanceWorkspace,
+            canOpenPlaylists = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN,
             modifier = Modifier.homeScrollBlur(blurTop = false),
             contentBottomPadding = HomeDesign.DockContentPadding
         )
@@ -288,6 +288,7 @@ internal fun ProfileScreenContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val linkedArtist = state.linkedArtists.firstOrNull()
                 if (isPublisherMode) {
                     val pubLogoUrl = user?.avatarUrl?.ifBlank {
                         accessSummary.representedPublishers.firstOrNull()?.logoUrl.orEmpty()
@@ -299,8 +300,13 @@ internal fun ProfileScreenContent(
                         size = ProfileAvatarSize
                     )
                 } else {
+                    val resolvedAvatarUrl = if (isArtistMode) {
+                        linkedArtist?.avatarUrl?.ifBlank { user?.avatarUrl.orEmpty() } ?: user?.avatarUrl.orEmpty()
+                    } else {
+                        user?.avatarUrl.orEmpty()
+                    }
                     GrandSoniqArtwork(
-                        url = user?.avatarUrl.orEmpty(),
+                        url = resolvedAvatarUrl,
                         modifier = Modifier
                             .size(ProfileAvatarSize)
                             .clip(CircleShape)
@@ -375,7 +381,7 @@ internal fun ProfileScreenContent(
                     )
                 }
 
-                if (user != null && !isStrictGovernance && !isAdminOrEditor) {
+                if (user != null && !isStrictGovernance && !isAdminOrEditor && !isArtistMode) {
                     OutlinedButton(
                         onClick = onOpenMusicDna,
                         shape = RoundedCornerShape(50),
@@ -404,466 +410,21 @@ internal fun ProfileScreenContent(
             }
         }
 
-        if (isAdminOrEditor && user != null) {
-            item {
-                val highestRoleLabel = accessSummary.highestPriorityRole?.let { stringResource(it.displayNameRes) }
-                    ?: stringResource(R.string.role_user)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 20.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(GrandSoniqPanel)
-                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.profile_account_info_title),
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    AdminEditorInfoRow(stringResource(R.string.profile_account_uid), user.uid)
-                    AdminEditorInfoRow(
-                        stringResource(R.string.profile_account_email),
-                        buildString {
-                            append(user.email.ifBlank { "-" })
-                            append(" · ")
-                            append(
-                                stringResource(
-                                    if (user.emailVerified) R.string.profile_account_email_verified
-                                    else R.string.profile_account_email_unverified
-                                )
-                            )
-                        }
-                    )
-                    AdminEditorInfoRow(
-                        stringResource(R.string.profile_account_tier),
-                        stringResource(accessSummary.effectiveTier.displayNameRes)
-                    )
-                    AdminEditorInfoRow(
-                        stringResource(R.string.profile_account_status),
-                        stringResource(accessSummary.accountStatus.displayNameRes)
-                    )
-                    AdminEditorInfoRow(
-                        stringResource(R.string.profile_account_2fa),
-                        stringResource(
-                            if (state.isTwoFactorEnabled) R.string.profile_account_2fa_enabled
-                            else R.string.profile_account_2fa_disabled
-                        )
-                    )
-                    AdminEditorInfoRow(stringResource(R.string.profile_account_role), highestRoleLabel)
-                }
-            }
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(GrandSoniqPanel)
-                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.profile_basic_settings_title),
-                        color = GrandSoniqTextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onSettingsClick)
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.profile_security_devices),
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = stringResource(R.string.profile_system_notifications),
-                                color = GrandSoniqTextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Icon(
-                            imageVector = GrandSoniqIcons.ChevronRight,
-                            contentDescription = null,
-                            tint = GrandSoniqTextMuted
-                        )
-                    }
-                }
-            }
+        if (isAdminOrEditor) {
+            // Admin và Editor không hiển thị thẻ Thông tin tài khoản hoặc Thiết lập cơ bản trên trang Hồ sơ.
         } else if (isStrictGovernance) {
             when (accessSummary.workspaceMode) {
                 AppWorkspaceMode.ADMIN, AppWorkspaceMode.EDITOR -> Unit
                 AppWorkspaceMode.PUBLISHER -> {
                     item {
-                        var selectedCatalogTab by remember { mutableIntStateOf(0) }
-                        val pubAudioPreview = rememberGovernanceAudioPreviewState()
-                        val songsById = remember(state.publishedSongs) { state.publishedSongs.associateBy { it.id } }
-                        var expandedAlbumId by remember { mutableStateOf<String?>(null) }
-                        var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.profile_pub_catalog_title),
-                                modifier = Modifier.semantics { heading() },
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(
-                                    stringResource(R.string.gov_pub_catalog_albums, state.publishedAlbums.size),
-                                    stringResource(R.string.gov_pub_catalog_playlists, state.myPlaylists.size),
-                                    stringResource(R.string.gov_pub_catalog_songs, state.publishedSongs.size)
-                                ).forEachIndexed { idx, label ->
-                                    RecentModeChip(
-                                        label = label,
-                                        selected = selectedCatalogTab == idx,
-                                        onClick = { selectedCatalogTab = idx }
-                                    )
-                                }
-                            }
-                            when (selectedCatalogTab) {
-                                0 -> {
-                                    if (state.publishedAlbums.isEmpty()) {
-                                        Text(stringResource(R.string.profile_pub_albums_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
-                                    } else {
-                                        state.publishedAlbums.forEach { album ->
-                                            val artistLabel = album.artistName.takeIf {
-                                                it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
-                                            }.orEmpty()
-                                            val isExpanded = expandedAlbumId == album.id
-                                            val albumTracks = remember(album.id, album.songIds, album.tracks, songsById, state.publishedSongs) {
-                                                buildList {
-                                                    val seen = mutableSetOf<String>()
-                                                    album.tracks.forEach { t -> if (seen.add(t.id)) add(t) }
-                                                    album.songIds.forEach { sid ->
-                                                        songsById[sid]?.let { t -> if (seen.add(t.id)) add(t) }
-                                                    }
-                                                    state.publishedSongs
-                                                        .filter { it.albumId == album.id && it.id !in seen }
-                                                        .sortedBy { it.title.lowercase() }
-                                                        .forEach { t -> if (seen.add(t.id)) add(t) }
-                                                }
-                                            }
-                                            val trackCount = maxOf(album.songIds.size, albumTracks.size)
-                                            val subtitle = buildList {
-                                                if (artistLabel.isNotBlank()) add(artistLabel)
-                                                if (trackCount > 0) add(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
-                                            }.joinToString(" · ")
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .clickable {
-                                                            if (canOpenPlaylists) {
-                                                                onAlbumClick(album.id)
-                                                            } else {
-                                                                expandedAlbumId = if (isExpanded) null else album.id
-                                                            }
-                                                        }
-                                                        .padding(vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                                ) {
-                                                    GrandSoniqArtwork(
-                                                        url = album.coverUrl,
-                                                        modifier = Modifier.size(52.dp),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        fallbackIcon = GrandSoniqIcons.Album
-                                                    )
-                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(album.title, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        if (subtitle.isNotBlank()) {
-                                                            Text(
-                                                                subtitle,
-                                                                color = GrandSoniqTextMuted,
-                                                                fontSize = 12.sp,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                    }
-                                                    if (!canOpenPlaylists) {
-                                                        Icon(
-                                                            imageVector = GrandSoniqIcons.ChevronDown,
-                                                            contentDescription = null,
-                                                            tint = GrandSoniqTextMuted,
-                                                            modifier = Modifier
-                                                                .size(18.dp)
-                                                                .rotate(if (isExpanded) 180f else 0f)
-                                                        )
-                                                    }
-                                                }
-                                                if (!canOpenPlaylists && isExpanded) {
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(start = 12.dp, bottom = 6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        if (albumTracks.isEmpty()) {
-                                                            Text(
-                                                                text = stringResource(R.string.album_empty_songs),
-                                                                color = GrandSoniqTextMuted,
-                                                                fontSize = 12.sp
-                                                            )
-                                                        }
-                                                        albumTracks.forEach { track ->
-                                                            val audioUrl = track.audioUrls.high
-                                                                .ifBlank { track.audioUrls.normal }
-                                                                .ifBlank { track.audioUrls.lossless }
-                                                                .ifBlank { track.audioUrl }
-                                                            val key = "prof_alb_${album.id}_${track.id}"
-                                                            val isActive = pubAudioPreview.activeAudioKey == key
-                                                            Row(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .clip(RoundedCornerShape(8.dp))
-                                                                    .clickable(enabled = audioUrl.isNotBlank()) {
-                                                                        pubAudioPreview.toggle(key, audioUrl)
-                                                                    }
-                                                                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = if (isActive && pubAudioPreview.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
-                                                                    contentDescription = stringResource(R.string.common_play),
-                                                                    tint = if (audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                                Text(
-                                                                    text = track.title,
-                                                                    color = GrandSoniqTextPrimary,
-                                                                    fontSize = 13.sp,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    modifier = Modifier.weight(1f)
-                                                                )
-                                                            }
-                                                            if (isActive) {
-                                                                SubmissionAudioPreviewBar(
-                                                                    audioUrl = audioUrl,
-                                                                    durationMs = if (pubAudioPreview.audioTotalMs > 0L) pubAudioPreview.audioTotalMs else track.duration,
-                                                                    positionMs = pubAudioPreview.audioPosMs,
-                                                                    isActive = true,
-                                                                    isPlaying = pubAudioPreview.isAudioPlaying,
-                                                                    isPreparing = pubAudioPreview.isAudioPreparing,
-                                                                    hasError = pubAudioPreview.audioPreviewFailedKey == key,
-                                                                    onTogglePlay = { pubAudioPreview.toggle(key, audioUrl) },
-                                                                    onSeekTo = { pubAudioPreview.seekTo(it) }
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                1 -> {
-                                    if (state.myPlaylists.isEmpty()) {
-                                        Text(stringResource(R.string.profile_pub_playlists_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
-                                    } else {
-                                        state.myPlaylists.forEach { playlist ->
-                                            val isExpanded = expandedPlaylistId == playlist.id
-                                            val plTracks = remember(playlist.id, playlist.songIds, songsById) {
-                                                playlist.songIds.mapNotNull { songsById[it] }
-                                            }
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .clickable {
-                                                            if (canOpenPlaylists) {
-                                                                onPlaylistClick(playlist.id)
-                                                            } else if (plTracks.isNotEmpty()) {
-                                                                expandedPlaylistId = if (isExpanded) null else playlist.id
-                                                            }
-                                                        }
-                                                        .padding(vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                                ) {
-                                                    GrandSoniqArtwork(
-                                                        url = playlist.coverUrl,
-                                                        modifier = Modifier.size(52.dp),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        fallbackIcon = GrandSoniqIcons.QueueMusic
-                                                    )
-                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(playlist.name, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        Text(
-                                                            stringResource(R.string.gov_editor_playlist_tracks_count, playlist.songIds.size),
-                                                            color = GrandSoniqTextMuted,
-                                                            fontSize = 12.sp
-                                                        )
-                                                    }
-                                                }
-                                                if (!canOpenPlaylists && isExpanded && plTracks.isNotEmpty()) {
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(start = 12.dp, bottom = 6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        plTracks.forEach { track ->
-                                                            val audioUrl = track.audioUrls.high
-                                                                .ifBlank { track.audioUrls.normal }
-                                                                .ifBlank { track.audioUrls.lossless }
-                                                                .ifBlank { track.audioUrl }
-                                                            val key = "prof_pl_${playlist.id}_${track.id}"
-                                                            val isActive = pubAudioPreview.activeAudioKey == key
-                                                            Row(
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .clip(RoundedCornerShape(8.dp))
-                                                                    .clickable(enabled = audioUrl.isNotBlank()) {
-                                                                        pubAudioPreview.toggle(key, audioUrl)
-                                                                    }
-                                                                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = if (isActive && pubAudioPreview.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
-                                                                    contentDescription = stringResource(R.string.common_play),
-                                                                    tint = if (audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                                Text(
-                                                                    text = track.title,
-                                                                    color = GrandSoniqTextPrimary,
-                                                                    fontSize = 13.sp,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    modifier = Modifier.weight(1f)
-                                                                )
-                                                            }
-                                                            if (isActive) {
-                                                                SubmissionAudioPreviewBar(
-                                                                    audioUrl = audioUrl,
-                                                                    durationMs = if (pubAudioPreview.audioTotalMs > 0L) pubAudioPreview.audioTotalMs else track.duration,
-                                                                    positionMs = pubAudioPreview.audioPosMs,
-                                                                    isActive = true,
-                                                                    isPlaying = pubAudioPreview.isAudioPlaying,
-                                                                    isPreparing = pubAudioPreview.isAudioPreparing,
-                                                                    hasError = pubAudioPreview.audioPreviewFailedKey == key,
-                                                                    onTogglePlay = { pubAudioPreview.toggle(key, audioUrl) },
-                                                                    onSeekTo = { pubAudioPreview.seekTo(it) }
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                else -> {
-                                    if (state.publishedSongs.isEmpty()) {
-                                        Text(stringResource(R.string.profile_pub_songs_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
-                                    } else {
-                                        val locale = LocalConfiguration.current.locales[0]
-                                        state.publishedSongs.forEach { song ->
-                                            val artistLabel = song.artistName.takeIf {
-                                                it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
-                                            }.orEmpty()
-                                            val subtitle = buildList {
-                                                if (artistLabel.isNotBlank()) add(artistLabel)
-                                                add(stringResource(R.string.gov_editor_plays_count, formatCount(locale, song.playCount)))
-                                            }.joinToString(" · ")
-                                            val songAudioUrl = song.audioUrls.high
-                                                .ifBlank { song.audioUrls.normal }
-                                                .ifBlank { song.audioUrls.lossless }
-                                                .ifBlank { song.audioUrl }
-                                            val songKey = "prof_song_${song.id}"
-                                            val isSongActive = pubAudioPreview.activeAudioKey == songKey
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .clickable {
-                                                            if (canOpenPlaylists) {
-                                                                onPlayRecentSong(song)
-                                                            } else if (songAudioUrl.isNotBlank()) {
-                                                                pubAudioPreview.toggle(songKey, songAudioUrl)
-                                                            }
-                                                        }
-                                                        .padding(vertical = 6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                                ) {
-                                                    GrandSoniqArtwork(
-                                                        url = song.coverUrl,
-                                                        modifier = Modifier.size(52.dp),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        fallbackIcon = GrandSoniqIcons.MusicNote
-                                                    )
-                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(song.title, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        Text(
-                                                            subtitle,
-                                                            color = GrandSoniqTextMuted,
-                                                            fontSize = 12.sp,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    if (!canOpenPlaylists && songAudioUrl.isNotBlank()) {
-                                                        IconButton(
-                                                            onClick = { pubAudioPreview.toggle(songKey, songAudioUrl) },
-                                                            modifier = Modifier.size(34.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (isSongActive && pubAudioPreview.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
-                                                                contentDescription = stringResource(R.string.common_play),
-                                                                tint = GrandSoniqAccent,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                if (!canOpenPlaylists && isSongActive) {
-                                                    SubmissionAudioPreviewBar(
-                                                        audioUrl = songAudioUrl,
-                                                        durationMs = if (pubAudioPreview.audioTotalMs > 0L) pubAudioPreview.audioTotalMs else song.duration,
-                                                        positionMs = pubAudioPreview.audioPosMs,
-                                                        isActive = true,
-                                                        isPlaying = pubAudioPreview.isAudioPlaying,
-                                                        isPreparing = pubAudioPreview.isAudioPreparing,
-                                                        hasError = pubAudioPreview.audioPreviewFailedKey == songKey,
-                                                        onTogglePlay = { pubAudioPreview.toggle(songKey, songAudioUrl) },
-                                                        onSeekTo = { pubAudioPreview.seekTo(it) }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        ProfileCatalogTabsSection(
+                            state = state,
+                            displayName = displayName,
+                            canOpenPlaylists = canOpenPlaylists,
+                            onAlbumClick = onAlbumClick,
+                            onPlaylistClick = onPlaylistClick,
+                            onPlaySong = onPlayRecentSong
+                        )
                     }
                 }
                 AppWorkspaceMode.LISTENER -> Unit
@@ -875,6 +436,65 @@ internal fun ProfileScreenContent(
                     onPlaylistClick = onPlaylistClick
                 )
             }
+        } else if (isArtistMode && user != null) {
+            val linkedArtist = state.linkedArtists.firstOrNull()
+            if (linkedArtist != null) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GrandSoniqPanel)
+                            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (linkedArtist.coverUrl.isNotBlank()) {
+                            GrandSoniqArtwork(
+                                url = linkedArtist.coverUrl,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(120.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                                shape = RoundedCornerShape(10.dp),
+                                fallbackIcon = GrandSoniqIcons.Album
+                            )
+                        }
+                        if (linkedArtist.name.isNotBlank() && !linkedArtist.name.equals(displayName, ignoreCase = true)) {
+                            Text(
+                                text = linkedArtist.name,
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (linkedArtist.bio.isNotBlank()) {
+                            Text(
+                                text = linkedArtist.bio,
+                                color = GrandSoniqTextMuted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                ProfileCatalogTabsSection(
+                    state = state,
+                    displayName = displayName,
+                    canOpenPlaylists = true,
+                    onAlbumClick = onAlbumClick,
+                    onPlaylistClick = onPlaylistClick,
+                    onPlaySong = onPlayRecentSong
+                )
+            }
+            profilePendingSubmissionsSection(state.pendingSubmissions)
+            profileRelatedPlaylistsSection(
+                playlists = state.relatedPlaylists,
+                onPlaylistClick = onPlaylistClick
+            )
         } else if (user != null && state.visibility.playlists) {
             item {
                 Row(
@@ -996,38 +616,380 @@ internal fun ProfileScreenContent(
             }
         }
 
-        if (user != null && !isStrictGovernance && !isAdminOrEditor) {
-            if (isArtistMode) {
-                profilePendingSubmissionsSection(state.pendingSubmissions)
-                profileRelatedPlaylistsSection(
-                    playlists = state.relatedPlaylists,
-                    onPlaylistClick = onPlaylistClick
-                )
-            }
+        if (user != null && !isStrictGovernance && !isAdminOrEditor && !isArtistMode) {
             profileRecentSection(state, onSelectRecentTab, onToggleShowAllRecent, onArtistClick, onPlayRecentSong)
         }
     }
 }
 
 @Composable
-private fun AdminEditorInfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+private fun ProfileCatalogTabsSection(
+    state: ProfileUiState,
+    displayName: String,
+    canOpenPlaylists: Boolean,
+    onAlbumClick: (String) -> Unit,
+    onPlaylistClick: (String) -> Unit,
+    onPlaySong: (Song) -> Unit
+) {
+    var selectedCatalogTab by remember { mutableIntStateOf(0) }
+    val pubAudioPreview = rememberGovernanceAudioPreviewState()
+    val songsById = remember(state.publishedSongs) { state.publishedSongs.associateBy { it.id } }
+    var expandedAlbumId by remember { mutableStateOf<String?>(null) }
+    var expandedPlaylistId by remember { mutableStateOf<String?>(null) }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(text = label, color = GrandSoniqTextMuted, fontSize = 13.sp)
         Text(
-            text = value,
+            text = stringResource(R.string.profile_pub_catalog_title),
+            modifier = Modifier.semantics { heading() },
             color = GrandSoniqTextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 12.dp)
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                stringResource(R.string.gov_pub_catalog_albums, state.publishedAlbums.size),
+                stringResource(R.string.gov_pub_catalog_playlists, state.myPlaylists.size),
+                stringResource(R.string.gov_pub_catalog_songs, state.publishedSongs.size)
+            ).forEachIndexed { idx, label ->
+                RecentModeChip(
+                    label = label,
+                    selected = selectedCatalogTab == idx,
+                    onClick = { selectedCatalogTab = idx }
+                )
+            }
+        }
+        when (selectedCatalogTab) {
+            0 -> {
+                if (state.publishedAlbums.isEmpty()) {
+                    Text(stringResource(R.string.profile_pub_albums_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
+                } else {
+                    state.publishedAlbums.forEach { album ->
+                        val artistLabel = album.artistName.takeIf {
+                            it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
+                        }.orEmpty()
+                        val isExpanded = expandedAlbumId == album.id
+                        val albumTracks = remember(album.id, album.songIds, album.tracks, songsById, state.publishedSongs) {
+                            buildList {
+                                val seen = mutableSetOf<String>()
+                                album.tracks.forEach { t -> if (seen.add(t.id)) add(t) }
+                                album.songIds.forEach { sid ->
+                                    songsById[sid]?.let { t -> if (seen.add(t.id)) add(t) }
+                                }
+                                state.publishedSongs
+                                    .filter { it.albumId == album.id && it.id !in seen }
+                                    .sortedBy { it.title.lowercase() }
+                                    .forEach { t -> if (seen.add(t.id)) add(t) }
+                            }
+                        }
+                        val trackCount = maxOf(album.songIds.size, albumTracks.size)
+                        val subtitle = buildList {
+                            if (artistLabel.isNotBlank()) add(artistLabel)
+                            if (trackCount > 0) add(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
+                        }.joinToString(" · ")
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if (canOpenPlaylists) {
+                                            onAlbumClick(album.id)
+                                        } else {
+                                            expandedAlbumId = if (isExpanded) null else album.id
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                GrandSoniqArtwork(
+                                    url = album.coverUrl,
+                                    modifier = Modifier.size(52.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    fallbackIcon = GrandSoniqIcons.Album
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(album.title, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (subtitle.isNotBlank()) {
+                                        Text(
+                                            subtitle,
+                                            color = GrandSoniqTextMuted,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (!canOpenPlaylists) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.ChevronDown,
+                                        contentDescription = null,
+                                        tint = GrandSoniqTextMuted,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .rotate(if (isExpanded) 180f else 0f)
+                                    )
+                                }
+                            }
+                            if (!canOpenPlaylists && isExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, bottom = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (albumTracks.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.album_empty_songs),
+                                            color = GrandSoniqTextMuted,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    albumTracks.forEach { track ->
+                                        val audioUrl = track.audioUrls.high
+                                            .ifBlank { track.audioUrls.normal }
+                                            .ifBlank { track.audioUrls.lossless }
+                                            .ifBlank { track.audioUrl }
+                                        val key = "prof_alb_${album.id}_${track.id}"
+                                        val isActive = pubAudioPreview.activeAudioKey == key
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(enabled = audioUrl.isNotBlank()) {
+                                                    pubAudioPreview.toggle(key, audioUrl)
+                                                }
+                                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isActive && pubAudioPreview.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                                contentDescription = stringResource(R.string.common_play),
+                                                tint = if (audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = track.title,
+                                                color = GrandSoniqTextPrimary,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (isActive) {
+                                            SubmissionAudioPreviewBar(
+                                                audioUrl = audioUrl,
+                                                durationMs = if (pubAudioPreview.audioTotalMs > 0L) pubAudioPreview.audioTotalMs else track.duration,
+                                                positionMs = pubAudioPreview.audioPosMs,
+                                                isActive = true,
+                                                isPlaying = pubAudioPreview.isAudioPlaying,
+                                                isPreparing = pubAudioPreview.isAudioPreparing,
+                                                hasError = pubAudioPreview.audioPreviewFailedKey == key,
+                                                onTogglePlay = { pubAudioPreview.toggle(key, audioUrl) },
+                                                onSeekTo = { pubAudioPreview.seekTo(it) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            1 -> {
+                if (state.myPlaylists.isEmpty()) {
+                    Text(stringResource(R.string.profile_pub_playlists_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
+                } else {
+                    state.myPlaylists.forEach { playlist ->
+                        val isExpanded = expandedPlaylistId == playlist.id
+                        val plTracks = remember(playlist.id, playlist.songIds, songsById) {
+                            playlist.songIds.mapNotNull { songsById[it] }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if (canOpenPlaylists) {
+                                            onPlaylistClick(playlist.id)
+                                        } else if (plTracks.isNotEmpty()) {
+                                            expandedPlaylistId = if (isExpanded) null else playlist.id
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                GrandSoniqArtwork(
+                                    url = playlist.coverUrl,
+                                    modifier = Modifier.size(52.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    fallbackIcon = GrandSoniqIcons.QueueMusic
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(playlist.name, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        stringResource(R.string.gov_editor_playlist_tracks_count, playlist.songIds.size),
+                                        color = GrandSoniqTextMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            if (!canOpenPlaylists && isExpanded && plTracks.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, bottom = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    plTracks.forEach { track ->
+                                        val audioUrl = track.audioUrls.high
+                                            .ifBlank { track.audioUrls.normal }
+                                            .ifBlank { track.audioUrls.lossless }
+                                            .ifBlank { track.audioUrl }
+                                        val key = "prof_pl_${playlist.id}_${track.id}"
+                                        val isActive = pubAudioPreview.activeAudioKey == key
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(enabled = audioUrl.isNotBlank()) {
+                                                    pubAudioPreview.toggle(key, audioUrl)
+                                                }
+                                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isActive && pubAudioPreview.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                                contentDescription = stringResource(R.string.common_play),
+                                                tint = if (audioUrl.isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = track.title,
+                                                color = GrandSoniqTextPrimary,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (isActive) {
+                                            SubmissionAudioPreviewBar(
+                                                audioUrl = audioUrl,
+                                                durationMs = if (pubAudioPreview.audioTotalMs > 0L) pubAudioPreview.audioTotalMs else track.duration,
+                                                positionMs = pubAudioPreview.audioPosMs,
+                                                isActive = true,
+                                                isPlaying = pubAudioPreview.isAudioPlaying,
+                                                isPreparing = pubAudioPreview.isAudioPreparing,
+                                                hasError = pubAudioPreview.audioPreviewFailedKey == key,
+                                                onTogglePlay = { pubAudioPreview.toggle(key, audioUrl) },
+                                                onSeekTo = { pubAudioPreview.seekTo(it) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                if (state.publishedSongs.isEmpty()) {
+                    Text(stringResource(R.string.profile_pub_songs_empty), color = GrandSoniqTextMuted, fontSize = 13.sp)
+                } else {
+                    val locale = LocalConfiguration.current.locales[0]
+                    state.publishedSongs.forEach { song ->
+                        val artistLabel = song.artistName.takeIf {
+                            it.isNotBlank() && !it.equals(displayName, ignoreCase = true)
+                        }.orEmpty()
+                        val subtitle = buildList {
+                            if (artistLabel.isNotBlank()) add(artistLabel)
+                            add(stringResource(R.string.gov_editor_plays_count, formatCount(locale, song.playCount)))
+                        }.joinToString(" · ")
+                        val songAudioUrl = song.audioUrls.high
+                            .ifBlank { song.audioUrls.normal }
+                            .ifBlank { song.audioUrls.lossless }
+                            .ifBlank { song.audioUrl }
+                        val songKey = "prof_song_${song.id}"
+                        val isSongActive = pubAudioPreview.activeAudioKey == songKey
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if (canOpenPlaylists) {
+                                            onPlaySong(song)
+                                        } else if (songAudioUrl.isNotBlank()) {
+                                            pubAudioPreview.toggle(songKey, songAudioUrl)
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                GrandSoniqArtwork(
+                                    url = song.coverUrl,
+                                    modifier = Modifier.size(52.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    fallbackIcon = GrandSoniqIcons.MusicNote
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(song.title, color = GrandSoniqTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        subtitle,
+                                        color = GrandSoniqTextMuted,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!canOpenPlaylists && songAudioUrl.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { pubAudioPreview.toggle(songKey, songAudioUrl) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSongActive && pubAudioPreview.isAudioPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                            contentDescription = stringResource(R.string.common_play),
+                                            tint = GrandSoniqAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (!canOpenPlaylists && isSongActive) {
+                                SubmissionAudioPreviewBar(
+                                    audioUrl = songAudioUrl,
+                                    durationMs = if (pubAudioPreview.audioTotalMs > 0L) pubAudioPreview.audioTotalMs else song.duration,
+                                    positionMs = pubAudioPreview.audioPosMs,
+                                    isActive = true,
+                                    isPlaying = pubAudioPreview.isAudioPlaying,
+                                    isPreparing = pubAudioPreview.isAudioPreparing,
+                                    hasError = pubAudioPreview.audioPreviewFailedKey == keyOrSong(songKey),
+                                    onTogglePlay = { pubAudioPreview.toggle(songKey, songAudioUrl) },
+                                    onSeekTo = { pubAudioPreview.seekTo(it) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
+
+private fun keyOrSong(k: String): String = k
 
 internal fun LazyListScope.profilePendingSubmissionsSection(
     pendingSubmissions: List<CatalogSubmission>

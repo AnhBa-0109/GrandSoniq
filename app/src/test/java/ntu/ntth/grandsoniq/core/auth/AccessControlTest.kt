@@ -526,7 +526,7 @@ class AccessControlTest {
     }
 
     @Test
-    fun strictGovernanceRolesBlockListenerFeaturesWhileArtistEditorAndUserKeepAccess() {
+    fun strictGovernanceRolesBlockAdminListenerFeaturesWhilePublisherEditorArtistAndUserKeepAccess() {
         val listener = User(uid = "u_user", listeningTier = "free")
         val artistOnly = User(uid = "u_artist", adminRoles = listOf(AdminRole.ARTIST), managedArtistIds = listOf("a1"))
         val publisher = User(uid = "u_pub", adminRoles = listOf(AdminRole.PUBLISHER))
@@ -547,8 +547,26 @@ class AccessControlTest {
         assertTrue(PermissionChecker.checkCanAccessListenerFeatures(listener, nowMs).isAllowed)
         assertTrue(PermissionChecker.checkCanAccessListenerFeatures(artistOnly, nowMs).isAllowed)
         assertTrue(PermissionChecker.checkCanAccessListenerFeatures(editor, nowMs).isAllowed)
-        assertFalse(PermissionChecker.checkCanAccessListenerFeatures(publisher, nowMs).isAllowed)
+        assertTrue(PermissionChecker.checkCanAccessListenerFeatures(publisher, nowMs).isAllowed)
         assertFalse(PermissionChecker.checkCanAccessListenerFeatures(admin, nowMs).isAllowed)
+
+        // Publisher được xem/follow nghệ sĩ và phát nhạc; Editor/Admin bị chặn tương tác follow cá nhân
+        assertTrue(PermissionChecker.check(publisher, AppPermission.SOCIAL_INTERACT, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(editor, AppPermission.SOCIAL_INTERACT, config = customConfig, nowMs = nowMs).isAllowed)
+        assertFalse(PermissionChecker.check(admin, AppPermission.SOCIAL_INTERACT, config = customConfig, nowMs = nowMs).isAllowed)
+
+        // Editor được tạo AI Playlist không giới hạn bất kể hạn mức Free/Premium
+        val exhaustedUsage = DailyQuotaUsage(dateKey = DailyQuotaUsage.currentUtcDateKey(nowMs), aiPlaylistsUsed = 999)
+        assertNull(PermissionChecker.resolveDailyLimit(editor, QuotaType.AI_PLAYLIST, customConfig, nowMs))
+        assertTrue(
+            PermissionChecker.check(
+                user = editor,
+                permission = AppPermission.GENERATE_AI_PLAYLIST,
+                config = customConfig.copy(freeDailyAiPlaylistLimit = 1, premiumDailyAiPlaylistLimit = 1),
+                usage = exhaustedUsage,
+                nowMs = nowMs
+            ).isAllowed
+        )
     }
 
     @Test

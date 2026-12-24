@@ -17,10 +17,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -49,6 +51,7 @@ import ntu.ntth.grandsoniq.core.model.ArtistAnalyticsSummary
 import ntu.ntth.grandsoniq.core.model.AudioTierUploadInput
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.model.User
@@ -76,10 +79,12 @@ internal fun ArtistGovernanceSection(
     onUploadAudio: suspend (Uri) -> Result<UploadedAudioMedia>,
     onUploadShortVideo: suspend (Uri) -> Result<UploadedVideoMedia> = { Result.failure(UnsupportedOperationException()) },
     onReadLyrics: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
-    onUpdateProfile: (artistId: String, bio: String, avatarUrl: String, coverUrl: String) -> Unit,
+    onUpdateProfile: (artistId: String, name: String, bio: String, avatarUrl: String, coverUrl: String) -> Unit,
     onSubmitSong: (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, albumId: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
     onUpdateSong: (songId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long?, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
     onSubmitAlbum: (artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit,
+    onSubmitAlbumSong: suspend (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String> = { _, _, _, _, _, _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
+    onDeleteSong: (songId: String, title: String) -> Unit = { _, _ -> },
     initialSongMode: Boolean = true
 ) {
     val context = LocalContext.current
@@ -97,9 +102,18 @@ internal fun ArtistGovernanceSection(
     var selectedArtistId by remember(summaries) { mutableStateOf(summaries.first().artistId) }
     val selectedArtist = summaries.firstOrNull { it.artistId == selectedArtistId } ?: summaries.first()
 
-    var bioInput by remember(selectedArtist.artistId) { mutableStateOf(selectedArtist.bio) }
-    var avatarUrlInput by remember(selectedArtist.artistId) { mutableStateOf(selectedArtist.avatarUrl) }
-    var coverUrlInput by remember(selectedArtist.artistId) { mutableStateOf(selectedArtist.coverUrl) }
+    var artistNameInput by remember(selectedArtist.artistId, selectedArtist.artistName) {
+        mutableStateOf(selectedArtist.artistName)
+    }
+    var bioInput by remember(selectedArtist.artistId, selectedArtist.bio) {
+        mutableStateOf(selectedArtist.bio)
+    }
+    var avatarUrlInput by remember(selectedArtist.artistId, selectedArtist.avatarUrl) {
+        mutableStateOf(selectedArtist.avatarUrl)
+    }
+    var coverUrlInput by remember(selectedArtist.artistId, selectedArtist.coverUrl) {
+        mutableStateOf(selectedArtist.coverUrl)
+    }
 
     var songMode by remember { mutableStateOf(initialSongMode) }
     var songTitle by remember { mutableStateOf("") }
@@ -134,6 +148,7 @@ internal fun ArtistGovernanceSection(
     var uploadingTier by remember { mutableStateOf<AudioQuality?>(null) }
     var isReadingLyrics by remember { mutableStateOf(false) }
     var lyricsLoadedFileName by remember { mutableStateOf("") }
+    var pendingDeleteSong by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -238,7 +253,8 @@ internal fun ArtistGovernanceSection(
         }
 
         // 1. Thẻ tổng quan Nghệ sĩ + KPI lượt nghe
-        GovernanceSectionCard(title = selectedArtist.artistName) {
+        val resolvedArtistName = artistNameInput.ifBlank { selectedArtist.artistName }
+        GovernanceSectionCard(title = resolvedArtistName) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -251,7 +267,7 @@ internal fun ArtistGovernanceSection(
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = selectedArtist.artistName,
+                        text = resolvedArtistName,
                         color = GrandSoniqTextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -282,11 +298,16 @@ internal fun ArtistGovernanceSection(
         // 2. Hồ sơ Nghệ sĩ + Bản xem trước trực tiếp
         GovernanceSectionCard(title = stringResource(R.string.gov_artist_profile_section)) {
             ArtistProfilePreviewCard(
-                name = selectedArtist.artistName,
+                name = resolvedArtistName,
                 bio = bioInput,
                 avatarUrl = avatarUrlInput.ifBlank { selectedArtist.avatarUrl },
                 coverUrl = coverUrlInput.ifBlank { selectedArtist.coverUrl },
                 isVerified = selectedArtist.isVerified
+            )
+            GovernanceField(
+                value = artistNameInput,
+                onValueChange = { artistNameInput = it },
+                label = stringResource(R.string.gov_artist_name_label)
             )
             GovernanceField(
                 value = bioInput,
@@ -317,8 +338,16 @@ internal fun ArtistGovernanceSection(
             }
             PrimaryActionButton(
                 text = stringResource(R.string.gov_artist_profile_update_btn),
-                enabled = !isUploadingMedia,
-                onClick = { onUpdateProfile(selectedArtist.artistId, bioInput, avatarUrlInput, coverUrlInput) }
+                enabled = !isUploadingMedia && artistNameInput.isNotBlank(),
+                onClick = {
+                    onUpdateProfile(
+                        selectedArtist.artistId,
+                        artistNameInput,
+                        bioInput,
+                        avatarUrlInput,
+                        coverUrlInput
+                    )
+                }
             )
         }
 
@@ -572,15 +601,113 @@ internal fun ArtistGovernanceSection(
                     }
                 }
             } else {
-                val artistOwnSongs = remember(catalogOptions.songs, selectedArtist.artistId) {
-                    catalogOptions.songs.filter {
-                        it.artistId == selectedArtist.artistId || selectedArtist.artistId in it.artistIds
-                    }.ifEmpty { catalogOptions.songs }
+                val audioPreviewState = rememberGovernanceAudioPreviewState()
+                var createdAlbumSongs by remember(selectedArtist.artistId) { mutableStateOf<List<Song>>(emptyList()) }
+                var showInlineTrackUploader by remember(selectedArtist.artistId) { mutableStateOf(false) }
+                var inlineTrackTitle by remember { mutableStateOf("") }
+                var inlineTrackGenreId by remember(genreOptions) { mutableStateOf(genreOptions.first().first) }
+                var inlineTrackCoverUrl by remember { mutableStateOf("") }
+                var inlineTrackLyrics by remember { mutableStateOf("") }
+                var inlineTrackLyricsFile by remember { mutableStateOf("") }
+                var inlineTrackVideoUrl by remember { mutableStateOf("") }
+                var inlineTrackVideoName by remember { mutableStateOf("") }
+                var inlineTrackVideoDurationMs by remember { mutableLongStateOf(0L) }
+                var inlineNormalUrl by remember { mutableStateOf("") }
+                var inlineNormalName by remember { mutableStateOf("") }
+                var inlineHighUrl by remember { mutableStateOf("") }
+                var inlineHighName by remember { mutableStateOf("") }
+                var inlineLosslessUrl by remember { mutableStateOf("") }
+                var inlineLosslessName by remember { mutableStateOf("") }
+                var inlineActiveAudioTier by remember { mutableStateOf(AudioQuality.HIGH) }
+                var inlineDurationMs by remember { mutableLongStateOf(0L) }
+                var inlineTrackCredits by remember(selectedArtist.artistId) {
+                    mutableStateOf(
+                        listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                    )
                 }
-                val autoAlbumCover = remember(itemCoverUrl, albumSongIds, catalogOptions.songs) {
+                var inlineUploadingMedia by remember { mutableStateOf(false) }
+                var inlineUploadingTier by remember { mutableStateOf<AudioQuality?>(null) }
+                var inlineUploadingVideo by remember { mutableStateOf(false) }
+                var inlineReadingLyrics by remember { mutableStateOf(false) }
+
+                val inlineTrackCoverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            inlineUploadingMedia = true
+                            onUploadImage(uri, "grandsoniq/catalog/covers").onSuccess { inlineTrackCoverUrl = it }
+                            inlineUploadingMedia = false
+                        }
+                    }
+                }
+                val inlineTrackVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            inlineUploadingVideo = true
+                            onUploadShortVideo(uri).onSuccess { media ->
+                                inlineTrackVideoUrl = media.url
+                                inlineTrackVideoName = media.displayName
+                                inlineTrackVideoDurationMs = media.durationMs
+                            }
+                            inlineUploadingVideo = false
+                        }
+                    }
+                }
+                val inlineTrackAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                    if (uri != null) {
+                        val targetTier = inlineActiveAudioTier
+                        scope.launch {
+                            inlineUploadingMedia = true
+                            inlineUploadingTier = targetTier
+                            onUploadAudio(uri).onSuccess { media ->
+                                when (targetTier) {
+                                    AudioQuality.NORMAL -> { inlineNormalUrl = media.url; inlineNormalName = media.displayName }
+                                    AudioQuality.HIGH -> { inlineHighUrl = media.url; inlineHighName = media.displayName }
+                                    AudioQuality.LOSSLESS -> { inlineLosslessUrl = media.url; inlineLosslessName = media.displayName }
+                                }
+                                if (media.durationMs > 0L) inlineDurationMs = media.durationMs
+                            }
+                            inlineUploadingTier = null
+                            inlineUploadingMedia = false
+                        }
+                    }
+                }
+                val inlineTrackLyricsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            inlineReadingLyrics = true
+                            onReadLyrics(uri).onSuccess { loaded ->
+                                inlineTrackLyrics = loaded
+                                inlineTrackLyricsFile = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+                            }
+                            inlineReadingLyrics = false
+                        }
+                    }
+                }
+
+                val submittedArtistSongs = remember(submissions, selectedArtist.artistId) {
+                    submissions.filter { it.type == "song" }.map { sub ->
+                        Song(
+                            id = sub.id,
+                            title = sub.title,
+                            artistId = sub.artistId.ifBlank { selectedArtist.artistId },
+                            artistName = sub.artistName.ifBlank { selectedArtist.artistName },
+                            coverUrl = sub.coverUrl,
+                            audioUrl = sub.audioUrl,
+                            audioUrls = sub.audioUrls,
+                            duration = sub.durationMs,
+                            moderationStatus = sub.moderationStatus
+                        )
+                    }
+                }
+                val artistOwnSongs = remember(catalogOptions.songs, submittedArtistSongs, createdAlbumSongs, selectedArtist.artistId) {
+                    (createdAlbumSongs + submittedArtistSongs + catalogOptions.songs.filter {
+                        it.artistId == selectedArtist.artistId || selectedArtist.artistId in it.artistIds
+                    }).distinctBy { it.id }
+                }
+                val autoAlbumCover = remember(itemCoverUrl, albumSongIds, artistOwnSongs) {
                     itemCoverUrl.ifBlank {
                         albumSongIds.firstNotNullOfOrNull { sid ->
-                            catalogOptions.songs.firstOrNull { it.id == sid }?.coverUrl?.takeIf(String::isNotBlank)
+                            artistOwnSongs.firstOrNull { it.id == sid }?.coverUrl?.takeIf(String::isNotBlank)
                         }.orEmpty()
                     }
                 }
@@ -598,8 +725,181 @@ internal fun ArtistGovernanceSection(
                     label = stringResource(R.string.gov_album_song_picker_label, albumSongIds.size),
                     songs = artistOwnSongs,
                     selectedSongIds = albumSongIds,
-                    onSelectedSongIdsChange = { albumSongIds = it }
+                    onSelectedSongIdsChange = { albumSongIds = it },
+                    allowReorder = true,
+                    audioPreviewState = audioPreviewState
                 )
+                OutlinedButton(
+                    onClick = { showInlineTrackUploader = !showInlineTrackUploader },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (showInlineTrackUploader) R.string.gov_album_upload_inline_close
+                            else R.string.gov_album_upload_inline_toggle
+                        ),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GrandSoniqAccent
+                    )
+                }
+                if (showInlineTrackUploader) {
+                    val inlineTiers = AudioTierUploadInput(
+                        normalUrl = inlineNormalUrl,
+                        highUrl = inlineHighUrl,
+                        losslessUrl = inlineLosslessUrl
+                    )
+                    GovernanceItemCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GovernanceField(
+                                value = inlineTrackTitle,
+                                onValueChange = { inlineTrackTitle = it },
+                                label = stringResource(R.string.gov_song_title_label)
+                            )
+                            ParticipatingArtistsPicker(
+                                label = stringResource(R.string.gov_participating_artists_optional_label),
+                                allArtists = catalogOptions.artists,
+                                selectedArtistIds = inlineTrackCredits.map { it.artistId }.filter { it != selectedArtist.artistId },
+                                lockedPrimaryArtist = Artist(
+                                    id = selectedArtist.artistId,
+                                    name = selectedArtist.artistName,
+                                    avatarUrl = selectedArtist.avatarUrl,
+                                    isVerified = selectedArtist.isVerified
+                                ),
+                                allowReorderPrimary = false,
+                                onSelectedArtistIdsChange = {},
+                                selectedCredits = inlineTrackCredits,
+                                onSelectedCreditsChange = { inlineTrackCredits = it }
+                            )
+                            PickerLabelText(stringResource(R.string.gov_genre_picker_label))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(genreOptions, key = { "art_inline_${it.first}" }) { (gid, gname) ->
+                                    GovernanceChip(
+                                        label = gname,
+                                        selected = inlineTrackGenreId == gid,
+                                        onClick = { inlineTrackGenreId = gid }
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { inlineTrackCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                enabled = !inlineUploadingMedia && !inlineUploadingVideo,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                            }
+                            ShortVideoCanvasPicker(
+                                shortVideoUrl = inlineTrackVideoUrl,
+                                durationMs = inlineTrackVideoDurationMs,
+                                displayName = inlineTrackVideoName,
+                                isUploading = inlineUploadingVideo,
+                                onPickVideo = {
+                                    inlineTrackVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                },
+                                onClearVideo = {
+                                    inlineTrackVideoUrl = ""
+                                    inlineTrackVideoName = ""
+                                    inlineTrackVideoDurationMs = 0L
+                                }
+                            )
+                            AudioTierUploadSlots(
+                                normalUrl = inlineNormalUrl,
+                                normalName = inlineNormalName,
+                                highUrl = inlineHighUrl,
+                                highName = inlineHighName,
+                                losslessUrl = inlineLosslessUrl,
+                                losslessName = inlineLosslessName,
+                                isUploading = inlineUploadingMedia,
+                                uploadingTier = inlineUploadingTier,
+                                onPickTier = { tier ->
+                                    inlineActiveAudioTier = tier
+                                    inlineTrackAudioPicker.launch("audio/*")
+                                },
+                                onClearTier = { tier ->
+                                    when (tier) {
+                                        AudioQuality.NORMAL -> { inlineNormalUrl = ""; inlineNormalName = "" }
+                                        AudioQuality.HIGH -> { inlineHighUrl = ""; inlineHighName = "" }
+                                        AudioQuality.LOSSLESS -> { inlineLosslessUrl = ""; inlineLosslessName = "" }
+                                    }
+                                }
+                            )
+                            LyricsInputWithFileUpload(
+                                lyrics = inlineTrackLyrics,
+                                onLyricsChange = {
+                                    inlineTrackLyrics = it
+                                    if (it.isBlank()) inlineTrackLyricsFile = ""
+                                },
+                                loadedFileName = inlineTrackLyricsFile,
+                                isReading = inlineReadingLyrics,
+                                onPickLyricsFile = { inlineTrackLyricsPicker.launch(arrayOf("*/*")) }
+                            )
+                            PrimaryActionButton(
+                                text = stringResource(R.string.gov_album_upload_add_btn),
+                                enabled = inlineTrackTitle.isNotBlank() &&
+                                    inlineTiers.hasAnyUrl &&
+                                    !inlineUploadingMedia &&
+                                    !inlineUploadingVideo,
+                                onClick = {
+                                    scope.launch {
+                                        val creditsToSend = inlineTrackCredits.ifEmpty {
+                                            listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                                        }
+                                        val extraIds = creditsToSend.map { it.artistId }.filter { it != selectedArtist.artistId }
+                                        val resolvedTrackCover = inlineTrackCoverUrl.trim()
+                                            .ifBlank { itemCoverUrl.trim() }
+                                            .ifBlank { selectedArtist.avatarUrl.ifBlank { selectedArtist.coverUrl } }
+                                        onSubmitAlbumSong(
+                                            selectedArtist.artistId,
+                                            inlineTrackTitle.trim(),
+                                            inlineTrackGenreId,
+                                            inlineTiers,
+                                            resolvedTrackCover,
+                                            inlineTrackLyrics,
+                                            inlineDurationMs,
+                                            extraIds,
+                                            inlineTrackVideoUrl,
+                                            creditsToSend
+                                        ).onSuccess { newSongId ->
+                                            val newSong = Song(
+                                                id = newSongId,
+                                                title = inlineTrackTitle.trim(),
+                                                artistId = selectedArtist.artistId,
+                                                artistName = selectedArtist.artistName,
+                                                coverUrl = resolvedTrackCover,
+                                                duration = inlineDurationMs,
+                                                moderationStatus = ModerationStatus.PENDING
+                                            )
+                                            createdAlbumSongs = (createdAlbumSongs + newSong).distinctBy { it.id }
+                                            if (newSongId.isNotBlank() && newSongId !in albumSongIds) {
+                                                albumSongIds = albumSongIds + newSongId
+                                            }
+                                            inlineTrackTitle = ""
+                                            inlineTrackCoverUrl = ""
+                                            inlineTrackLyrics = ""
+                                            inlineTrackLyricsFile = ""
+                                            inlineTrackVideoUrl = ""
+                                            inlineTrackVideoName = ""
+                                            inlineTrackVideoDurationMs = 0L
+                                            inlineNormalUrl = ""
+                                            inlineNormalName = ""
+                                            inlineHighUrl = ""
+                                            inlineHighName = ""
+                                            inlineLosslessUrl = ""
+                                            inlineLosslessName = ""
+                                            inlineDurationMs = 0L
+                                            inlineTrackCredits = listOf(
+                                                SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)
+                                            )
+                                            showInlineTrackUploader = false
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedButton(
                     onClick = { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     enabled = !isUploadingMedia && !isUploadingVideo,
@@ -638,6 +938,46 @@ internal fun ArtistGovernanceSection(
             }
         }
 
+        // 3b. Playlist đồng bộ của nghệ sĩ
+        val artistPlaylists = remember(catalogOptions.playlists, user?.uid) {
+            val uid = user?.uid.orEmpty()
+            catalogOptions.playlists.filter { pl -> uid.isBlank() || pl.ownerId == uid }
+        }
+        if (artistPlaylists.isNotEmpty()) {
+            GovernanceSectionCard(title = stringResource(R.string.profile_playlists_title)) {
+                artistPlaylists.forEach { playlist ->
+                    GovernanceItemCard {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = playlist.coverUrl,
+                                modifier = Modifier.size(42.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                fallbackIcon = GrandSoniqIcons.QueueMusic
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = playlist.name,
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.gov_editor_playlist_tracks_count, playlist.songIds.size),
+                                    fontSize = 11.sp,
+                                    color = GrandSoniqTextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Danh sách tác phẩm của nghệ sĩ
         GovernanceSectionCard(title = stringResource(R.string.gov_submissions_header, submissions.size)) {
             if (submissions.isEmpty()) {
@@ -649,11 +989,11 @@ internal fun ArtistGovernanceSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (sub.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote,
-                            contentDescription = null,
-                            tint = GrandSoniqAccent,
-                            modifier = Modifier.size(20.dp)
+                        GrandSoniqArtwork(
+                            url = sub.coverUrl,
+                            modifier = Modifier.size(44.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            fallbackIcon = if (sub.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
@@ -688,44 +1028,54 @@ internal fun ArtistGovernanceSection(
                             }
                         }
                         if (sub.type == "song") {
-                            val matchedSong = catalogOptions.songs.firstOrNull { it.id == sub.id }
-                            IconButton(onClick = {
-                                songMode = true
-                                editingSongId = sub.id
-                                songTitle = matchedSong?.title ?: sub.title
-                                selectedGenreId = matchedSong?.genreID?.takeIf { it.isNotBlank() } ?: genreOptions.first().first
-                                itemCoverUrl = matchedSong?.coverUrl.orEmpty()
-                                shortVideoUrl = matchedSong?.shortVideoUrl.orEmpty()
-                                shortVideoName = if (shortVideoUrl.isNotBlank()) "Canvas" else ""
-                                shortVideoDurationMs = 0L
-                                songLyrics = matchedSong?.lyrics.orEmpty()
-                                lyricsLoadedFileName = ""
-                                val prefillNormal = matchedSong?.audioUrls?.normal.orEmpty()
-                                val prefillHigh = matchedSong?.audioUrls?.high.orEmpty().ifBlank {
-                                    if (prefillNormal.isBlank() && matchedSong?.audioUrls?.lossless.isNullOrBlank()) {
-                                        matchedSong?.audioUrl.orEmpty()
-                                    } else ""
-                                }
-                                val prefillLossless = matchedSong?.audioUrls?.lossless.orEmpty()
-                                normalAudioUrl = prefillNormal
-                                normalAudioName = if (prefillNormal.isNotBlank()) "128k" else ""
-                                highAudioUrl = prefillHigh
-                                highAudioName = if (prefillHigh.isNotBlank()) "320k" else ""
-                                losslessAudioUrl = prefillLossless
-                                losslessAudioName = if (prefillLossless.isNotBlank()) "Lossless" else ""
-                                audioDurationMs = matchedSong?.duration ?: 0L
-                                val existingCredits = matchedSong?.resolvedArtistCredits().orEmpty()
-                                songArtistCredits = buildList {
-                                    if (existingCredits.none { it.artistId == selectedArtist.artistId }) {
-                                        add(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                            if (sub.moderationStatus != ModerationStatus.REMOVED) {
+                                val matchedSong = catalogOptions.songs.firstOrNull { it.id == sub.id }
+                                IconButton(onClick = {
+                                    songMode = true
+                                    editingSongId = sub.id
+                                    songTitle = matchedSong?.title ?: sub.title
+                                    selectedGenreId = matchedSong?.genreID?.takeIf { it.isNotBlank() } ?: genreOptions.first().first
+                                    itemCoverUrl = matchedSong?.coverUrl.orEmpty()
+                                    shortVideoUrl = matchedSong?.shortVideoUrl.orEmpty()
+                                    shortVideoName = if (shortVideoUrl.isNotBlank()) "Canvas" else ""
+                                    shortVideoDurationMs = 0L
+                                    songLyrics = matchedSong?.lyrics.orEmpty()
+                                    lyricsLoadedFileName = ""
+                                    val prefillNormal = matchedSong?.audioUrls?.normal.orEmpty()
+                                    val prefillHigh = matchedSong?.audioUrls?.high.orEmpty().ifBlank {
+                                        if (prefillNormal.isBlank() && matchedSong?.audioUrls?.lossless.isNullOrBlank()) {
+                                            matchedSong?.audioUrl.orEmpty()
+                                        } else ""
                                     }
-                                    addAll(existingCredits)
+                                    val prefillLossless = matchedSong?.audioUrls?.lossless.orEmpty()
+                                    normalAudioUrl = prefillNormal
+                                    normalAudioName = if (prefillNormal.isNotBlank()) "128k" else ""
+                                    highAudioUrl = prefillHigh
+                                    highAudioName = if (prefillHigh.isNotBlank()) "320k" else ""
+                                    losslessAudioUrl = prefillLossless
+                                    losslessAudioName = if (prefillLossless.isNotBlank()) "Lossless" else ""
+                                    audioDurationMs = matchedSong?.duration ?: 0L
+                                    val existingCredits = matchedSong?.resolvedArtistCredits().orEmpty()
+                                    songArtistCredits = buildList {
+                                        if (existingCredits.none { it.artistId == selectedArtist.artistId }) {
+                                            add(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                                        }
+                                        addAll(existingCredits)
+                                    }
+                                }) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.Edit,
+                                        contentDescription = stringResource(R.string.gov_edit_item),
+                                        tint = GrandSoniqAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                            }) {
+                            }
+                            IconButton(onClick = { pendingDeleteSong = sub.id to sub.title }) {
                                 Icon(
-                                    imageVector = GrandSoniqIcons.Edit,
-                                    contentDescription = stringResource(R.string.gov_edit_item),
-                                    tint = GrandSoniqAccent,
+                                    imageVector = GrandSoniqIcons.Delete,
+                                    contentDescription = stringResource(R.string.gov_pub_delete_song_btn),
+                                    tint = GrandSoniqError,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -734,6 +1084,47 @@ internal fun ArtistGovernanceSection(
                 }
             }
         }
+    }
+
+    pendingDeleteSong?.let { (deleteSongId, deleteSongTitle) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteSong = null },
+            title = {
+                Text(
+                    text = stringResource(R.string.gov_pub_delete_song_confirm_title, deleteSongTitle),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(text = stringResource(R.string.gov_pub_delete_song_confirm_body, deleteSongTitle))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteSong = null
+                        if (editingSongId == deleteSongId) {
+                            editingSongId = null
+                            songTitle = ""
+                        }
+                        onDeleteSong(deleteSongId, deleteSongTitle)
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.gov_pub_delete_song_btn),
+                        color = GrandSoniqError,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSong = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+            containerColor = ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel,
+            titleContentColor = GrandSoniqTextPrimary,
+            textContentColor = GrandSoniqTextMuted
+        )
     }
 }
 
@@ -777,7 +1168,7 @@ private fun ArtistGovernanceSectionPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onUpdateProfile = { _, _, _, _ -> },
+                onUpdateProfile = { _, _, _, _, _ -> },
                 onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }
@@ -812,7 +1203,7 @@ private fun ArtistGovernanceAlbumPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
-                onUpdateProfile = { _, _, _, _ -> },
+                onUpdateProfile = { _, _, _, _, _ -> },
                 onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> },
@@ -841,7 +1232,7 @@ private fun ArtistGovernanceEmptyPreview() {
                 catalogOptions = previewCatalogSample,
                 onUploadImage = { _, _ -> Result.success("") },
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 0L, "")) },
-                onUpdateProfile = { _, _, _, _ -> },
+                onUpdateProfile = { _, _, _, _, _ -> },
                 onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }

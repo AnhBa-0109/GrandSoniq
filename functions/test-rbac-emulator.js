@@ -328,24 +328,38 @@ async function main() {
     assert.equal(camelBannerCreate.status, 403);
   });
 
-  await test("Rules: artist can update bio/avatar/cover on own artist profile, blocked on name & other artist", async () => {
+  await test("Rules: artist can update name/bio/avatar/cover on own artist profile, blocked on is_verified/owner_uid & other artist", async () => {
     const ownOk = await fsRequest(
       "PATCH",
       "artists/art_1",
       tokens.artist,
-      toFirestoreDoc({ bio: "Updated bio via rules", avatar_url: "https://cdn.test/a.jpg" }),
-      "updateMask.fieldPaths=bio&updateMask.fieldPaths=avatar_url"
+      toFirestoreDoc({
+        name: "Artist One",
+        name_lowercase: "artist one",
+        bio: "Updated bio via rules",
+        avatar_url: "https://cdn.test/a.jpg"
+      }),
+      "updateMask.fieldPaths=name&updateMask.fieldPaths=name_lowercase&updateMask.fieldPaths=bio&updateMask.fieldPaths=avatar_url"
     );
     assert.equal(ownOk.status, 200, JSON.stringify(ownOk.body));
 
-    const nameTamper = await fsRequest(
+    const verifiedTamper = await fsRequest(
       "PATCH",
       "artists/art_1",
       tokens.artist,
-      toFirestoreDoc({ name: "Hacked Name" }),
-      "updateMask.fieldPaths=name"
+      toFirestoreDoc({ is_verified: true }),
+      "updateMask.fieldPaths=is_verified"
     );
-    assert.equal(nameTamper.status, 403);
+    assert.equal(verifiedTamper.status, 403);
+
+    const ownerTamper = await fsRequest(
+      "PATCH",
+      "artists/art_1",
+      tokens.artist,
+      toFirestoreDoc({ owner_uid: "uid_other" }),
+      "updateMask.fieldPaths=owner_uid"
+    );
+    assert.equal(ownerTamper.status, 403);
 
     const otherFail = await fsRequest(
       "PATCH",

@@ -380,8 +380,8 @@ object PermissionChecker {
 
     /**
      * Bảo vệ lớp người nghe (Protected Route & Playback Gate):
-     * Tài khoản User, Artist và Editor được truy cập giao diện/luồng nghe nhạc;
-     * Publisher và Admin bị chặn các tính năng người nghe.
+     * User, Artist, Editor và Publisher đều được dùng trình phát nhạc và xem detail/follow;
+     * chỉ Admin bị chặn toàn bộ tính năng nghe nhạc trên ứng dụng.
      */
     fun checkCanAccessListenerFeatures(
         user: User?,
@@ -391,7 +391,7 @@ object PermissionChecker {
             return lockedDenial(summarize(user, nowMs))
         }
         val summary = summarize(user, nowMs)
-        if (summary.isStrictGovernanceWorkspace) {
+        if (summary.workspaceMode == AppWorkspaceMode.ADMIN) {
             val roleLabel = summary.workspaceMode.name.lowercase().replaceFirstChar { it.uppercase() }
             return PermissionCheckResult.Denied(
                 reason = PermissionDenialReason.INSUFFICIENT_ROLE,
@@ -448,10 +448,12 @@ object PermissionChecker {
                 ListeningTier.FREE -> config.freeDailySkipLimit.coerceAtLeast(0)
                 ListeningTier.PREMIUM -> null
             }
-            QuotaType.AI_PLAYLIST -> when (tier) {
-                ListeningTier.GUEST -> 0
-                ListeningTier.FREE -> config.freeDailyAiPlaylistLimit.coerceAtLeast(0)
-                ListeningTier.PREMIUM -> config.premiumDailyAiPlaylistLimit.coerceAtLeast(config.freeDailyAiPlaylistLimit)
+            QuotaType.AI_PLAYLIST -> when {
+                user != null && AdminRole.EDITOR in user.adminRoles -> null
+                tier == ListeningTier.GUEST -> 0
+                tier == ListeningTier.FREE -> config.freeDailyAiPlaylistLimit.coerceAtLeast(0)
+                ListeningTier.PREMIUM == tier -> config.premiumDailyAiPlaylistLimit.coerceAtLeast(config.freeDailyAiPlaylistLimit)
+                else -> 0
             }
         }
     }
@@ -585,8 +587,18 @@ object PermissionChecker {
 
             AppPermission.GENERATE_AI_PLAYLIST -> checkQuotaPermission(user, summary, QuotaType.AI_PLAYLIST, config, usage, nowMs)
 
+            AppPermission.SOCIAL_INTERACT -> when {
+                user == null -> denyGuest(permission)
+                summary.isRestrictedFromPersonalSocial -> PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Vai trò quản trị không sử dụng tính năng theo dõi cá nhân.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_artist_no_friends_livejam
+                )
+                else -> PermissionCheckResult.Allowed
+            }
+
             AppPermission.MANAGE_PERSONAL_LIBRARY,
-            AppPermission.SOCIAL_INTERACT,
             AppPermission.SUBMIT_FEEDBACK_REPORT,
             AppPermission.EXPORT_PERSONAL_DATA -> {
                 if (user == null) denyGuest(permission) else PermissionCheckResult.Allowed

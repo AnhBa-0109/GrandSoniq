@@ -812,6 +812,9 @@ exports.consumeDailyQuota = onCall(async (request) => {
   if (quotaType === "skip" && effectiveTier === "premium") {
     return { allowed: true, effectiveTier, downgraded, unlimited: true };
   }
+  if (quotaType === "ai_playlist" && hasRole(userData, "editor")) {
+    return { allowed: true, effectiveTier, downgraded, unlimited: true };
+  }
 
   const limit = quotaType === "skip"
     ? config.freeDailySkipLimit
@@ -1910,10 +1913,14 @@ async function assertArtistOwnership(caller, artistId) {
 exports.updateOwnArtistProfile = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { artistId, bio, avatarUrl, coverUrl } = request.data || {};
+  const { artistId, name, bio, avatarUrl, coverUrl } = request.data || {};
   const { cleanArtistId } = await assertArtistOwnership(caller, artistId);
 
   const updates = { updated_at: FieldValue.serverTimestamp() };
+  if (typeof name === "string" && name.trim()) {
+    updates.name = name.trim();
+    updates.name_lowercase = name.trim().toLowerCase();
+  }
   if (typeof bio === "string") updates.bio = bio.trim();
   if (typeof avatarUrl === "string") updates.avatar_url = avatarUrl.trim() || null;
   if (typeof coverUrl === "string") updates.cover_url = coverUrl.trim() || null;
@@ -1922,6 +1929,17 @@ exports.updateOwnArtistProfile = onCall(async (request) => {
   }
 
   await db.collection("artists").doc(cleanArtistId).update(updates);
+  const userSyncUpdates = {};
+  if (typeof avatarUrl === "string" && avatarUrl.trim()) {
+    userSyncUpdates.avatar_url = avatarUrl.trim();
+  }
+  if (typeof name === "string" && name.trim()) {
+    userSyncUpdates.display_name = name.trim();
+  }
+  if (Object.keys(userSyncUpdates).length > 0) {
+    userSyncUpdates.updated_at = FieldValue.serverTimestamp();
+    await db.collection("users").doc(uid).update(assertSnakeCaseDocumentKeys(userSyncUpdates, `users/${uid}`));
+  }
   await writeAuditLog({
     actorUid: uid,
     actorEmail: caller.email || "",
@@ -2311,23 +2329,33 @@ exports.updateSongParticipatingArtists = onCall(async (request) => {
 exports.submitArtistAlbum = onCall(async (request) => {
   const uid = assertAuthenticated(request);
   const caller = await loadActiveCaller(uid);
-  const { artistId, title, coverUrl = "" } = request.data || {};
+  const { artistId, title, coverUrl = "", songIds = [] } = request.data || {};
   const cleanTitle = String(title || "").trim();
   if (!cleanTitle) {
     throw new HttpsError("invalid-argument", "Thiếu tên album.");
   }
-  const { cleanArtistId, artistData } = await assertArtistOwnership(caller, artistId);
+  const { cleanArtistId, artistData, isAdmin } = await assertArtistOwnership(caller, artistId);
+
+  const cleanSongIds = Array.isArray(songIds)
+    ? [...new Set(songIds.map((s) => String(s || "").trim()).filter(Boolean))]
+    : [];
+  const songSnaps = await Promise.all(cleanSongIds.map((sid) => db.collection("songs").doc(sid).get()));
+  const songs = songSnaps.filter((s) => s.exists).map((s) => ({ id: s.id, data: s.data() || {} }));
+  const resolvedCover = String(coverUrl || "").trim() ||
+    String((songs.find((s) => s.data.cover_url)?.data.cover_url) || "").trim();
 
   const docRef = db.collection("albums").doc();
   const now = FieldValue.serverTimestamp();
-  await docRef.set({
+  const batch = db.batch();
+  batch.set(docRef, {
     id: docRef.id,
     title: cleanTitle,
     title_lowercase: cleanTitle.toLowerCase(),
     artist_id: cleanArtistId,
     artist_name: artistData.name || "",
     publisher_id: "",
-    cover_url: String(coverUrl || "").trim() || null,
+    cover_url: resolvedCover || null,
+    song_ids: cleanSongIds,
     release_date: now,
     moderation_status: "pending",
     submitted_by_uid: uid,
@@ -2337,6 +2365,18 @@ exports.submitArtistAlbum = onCall(async (request) => {
     created_at: now,
     updated_at: now
   });
+  songs.forEach((s, idx) => {
+    const songArtistId = String(s.data.artist_id || "").trim();
+    const submittedBy = String(s.data.submitted_by_uid || "").trim();
+    if (isAdmin || songArtistId === cleanArtistId || submittedBy === uid) {
+      batch.update(db.collection("songs").doc(s.id), {
+        album_id: docRef.id,
+        track_number: idx + 1,
+        updated_at: now
+      });
+    }
+  });
+  await batch.commit();
 
   await writeAuditLog({
     actorUid: uid,
@@ -2346,9 +2386,63 @@ exports.submitArtistAlbum = onCall(async (request) => {
     targetType: "album",
     targetId: docRef.id,
     summary: `Nghệ sĩ ${cleanArtistId} gửi album '${cleanTitle}' chờ duyệt`,
-    details: { artistId: cleanArtistId }
+    details: { artistId: cleanArtistId, song_count: cleanSongIds.length }
   });
   return { ok: true, albumId: docRef.id, moderation_status: "pending" };
+});
+
+/**
+ * 20b. Artist xóa bài hát thuộc quyền sở hữu của chính mình.
+ */
+exports.deleteArtistSong = onCall(async (request) => {
+  const uid = assertAuthenticated(request);
+  const caller = await loadActiveCaller(uid);
+  const { songId } = request.data || {};
+  const cleanSongId = String(songId || "").trim();
+  if (!cleanSongId) {
+    throw new HttpsError("invalid-argument", "Thiếu songId.");
+  }
+  const songRef = db.collection("songs").doc(cleanSongId);
+  const songSnap = await songRef.get();
+  if (!songSnap.exists) {
+    throw new HttpsError("not-found", "Không tìm thấy bài hát.");
+  }
+  const songData = songSnap.data() || {};
+  const isAdmin = hasRole(caller, "admin");
+  const isSubmitter = hasRole(caller, "artist") && songData.submitted_by_uid === uid;
+  if (!isAdmin && !isSubmitter) {
+    await assertArtistOwnership(caller, songData.artist_id || "");
+  }
+
+  const [artistLinksSnap, albumLinksSnap, playlistLinksSnap] = await Promise.all([
+    db.collection("song_artists").where("song_id", "==", cleanSongId).get(),
+    db.collection("albums").where("song_ids", "array-contains", cleanSongId).get(),
+    db.collection("playlist_songs").where("song_id", "==", cleanSongId).get()
+  ]);
+
+  const batch = db.batch();
+  batch.delete(songRef);
+  batch.delete(db.collection("song_audio_tiers").doc(cleanSongId));
+  artistLinksSnap.docs.forEach((doc) => batch.delete(doc.ref));
+  playlistLinksSnap.docs.forEach((doc) => batch.delete(doc.ref));
+  albumLinksSnap.docs.forEach((doc) => {
+    batch.update(doc.ref, {
+      song_ids: FieldValue.arrayRemove(cleanSongId),
+      updated_at: FieldValue.serverTimestamp()
+    });
+  });
+  await batch.commit();
+
+  await writeAuditLog({
+    actorUid: uid,
+    actorEmail: caller.email || "",
+    actorRoles: caller.roles,
+    action: "ARTIST_DELETE_SONG",
+    targetType: "song",
+    targetId: cleanSongId,
+    summary: `Nghệ sĩ xóa bài hát '${songData.title || cleanSongId}'`
+  });
+  return { ok: true, songId: cleanSongId };
 });
 
 /**

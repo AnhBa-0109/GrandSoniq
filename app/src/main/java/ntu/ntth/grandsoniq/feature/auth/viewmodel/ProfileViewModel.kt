@@ -55,6 +55,7 @@ data class ProfileUiState(
     val publishedSongs: List<Song> = emptyList(),
     val pendingSubmissions: List<CatalogSubmission> = emptyList(),
     val relatedPlaylists: List<Playlist> = emptyList(),
+    val linkedArtists: List<Artist> = emptyList(),
     val isTwoFactorEnabled: Boolean = false,
     val recentSongs: List<Song> = emptyList(),
     val recentArtists: List<Artist> = emptyList(),
@@ -232,16 +233,30 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             networkMonitor.status.collect { status -> _uiState.update { it.copy(isOnline = status.isOnline) } }
         }
+        viewModelScope.launch {
+            playlistSyncCoordinator.mutationVersion.collect { version ->
+                if (version > lastOverviewMutationVersion && privacyUid != null) {
+                    refresh()
+                }
+            }
+        }
     }
 
     private fun observeUser() {
         viewModelScope.launch {
             authRepository.observeCurrentUser().collect { current ->
+                var profileChanged = false
                 _uiState.update { state ->
-                    val merged = if (current != null && state.user?.uid == current.uid) {
+                    val prev = state.user
+                    if (current != null && prev != null && current.uid == prev.uid) {
+                        profileChanged = current.displayName != prev.displayName ||
+                            current.avatarUrl != prev.avatarUrl ||
+                            current.managedArtistIds != prev.managedArtistIds
+                    }
+                    val merged = if (current != null && prev?.uid == current.uid) {
                         current.copy(
-                            avatarUrl = current.avatarUrl.ifBlank { state.user.avatarUrl },
-                            displayName = current.displayName.ifBlank { state.user.displayName }
+                            avatarUrl = current.avatarUrl.ifBlank { prev.avatarUrl },
+                            displayName = current.displayName.ifBlank { prev.displayName }
                         )
                     } else {
                         current
@@ -249,6 +264,7 @@ class ProfileViewModel @Inject constructor(
                     state.copy(user = merged)
                 }
                 observePrivacy(current?.uid)
+                if (profileChanged) refresh()
             }
         }
     }
@@ -304,6 +320,7 @@ class ProfileViewModel @Inject constructor(
                             publishedSongs = data.publishedSongs.distinctBy { it.id },
                             pendingSubmissions = data.pendingSubmissions.distinctBy { "${it.type}_${it.id}" },
                             relatedPlaylists = data.relatedPlaylists.distinctBy { it.id },
+                            linkedArtists = data.linkedArtists.distinctBy { it.id },
                             isTwoFactorEnabled = data.user.twoFactorEnabled || runCatching {
                                 com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
                                     ?.multiFactor?.enrolledFactors?.isNotEmpty() == true
@@ -380,6 +397,8 @@ class ProfileViewModel @Inject constructor(
                     return@launch
                 }
                 authRepository.updateProfile(user.uid, changedName, avatarUrl)
+                playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                refresh()
                 savedStateHandle["profile_sheet"] = null
                 _uiState.update {
                     it.copy(feedbackMessage = appLocaleManager.getString(R.string.profile_updated_msg))
