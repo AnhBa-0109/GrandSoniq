@@ -1,5 +1,7 @@
 {
   "projects": {
     "default": "grandsoniq"
-  }
+  },
+  "targets": {},
+  "etags": {}
 }
