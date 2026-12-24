@@ -31,7 +31,7 @@ internal object CatalogCacheCodec {
                 publisher = restoredPublisher ?: song.publisher,
                 weeklyRank = (map["weekRank"] as? Number)?.let {
                     WeeklyRank(it.toInt(), (map["previousRank"] as? Number)?.toInt(),
-                        map["chartDate"] as? String ?: "")
+                    map["chartDate"] as? String ?: "", (map["chartPublishedAt"] as? Number)?.toLong())
                 }
             )
         }
@@ -140,6 +140,7 @@ internal object CatalogCacheCodec {
         "weekRank" to weeklyRank?.rank,
         "previousRank" to weeklyRank?.previous,
         "chartDate" to weeklyRank?.date,
+        "chartPublishedAt" to weeklyRank?.publishedAt,
         "lyrics" to lyrics,
         "replayGainDb" to replayGainDb,
         "isPremium" to isPremium,
