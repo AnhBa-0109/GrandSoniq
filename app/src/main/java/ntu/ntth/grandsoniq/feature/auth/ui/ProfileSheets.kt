@@ -125,7 +125,7 @@ internal fun ProfileSheetOverlay(sheet: ProfileSheet, viewModel: ProfileViewMode
     when (sheet) {
         ProfileSheet.EDIT -> EditProfileSheet(
             initialName = state.user?.displayName.orEmpty(),
-            avatarUrl = state.user?.avatarUrl.orEmpty(),
+            avatarUrl = state.user?.effectiveAvatarUrl.orEmpty(),
             isSaving = state.isSavingProfile,
             saveError = state.profileSaveError,
             loadCropPreview = viewModel::loadAvatarCropPreview,

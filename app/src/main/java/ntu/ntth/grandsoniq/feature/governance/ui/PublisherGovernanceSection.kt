@@ -562,9 +562,10 @@ internal fun PublisherGovernanceSection(
                 state = state,
                 selectedPub = selectedPub,
                 userUid = user?.uid.orEmpty(),
-                publisherLogoUrl = user?.representedPublishers?.firstOrNull { it.id == selectedPub.publisherId }?.logoUrl
-                    ?.ifBlank { user.avatarUrl }.orEmpty()
-                    .ifBlank { user?.avatarUrl.orEmpty() },
+                publisherLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                    user?.representedPublishers?.firstOrNull { it.id == selectedPub.publisherId }?.logoUrl,
+                    user?.effectiveAvatarUrl
+                ),
                 submissions = submissions,
                 catalogOptions = catalogOptions,
                 onEditSong = startEditSong,

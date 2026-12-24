@@ -206,7 +206,7 @@ internal fun PersonalInfoRoute(
             item {
                 CenteredAvatarHeader(
                     displayName = user.displayName,
-                    avatarUrl = user.avatarUrl,
+                    avatarUrl = user.effectiveAvatarUrl,
                     croppedBitmap = avatarBitmap,
                     onPickAvatar = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

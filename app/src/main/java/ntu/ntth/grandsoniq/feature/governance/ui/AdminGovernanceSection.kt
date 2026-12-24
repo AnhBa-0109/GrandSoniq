@@ -684,7 +684,7 @@ private fun AdminCreateAccountCard(
                         else -> emptySet()
                     }
                     val cleanDisplayName = newAccountName.trim()
-                    val finalAvatar = newAccountAvatarUrl.trim().ifBlank { SYSTEM_DEFAULT_AVATAR_URL }
+                    val finalAvatar = newAccountAvatarUrl.trim()
                     onCreateAccount(
                         newAccountEmail.trim(),
                         newAccountPassword,
@@ -726,12 +726,24 @@ private fun AdminUserItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = target.avatarUrl.ifBlank { SYSTEM_DEFAULT_AVATAR_URL },
-                    modifier = Modifier.size(40.dp),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person
+                val resolvedCardAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                    linkedPub?.logoUrl,
+                    target.effectiveAvatarUrl
                 )
+                if (linkedPub != null) {
+                    PublisherAvatar(
+                        name = resolvedTitle,
+                        logoUrl = resolvedCardAvatar,
+                        size = 40.dp
+                    )
+                } else {
+                    GrandSoniqArtwork(
+                        url = resolvedCardAvatar.ifBlank { SYSTEM_DEFAULT_AVATAR_URL },
+                        modifier = Modifier.size(40.dp),
+                        shape = CircleShape,
+                        fallbackIcon = GrandSoniqIcons.Person
+                    )
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         resolvedTitle,

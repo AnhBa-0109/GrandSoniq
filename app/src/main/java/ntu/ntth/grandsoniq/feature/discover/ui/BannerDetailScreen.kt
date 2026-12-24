@@ -1,7 +1,6 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
-import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -52,10 +51,11 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.toHomeBannerSafe
 import ntu.ntth.grandsoniq.core.ui.DynamicFluidBannerSurface
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.feature.discover.data.BannerAttachmentContentState
+import ntu.ntth.grandsoniq.feature.discover.data.BannerAttachmentLoader
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
@@ -73,6 +73,9 @@ internal fun BannerDetailRoute(
     }
     var isLoading by remember(bannerId) { mutableStateOf(banner == null) }
     var loadError by remember(bannerId) { mutableStateOf(false) }
+    var attachmentState by remember(bannerId) {
+        mutableStateOf<BannerAttachmentContentState>(BannerAttachmentContentState.None)
+    }
 
     LaunchedEffect(bannerId) {
         if (banner == null && bannerId.isNotBlank()) {
@@ -94,19 +97,32 @@ internal fun BannerDetailRoute(
         }
     }
 
+    val currentBanner = banner
+    LaunchedEffect(
+        currentBanner?.attachmentUrl,
+        currentBanner?.attachmentName,
+        currentBanner?.attachmentMimeType
+    ) {
+        val attachmentUrl = currentBanner?.attachmentUrl.orEmpty()
+        if (attachmentUrl.isBlank()) {
+            attachmentState = BannerAttachmentContentState.None
+        } else {
+            attachmentState = BannerAttachmentContentState.Loading
+            attachmentState = BannerAttachmentLoader.load(
+                context = context,
+                url = attachmentUrl,
+                fileName = currentBanner?.attachmentName.orEmpty(),
+                mimeType = currentBanner?.attachmentMimeType.orEmpty()
+            )
+        }
+    }
+
     BannerDetailContent(
-        banner = banner,
+        banner = currentBanner,
         isLoading = isLoading,
         loadError = loadError,
-        onBack = onBack,
-        onOpenAttachment = { url ->
-            runCatching {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        }
+        attachmentState = attachmentState,
+        onBack = onBack
     )
 }
 
@@ -116,7 +132,7 @@ internal fun BannerDetailContent(
     isLoading: Boolean,
     loadError: Boolean,
     onBack: () -> Unit,
-    onOpenAttachment: (String) -> Unit
+    attachmentState: BannerAttachmentContentState = BannerAttachmentContentState.None
 ) {
     Column(
         modifier = Modifier
@@ -238,61 +254,165 @@ internal fun BannerDetailContent(
                     }
 
                     if (banner.attachmentUrl.isNotBlank()) {
-                        val isImageAttachment = banner.attachmentMimeType.startsWith("image/") ||
-                            banner.attachmentUrl.lowercase().let {
-                                it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".png") || it.endsWith(".webp")
-                            }
-                        if (isImageAttachment) {
-                            AsyncImage(
-                                model = banner.attachmentUrl,
-                                contentDescription = banner.attachmentName.ifBlank { banner.title },
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(GrandSoniqPanel)
-                                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(GrandSoniqPanel)
-                                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.gov_banner_attachment_ready,
-                                    banner.attachmentName.ifBlank { banner.title }
-                                ),
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Button(
-                                onClick = { onOpenAttachment(banner.attachmentUrl) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GrandSoniqAccent,
-                                    contentColor = GrandSoniqOnAccent
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.gov_banner_open_attachment_btn),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
+                        BannerInlineAttachmentPresenter(
+                            state = attachmentState,
+                            fallbackTitle = banner.attachmentName.ifBlank { banner.title }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BannerInlineAttachmentPresenter(
+    state: BannerAttachmentContentState,
+    fallbackTitle: String
+) {
+    when (state) {
+        BannerAttachmentContentState.None -> Unit
+        BannerAttachmentContentState.Loading -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = GrandSoniqAccent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.gov_banner_attachment_loading),
+                    color = GrandSoniqTextMuted,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        is BannerAttachmentContentState.Image -> {
+            AsyncImage(
+                model = state.url,
+                contentDescription = fallbackTitle,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+            )
+        }
+        is BannerAttachmentContentState.TextDocument -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = state.text,
+                    color = GrandSoniqTextPrimary.copy(alpha = 0.94f),
+                    fontSize = 14.sp,
+                    lineHeight = 23.sp
+                )
+                if (state.isTruncated) {
+                    Text(
+                        text = stringResource(R.string.gov_banner_attachment_truncated),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        is BannerAttachmentContentState.PdfPages -> {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                state.pages.forEachIndexed { index, bitmap ->
+                    val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat())
+                        .coerceIn(0.4f, 2.5f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White)
+                            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    ) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = stringResource(
+                                R.string.gov_banner_attachment_page_label,
+                                index + 1,
+                                state.totalPages
+                            ),
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(ratio)
+                        )
+                    }
+                    if (state.totalPages > 1) {
+                        Text(
+                            text = stringResource(
+                                R.string.gov_banner_attachment_page_label,
+                                index + 1,
+                                state.totalPages
+                            ),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.align(Alignment.End)
+                        )
+                    }
+                }
+                if (state.pages.size < state.totalPages) {
+                    Text(
+                        text = stringResource(
+                            R.string.gov_banner_attachment_pdf_truncated,
+                            state.pages.size,
+                            state.totalPages
+                        ),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        is BannerAttachmentContentState.Unsupported -> {
+            Text(
+                text = stringResource(R.string.gov_banner_attachment_unsupported),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            )
+        }
+        BannerAttachmentContentState.Error -> {
+            Text(
+                text = stringResource(R.string.gov_banner_attachment_error),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            )
         }
     }
 }
@@ -306,16 +426,18 @@ private fun BannerDetailDynamicArtPreview() {
                 id = "seed_mango",
                 title = "Cơ hội cuối: Nhận ưu đãi GrandSoniq",
                 subtitle = "Trải nghiệm hiệu ứng chuyển bài mượt mà và danh sách phát được tuyển chọn riêng cho bạn.",
-                detailContent = "Trong tuần này, GrandSoniq giới thiệu chương trình trải nghiệm đặc biệt dành cho thành viên mới.\n\n• Chất lượng âm thanh Lossless sống động\n• Gợi ý nhạc thông minh theo gu nghe hằng ngày\n• Khám phá sớm các sản phẩm mới từ nghệ sĩ bạn theo dõi.",
+                detailContent = "Trong tuần này, GrandSoniq giới thiệu chương trình trải nghiệm đặc biệt dành cho thành viên mới.",
                 targetType = HomeBanner.TARGET_NEWS,
-                attachmentUrl = "https://example.com/thong-tin-su-kien.pdf",
-                attachmentName = "thong-tin-su-kien.pdf",
-                attachmentMimeType = "application/pdf"
+                attachmentUrl = "https://example.com/thong-tin-su-kien.docx",
+                attachmentName = "thong-tin-su-kien.docx",
+                attachmentMimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             ),
             isLoading = false,
             loadError = false,
-            onBack = {},
-            onOpenAttachment = {}
+            attachmentState = BannerAttachmentContentState.TextDocument(
+                text = "Nội dung chi tiết trích xuất từ tài liệu:\n\n• Chất lượng âm thanh Lossless sống động\n• Gợi ý nhạc thông minh theo gu nghe hằng ngày\n• Khám phá sớm các sản phẩm mới từ nghệ sĩ bạn theo dõi."
+            ),
+            onBack = {}
         )
     }
 }
@@ -328,8 +450,7 @@ private fun BannerDetailUnavailablePreview() {
             banner = null,
             isLoading = false,
             loadError = true,
-            onBack = {},
-            onOpenAttachment = {}
+            onBack = {}
         )
     }
 }

@@ -273,8 +273,11 @@ class ProfileViewModel @Inject constructor(
                         val linkedArtist = state.linkedArtists.firstOrNull()
                         val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
                             ?: current.displayName.ifBlank { prev.displayName }
-                        val syncedAvatar = linkedArtist?.avatarUrl?.takeIf { it.isNotBlank() }
-                            ?: current.avatarUrl.ifBlank { prev.avatarUrl }
+                        val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                            linkedArtist?.avatarUrl,
+                            current.effectiveAvatarUrl,
+                            prev.effectiveAvatarUrl
+                        )
                         current.copy(
                             avatarUrl = syncedAvatar,
                             displayName = syncedName
@@ -329,7 +332,10 @@ class ProfileViewModel @Inject constructor(
                             isLoading = false,
                             user = state.user?.let { existing ->
                                 data.user.copy(
-                                    avatarUrl = data.user.avatarUrl.ifBlank { existing.avatarUrl },
+                                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                        data.user.effectiveAvatarUrl,
+                                        existing.effectiveAvatarUrl
+                                    ),
                                     displayName = data.user.displayName.ifBlank { existing.displayName },
                                     adminRoles = data.user.adminRoles.ifEmpty { existing.adminRoles },
                                     managedArtistIds = (existing.managedArtistIds + data.user.managedArtistIds).distinct(),

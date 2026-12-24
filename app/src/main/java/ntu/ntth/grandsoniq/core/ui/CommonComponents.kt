@@ -123,7 +123,10 @@ fun PublisherAvatar(
             fontSize = (size.value * 0.42f).sp,
             fontWeight = FontWeight.ExtraBold
         )
-        if (cleanUrl.isNotBlank() && !loadFailed) {
+        if (cleanUrl.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&
+            !loadFailed
+        ) {
             AsyncImage(
                 model = cleanUrl,
                 contentDescription = name,

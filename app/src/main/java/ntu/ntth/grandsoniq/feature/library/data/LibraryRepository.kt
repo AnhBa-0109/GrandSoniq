@@ -183,7 +183,11 @@ class LibraryRepository @Inject constructor(
         return parsedUser.copy(
             displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
             email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
-            avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
+            avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                usableFirestoreAvatar,
+                firebasePhoto,
+                firestoreAvatar
+            )
         )
     }
 
@@ -848,7 +852,10 @@ class LibraryRepository @Inject constructor(
             val syncedPubUser = if (primaryPub != null) {
                 user.copy(
                     displayName = primaryPub.name.ifBlank { user.displayName },
-                    avatarUrl = primaryPub.logoUrl.ifBlank { user.avatarUrl }
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryPub.logoUrl,
+                        user.avatarUrl
+                    )
                 )
             } else {
                 user
@@ -1069,7 +1076,10 @@ class LibraryRepository @Inject constructor(
             val syncedUser = if (primaryArtist != null) {
                 user.copy(
                     displayName = primaryArtist.name.ifBlank { user.displayName },
-                    avatarUrl = primaryArtist.avatarUrl.ifBlank { user.avatarUrl },
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryArtist.avatarUrl,
+                        user.avatarUrl
+                    ),
                     managedArtistIds = artistIds
                 )
             } else user.copy(managedArtistIds = artistIds)

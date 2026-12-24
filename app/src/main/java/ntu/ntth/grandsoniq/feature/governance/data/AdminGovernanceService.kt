@@ -2575,6 +2575,33 @@ class AdminGovernanceService @Inject constructor(
 
             val tracksByAlbumId = resolveTracksByAlbum(pendingAlbumDocs)
             val audioUrlsBySongId = fetchAudioUrlsBySongIds(pendingSongDocs.map { it.id })
+            val allArtistIds = (
+                pendingSongDocs.flatMap { s -> s.resolvedArtistIds() + s.artistCredits.map { it.artistId } } +
+                    pendingAlbumDocs.map { it.artistId }
+                ).filter { it.isNotBlank() }.distinct()
+            val artistNamesById = resolveArtistNamesByIds(allArtistIds)
+            val submitterUids = (
+                pendingSongDocs.map { it.submittedByUid } +
+                    pendingAlbumDocs.map { it.submittedByUid }
+                ).filter { it.isNotBlank() }.distinct()
+            val submitterNamesByUid = buildMap {
+                submitterUids.chunked(10).forEach { chunk ->
+                    runCatching {
+                        firestore.collection("users")
+                            .whereIn("uid", chunk)
+                            .get()
+                            .await()
+                            .documents
+                            .forEach { doc ->
+                                val uid = doc.getString("uid")?.ifBlank { doc.id } ?: doc.id
+                                val name = doc.getString("display_name")?.trim().orEmpty()
+                                    .ifBlank { doc.getString("displayName")?.trim().orEmpty() }
+                                    .ifBlank { doc.getString("email")?.trim().orEmpty() }
+                                if (name.isNotBlank()) put(uid, name)
+                            }
+                    }
+                }
+            }
 
             val pendingSongs = pendingSongDocs.map { s ->
                 val tierUrls = audioUrlsBySongId[s.id] ?: s.audioUrls
@@ -2585,6 +2612,22 @@ class AdminGovernanceService @Inject constructor(
                 )
                 val resolvedAudio = mergedTiers.high.ifBlank {
                     mergedTiers.normal.ifBlank { mergedTiers.lossless.ifBlank { s.audioUrl } }
+                }
+                val credits = s.artistCredits.ifEmpty {
+                    s.resolvedArtistIds().mapIndexed { idx, id ->
+                        SongArtistCredit(
+                            artistId = id,
+                            role = if (idx == 0) SongArtistRole.MAIN else SongArtistRole.FEATURED
+                        )
+                    }
+                }
+                val creditNames = credits.associate { credit ->
+                    val fallbackPosName = s.resolvedArtistIds().indexOf(credit.artistId)
+                        .takeIf { it >= 0 }
+                        ?.let { s.resolvedArtistNames().getOrNull(it) }
+                        .orEmpty()
+                    credit.artistId to (artistNamesById[credit.artistId]
+                        ?: fallbackPosName.ifBlank { credit.artistId })
                 }
                 CatalogSubmission(
                     id = s.id,
@@ -2601,12 +2644,16 @@ class AdminGovernanceService @Inject constructor(
                     durationMs = s.duration,
                     genreId = s.genreID,
                     submittedByUid = s.submittedByUid,
+                    submittedByName = submitterNamesByUid[s.submittedByUid].orEmpty(),
                     moderationStatus = s.moderationStatus,
                     reviewedBy = s.reviewedBy,
                     reviewedAt = s.reviewedAt,
                     reviewNote = s.reviewNote,
                     playCount = s.playCount,
-                    createdAt = s.createdAt
+                    createdAt = s.createdAt,
+                    artistCredits = credits,
+                    artistCreditNames = creditNames,
+                    shortVideoUrl = s.shortVideoUrl
                 )
             }
 
@@ -2621,7 +2668,10 @@ class AdminGovernanceService @Inject constructor(
                         artistName = track.artistName,
                         coverUrl = track.coverUrl,
                         audioUrl = trackAudio,
-                        durationMs = track.duration
+                        durationMs = track.duration,
+                        lyrics = track.lyrics,
+                        shortVideoUrl = track.shortVideoUrl,
+                        audioUrls = track.audioUrls
                     )
                 }
                 val resolvedCover = a.coverUrl.ifBlank {
@@ -2634,11 +2684,12 @@ class AdminGovernanceService @Inject constructor(
                     publisherId = a.publisherId,
                     publisherName = publishers[a.publisherId]?.name ?: a.publisherId,
                     artistId = a.artistId,
-                    artistName = a.artistName,
+                    artistName = a.artistName.ifBlank { artistNamesById[a.artistId].orEmpty() },
                     coverUrl = resolvedCover,
                     songIds = a.songIds.ifEmpty { tracks.map { it.id } },
                     albumTracks = tracks,
                     submittedByUid = a.submittedByUid,
+                    submittedByName = submitterNamesByUid[a.submittedByUid].orEmpty(),
                     moderationStatus = a.moderationStatus,
                     reviewedBy = a.reviewedBy,
                     reviewedAt = a.reviewedAt,
@@ -4148,6 +4199,7 @@ class AdminGovernanceService @Inject constructor(
                 val usersDeferred = async { firestore.collection("users").limit(60).get().await() }
                 val rolesDeferred = async { firestore.collection("user_roles").limit(120).get().await() }
                 val pubsDeferred = async { firestore.collection("publishers").limit(100).get().await() }
+                val artistsDeferred = async { firestore.collection("artists").limit(200).get().await() }
 
                 val users = usersDeferred.await().documents.mapNotNull { it.toUserSafe() }
                 val rolesByUid = rolesDeferred.await().documents
@@ -4156,11 +4208,25 @@ class AdminGovernanceService @Inject constructor(
                 val pubsByRepUid = pubsDeferred.await().documents
                     .mapNotNull { it.toPublisherSafe() }
                     .groupBy { it.representativeUid }
+                val artistsByOwnerUid = artistsDeferred.await().documents
+                    .mapNotNull { it.toArtistSafe() }
+                    .filter { it.ownerUid.isNotBlank() }
+                    .groupBy { it.ownerUid }
 
                 users.map { u ->
                     val hydratedRoles = rolesByUid[u.uid]?.map { it.roleCode }?.distinct() ?: u.adminRoles
                     val hydratedPubs = pubsByRepUid[u.uid].orEmpty()
+                    val pubLogo = hydratedPubs.firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl
+                    val artistAvatar = artistsByOwnerUid[u.uid]
+                        ?.firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.avatarUrl) }
+                        ?.avatarUrl
+                    val resolvedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        u.avatarUrl,
+                        pubLogo,
+                        artistAvatar
+                    )
                     u.copy(
+                        avatarUrl = resolvedAvatar,
                         adminRoles = hydratedRoles,
                         representedPublishers = hydratedPubs
                     )
@@ -4338,9 +4404,7 @@ class AdminGovernanceService @Inject constructor(
             val isPublisher = AdminRole.PUBLISHER in roles
             val cleanPubName = publisherName.trim().ifBlank { cleanName }
             val effectiveDisplayName = if (isPublisher) cleanPubName else cleanName
-            val resolvedAvatarUrl = avatarUrl.trim().ifBlank {
-                "${GrandSoniqShareLinks.BASE_HTTPS_URL}/logo.svg"
-            }
+            val resolvedAvatarUrl = avatarUrl.trim()
             val payload = JSONObject().apply {
                 put("email", cleanEmail)
                 put("password", cleanPassword)

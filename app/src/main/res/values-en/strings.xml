@@ -2610,6 +2610,12 @@
     <string name="gov_banner_clear_attachment_btn">Remove file</string>
     <string name="gov_banner_attachment_ready">Attachment: %1$s</string>
     <string name="gov_banner_open_attachment_btn">Open attachment</string>
+    <string name="gov_banner_attachment_loading">Reading document content…</string>
+    <string name="gov_banner_attachment_page_label">Page %1$d/%2$d</string>
+    <string name="gov_banner_attachment_truncated">Document is long; showing the opening section.</string>
+    <string name="gov_banner_attachment_pdf_truncated">Showing the first %1$d/%2$d pages.</string>
+    <string name="gov_banner_attachment_unsupported">This file format is not supported for inline presentation yet.</string>
+    <string name="gov_banner_attachment_error">Unable to read the attached document content.</string>
     <string name="gov_banner_cta_label">View details</string>
     <string name="gov_banner_detail_title">Content</string>
     <string name="gov_banner_auto_art_hint">If no image is uploaded, a vibrant banner is generated automatically from the title.</string>
@@ -2623,4 +2629,15 @@
     <string name="gov_pub_edit_album_btn">Save album changes</string>
     <string name="gov_pub_album_updated_msg">Updated album “%1$s”.</string>
     <string name="gov_err_album_title_required">Please enter an album title before saving.</string>
+    <string name="gov_editor_view_detail_btn">View details</string>
+    <string name="gov_editor_detail_title">Review details</string>
+    <string name="gov_editor_detail_submitter">Submitted by</string>
+    <string name="gov_editor_detail_publisher">Publisher</string>
+    <string name="gov_editor_detail_artists">Featured &amp; credited artists</string>
+    <string name="gov_editor_detail_canvas">Canvas video</string>
+    <string name="gov_editor_detail_no_canvas">No Canvas video</string>
+    <string name="gov_editor_detail_lyrics">Lyrics</string>
+    <string name="gov_editor_detail_no_lyrics">No lyrics provided</string>
+    <string name="gov_editor_detail_audio">Audio preview</string>
+    <string name="gov_editor_detail_tracks">Album tracks (%1$d)</string>
 </resources>

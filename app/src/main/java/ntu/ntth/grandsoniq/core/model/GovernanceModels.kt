@@ -132,7 +132,10 @@ data class SubmissionTrackPreview(
     val artistName: String = "",
     val coverUrl: String = "",
     val audioUrl: String = "",
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val lyrics: String = "",
+    val shortVideoUrl: String = "",
+    val audioUrls: AudioUrls = AudioUrls()
 )
 
 /**
@@ -170,6 +173,7 @@ data class CatalogSubmission(
     val songIds: List<String> = emptyList(),
     val albumTracks: List<SubmissionTrackPreview> = emptyList(),
     val submittedByUid: String = "",
+    val submittedByName: String = "",
     val moderationStatus: ModerationStatus = ModerationStatus.PENDING,
     val reviewedBy: String = "",
     val reviewedAt: Long? = null,

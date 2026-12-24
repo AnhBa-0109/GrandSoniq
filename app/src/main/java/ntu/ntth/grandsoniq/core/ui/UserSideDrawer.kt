@@ -100,7 +100,7 @@ internal fun UserSideDrawerSheet(
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 GrandSoniqArtwork(
-                    url = user?.avatarUrl.orEmpty(),
+                    url = user?.effectiveAvatarUrl.orEmpty(),
                     modifier = Modifier
                         .size(52.dp)
                         .clip(CircleShape)

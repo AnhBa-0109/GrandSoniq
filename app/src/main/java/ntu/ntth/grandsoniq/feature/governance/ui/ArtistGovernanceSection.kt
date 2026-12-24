@@ -410,7 +410,10 @@ internal fun ArtistGovernanceSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 GrandSoniqArtwork(
-                    url = avatarUrlInput.ifBlank { selectedArtist.avatarUrl },
+                    url = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        avatarUrlInput,
+                        selectedArtist.avatarUrl
+                    ),
                     modifier = Modifier.size(56.dp),
                     shape = CircleShape,
                     fallbackIcon = GrandSoniqIcons.Person

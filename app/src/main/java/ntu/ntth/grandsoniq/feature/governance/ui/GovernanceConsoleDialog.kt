@@ -1587,7 +1587,7 @@ private fun RoleWorkspaceSidebarSheet(
                     .padding(4.dp)
             ) {
                 GrandSoniqArtwork(
-                    url = user?.avatarUrl.orEmpty(),
+                    url = user?.effectiveAvatarUrl.orEmpty(),
                     modifier = Modifier.size(44.dp),
                     shape = CircleShape,
                     fallbackIcon = GrandSoniqIcons.ManageAccounts

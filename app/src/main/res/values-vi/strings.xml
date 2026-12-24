@@ -2610,6 +2610,12 @@
     <string name="gov_banner_clear_attachment_btn">Gỡ tệp</string>
     <string name="gov_banner_attachment_ready">Tệp đính kèm: %1$s</string>
     <string name="gov_banner_open_attachment_btn">Mở tệp đính kèm</string>
+    <string name="gov_banner_attachment_loading">Đang đọc nội dung tài liệu…</string>
+    <string name="gov_banner_attachment_page_label">Trang %1$d/%2$d</string>
+    <string name="gov_banner_attachment_truncated">Nội dung quá dài, đang hiển thị phần đầu.</string>
+    <string name="gov_banner_attachment_pdf_truncated">Đang hiển thị %1$d/%2$d trang đầu.</string>
+    <string name="gov_banner_attachment_unsupported">Định dạng tệp này chưa hỗ trợ trình chiếu trực tiếp.</string>
+    <string name="gov_banner_attachment_error">Không thể đọc nội dung tệp đính kèm.</string>
     <string name="gov_banner_cta_label">Xem chi tiết</string>
     <string name="gov_banner_detail_title">Nội dung</string>
     <string name="gov_banner_auto_art_hint">Nếu không tải ảnh, hệ thống sẽ tự tạo banner sinh động theo tiêu đề.</string>
@@ -2623,4 +2629,15 @@
     <string name="gov_pub_edit_album_btn">Lưu thay đổi album</string>
     <string name="gov_pub_album_updated_msg">Đã cập nhật album “%1$s”.</string>
     <string name="gov_err_album_title_required">Vui lòng nhập tên album trước khi lưu.</string>
+    <string name="gov_editor_view_detail_btn">Xem chi tiết</string>
+    <string name="gov_editor_detail_title">Chi tiết kiểm duyệt</string>
+    <string name="gov_editor_detail_submitter">Người đăng</string>
+    <string name="gov_editor_detail_publisher">Nhà phát hành</string>
+    <string name="gov_editor_detail_artists">Nghệ sĩ tham gia</string>
+    <string name="gov_editor_detail_canvas">Video Canvas</string>
+    <string name="gov_editor_detail_no_canvas">Không có video Canvas</string>
+    <string name="gov_editor_detail_lyrics">Lời bài hát</string>
+    <string name="gov_editor_detail_no_lyrics">Chưa có lời bài hát</string>
+    <string name="gov_editor_detail_audio">Nghe thử âm thanh</string>
+    <string name="gov_editor_detail_tracks">Danh sách bài hát trong album (%1$d)</string>
 </resources>

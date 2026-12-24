@@ -178,15 +178,37 @@ class AuthRepositoryImpl @Inject constructor(
                 AdminRole.ADMIN !in effectiveRoles &&
                 AdminRole.EDITOR !in effectiveRoles &&
                 AdminRole.PUBLISHER !in effectiveRoles
-            val syncedDisplayName = if (isPureArtist) {
-                latestArtistName?.takeIf { it.isNotBlank() } ?: base.displayName
-            } else {
-                base.displayName
+            val isPurePublisher = AdminRole.PUBLISHER in effectiveRoles &&
+                AdminRole.ADMIN !in effectiveRoles &&
+                AdminRole.EDITOR !in effectiveRoles
+            val realPublisherLogo = latestPublishers
+                .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) }
+                ?.logoUrl
+            val realArtistAvatar = latestArtistAvatar
+                ?.takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
+            val syncedDisplayName = when {
+                isPureArtist -> latestArtistName?.takeIf { it.isNotBlank() } ?: base.displayName
+                isPurePublisher -> latestPublishers.firstOrNull { it.name.isNotBlank() }?.name ?: base.displayName
+                else -> base.displayName
             }
-            val syncedAvatar = if (isPureArtist) {
-                latestArtistAvatar?.takeIf { it.isNotBlank() } ?: mergedAvatar
-            } else {
-                mergedAvatar
+            val syncedAvatar = when {
+                AdminRole.ARTIST in effectiveRoles && !realArtistAvatar.isNullOrBlank() ->
+                    if (isPureArtist || ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar)) {
+                        realArtistAvatar
+                    } else {
+                        mergedAvatar
+                    }
+                AdminRole.PUBLISHER in effectiveRoles && !realPublisherLogo.isNullOrBlank() ->
+                    if (isPurePublisher || ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar)) {
+                        realPublisherLogo
+                    } else {
+                        mergedAvatar
+                    }
+                !realPublisherLogo.isNullOrBlank() && ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar) ->
+                    realPublisherLogo
+                !realArtistAvatar.isNullOrBlank() && ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar) ->
+                    realArtistAvatar
+                else -> mergedAvatar
             }
             trySend(
                 base.copy(
@@ -334,11 +356,21 @@ class AuthRepositoryImpl @Inject constructor(
                         if (error != null || currentUid != uid) return@addSnapshotListener
                         val docs = snapshot?.documents.orEmpty()
                         val ids = docs.mapNotNull { it.id.takeIf(String::isNotBlank) }
-                        val primaryDoc = docs.firstOrNull()
+                        val primaryManagedId = latestUserDoc?.managedArtistIds
+                            ?.map { it.trim() }
+                            ?.firstOrNull { it.isNotBlank() }
+                        val primaryDoc = docs.firstOrNull { it.id == primaryManagedId }
+                            ?: docs.firstOrNull { doc ->
+                                val av = (doc.getString("avatar_url") ?: doc.getString("avatarUrl"))?.trim()
+                                !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(av)
+                            }
+                            ?: docs.firstOrNull()
                         val nextName = primaryDoc?.getString("name")?.trim()?.takeIf { it.isNotBlank() }
-                        val nextAvatar = (primaryDoc?.getString("avatar_url") ?: primaryDoc?.getString("avatarUrl"))
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() }
+                        val nextAvatar = docs
+                            .mapNotNull { doc ->
+                                (doc.getString("avatar_url") ?: doc.getString("avatarUrl"))?.trim()
+                            }
+                            .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
                         if (ids != latestArtistIds || nextName != latestArtistName || nextAvatar != latestArtistAvatar) {
                             latestArtistIds = (latestArtistIds + ids).distinct()
                             if (nextName != null) latestArtistName = nextName
@@ -698,7 +730,15 @@ class AuthRepositoryImpl @Inject constructor(
     private fun choosePreferredAvatar(primary: String, fallback: String): String {
         val cleanPrimary = primary.trim()
         val cleanFallback = fallback.trim()
+        val primaryIsReal = cleanPrimary.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanPrimary) &&
+            !isBrokenOrExpiredFacebookAvatarUrl(cleanPrimary)
+        val fallbackIsReal = cleanFallback.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanFallback) &&
+            !isBrokenOrExpiredFacebookAvatarUrl(cleanFallback)
         return when {
+            primaryIsReal -> cleanPrimary
+            fallbackIsReal -> cleanFallback
             cleanPrimary.isNotBlank() && !isBrokenOrExpiredFacebookAvatarUrl(cleanPrimary) -> cleanPrimary
             cleanFallback.isNotBlank() && !isBrokenOrExpiredFacebookAvatarUrl(cleanFallback) -> cleanFallback
             cleanPrimary.isNotBlank() -> cleanPrimary

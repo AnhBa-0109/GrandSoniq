@@ -372,12 +372,16 @@ internal fun ProfileScreenContent(
         if (useFullArtistHero && linkedArtistHeader != null) {
             val fallbackHeroArt = state.publishedAlbums.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
                 ?: state.publishedSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
-            val heroCoverUrl = linkedArtistHeader.coverUrl.ifBlank {
-                linkedArtistHeader.avatarUrl.ifBlank { fallbackHeroArt }
-            }
-            val heroAvatarUrl = linkedArtistHeader.avatarUrl.ifBlank {
-                user?.avatarUrl.orEmpty().ifBlank { fallbackHeroArt }
-            }
+            val heroCoverUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                linkedArtistHeader.coverUrl,
+                linkedArtistHeader.avatarUrl,
+                fallbackHeroArt
+            )
+            val heroAvatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                linkedArtistHeader.avatarUrl,
+                user?.effectiveAvatarUrl,
+                fallbackHeroArt
+            )
 
             item(key = "artist_profile_hero") {
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -621,9 +625,10 @@ internal fun ProfileScreenContent(
             ) {
                 val linkedArtist = state.linkedArtists.firstOrNull()
                 if (isPublisherMode) {
-                    val pubLogoUrl = user?.avatarUrl?.ifBlank {
-                        accessSummary.representedPublishers.firstOrNull()?.logoUrl.orEmpty()
-                    }.orEmpty()
+                    val pubLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        accessSummary.representedPublishers.firstOrNull()?.logoUrl,
+                        user?.effectiveAvatarUrl
+                    )
                     PublisherAvatar(
                         name = displayName,
                         logoUrl = pubLogoUrl,
@@ -632,9 +637,12 @@ internal fun ProfileScreenContent(
                     )
                 } else {
                     val resolvedAvatarUrl = if (isArtistMode) {
-                        linkedArtist?.avatarUrl?.ifBlank { user?.avatarUrl.orEmpty() } ?: user?.avatarUrl.orEmpty()
+                        ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                            linkedArtist?.avatarUrl,
+                            user?.effectiveAvatarUrl
+                        )
                     } else {
-                        user?.avatarUrl.orEmpty()
+                        user?.effectiveAvatarUrl.orEmpty()
                     }
                     GrandSoniqArtwork(
                         url = resolvedAvatarUrl,

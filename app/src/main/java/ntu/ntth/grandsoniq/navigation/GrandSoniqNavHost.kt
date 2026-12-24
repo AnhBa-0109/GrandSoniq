@@ -839,7 +839,7 @@ internal fun GrandSoniqNavHost(
                         onRetry = home::reload,
                         currentSongId = playbackSnapshot.currentSong?.id,
                         isPlaying = playbackSnapshot.isPlaying,
-                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
@@ -933,7 +933,7 @@ internal fun GrandSoniqNavHost(
                         onPublisherClick = { publisherId ->
                             navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
                         },
-                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
@@ -1014,7 +1014,7 @@ internal fun GrandSoniqNavHost(
 
                 composable(AppDestination.Friends.route) {
                     FriendsScreen(
-                        userAvatarUrl = sessionUser?.avatarUrl.orEmpty(),
+                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
                         onAvatarClick = openUserDrawer,
                         resetTrigger = friendsResetTrigger,
                         onOpenFollowList = openFollowLists,
