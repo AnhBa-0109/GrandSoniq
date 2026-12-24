@@ -2417,6 +2417,8 @@
     <string name="gov_pub_catalog_empty">No works found in this category.</string>
     <string name="profile_editor_recent_playlists_title">Recently created playlists</string>
     <string name="profile_editor_recent_playlists_empty">No editorial playlists created yet.</string>
+    <string name="profile_editor_recent_banners_title">Recently created banners</string>
+    <string name="profile_editor_recent_banners_empty">No banners created or updated yet.</string>
     <string name="profile_pub_catalog_title">Published catalog</string>
     <string name="profile_pub_albums_empty">No albums yet.</string>
     <string name="profile_pub_playlists_empty">No playlists yet.</string>
@@ -2615,6 +2617,7 @@
     <string name="gov_banner_attachment_truncated">Document is long; showing the opening section.</string>
     <string name="gov_banner_attachment_pdf_truncated">Showing the first %1$d/%2$d pages.</string>
     <string name="gov_banner_attachment_unsupported">This file format is not supported for inline presentation yet.</string>
+    <string name="gov_banner_attachment_binary_meta">%1$s · %2$s</string>
     <string name="gov_banner_attachment_error">Unable to read the attached document content.</string>
     <string name="gov_banner_cta_label">View details</string>
     <string name="gov_banner_detail_title">Content</string>
@@ -2631,6 +2634,9 @@
     <string name="gov_err_album_title_required">Please enter an album title before saving.</string>
     <string name="gov_editor_view_detail_btn">View details</string>
     <string name="gov_editor_detail_title">Review details</string>
+    <string name="gov_editor_detail_id_format">ID: %1$s</string>
+    <string name="gov_editor_banner_active">Active</string>
+    <string name="gov_editor_banner_hidden">Hidden</string>
     <string name="gov_editor_detail_submitter">Submitted by</string>
     <string name="gov_editor_detail_publisher">Publisher</string>
     <string name="gov_editor_detail_artists">Featured &amp; credited artists</string>

@@ -1482,12 +1482,10 @@ private fun PlayerCreditsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GrandSoniqArtwork(
-                        url = publisher.logoUrl,
-                        modifier = Modifier.size(44.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        fallbackIcon = GrandSoniqIcons.Album,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = publisher.name,
+                        logoUrl = publisher.logoUrl,
+                        size = 44.dp
                     )
                     Column(
                         Modifier.weight(1f),

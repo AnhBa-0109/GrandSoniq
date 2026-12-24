@@ -334,12 +334,10 @@ private fun SongPublisherSheetRow(
             .songSheetClick(onClick).padding(horizontal = 20.dp)
             .testTag("song_publisher_row_${publisher.id.ifBlank { displayName }}")
     ) {
-        GrandSoniqArtwork(
-            url = publisher.logoUrl,
-            modifier = Modifier.size(40.dp),
-            shape = RoundedCornerShape(12.dp),
-            fallbackIcon = GrandSoniqIcons.Album,
-            iconSizeFraction = 0.56f
+        ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+            name = displayName,
+            logoUrl = publisher.logoUrl,
+            size = 40.dp
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -424,14 +422,10 @@ fun PublisherInfoDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    GrandSoniqArtwork(
-                        url = publisher.logoUrl,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp)),
-                        shape = RoundedCornerShape(12.dp),
-                        fallbackIcon = GrandSoniqIcons.Album,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = displayName,
+                        logoUrl = publisher.logoUrl,
+                        size = 54.dp
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

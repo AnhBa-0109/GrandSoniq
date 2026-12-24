@@ -1,8 +1,12 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,11 +42,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -53,6 +60,8 @@ import ntu.ntth.grandsoniq.core.ui.DynamicFluidBannerSurface
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.discover.data.BannerAttachmentContentState
 import ntu.ntth.grandsoniq.feature.discover.data.BannerAttachmentLoader
+import ntu.ntth.grandsoniq.feature.governance.ui.SubmissionAudioPreviewBar
+import ntu.ntth.grandsoniq.feature.governance.ui.rememberGovernanceAudioPreviewState
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -386,19 +395,131 @@ private fun BannerInlineAttachmentPresenter(
                 }
             }
         }
-        is BannerAttachmentContentState.Unsupported -> {
-            Text(
-                text = stringResource(R.string.gov_banner_attachment_unsupported),
-                color = GrandSoniqTextMuted,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
+        is BannerAttachmentContentState.Audio -> {
+            val audioState = rememberGovernanceAudioPreviewState(isVisible = true)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(GrandSoniqPanel)
                     .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
-                    .padding(14.dp)
-            )
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state.fileName.isNotBlank()) {
+                    Text(
+                        text = state.fileName,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val audioKey = "banner_audio_${state.url.hashCode()}"
+                val isActive = audioState.activeAudioKey == audioKey
+                SubmissionAudioPreviewBar(
+                    audioUrl = state.url,
+                    durationMs = if (isActive) audioState.audioTotalMs else 0L,
+                    positionMs = if (isActive) audioState.audioPosMs else 0L,
+                    isActive = isActive,
+                    isPlaying = isActive && audioState.isAudioPlaying,
+                    isPreparing = isActive && audioState.isAudioPreparing,
+                    hasError = audioState.audioPreviewFailedKey == audioKey,
+                    onTogglePlay = { audioState.toggle(audioKey, state.url) },
+                    onSeekTo = { target -> audioState.seekTo(target) }
+                )
+            }
+        }
+        is BannerAttachmentContentState.Video -> {
+            BannerInlineVideoCard(url = state.url, fileName = state.fileName)
+        }
+        is BannerAttachmentContentState.StructuredDocument -> {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                state.sections.forEach { section ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GrandSoniqPanel)
+                            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = section.title,
+                            color = GrandSoniqAccent,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        HorizontalDivider(color = GrandSoniqDivider)
+                        if (section.isTabular) {
+                            Text(
+                                text = section.content,
+                                color = GrandSoniqTextPrimary.copy(alpha = 0.92f),
+                                fontSize = 12.sp,
+                                lineHeight = 20.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                            )
+                        } else {
+                            Text(
+                                text = section.content,
+                                color = GrandSoniqTextPrimary.copy(alpha = 0.94f),
+                                fontSize = 14.sp,
+                                lineHeight = 22.sp
+                            )
+                        }
+                    }
+                }
+                if (state.isTruncated) {
+                    Text(
+                        text = stringResource(R.string.gov_banner_attachment_truncated),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        is BannerAttachmentContentState.BinaryInfo -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = state.fileName.ifBlank { fallbackTitle },
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(
+                        R.string.gov_banner_attachment_binary_meta,
+                        state.mimeType.ifBlank { "binary" },
+                        BannerAttachmentLoader.formatBytes(state.sizeBytes)
+                    ),
+                    color = GrandSoniqTextMuted,
+                    fontSize = 12.sp
+                )
+                Text(
+                    text = stringResource(R.string.gov_banner_attachment_unsupported),
+                    color = GrandSoniqTextMuted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
         }
         BannerAttachmentContentState.Error -> {
             Text(
@@ -414,6 +535,60 @@ private fun BannerInlineAttachmentPresenter(
                     .padding(14.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun BannerInlineVideoCard(url: String, fileName: String) {
+    var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    DisposableEffect(url) {
+        onDispose {
+            runCatching { videoViewRef?.stopPlayback() }
+            videoViewRef = null
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(GrandSoniqPanel)
+            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (fileName.isNotBlank()) {
+            Text(
+                text = fileName,
+                color = GrandSoniqTextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        AndroidView(
+            factory = { ctx ->
+                VideoView(ctx).apply {
+                    val controller = MediaController(ctx)
+                    controller.setAnchorView(this)
+                    setMediaController(controller)
+                    setVideoURI(Uri.parse(url))
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = false
+                        seekTo(1)
+                    }
+                    videoViewRef = this
+                }
+            },
+            update = { view ->
+                videoViewRef = view
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black)
+        )
     }
 }
 

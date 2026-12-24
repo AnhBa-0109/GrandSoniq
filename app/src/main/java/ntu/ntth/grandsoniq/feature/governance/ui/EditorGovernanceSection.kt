@@ -3295,6 +3295,19 @@ private fun EditorSubSectionPreviewShell(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun formatNameAndId(name: String, id: String): String {
+    val cleanName = name.trim()
+    val cleanId = id.trim()
+    return when {
+        cleanName.isNotBlank() && cleanId.isNotBlank() && cleanName != cleanId ->
+            "$cleanName (${stringResource(R.string.gov_editor_detail_id_format, cleanId)})"
+        cleanName.isNotBlank() -> cleanName
+        cleanId.isNotBlank() -> stringResource(R.string.gov_editor_detail_id_format, cleanId)
+        else -> ""
+    }
+}
+
+@Composable
 private fun EditorSubmissionDetailDialog(
     item: CatalogSubmission,
     state: EditorGovernanceState,
@@ -3371,6 +3384,13 @@ private fun EditorSubmissionDetailDialog(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                            if (item.id.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.gov_editor_detail_id_format, item.id),
+                                    color = GrandSoniqTextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
                             StatusBadge(
                                 label = stringResource(item.moderationStatus.displayNameRes),
                                 isPositive = item.moderationStatus == ModerationStatus.APPROVED,
@@ -3389,41 +3409,45 @@ private fun EditorSubmissionDetailDialog(
 
                     HorizontalDivider(color = GrandSoniqDivider)
 
-                    // Người đăng & Nhà phát hành
-                    val submitterDisplay = item.submittedByName.ifBlank { item.submittedByUid }
-                    if (submitterDisplay.isNotBlank()) {
+                    // Người đăng & Nhà phát hành (kèm cả ID và tên rõ ràng)
+                    if (item.submittedByName.isNotBlank() || item.submittedByUid.isNotBlank()) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             PickerLabelText(stringResource(R.string.gov_editor_detail_submitter))
-                            Text(submitterDisplay, color = GrandSoniqTextPrimary, fontSize = 13.sp)
+                            val submitterText = formatNameAndId(item.submittedByName, item.submittedByUid)
+                            Text(submitterText, color = GrandSoniqTextPrimary, fontSize = 13.sp)
                         }
                     }
                     if (item.publisherName.isNotBlank() || item.publisherId.isNotBlank()) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             PickerLabelText(stringResource(R.string.gov_editor_detail_publisher))
-                            Text(item.publisherName.ifBlank { item.publisherId }, color = GrandSoniqTextPrimary, fontSize = 13.sp)
+                            val publisherText = formatNameAndId(item.publisherName, item.publisherId)
+                            Text(publisherText, color = GrandSoniqTextPrimary, fontSize = 13.sp)
                         }
                     }
 
-                    // Nghệ sĩ tham gia kèm vai trò
+                    // Nghệ sĩ tham gia kèm vai trò & ID
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         PickerLabelText(stringResource(R.string.gov_editor_detail_artists))
                         if (item.artistCredits.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 item.artistCredits.forEach { credit ->
-                                    val name = item.artistCreditNames[credit.artistId]?.takeIf { it.isNotBlank() } ?: credit.artistId
+                                    val artistDisplayName = item.artistCreditNames[credit.artistId]
+                                        ?.takeIf { it.isNotBlank() }
+                                        .orEmpty()
+                                    val label = formatNameAndId(artistDisplayName, credit.artistId)
                                     val roleLabel = stringResource(credit.role.labelRes())
                                     StatusBadge(
-                                        label = "$name · $roleLabel",
+                                        label = "$label · $roleLabel",
                                         isPositive = credit.role == SongArtistRole.MAIN
                                     )
                                 }
                             }
                         } else {
                             Text(
-                                text = item.artistName.ifBlank { stringResource(R.string.common_artist) },
+                                text = formatNameAndId(
+                                    name = item.artistName.ifBlank { stringResource(R.string.common_artist) },
+                                    id = item.artistId
+                                ),
                                 color = GrandSoniqTextPrimary,
                                 fontSize = 13.sp
                             )
@@ -3588,6 +3612,7 @@ private fun EditorSubmissionDetailDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             val trMeta = buildList {
+                                                if (track.id.isNotBlank()) add("ID: ${track.id}")
                                                 if (track.artistName.isNotBlank()) add(track.artistName)
                                                 if (track.durationMs > 0L) add(formatGovernanceDuration(track.durationMs))
                                             }.joinToString(" · ")

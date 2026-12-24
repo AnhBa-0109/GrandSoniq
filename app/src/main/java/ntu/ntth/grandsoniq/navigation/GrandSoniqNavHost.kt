@@ -1114,6 +1114,30 @@ internal fun GrandSoniqNavHost(
                         onOpenArtist = { artistId ->
                             navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
                         },
+                        onOpenBanner = { banner ->
+                            when {
+                                banner.isNewsBanner || banner.targetId.isBlank() -> {
+                                    navController.navigate(AppDestination.BannerDetail.createRoute(banner.id)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ALBUM -> {
+                                    navController.navigate(AppDestination.AlbumDetail.createRoute(banner.targetId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ARTIST -> {
+                                    navController.navigate(AppDestination.ArtistDetail.createRoute(banner.targetId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                else -> {
+                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(banner.targetId)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            }
+                        },
                         onOpenMusicDna = {
                             navController.navigate(AppDestination.MusicDna.route) {
                                 launchSingleTop = true

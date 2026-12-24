@@ -20,12 +20,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
@@ -59,6 +61,7 @@ data class ProfileUiState(
     val pendingSubmissions: List<CatalogSubmission> = emptyList(),
     val relatedPlaylists: List<Playlist> = emptyList(),
     val linkedArtists: List<Artist> = emptyList(),
+    val recentBanners: List<HomeBanner> = emptyList(),
     val isTwoFactorEnabled: Boolean = false,
     val recentSongs: List<Song> = emptyList(),
     val recentArtists: List<Artist> = emptyList(),
@@ -271,16 +274,31 @@ class ProfileViewModel @Inject constructor(
                     }
                     val merged = if (current != null && prev?.uid == current.uid) {
                         val linkedArtist = state.linkedArtists.firstOrNull()
+                        val mergedPubs = (current.representedPublishers + prev.representedPublishers)
+                            .groupBy { it.id }
+                            .map { (_, group) ->
+                                val head = group.first()
+                                head.copy(
+                                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                        *group.map { it.logoUrl }.toTypedArray()
+                                    )
+                                )
+                            }
                         val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
+                            ?: mergedPubs.firstOrNull()?.name?.takeIf {
+                                AdminRole.PUBLISHER in current.adminRoles && it.isNotBlank()
+                            }
                             ?: current.displayName.ifBlank { prev.displayName }
                         val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                             linkedArtist?.avatarUrl,
+                            mergedPubs.firstOrNull()?.logoUrl,
                             current.effectiveAvatarUrl,
                             prev.effectiveAvatarUrl
                         )
                         current.copy(
                             avatarUrl = syncedAvatar,
-                            displayName = syncedName
+                            displayName = syncedName,
+                            representedPublishers = mergedPubs
                         )
                     } else {
                         current
@@ -348,6 +366,7 @@ class ProfileViewModel @Inject constructor(
                             pendingSubmissions = data.pendingSubmissions.distinctBy { "${it.type}_${it.id}" },
                             relatedPlaylists = data.relatedPlaylists.distinctBy { it.id },
                             linkedArtists = data.linkedArtists.distinctBy { it.id },
+                            recentBanners = data.recentBanners.distinctBy { it.id },
                             isTwoFactorEnabled = data.user.twoFactorEnabled || runCatching {
                                 com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
                                     ?.multiFactor?.enrolledFactors?.isNotEmpty() == true

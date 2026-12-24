@@ -44,6 +44,7 @@ import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
@@ -59,6 +60,7 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.core.network.toHomeBannerSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toPublisherSafe
@@ -131,7 +133,8 @@ data class ProfileOverviewData(
     val publishedSongs: List<Song> = emptyList(),
     val pendingSubmissions: List<CatalogSubmission> = emptyList(),
     val relatedPlaylists: List<Playlist> = emptyList(),
-    val linkedArtists: List<Artist> = emptyList()
+    val linkedArtists: List<Artist> = emptyList(),
+    val recentBanners: List<HomeBanner> = emptyList()
 )
 
 @Singleton
@@ -721,21 +724,73 @@ class LibraryRepository @Inject constructor(
                 .get().await().documents
                 .mapNotNull { it.toPublisherSafe() }
         }.getOrDefault(emptyList())
+        val mergedPublishers = (loadedPublishers + authUserOverlay?.representedPublishers.orEmpty())
+            .groupBy { it.id }
+            .map { (_, group) ->
+                val fresh = group.first()
+                val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                    *group.map { it.logoUrl }.toTypedArray(),
+                    baseUser.avatarUrl
+                )
+                fresh.copy(logoUrl = realLogo)
+            }
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
+                avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                    mergedPublishers.firstOrNull()?.logoUrl,
+                    baseUser.avatarUrl,
+                    authUserOverlay.effectiveAvatarUrl
+                ),
                 adminRoles = authUserOverlay.adminRoles.ifEmpty { baseUser.adminRoles },
                 managedArtistIds = (baseUser.managedArtistIds + authUserOverlay.managedArtistIds).distinct(),
-                representedPublishers = (authUserOverlay.representedPublishers + loadedPublishers).distinctBy { it.id }
+                representedPublishers = mergedPublishers
             )
         } else {
-            if (loadedPublishers.isNotEmpty() && baseUser.representedPublishers.isEmpty()) {
-                baseUser.copy(representedPublishers = loadedPublishers)
+            if (mergedPublishers.isNotEmpty()) {
+                baseUser.copy(
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        mergedPublishers.firstOrNull()?.logoUrl,
+                        baseUser.avatarUrl
+                    ),
+                    representedPublishers = mergedPublishers
+                )
             } else {
                 baseUser
             }
         }
         val user = baseUserWithPubs
         val accessSummary = PermissionChecker.summarize(user)
+        val isEditorProfile = accessSummary.workspaceMode == AppWorkspaceMode.EDITOR
+        if (isEditorProfile) {
+            val editorPlaylistsDeferred = async {
+                runCatching {
+                    val docs = firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo(FIELD_OWNER_ID, uid)
+                        .get().await().documents
+                    hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
+                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                        .take(15)
+                }.getOrDefault(emptyList())
+            }
+            val editorBannersDeferred = async {
+                runCatching {
+                    firestore.collection("home_banners")
+                        .whereEqualTo("updated_by", uid)
+                        .get().await().documents
+                        .mapNotNull { it.toHomeBannerSafe() }
+                        .sortedByDescending { it.updatedAt }
+                        .take(15)
+                }.getOrDefault(emptyList())
+            }
+            return@coroutineScope ProfileOverviewData(
+                user = user,
+                myPlaylists = editorPlaylistsDeferred.await(),
+                recentSongs = emptyList(),
+                recentArtists = emptyList(),
+                recentBanners = editorBannersDeferred.await()
+            )
+        }
+
         val isPublisherProfile = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER ||
             user.representedPublishers.isNotEmpty() ||
             accessSummary.adminRoles.contains(AdminRole.PUBLISHER)

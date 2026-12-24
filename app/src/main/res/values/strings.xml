@@ -2424,6 +2424,8 @@
     <string name="gov_pub_catalog_empty">Chưa có tác phẩm nào trong mục này.</string>
     <string name="profile_editor_recent_playlists_title">Danh sách phát gần đây đã tạo</string>
     <string name="profile_editor_recent_playlists_empty">Chưa có playlist biên tập nào được tạo.</string>
+    <string name="profile_editor_recent_banners_title">Banner đã tạo gần đây</string>
+    <string name="profile_editor_recent_banners_empty">Chưa có banner nào được tạo hoặc cập nhật.</string>
     <string name="profile_pub_catalog_title">Danh mục phát hành</string>
     <string name="profile_pub_albums_empty">Chưa có album nào.</string>
     <string name="profile_pub_playlists_empty">Chưa có playlist nào.</string>
@@ -2622,6 +2624,7 @@
     <string name="gov_banner_attachment_truncated">Nội dung quá dài, đang hiển thị phần đầu.</string>
     <string name="gov_banner_attachment_pdf_truncated">Đang hiển thị %1$d/%2$d trang đầu.</string>
     <string name="gov_banner_attachment_unsupported">Định dạng tệp này chưa hỗ trợ trình chiếu trực tiếp.</string>
+    <string name="gov_banner_attachment_binary_meta">%1$s · %2$s</string>
     <string name="gov_banner_attachment_error">Không thể đọc nội dung tệp đính kèm.</string>
     <string name="gov_banner_cta_label">Xem chi tiết</string>
     <string name="gov_banner_detail_title">Nội dung</string>
@@ -2638,6 +2641,9 @@
     <string name="gov_err_album_title_required">Vui lòng nhập tên album trước khi lưu.</string>
     <string name="gov_editor_view_detail_btn">Xem chi tiết</string>
     <string name="gov_editor_detail_title">Chi tiết kiểm duyệt</string>
+    <string name="gov_editor_detail_id_format">ID: %1$s</string>
+    <string name="gov_editor_banner_active">Đang hiển thị</string>
+    <string name="gov_editor_banner_hidden">Đang ẩn</string>
     <string name="gov_editor_detail_submitter">Người đăng</string>
     <string name="gov_editor_detail_publisher">Nhà phát hành</string>
     <string name="gov_editor_detail_artists">Nghệ sĩ tham gia</string>

@@ -90,10 +90,12 @@ import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.ui.DynamicFluidBannerSurface
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
@@ -140,6 +142,7 @@ fun ProfileRoute(
     onOpenAppSettings: () -> Unit = {},
     onOpenFollowList: (User, Boolean) -> Unit = { _, _ -> },
     onOpenAlbum: (String) -> Unit = {},
+    onOpenBanner: (HomeBanner) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -240,6 +243,7 @@ fun ProfileRoute(
                     if (accessSummary.workspaceMode != AppWorkspaceMode.ADMIN) onOpenAlbum(albumId)
                 },
                 onReportPublisherSong = viewModel::reportPublisherSongRevision,
+                onOpenBanner = onOpenBanner,
                 canOpenPlaylists = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN,
                 modifier = Modifier.homeScrollBlur(blurTop = false),
                 contentBottomPadding = HomeDesign.DockContentPadding
@@ -312,6 +316,7 @@ internal fun ProfileScreenContent(
     onOpenFollowing: () -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
     onReportPublisherSong: (Song, String) -> Unit = { _, _ -> },
+    onOpenBanner: (HomeBanner) -> Unit = {},
     canOpenPlaylists: Boolean = true
 ) {
     val user = state.user
@@ -626,7 +631,12 @@ internal fun ProfileScreenContent(
                 val linkedArtist = state.linkedArtists.firstOrNull()
                 if (isPublisherMode) {
                     val pubLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                        accessSummary.representedPublishers.firstOrNull()?.logoUrl,
+                        accessSummary.representedPublishers.firstOrNull {
+                            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
+                        }?.logoUrl,
+                        user?.representedPublishers?.firstOrNull {
+                            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
+                        }?.logoUrl,
                         user?.effectiveAvatarUrl
                     )
                     PublisherAvatar(
@@ -751,7 +761,177 @@ internal fun ProfileScreenContent(
         }
 
         if (isAdminOrEditor) {
-            // Admin và Editor không hiển thị thẻ Thông tin tài khoản hoặc Thiết lập cơ bản trên trang Hồ sơ.
+            if (accessSummary.workspaceMode == AppWorkspaceMode.EDITOR) {
+                item(key = "editor_recent_playlists_header") {
+                    Text(
+                        text = stringResource(R.string.profile_editor_recent_playlists_title),
+                        modifier = Modifier
+                            .padding(top = 24.dp, bottom = 10.dp)
+                            .semantics { heading() },
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (state.isLoading && state.myPlaylists.isEmpty()) {
+                    item(key = "editor_recent_playlists_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = GrandSoniqAccent, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                } else if (state.myPlaylists.isEmpty()) {
+                    item(key = "editor_recent_playlists_empty") {
+                        Text(
+                            text = stringResource(R.string.profile_editor_recent_playlists_empty),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                } else {
+                    items(state.myPlaylists, key = { "ed_pl_${it.id}" }) { playlist ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onPlaylistClick(playlist.id) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = playlist.coverUrl,
+                                modifier = Modifier.size(52.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                fallbackIcon = GrandSoniqIcons.QueueMusic,
+                                iconSizeFraction = 0.44f
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = playlist.name,
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val visibilityText = stringResource(
+                                    if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                                )
+                                Text(
+                                    text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),
+                                    color = GrandSoniqTextMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "editor_recent_banners_header") {
+                    Text(
+                        text = stringResource(R.string.profile_editor_recent_banners_title),
+                        modifier = Modifier
+                            .padding(top = 24.dp, bottom = 10.dp)
+                            .semantics { heading() },
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (state.isLoading && state.recentBanners.isEmpty()) {
+                    item(key = "editor_recent_banners_loading") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = GrandSoniqAccent, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                } else if (state.recentBanners.isEmpty()) {
+                    item(key = "editor_recent_banners_empty") {
+                        Text(
+                            text = stringResource(R.string.profile_editor_recent_banners_empty),
+                            color = GrandSoniqTextMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                } else {
+                    items(state.recentBanners, key = { "ed_bn_${it.id}" }) { banner ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(GrandSoniqPanel)
+                                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+                                .clickable { onOpenBanner(banner) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (banner.imageUrl.isNotBlank()) {
+                                GrandSoniqArtwork(
+                                    url = banner.imageUrl,
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .height(50.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    fallbackIcon = GrandSoniqIcons.Album
+                                )
+                            } else {
+                                DynamicFluidBannerSurface(
+                                    seed = banner.id.ifBlank { banner.title },
+                                    title = "",
+                                    compact = true,
+                                    modifier = Modifier
+                                        .width(86.dp)
+                                        .height(50.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = banner.title.ifBlank { banner.id },
+                                    color = GrandSoniqTextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val statusText = stringResource(
+                                    if (banner.isActive) R.string.gov_editor_banner_active else R.string.gov_editor_banner_hidden
+                                )
+                                val meta = listOf(
+                                    statusText,
+                                    banner.subtitle.trim()
+                                ).filter { it.isNotBlank() }.joinToString(" · ")
+                                Text(
+                                    text = meta,
+                                    color = GrandSoniqTextMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
         } else if (isStrictGovernance) {
             if (isPublisherMode) {
                 val sortedPubSongs = state.publishedSongs.sortedByDescending { it.createdAt }

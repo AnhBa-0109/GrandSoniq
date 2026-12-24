@@ -295,7 +295,7 @@ internal fun PublisherDetailContent(
         item {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp),
-                horizontalArrangement = if (allowFollow) Arrangement.SpaceBetween else Arrangement.End,
+                horizontalArrangement = if (allowFollow) Arrangement.SpaceBetween else Arrangement.Start,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
@@ -325,7 +325,8 @@ internal fun PublisherDetailContent(
                     isShuffle = playbackSnapshot.isShuffle,
                     onToggleShuffle = onToggleShuffle,
                     onPlay = onPlayAll,
-                    modifier = headerState.trackHeroPlay()
+                    modifier = headerState.trackHeroPlay(),
+                    expandedLayout = !allowFollow
                 )
             }
         }
