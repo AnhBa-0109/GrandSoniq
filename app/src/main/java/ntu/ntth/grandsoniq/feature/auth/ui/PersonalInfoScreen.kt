@@ -68,7 +68,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -963,35 +962,26 @@ private fun ChangePasswordSheet(
                 unfocusedLabelColor = GrandSoniqTextMuted
             )
 
-            OutlinedTextField(
+            AuthPasswordOutlinedField(
                 value = currentPassword,
                 onValueChange = { currentPassword = it },
-                label = { Text(stringResource(R.string.personal_info_current_password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = fieldColors,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                label = stringResource(R.string.personal_info_current_password),
+                enabled = !isSubmitting,
+                colors = fieldColors
             )
-            OutlinedTextField(
+            AuthPasswordOutlinedField(
                 value = newPassword,
                 onValueChange = { newPassword = it },
-                label = { Text(stringResource(R.string.personal_info_new_password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = fieldColors,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                label = stringResource(R.string.personal_info_new_password),
+                enabled = !isSubmitting,
+                colors = fieldColors
             )
-            OutlinedTextField(
+            AuthPasswordOutlinedField(
                 value = confirmPassword,
                 onValueChange = { confirmPassword = it },
-                label = { Text(stringResource(R.string.personal_info_confirm_password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = fieldColors,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                label = stringResource(R.string.personal_info_confirm_password),
+                enabled = !isSubmitting,
+                colors = fieldColors
             )
 
             if (!errorMessage.isNullOrBlank()) {

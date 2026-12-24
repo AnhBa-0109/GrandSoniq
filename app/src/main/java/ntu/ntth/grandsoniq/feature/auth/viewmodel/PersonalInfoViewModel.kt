@@ -146,17 +146,14 @@ class PersonalInfoViewModel @Inject constructor(
 
     fun changePassword(currentPassword: String, newPassword: String, confirmPassword: String) {
         if (_uiState.value.isChangingPassword) return
-        val errorMsg = when {
-            currentPassword.isBlank() || newPassword.isBlank() ->
-                appLocaleManager.getString(R.string.personal_info_password_empty_err)
-            newPassword.length < 6 ->
-                appLocaleManager.getString(R.string.personal_info_password_length_err)
-            newPassword != confirmPassword ->
-                appLocaleManager.getString(R.string.personal_info_password_mismatch_err)
-            else -> null
+        val errorRes = when {
+            currentPassword.isBlank() || newPassword.isEmpty() -> R.string.personal_info_password_empty_err
+            newPassword == currentPassword -> R.string.personal_info_password_same_err
+            else -> newPasswordError(newPassword)
+                ?: R.string.personal_info_password_mismatch_err.takeIf { newPassword != confirmPassword }
         }
-        if (errorMsg != null) {
-            _uiState.update { it.copy(passwordError = errorMsg) }
+        if (errorRes != null) {
+            _uiState.update { it.copy(passwordError = appLocaleManager.getString(errorRes)) }
             return
         }
 

@@ -614,6 +614,11 @@ service cloud.firestore {
       );
     }
 
+    // Public chart documents only. Internal samples remain private.
+    match /weekly_charts/{scope} {
+      allow get: if scope == 'global' || scope.matches('genre_.+');
+    }
+
     match /songs/{songId} {
       allow read: if resource.data.moderation_status == 'approved' ||
         resource.data.get('moderation_status', 'approved') == 'approved' ||
@@ -624,7 +629,8 @@ service cloud.firestore {
           ownsArtistMediaRaw(resource.data)
         ));
 
-      allow create: if noCamelCaseOnCreate() && isActiveAccount() && (
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        (!('release_at' in request.resource.data) || isEditorRaw()) && (
         isEditorRaw() ||
         (isActivePublisherRepRaw(request.resource.data.get('publisher_id', request.resource.data.get('publisherId', ''))) &&
          request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
@@ -648,12 +654,12 @@ service cloud.firestore {
         ) ||
         (isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount'
+           'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount', 'release_at'
          ])
         ) ||
         (ownsArtistMediaRaw(resource.data) &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'artist_id', 'artistId', 'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount'
+           'artist_id', 'artistId', 'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount', 'release_at'
          ])
         )
       );

@@ -222,23 +222,15 @@ class AuthViewModel @Inject constructor(
         if (state.isLoading) return
         val name = state.displayName.trim()
         val email = state.email.trim()
-        when {
-            name.isBlank() -> {
-                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_missing_display_name)) }
-                return
-            }
-            !isValidEmail(email) -> {
-                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_invalid_email)) }
-                return
-            }
-            state.password.length < 6 -> {
-                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_password_too_short)) }
-                return
-            }
-            state.confirmPassword != state.password -> {
-                _uiState.update { it.copy(errorMessage = appLocaleManager.getString(R.string.auth_password_mismatch)) }
-                return
-            }
+        val errorRes = when {
+            name.isBlank() -> R.string.auth_missing_display_name
+            !isValidEmail(email) -> R.string.auth_invalid_email
+            else -> newPasswordError(state.password)
+                ?: R.string.auth_password_mismatch.takeIf { state.confirmPassword != state.password }
+        }
+        if (errorRes != null) {
+            _uiState.update { it.copy(errorMessage = appLocaleManager.getString(errorRes)) }
+            return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }

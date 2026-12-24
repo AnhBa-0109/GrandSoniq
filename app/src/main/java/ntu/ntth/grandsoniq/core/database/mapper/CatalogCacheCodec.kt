@@ -7,6 +7,7 @@ import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
+import ntu.ntth.grandsoniq.core.model.WeeklyRank
 import ntu.ntth.grandsoniq.core.network.mapToAlbum
 import ntu.ntth.grandsoniq.core.network.mapToArtist
 import ntu.ntth.grandsoniq.core.network.mapToPlaylist
@@ -27,7 +28,11 @@ internal object CatalogCacheCodec {
             song.copy(
                 titleLowercase = explicitLower ?: song.titleLowercase,
                 artistCredits = restoredCredits,
-                publisher = restoredPublisher ?: song.publisher
+                publisher = restoredPublisher ?: song.publisher,
+                weeklyRank = (map["weekRank"] as? Number)?.let {
+                    WeeklyRank(it.toInt(), (map["previousRank"] as? Number)?.toInt(),
+                    map["chartDate"] as? String ?: "", (map["chartPublishedAt"] as? Number)?.toLong())
+                }
             )
         }
     }
@@ -131,6 +136,11 @@ internal object CatalogCacheCodec {
         "shortVideoUrl" to shortVideoUrl,
         "duration" to duration,
         "playCount" to playCount,
+        "releaseAt" to releaseAt,
+        "weekRank" to weeklyRank?.rank,
+        "previousRank" to weeklyRank?.previous,
+        "chartDate" to weeklyRank?.date,
+        "chartPublishedAt" to weeklyRank?.publishedAt,
         "lyrics" to lyrics,
         "replayGainDb" to replayGainDb,
         "isPremium" to isPremium,

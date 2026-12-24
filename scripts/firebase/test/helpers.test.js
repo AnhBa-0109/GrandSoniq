@@ -810,3 +810,11 @@ test("handleNotifyReleaseHttpRequest enforces secret auth and validates method",
   );
   assert.equal(okRes.out.statusCode, 400);
 });
+
+test("song release_at is explicit and independent of import date", () => {
+  const song = { id: "example", title: "Demo", lyrics: "text" };
+  assert.equal(buildSongDoc(song, __dirname).data.release_at, undefined);
+  const verified = { ...song, release_at: 1750000000000 };
+  assert.equal(buildSongDoc(verified, __dirname).data.release_at, verified.release_at);
+  assert.throws(() => buildSongDoc({ ...song, release_at: "2026" }, __dirname), /release_at/);
+});

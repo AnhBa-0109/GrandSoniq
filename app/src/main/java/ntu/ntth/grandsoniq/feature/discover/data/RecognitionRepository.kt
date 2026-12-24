@@ -67,6 +67,12 @@ class RecognitionRepository @Inject constructor(
     fun stopListeningEarly() = recognizer.requestStopEarly()
 
     suspend fun recognizeFromMicrophone(durationMs: Long = 5_000L): RecognitionOutcome {
+        if (recognizer.configuredAuddToken().isBlank()) {
+            return RecognitionOutcome.Error(appLocaleManager.getString(R.string.music_unavailable))
+        }
+        if (!networkMonitor.currentStatus().isOnline) {
+            return RecognitionOutcome.Error(appLocaleManager.getString(R.string.error_network_offline))
+        }
         val clipResult = recognizer.captureMicrophoneClip(durationMs)
         val clip = clipResult.getOrElse { error ->
             return RecognitionOutcome.Error(
@@ -77,9 +83,15 @@ class RecognitionRepository @Inject constructor(
             return RecognitionOutcome.LowAudio(appLocaleManager.getString(R.string.rec_low_audio))
         }
 
-        val catalog = loadCatalogPool()
-        val auddMatch = recognizer.recognizeWithAuddIfConfigured(clip)
+        val auddMatch = try {
+            recognizer.recognizeWithAuddIfConfigured(clip)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return RecognitionOutcome.Error(appLocaleManager.getString(R.string.music_unavailable))
+        }
         if (auddMatch != null) {
+            val catalog = loadCatalogPool()
             val catalogSong = RecognitionMatcher.matchAuddToCatalog(auddMatch, catalog)
             val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
             val record = persistMatch(
@@ -99,48 +111,7 @@ class RecognitionRepository @Inject constructor(
             )
         }
 
-        val fallbackSong = RecognitionMatcher.selectDeterministicFallback(catalog, clip.spectralHash)
-            ?: return RecognitionOutcome.NoMatch(
-                appLocaleManager.getString(R.string.rec_no_match_mic)
-            )
-
-        val record = persistMatch(
-            RecognitionRecord(
-                songId = fallbackSong.id,
-                title = fallbackSong.title,
-                artistName = fallbackSong.artistName,
-                coverUrl = fallbackSong.coverUrl,
-                audioUrl = fallbackSong.audioUrl,
-                matchSource = "local_catalog",
-                confidence = 0.72f
-            )
-        )
-        return RecognitionOutcome.Matched(record = record, song = fallbackSong)
-    }
-
-    suspend fun recognizeByQuery(query: String): RecognitionOutcome {
-        val clean = query.trim()
-        if (clean.length < 2) {
-            return RecognitionOutcome.Error(appLocaleManager.getString(R.string.rec_query_too_short))
-        }
-        val catalog = loadCatalogPool()
-        val matched = RecognitionMatcher.matchByQueryOrLyrics(clean, catalog, limit = 1).firstOrNull()
-            ?: return RecognitionOutcome.NoMatch(
-                appLocaleManager.getString(R.string.rec_no_match_query, clean)
-            )
-
-        val record = persistMatch(
-            RecognitionRecord(
-                songId = matched.id,
-                title = matched.title,
-                artistName = matched.artistName,
-                coverUrl = matched.coverUrl,
-                audioUrl = matched.audioUrl,
-                matchSource = "lyrics_match",
-                confidence = 0.9f
-            )
-        )
-        return RecognitionOutcome.Matched(record = record, song = matched)
+        return RecognitionOutcome.NoMatch(appLocaleManager.getString(R.string.rec_no_match_mic))
     }
 
     suspend fun resolveSong(record: RecognitionRecord): Song? {
@@ -188,6 +159,8 @@ class RecognitionRepository @Inject constructor(
             saved
         }
 
+    @Volatile private var recentPool: Pair<Long, List<Song>>? = null
+
     private suspend fun loadCatalogPool(): List<Song> = withContext(Dispatchers.IO) {
         val homeSongs = runCatching {
             catalogCacheStore.readSongs(CatalogCacheStore.KEY_HOME_SONGS)
@@ -206,17 +179,22 @@ class RecognitionRepository @Inject constructor(
             catalogCacheStore.isFresh(CatalogCacheStore.KEY_HOME_SONGS, RECOGNITION_POOL_TTL_MS)
         }.getOrDefault(false)
 
-        val remoteSongs = if (localPool.size >= 15 && isHomeFresh) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val reusable = recentPool?.takeIf { now - it.first in 0 until 300_000L }?.second
+        val remoteSongs = if (reusable != null) reusable else if (localPool.size >= 15 && isHomeFresh) {
             emptyList()
         } else if (networkMonitor.currentStatus().isOnline) {
             runCatching {
                 val raw = firestore.collection(Collections.SONGS)
-                    .limit(150)
+                    .whereEqualTo("moderation_status", "approved")
+                    .limit(40)
                     .get()
                     .await()
                     .documents
                     .mapNotNull { it.toSongSafe() }
-                catalogHydrator.hydrateSongs(raw, includeUnapproved = false)
+                catalogHydrator.hydrateSongs(raw, includeUnapproved = false).also {
+                    recentPool = now to it
+                }
             }.getOrDefault(emptyList())
         } else {
             emptyList()

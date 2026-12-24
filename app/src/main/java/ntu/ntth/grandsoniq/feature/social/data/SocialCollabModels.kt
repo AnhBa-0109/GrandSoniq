@@ -59,7 +59,8 @@ internal data class LiveJamRoom(
     val positionMs: Long = 0L,
     val updatedAtMs: Long = 0L,
     val lastReactionEmoji: String? = null,
-    val lastReactionFrom: String? = null
+    val lastReactionFrom: String? = null,
+    val title: String = ""
 ) {
     val inviteLink: String get() = "grandsoniq://livejam/$roomId"
 

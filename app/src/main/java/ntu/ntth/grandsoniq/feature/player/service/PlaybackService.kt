@@ -125,7 +125,37 @@ class PlaybackService : MediaLibraryService() {
     private var crossfadeJob: Job? = null
     private var downloadExpiryJob: Job? = null
 
+    private val listens = ListeningSession()
+    private var listenTimer: Job? = null
+
+    private fun trackListening(player: Player, completed: Boolean = false) {
+        listenTimer?.cancel()
+        val earned = listens.update(
+            android.os.SystemClock.elapsedRealtime(), player.currentMediaItem?.mediaId,
+            player.isPlaying, player.duration, completed || player.playbackState == Player.STATE_ENDED
+        )
+        if (earned != null && earned != DEMO_AD_MEDIA_ID) {
+            serviceScope.launch { playerRepository.incrementPlayCount(earned) }
+        }
+        listens.remainingMs()?.let { remaining ->
+            listenTimer = mainScope.launch {
+                delay(remaining)
+                if (activePlayer === player) trackListening(player)
+            }
+        }
+    }
+
     private val activePlayerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            val player = activePlayer ?: return
+            trackListening(player, completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            activePlayer?.let { trackListening(it) }
+        }
+
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             audioEngineHost.onAudioSessionIdReady(audioSessionId)
         }
@@ -149,6 +179,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val player = activePlayer ?: return
+            trackListening(player)
             if (isPlaying) {
                 if (player.audioSessionId > 0) {
                     audioEngineHost.onAudioSessionIdReady(player.audioSessionId)
@@ -625,6 +656,7 @@ class PlaybackService : MediaLibraryService() {
 
             mediaSession?.setPlayer(createForwardingPlayer(incoming))
             activePlayer = incoming
+            trackListening(incoming)
             standbyPlayer = outgoing
 
             outgoing.stop()

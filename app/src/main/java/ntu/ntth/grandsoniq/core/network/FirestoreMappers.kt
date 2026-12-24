@@ -228,6 +228,7 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
     val title = data.str("title")
     val rawModeration = data.schemaStr("moderation_status", "moderationStatus", "approved")
     return Song(
+        releaseAt = data.schemaValue("release_at", "releaseAt").toEpochMillis(),
         id = data.str("id", docId),
         title = title,
         titleLowercase = data.schemaStr("title_lowercase", "titleLowercase").ifBlank { title.lowercase() },

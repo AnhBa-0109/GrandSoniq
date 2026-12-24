@@ -175,6 +175,7 @@ object FirestoreSchema {
         const val COVER_URL = "cover_url"
         const val SHORT_VIDEO_URL = "short_video_url"
         const val DURATION_MS = "duration_ms"
+        const val RELEASE_AT = "release_at"
         const val PLAY_COUNT = "play_count"
         const val LYRICS = "lyrics"
         const val IS_PREMIUM = "is_premium"
