@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.activity.compose.BackHandler
 import ntu.ntth.grandsoniq.feature.discover.data.untilNextChart
+import ntu.ntth.grandsoniq.feature.discover.data.CHART_RECHECK_MS
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -198,7 +199,7 @@ internal fun DiscoverScreen(
             } else {
                 while (true) {
                     viewModel.setChartExpanded(showChart)
-                    delay(untilNextChart(System.currentTimeMillis()))
+                    delay(minOf(CHART_RECHECK_MS, untilNextChart(System.currentTimeMillis())))
                 }
             }
         }
