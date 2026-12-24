@@ -76,24 +76,30 @@ data class User(
 }
 
 /**
- * Kiểm tra URL ảnh có phải ảnh trống hoặc ảnh mặc định hệ thống (`/logo.svg`) hay không.
+ * Kiểm tra URL ảnh có phải ảnh trống hoặc ảnh mặc định hệ thống (`/logo.svg`, `/logo.png`, `default_avatar`, `avatar_default`) hay không.
  */
 fun isPlaceholderAvatarUrl(url: String?): Boolean {
     val clean = url?.trim().orEmpty()
     if (clean.isBlank()) return true
     val path = clean.substringBefore('?').substringBefore('#').lowercase()
-    return path.endsWith("/logo.svg") || path == "logo.svg"
+    return path.endsWith("/logo.svg") ||
+        path == "logo.svg" ||
+        path.endsWith("/logo.png") ||
+        path == "logo.png" ||
+        path.contains("default_avatar") ||
+        path.contains("avatar_default")
 }
 
 /**
- * Chọn URL ảnh thật đầu tiên (khác rỗng và không phải ảnh mặc định `/logo.svg`).
- * Chỉ rơi về URL rỗng nếu không có ứng viên hợp lệ nào; giữ placeholder chỉ khi không có ảnh thật nào.
+ * Chọn URL ảnh thật đầu tiên (khác rỗng và không phải ảnh mặc định hệ thống).
+ * Trả về chuỗi rỗng nếu không có ứng viên hợp lệ nào.
  */
-fun pickRealAvatarUrl(vararg candidates: String?): String {
-    val cleaned = candidates.mapNotNull { it?.trim()?.takeIf(String::isNotBlank) }
-    return cleaned.firstOrNull { !isPlaceholderAvatarUrl(it) }
-        ?: cleaned.firstOrNull().orEmpty()
-}
+fun pickRealAvatarUrl(vararg candidates: String?): String =
+    candidates
+        .asSequence()
+        .mapNotNull { it?.trim()?.takeIf(String::isNotBlank) }
+        .firstOrNull { !isPlaceholderAvatarUrl(it) }
+        .orEmpty()
 
 /**
  * Cấu hình cá nhân của người dùng (`user_settings/{uid}`).

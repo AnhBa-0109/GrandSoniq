@@ -129,18 +129,18 @@ class CatalogHydrator @Inject constructor(
         val cachedById = cleanIds.mapNotNull { id -> hydratedSongCache[id]?.let { id to it } }.toMap()
         val missingIds = cleanIds.filterNot { it in cachedById }
         val fetchedById = if (missingIds.isNotEmpty()) {
-            val rawById = missingIds.chunked(WHERE_IN_LIMIT).map { chunk ->
+            val rawById = missingIds.map { id ->
                 async {
                     runCatching {
                         firestore.collection(Collections.SONGS)
-                            .whereIn(FieldPath.documentId(), chunk)
+                            .document(id)
                             .get()
                             .await()
-                            .documents
-                            .mapNotNull { it.toSongSafe() }
-                    }.getOrDefault(emptyList())
+                            .takeIf { it.exists() }
+                            ?.toSongSafe()
+                    }.getOrNull()
                 }
-            }.awaitAll().flatten().associateBy { it.id }
+            }.awaitAll().filterNotNull().associateBy { it.id }
 
             val orderedRaw = missingIds.mapNotNull { rawById[it] }
             hydrateSongs(orderedRaw, includeUnapproved = false).associateBy { it.id }
@@ -387,10 +387,26 @@ class CatalogHydrator @Inject constructor(
     suspend fun fetchPublisherById(publisherId: String): Publisher? =
         if (publisherId.isBlank()) null else fetchPublishersByIds(listOf(publisherId))[publisherId.trim()]
 
-    suspend fun fetchSongArtistIds(songId: String): List<String> {
+    suspend fun fetchSongArtistIds(songId: String): List<String> =
+        fetchSongArtistCredits(songId).map { it.artistId }
+
+    suspend fun fetchSongArtistCredits(songId: String): List<SongArtistCredit> {
         val cleanId = songId.trim()
         if (cleanId.isBlank() || cleanId.startsWith("local_")) return emptyList()
-        return fetchSongArtistCreditRows(listOf(cleanId))[cleanId].orEmpty().map { it.artistId }
+        return fetchSongArtistCreditRows(listOf(cleanId))[cleanId].orEmpty()
+    }
+
+    suspend fun invalidate(songId: String? = null, artistId: String? = null) {
+        val cleanSongId = songId?.trim().orEmpty()
+        if (cleanSongId.isNotBlank()) {
+            hydratedSongCache.remove(cleanSongId)
+            songLinks.invalidate(cleanSongId)
+            audioLinks.invalidate(cleanSongId)
+        }
+        val cleanArtistId = artistId?.trim().orEmpty()
+        if (cleanArtistId.isNotBlank()) {
+            artistCache.remove(cleanArtistId)
+        }
     }
 
     private val songLinks = SongRelationCache<List<SongArtistCredit>>(CACHE_TTL_MS, WHERE_IN_LIMIT)
@@ -570,10 +586,10 @@ class CatalogHydrator @Inject constructor(
             val resolvedPublisher = song.publisher ?: publishersById[song.publisherId.trim()]
             val resolvedArtistCover = resolvedIds.firstNotNullOfOrNull { id ->
                 artistsById[id]?.let { artist ->
-                    artist.avatarUrl.ifBlank { artist.coverUrl }
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artist.avatarUrl, artist.coverUrl)
                 }?.takeIf { it.isNotBlank() }
             } ?: artistsById[resolvedPrimaryId]?.let { artist ->
-                artist.avatarUrl.ifBlank { artist.coverUrl }
+                ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artist.avatarUrl, artist.coverUrl)
             }?.takeIf { it.isNotBlank() }
             val resolvedCoverUrl = song.coverUrl.ifBlank { resolvedArtistCover.orEmpty() }
 
@@ -686,6 +702,14 @@ internal class SongRelationCache<T : Any>(
 ) {
     private val mutex = Mutex()
     private val entries = mutableMapOf<String, Pair<Long, T>>()
+
+    suspend fun invalidate(id: String) = mutex.withLock {
+        entries.remove(id.trim())
+    }
+
+    suspend fun clear() = mutex.withLock {
+        entries.clear()
+    }
 
     suspend fun resolve(
         ids: List<String>,

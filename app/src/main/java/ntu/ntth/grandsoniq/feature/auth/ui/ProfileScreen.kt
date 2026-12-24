@@ -98,6 +98,7 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.ui.DynamicFluidBannerSurface
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
+import ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar
 import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
@@ -375,17 +376,12 @@ internal fun ProfileScreenContent(
         }
     ) {
         if (useFullArtistHero && linkedArtistHeader != null) {
-            val fallbackHeroArt = state.publishedAlbums.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-                ?: state.publishedSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
             val heroCoverUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                linkedArtistHeader.coverUrl,
-                linkedArtistHeader.avatarUrl,
-                fallbackHeroArt
+                linkedArtistHeader.coverUrl
             )
             val heroAvatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                 linkedArtistHeader.avatarUrl,
-                user?.effectiveAvatarUrl,
-                fallbackHeroArt
+                user?.effectiveAvatarUrl
             )
 
             item(key = "artist_profile_hero") {
@@ -471,16 +467,13 @@ internal fun ProfileScreenContent(
                             .fillMaxWidth()
                             .padding(top = 188.dp)
                     ) {
-                        GrandSoniqArtwork(
-                            url = heroAvatarUrl,
+                        ArtistInitialAvatar(
+                            name = displayName,
+                            avatarUrl = heroAvatarUrl,
+                            size = 104.dp,
                             modifier = Modifier
                                 .padding(start = HomeDesign.Gutter)
-                                .size(104.dp)
-                                .clip(CircleShape)
-                                .border(2.5.dp, GrandSoniqAccent, CircleShape),
-                            shape = CircleShape,
-                            fallbackIcon = GrandSoniqIcons.Person,
-                            iconSizeFraction = 0.5f
+                                .border(2.5.dp, GrandSoniqAccent, CircleShape)
                         )
                         Spacer(Modifier.height(14.dp))
                         Column(
@@ -645,17 +638,20 @@ internal fun ProfileScreenContent(
                         modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape),
                         size = ProfileAvatarSize
                     )
+                } else if (isArtistMode) {
+                    val resolvedAvatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        linkedArtist?.avatarUrl,
+                        user?.effectiveAvatarUrl
+                    )
+                    ArtistInitialAvatar(
+                        name = displayName,
+                        avatarUrl = resolvedAvatarUrl,
+                        size = ProfileAvatarSize,
+                        modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape)
+                    )
                 } else {
-                    val resolvedAvatarUrl = if (isArtistMode) {
-                        ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                            linkedArtist?.avatarUrl,
-                            user?.effectiveAvatarUrl
-                        )
-                    } else {
-                        user?.effectiveAvatarUrl.orEmpty()
-                    }
                     GrandSoniqArtwork(
-                        url = resolvedAvatarUrl,
+                        url = user?.effectiveAvatarUrl.orEmpty(),
                         modifier = Modifier
                             .size(ProfileAvatarSize)
                             .clip(CircleShape)
@@ -2340,12 +2336,10 @@ private fun RecentArtistRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        GrandSoniqArtwork(
-            url = artist.avatarUrl.ifBlank { artist.coverUrl },
-            modifier = Modifier.size(56.dp),
-            shape = CircleShape,
-            fallbackIcon = GrandSoniqIcons.Person,
-            iconSizeFraction = 0.52f
+        ArtistInitialAvatar(
+            name = artist.name,
+            avatarUrl = artist.avatarUrl,
+            size = 56.dp
         )
         Column(
             modifier = Modifier.weight(1f),

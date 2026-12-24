@@ -321,7 +321,7 @@ internal class DiscoverRepository @Inject constructor(
             val tid = banner.targetId.trim()
             val targetImage = when (banner.normalizedTargetType) {
                 HomeBanner.TARGET_ALBUM -> albumDocs[tid]?.toAlbumSafe()?.coverUrl.orEmpty()
-                HomeBanner.TARGET_ARTIST -> artistsById[tid]?.let { it.avatarUrl.ifBlank { it.coverUrl } }.orEmpty()
+                HomeBanner.TARGET_ARTIST -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artistsById[tid]?.avatarUrl)
                 HomeBanner.TARGET_PLAYLIST -> {
                     val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
                     direct.ifBlank { playlistFallbackCovers[tid].orEmpty() }

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -118,7 +119,9 @@ internal fun ArtistAutocompleteField(
     showSelectedPreview: Boolean = false,
     showLeadingSearchIcon: Boolean = false,
     onSelectArtist: (Artist) -> Unit,
-    onCreateArtistFromQuery: ((String) -> Unit)? = null
+    onCreateArtistFromQuery: ((String) -> Unit)? = null,
+    onPendingQueryChange: ((String) -> Unit)? = null,
+    resetQueryNonce: Int = 0
 ) {
     val selectedArtist = remember(selectedArtistId, artists) {
         selectedArtistId?.takeIf { it.isNotBlank() }?.let { id -> artists.firstOrNull { it.id == id } }
@@ -130,6 +133,14 @@ internal fun ArtistAutocompleteField(
         if (!clearQueryOnPick) {
             query = selectedArtist?.name.orEmpty()
             isEditingQuery = false
+            onPendingQueryChange?.invoke("")
+        }
+    }
+    LaunchedEffect(resetQueryNonce) {
+        if (resetQueryNonce > 0) {
+            query = ""
+            isEditingQuery = false
+            onPendingQueryChange?.invoke("")
         }
     }
 
@@ -154,11 +165,10 @@ internal fun ArtistAutocompleteField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = selectedArtist.avatarUrl,
-                    modifier = Modifier.size(28.dp),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person
+                ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                    name = selectedArtist.name,
+                    avatarUrl = selectedArtist.avatarUrl,
+                    size = 28.dp
                 )
                 Text(
                     text = selectedArtist.name,
@@ -178,9 +188,33 @@ internal fun ArtistAutocompleteField(
             onValueChange = {
                 query = it
                 isEditingQuery = true
+                onPendingQueryChange?.invoke(it.trim())
             },
             label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    val doneTrimmed = query.trim()
+                    if (doneTrimmed.isNotBlank()) {
+                        val exact = ArtistSearchMatcher.findExactMatch(
+                            doneTrimmed,
+                            artists.filter { it.id !in excludeIds }
+                        )
+                        if (exact != null) {
+                            onSelectArtist(exact)
+                            query = if (clearQueryOnPick) "" else exact.name
+                            isEditingQuery = false
+                            onPendingQueryChange?.invoke("")
+                        } else if (onCreateArtistFromQuery != null) {
+                            onCreateArtistFromQuery.invoke(doneTrimmed)
+                            query = if (clearQueryOnPick) "" else doneTrimmed
+                            isEditingQuery = false
+                            onPendingQueryChange?.invoke("")
+                        }
+                    }
+                }
+            ),
             leadingIcon = if (showLeadingSearchIcon) {
                 {
                     Icon(GrandSoniqIcons.Search, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(18.dp))
@@ -193,6 +227,7 @@ internal fun ArtistAutocompleteField(
                     IconButton(onClick = {
                         query = ""
                         isEditingQuery = true
+                        onPendingQueryChange?.invoke("")
                     }) {
                         Icon(GrandSoniqIcons.Close, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(16.dp))
                     }
@@ -217,7 +252,7 @@ internal fun ArtistAutocompleteField(
 
         val trimmedQuery = query.trim()
         val canCreateCustom = onCreateArtistFromQuery != null &&
-            trimmedQuery.length >= 2 &&
+            trimmedQuery.isNotEmpty() &&
             ArtistSearchMatcher.findExactMatch(trimmedQuery, artists) == null
         val shouldShowSuggestions = query.isNotBlank() &&
             (clearQueryOnPick || isEditingQuery || selectedArtist == null || !trimmedQuery.equals(selectedArtist.name.trim(), ignoreCase = true))
@@ -246,16 +281,16 @@ internal fun ArtistAutocompleteField(
                                     onSelectArtist(art)
                                     query = if (clearQueryOnPick) "" else art.name
                                     isEditingQuery = false
+                                    onPendingQueryChange?.invoke("")
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = art.avatarUrl,
-                                modifier = Modifier.size(32.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = art.name,
+                                avatarUrl = art.avatarUrl,
+                                size = 32.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -293,6 +328,7 @@ internal fun ArtistAutocompleteField(
                                     onCreateArtistFromQuery.invoke(trimmedQuery)
                                     query = if (clearQueryOnPick) "" else trimmedQuery
                                     isEditingQuery = false
+                                    onPendingQueryChange?.invoke("")
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -579,7 +615,9 @@ internal fun ParticipatingArtistsPicker(
     onSelectedArtistIdsChange: (List<String>) -> Unit,
     onCreateArtistFromQuery: ((String) -> Unit)? = null,
     selectedCredits: List<SongArtistCredit>? = null,
-    onSelectedCreditsChange: ((List<SongArtistCredit>) -> Unit)? = null
+    onSelectedCreditsChange: ((List<SongArtistCredit>) -> Unit)? = null,
+    onPendingQueryChange: ((String) -> Unit)? = null,
+    resetQueryNonce: Int = 0
 ) {
     val activeCredits = remember(selectedCredits, selectedArtistIds, lockedPrimaryArtist?.id) {
         if (selectedCredits != null) {
@@ -658,11 +696,10 @@ internal fun ParticipatingArtistsPicker(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = art.avatarUrl,
-                                modifier = Modifier.size(30.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = art.name,
+                                avatarUrl = art.avatarUrl,
+                                size = 30.dp
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -756,7 +793,9 @@ internal fun ParticipatingArtistsPicker(
                     onSelectedArtistIdsChange((selectedArtistIds + picked.id).distinct())
                 }
             },
-            onCreateArtistFromQuery = onCreateArtistFromQuery
+            onCreateArtistFromQuery = onCreateArtistFromQuery,
+            onPendingQueryChange = onPendingQueryChange,
+            resetQueryNonce = resetQueryNonce
         )
     }
 }

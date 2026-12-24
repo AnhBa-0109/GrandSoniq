@@ -224,10 +224,8 @@ internal fun ArtistDetailContent(
     }
 
     val artist = state.artist
-    val fallbackArtworkUrl = state.albums.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-        ?: state.topSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
-    val avatarUrl = artist.avatarUrl.ifBlank { artist.coverUrl.ifBlank { fallbackArtworkUrl } }
-    val coverUrl = artist.coverUrl.ifBlank { artist.avatarUrl.ifBlank { fallbackArtworkUrl } }
+    val avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artist.avatarUrl)
+    val coverUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artist.coverUrl)
     val accent = rememberCatalogAccent(coverUrl)
     val context = LocalContext.current
 
@@ -485,7 +483,8 @@ private fun ArtistAvatar(
             .joinToString("")
             .ifBlank { "A" }
     }
-    var showInitials by remember(avatarUrl) { mutableStateOf(avatarUrl.isBlank()) }
+    val cleanAvatarUrl = avatarUrl.trim().takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }.orEmpty()
+    var showInitials by remember(cleanAvatarUrl) { mutableStateOf(cleanAvatarUrl.isBlank()) }
 
     Box(
         modifier = modifier
@@ -507,9 +506,9 @@ private fun ArtistAvatar(
                 fontSize = 28.sp
             )
         }
-        if (avatarUrl.isNotBlank()) {
+        if (cleanAvatarUrl.isNotBlank()) {
             AsyncImage(
-                model = avatarUrl,
+                model = cleanAvatarUrl,
                 contentDescription = stringResource(R.string.artist_avatar_desc, name),
                 contentScale = ContentScale.Crop,
                 onLoading = { showInitials = true },

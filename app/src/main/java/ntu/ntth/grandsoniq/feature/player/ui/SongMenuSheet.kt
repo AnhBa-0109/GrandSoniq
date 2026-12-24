@@ -75,8 +75,11 @@ import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.audio.availableAudioQualities
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
+import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.InWindowBottomSheet
@@ -685,10 +688,41 @@ fun AddToPlaylistDialog(
 fun SongInfoDialog(
     song: Song,
     currentQuality: AudioQuality,
+    resolvedArtists: List<Artist> = emptyList(),
+    resolvedCredits: List<SongArtistCredit> = emptyList(),
     onDismiss: () -> Unit
 ) {
     val resources = LocalResources.current
     val availableQualities = song.availableAudioQualities().joinToString(" · ") { resources.getString(it.labelRes) }
+    val creditsById = remember(song.id, song.artistCredits, resolvedCredits) {
+        resolvedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
+    }
+    val performingNames = remember(song, resolvedArtists, creditsById) {
+        val performing = resolvedArtists.filter { artist ->
+            val role = artist.id.takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
+            role == null || role.isPerforming
+        }
+        performing.mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
+            .ifEmpty { resolvedArtists.mapNotNull { it.name.trim().takeIf(String::isNotBlank) } }
+            .ifEmpty { song.resolvedArtistNames() }
+            .distinct()
+            .joinToString(", ")
+            .ifBlank { song.artistName }
+    }
+    val composerNames = remember(resolvedArtists, creditsById) {
+        resolvedArtists
+            .filter { creditsById[it.id]?.role == SongArtistRole.COMPOSER }
+            .mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
+            .distinct()
+            .joinToString(", ")
+    }
+    val producerNames = remember(resolvedArtists, creditsById) {
+        resolvedArtists
+            .filter { creditsById[it.id]?.role == SongArtistRole.PRODUCER }
+            .mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
+            .distinct()
+            .joinToString(", ")
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = GrandSoniqPanel,
@@ -705,7 +739,9 @@ fun SongInfoDialog(
                 ?: song.publisherId.takeIf { it.isNotBlank() }.orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoRow(stringResource(R.string.song_info_title), song.title)
-                InfoRow(stringResource(R.string.song_info_artist), song.artistName.ifBlank { stringResource(R.string.song_info_updating) })
+                InfoRow(stringResource(R.string.song_info_artist), performingNames.ifBlank { stringResource(R.string.song_info_updating) })
+                if (composerNames.isNotBlank()) InfoRow(stringResource(SongArtistRole.COMPOSER.displayNameRes), composerNames)
+                if (producerNames.isNotBlank()) InfoRow(stringResource(SongArtistRole.PRODUCER.displayNameRes), producerNames)
                 if (publisherName.isNotBlank()) InfoRow(stringResource(R.string.song_info_publisher), publisherName)
                 if (song.genre.isNotBlank()) InfoRow(stringResource(R.string.song_info_genre), song.genre)
                 if (song.mood.isNotBlank()) InfoRow(stringResource(R.string.song_info_mood), song.mood)
@@ -737,8 +773,10 @@ private fun InfoRow(label: String, value: String) {
             color = GrandSoniqTextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            textAlign = TextAlign.End,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
     }
 }

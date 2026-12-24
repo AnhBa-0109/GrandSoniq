@@ -164,15 +164,58 @@ internal fun computeArtistChartEntries(
 }
 
 @Singleton
-class AdminGovernanceService @Inject constructor(
+class AdminGovernanceService private constructor(
     private val accessControlManager: AccessControlManager,
     private val appLocaleManager: AppLocaleManager,
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
     private val userNotificationRepository: UserNotificationRepository,
-    private val playlistSyncCoordinator: PlaylistSyncCoordinator
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator,
+    private val catalogHydrator: CatalogHydrator?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit
 ) {
+    @Inject
+    constructor(
+        accessControlManager: AccessControlManager,
+        appLocaleManager: AppLocaleManager,
+        auth: FirebaseAuth,
+        firestore: FirebaseFirestore,
+        cloudinaryImageUploader: CloudinaryImageUploader,
+        userNotificationRepository: UserNotificationRepository,
+        playlistSyncCoordinator: PlaylistSyncCoordinator,
+        catalogHydrator: CatalogHydrator
+    ) : this(
+        accessControlManager = accessControlManager,
+        appLocaleManager = appLocaleManager,
+        auth = auth,
+        firestore = firestore,
+        cloudinaryImageUploader = cloudinaryImageUploader,
+        userNotificationRepository = userNotificationRepository,
+        playlistSyncCoordinator = playlistSyncCoordinator,
+        catalogHydrator = catalogHydrator,
+        internalMarker = Unit
+    )
+
+    internal constructor(
+        accessControlManager: AccessControlManager,
+        appLocaleManager: AppLocaleManager,
+        auth: FirebaseAuth,
+        firestore: FirebaseFirestore,
+        cloudinaryImageUploader: CloudinaryImageUploader,
+        userNotificationRepository: UserNotificationRepository,
+        playlistSyncCoordinator: PlaylistSyncCoordinator
+    ) : this(
+        accessControlManager = accessControlManager,
+        appLocaleManager = appLocaleManager,
+        auth = auth,
+        firestore = firestore,
+        cloudinaryImageUploader = cloudinaryImageUploader,
+        userNotificationRepository = userNotificationRepository,
+        playlistSyncCoordinator = playlistSyncCoordinator,
+        catalogHydrator = null,
+        internalMarker = Unit
+    )
     @Volatile private var cachedGenrePairs: List<Pair<String, String>>? = null
     @Volatile private var cachedGenresAtMs: Long = 0L
 
@@ -429,11 +472,53 @@ class AdminGovernanceService @Inject constructor(
                     }
                     (byOwner + byManaged).distinctBy { it.id }
                 }
-                if (artistDocs.isEmpty()) {
+                val resolvedArtistDocs = if (artistDocs.isEmpty() && !isAdmin && AdminRole.ARTIST in PermissionChecker.summarize(user).adminRoles) {
+                    val docRef = firestore.collection("artists").document()
+                    val now = Timestamp.now()
+                    val targetName = user.displayName.trim()
+                        .ifBlank { user.email.substringBefore("@").trim() }
+                        .ifBlank { "GrandSoniq Artist" }
+                    val payload = FirestoreSchemaGuard.assertSnakeCasePayload(
+                        hashMapOf<String, Any?>(
+                            "id" to docRef.id,
+                            "name" to targetName,
+                            "name_lowercase" to targetName.lowercase(),
+                            "bio" to "",
+                            "avatar_url" to null,
+                            "cover_url" to null,
+                            "is_verified" to false,
+                            "follower_count" to 0L,
+                            "owner_uid" to user.uid,
+                            "publisher_id" to "",
+                            "created_at" to now,
+                            "updated_at" to now
+                        ),
+                        "artists/${docRef.id}"
+                    )
+                    docRef.set(payload).await()
+                    accessControlManager.fetchFreshUser(includeAdminMetadata = true)
+                    playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                    listOf(
+                        Artist(
+                            id = docRef.id,
+                            name = targetName,
+                            nameLowercase = targetName.lowercase(),
+                            avatarUrl = "",
+                            coverUrl = "",
+                            bio = "",
+                            followerCount = 0L,
+                            isVerified = false,
+                            ownerUid = user.uid
+                        )
+                    )
+                } else {
+                    artistDocs
+                }
+                if (resolvedArtistDocs.isEmpty()) {
                     return@runCatching emptyList<ArtistAnalyticsSummary>() to emptyList()
                 }
 
-                val artistIds = artistDocs.map { it.id }.take(10)
+                val artistIds = resolvedArtistDocs.map { it.id }.take(10)
                 val junctionLinks = runCatching {
                     firestore.collection("song_artists")
                         .whereIn("artist_id", artistIds)
@@ -579,7 +664,15 @@ class AdminGovernanceService @Inject constructor(
                     )
                 }
 
+                val audioUrlsById = fetchAudioUrlsBySongIds(songDocs.map { it.id })
                 val submissions = (songDocs.map { s ->
+                    val mergedAudioUrls = audioUrlsById[s.id]?.let { fetched ->
+                        AudioUrls(
+                            normal = fetched.normal.ifBlank { s.audioUrls.normal },
+                            high = fetched.high.ifBlank { s.audioUrls.high },
+                            lossless = fetched.lossless.ifBlank { s.audioUrls.lossless }
+                        )
+                    } ?: s.audioUrls
                     CatalogSubmission(
                         id = s.id,
                         type = "song",
@@ -589,6 +682,13 @@ class AdminGovernanceService @Inject constructor(
                         artistId = s.artistId,
                         artistName = s.artistName.ifBlank { artistNames[s.artistId].orEmpty() },
                         coverUrl = s.coverUrl,
+                        audioUrl = s.audioUrl,
+                        audioUrls = mergedAudioUrls,
+                        lyrics = s.lyrics,
+                        durationMs = s.duration,
+                        genreId = s.genreID,
+                        artistCredits = s.artistCredits,
+                        shortVideoUrl = s.shortVideoUrl,
                         submittedByUid = s.submittedByUid,
                         moderationStatus = s.moderationStatus,
                         reviewedBy = s.reviewedBy,
@@ -798,15 +898,23 @@ class AdminGovernanceService @Inject constructor(
             when (val res = callCloudFunctionOrCheckNotDeployed("submitArtistSong", payload)) {
                 is CloudCallOutcome.Success -> {
                     val id = res.data.optString("songId")
-                    if (id.isNotBlank()) return@runCatching id
+                    if (id.isNotBlank()) {
+                        catalogHydrator?.invalidate(songId = id)
+                        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                        return@runCatching id
+                    }
                 }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
 
             val namesById = resolveArtistNamesByIds(allArtistIds)
+            val autoNamesById = autoCreatedExtraArtists.associate { it.id to it.name }
             val displayCredits = normalizedCredits.filter { it.role.isPerforming }.ifEmpty { normalizedCredits }
-            val artistName = displayCredits.mapNotNull { namesById[it.artistId]?.takeIf(String::isNotBlank) }.joinToString(", ")
+            val artistName = displayCredits.mapNotNull { credit ->
+                namesById[credit.artistId]?.takeIf(String::isNotBlank)
+                    ?: autoNamesById[credit.artistId]?.takeIf(String::isNotBlank)
+            }.joinToString(", ")
             val resolvedCoverUrl = coverUrl.trim().ifBlank { resolveArtistCoverUrl(allArtistIds) }
             assertNoDuplicateSong(
                 title = title.trim(),
@@ -877,6 +985,7 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Đăng bài hát '${title.trim()}' chờ duyệt",
                 details = mapOf("artist_id" to mainArtistId, "artist_ids" to allArtistIds.joinToString(","))
             )
+            catalogHydrator?.invalidate(songId = songId)
             playlistSyncCoordinator.notifyLibraryRefreshNeeded()
             songId
         }
@@ -945,7 +1054,11 @@ class AdminGovernanceService @Inject constructor(
                 if (normalizedCredits != null) put("artistCredits", artistCreditsToJsonArray(normalizedCredits))
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("updateArtistSong", payload)) {
-                is CloudCallOutcome.Success -> return@runCatching
+                is CloudCallOutcome.Success -> {
+                    catalogHydrator?.invalidate(songId = cleanSongId)
+                    playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                    return@runCatching
+                }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
             }
@@ -1030,6 +1143,7 @@ class AdminGovernanceService @Inject constructor(
                 targetId = cleanSongId,
                 summary = "Cập nhật bài hát '${title.trim().ifBlank { song.title }}'"
             )
+            catalogHydrator?.invalidate(songId = cleanSongId)
             playlistSyncCoordinator.notifyLibraryRefreshNeeded()
             Unit
         }
@@ -1513,13 +1627,13 @@ class AdminGovernanceService @Inject constructor(
             val byPublisher = runCatching {
                 firestore.collection("artists")
                     .whereEqualTo("publisher_id", publisher.id)
-                    .limit(1)
+                    .limit(30)
                     .get()
                     .await()
                     .documents
-                    .firstNotNullOfOrNull { it.toArtistSafe() }
-            }.getOrNull()
-            if (byPublisher != null) return byPublisher
+                    .mapNotNull { it.toArtistSafe() }
+            }.getOrDefault(emptyList())
+            ArtistSearchMatcher.findExactMatch(targetName, byPublisher)?.let { return it }
         }
         val exactByLower = runCatching {
             firestore.collection("artists")
@@ -1622,13 +1736,34 @@ class AdminGovernanceService @Inject constructor(
                     throw PermissionDeniedException(submitCheck)
                 ntu.ntth.grandsoniq.core.auth.PermissionCheckResult.Allowed -> Unit
             }
-            resolveOrCreateArtistForPublisher(
+            val created = resolveOrCreateArtistForPublisher(
                 publisher = requireNotNull(publisher),
                 actorUid = freshUser.uid,
                 preferredArtistId = "",
                 preferredArtistName = customArtistName,
                 fallbackCoverUrl = fallbackCoverUrl
             )
+            catalogHydrator?.invalidate(artistId = created.id)
+            created
+        }
+    }
+
+    suspend fun ensureArtistCollaboratorProfile(
+        customArtistName: String
+    ): Result<Artist> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanName = customArtistName.trim()
+            require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_artist_id_required) }
+            val freshUser = accessControlManager.requireFresh(AppPermission.SUBMIT_ARTIST_CONTENT)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val created = resolveOrCreateArtistsByNames(
+                names = listOf(cleanName),
+                actorUid = freshUser.uid,
+                publisherId = ""
+            ).first()
+            catalogHydrator?.invalidate(artistId = created.id)
+            playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+            created
         }
     }
 
@@ -1670,7 +1805,7 @@ class AdminGovernanceService @Inject constructor(
                     "cover_url" to null,
                     "is_verified" to false,
                     "follower_count" to 0L,
-                    "owner_uid" to if (publisherId.isNotBlank()) actorUid else "",
+                    "owner_uid" to "",
                     "publisher_id" to publisherId,
                     "created_at" to now,
                     "updated_at" to now
@@ -1687,7 +1822,7 @@ class AdminGovernanceService @Inject constructor(
                 bio = "",
                 followerCount = 0L,
                 isVerified = false,
-                ownerUid = if (publisherId.isNotBlank()) actorUid else ""
+                ownerUid = ""
             )
         }
         return result
@@ -1714,13 +1849,13 @@ class AdminGovernanceService @Inject constructor(
             val byPublisher = runCatching {
                 firestore.collection("artists")
                     .whereEqualTo("publisher_id", publisher.id)
-                    .limit(1)
+                    .limit(30)
                     .get()
                     .await()
                     .documents
-                    .firstNotNullOfOrNull { it.toArtistSafe() }
-            }.getOrNull()
-            if (byPublisher != null) return byPublisher
+                    .mapNotNull { it.toArtistSafe() }
+            }.getOrDefault(emptyList())
+            ArtistSearchMatcher.findExactMatch(targetName, byPublisher)?.let { return it }
         }
 
         val exactByLower = runCatching {
@@ -1741,7 +1876,7 @@ class AdminGovernanceService @Inject constructor(
 
         val docRef = firestore.collection("artists").document()
         val now = Timestamp.now()
-        val ownerUid = publisher.representativeUid.trim().ifBlank { actorUid }
+        val ownerUid = if (isPublisherIdentityArtist) actorUid.trim() else ""
         val bio = if (isPublisherIdentityArtist) {
             appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, targetName)
         } else {
@@ -1853,7 +1988,11 @@ class AdminGovernanceService @Inject constructor(
             when (val res = callCloudFunctionOrCheckNotDeployed("submitPublisherSong", payload)) {
                 is CloudCallOutcome.Success -> {
                     val id = res.data.optString("songId")
-                    if (id.isNotBlank()) return@runCatching id
+                    if (id.isNotBlank()) {
+                        catalogHydrator?.invalidate(songId = id)
+                        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+                        return@runCatching id
+                    }
                 }
                 is CloudCallOutcome.ServerRejected -> throw IllegalStateException(res.message)
                 CloudCallOutcome.NotDeployed -> Unit
@@ -1909,9 +2048,11 @@ class AdminGovernanceService @Inject constructor(
                 ?: allArtistIds.firstOrNull().orEmpty()
 
             val namesById = resolveArtistNamesByIds(allArtistIds)
+            val autoNamesById = autoExtraArtists.associate { it.id to it.name }
             val displayCredits = finalCredits.filter { it.role.isPerforming }.ifEmpty { finalCredits }
             val artistName = displayCredits.mapNotNull { credit ->
                 namesById[credit.artistId]?.takeIf(String::isNotBlank)
+                    ?: autoNamesById[credit.artistId]?.takeIf(String::isNotBlank)
                     ?: resolvedPrimaryArtist?.takeIf { it.id == credit.artistId }?.name
             }.joinToString(", ")
             val resolvedCoverUrl = coverUrl.trim().ifBlank {
@@ -1984,6 +2125,7 @@ class AdminGovernanceService @Inject constructor(
                 }
                 throw error
             }
+            catalogHydrator?.invalidate(songId = songId)
             playlistSyncCoordinator.notifyLibraryRefreshNeeded()
             songId
         }
@@ -2286,6 +2428,8 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Nhà phát hành cập nhật bài hát '${title.ifBlank { song.title }}'",
                 details = mapOf("publisher_id" to pubId)
             )
+            catalogHydrator?.invalidate(songId = cleanSongId)
+            playlistSyncCoordinator.notifyLibraryRefreshNeeded()
             Unit
         }
     }
@@ -3293,6 +3437,8 @@ class AdminGovernanceService @Inject constructor(
                 summary = "Cập nhật nghệ sĩ tham gia '${song.title}' -> $joinedNames",
                 details = mapOf("artist_ids" to cleanArtistIds.joinToString(","))
             )
+            catalogHydrator?.invalidate(songId = cleanSongId)
+            playlistSyncCoordinator.notifyLibraryRefreshNeeded()
             Unit
         }
     }

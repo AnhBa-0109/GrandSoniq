@@ -1218,7 +1218,7 @@ async function ensureArtistByName({
     cover_url: null,
     is_verified: false,
     follower_count: 0,
-    owner_uid: String(preferredOwnerUid || actorUid || "").trim(),
+    owner_uid: String(preferredOwnerUid || "").trim(),
     publisher_id: String(publisherId || "").trim(),
     created_at: now,
     updated_at: now
@@ -1248,7 +1248,7 @@ async function resolveCreditsWithAutoCreate({
             name: rawName,
             actorUid,
             publisherId,
-            preferredOwnerUid: publisherId ? actorUid : "",
+            preferredOwnerUid: "",
             createIfMissing: true
           });
           aid = created?.id || aid;
@@ -1258,7 +1258,7 @@ async function resolveCreditsWithAutoCreate({
           name: rawName,
           actorUid,
           publisherId,
-          preferredOwnerUid: publisherId ? actorUid : "",
+          preferredOwnerUid: "",
           createIfMissing: true
         });
         aid = created?.id || "";
@@ -1284,17 +1284,19 @@ async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtist
   const targetName = String(customArtistName || "").trim() || String(pubData.name || "").trim() || "GrandSoniq Artist";
   const isPublisherIdentity = !String(customArtistName || "").trim();
   if (isPublisherIdentity) {
-    const byPub = await db.collection("artists").where("publisher_id", "==", publisherSnap.id).limit(1).get();
-    if (!byPub.empty) {
-      const doc = byPub.docs[0];
-      return { id: doc.id, ...(doc.data() || {}) };
+    const byPub = await db.collection("artists").where("publisher_id", "==", publisherSnap.id).limit(30).get();
+    const matched = byPub.docs.find((d) =>
+      normalizeDuplicateKey((d.data() || {}).name) === normalizeDuplicateKey(targetName)
+    );
+    if (matched) {
+      return { id: matched.id, ...(matched.data() || {}) };
     }
   }
   return ensureArtistByName({
     name: targetName,
     actorUid,
     publisherId: publisherSnap.id,
-    preferredOwnerUid: String(pubData.representative_uid || actorUid || "").trim(),
+    preferredOwnerUid: isPublisherIdentity ? String(pubData.representative_uid || actorUid || "").trim() : "",
     bio: isPublisherIdentity ? `Nghệ sĩ thuộc đơn vị phát hành ${targetName}` : "",
     createIfMissing
   });

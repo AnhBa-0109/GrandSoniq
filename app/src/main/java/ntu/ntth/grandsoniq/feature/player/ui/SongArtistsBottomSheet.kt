@@ -52,6 +52,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -81,7 +82,8 @@ fun SongArtistsBottomSheet(
     showPublisher: Boolean = publisher != null,
     followingPublisherIds: Set<String> = emptySet(),
     onSelectPublisherProfile: ((String) -> Unit)? = null,
-    onToggleFollowPublisher: ((Publisher) -> Unit)? = null
+    onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    artistCredits: List<SongArtistCredit> = emptyList()
 ) {
     var selectedPublisherForInfo by remember(song.id, publisher?.id) {
         mutableStateOf<Publisher?>(null)
@@ -106,7 +108,8 @@ fun SongArtistsBottomSheet(
                     selectedPublisherForInfo = pub
                 }
             },
-            onToggleFollowPublisher = onToggleFollowPublisher
+            onToggleFollowPublisher = onToggleFollowPublisher,
+            artistCredits = artistCredits
         )
     }
 
@@ -130,7 +133,8 @@ internal fun SongArtistsBottomSheetContent(
     onSelectArtist: (String) -> Unit = {},
     onToggleFollow: ((Artist) -> Unit)? = null,
     onSelectPublisher: (Publisher) -> Unit = {},
-    onToggleFollowPublisher: ((Publisher) -> Unit)? = null
+    onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    artistCredits: List<SongArtistCredit> = emptyList()
 ) {
     Column(Modifier.fillMaxWidth().testTag("song_artists_sheet")) {
         SongSheetHeader(song, stringResource(R.string.song_artists_sheet_title))
@@ -140,8 +144,8 @@ internal fun SongArtistsBottomSheetContent(
                 modifier = Modifier.fillMaxWidth().height(2.dp)
             )
         }
-        val creditsByArtistId = remember(song.id, song.artistCredits) {
-            song.resolvedArtistCredits().associateBy { it.artistId }
+        val creditsByArtistId = remember(song.id, song.artistCredits, artistCredits) {
+            artistCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
         }
         LazyColumn(
             contentPadding = PaddingValues(top = 8.dp),
@@ -238,12 +242,10 @@ private fun SongArtistSheetRow(
             .padding(horizontal = 20.dp)
             .testTag("song_artist_row_${artist.id.ifBlank { displayName }}")
     ) {
-        GrandSoniqArtwork(
-            url = artist.avatarUrl,
-            modifier = Modifier.size(56.dp),
-            shape = CircleShape,
-            fallbackIcon = GrandSoniqIcons.Person,
-            iconSizeFraction = 0.5f
+        ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+            name = displayName,
+            avatarUrl = artist.avatarUrl,
+            size = 56.dp
         )
 
         Spacer(modifier = Modifier.width(16.dp))
