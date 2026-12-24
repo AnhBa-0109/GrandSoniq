@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -87,6 +88,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -914,16 +916,19 @@ private fun NowPlayingVideo(
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var hasFrame by remember { mutableStateOf(false) }
+    var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
     DisposableEffect(context, videoKey, videoUrl) {
         val videoPlayer = ExoPlayer.Builder(context, playbackRenderersFactory(context)).build().apply {
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
         }
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { hasFrame = true }
+            override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onPlayerError(error: PlaybackException) { hasFrame = false }
         }
         videoPlayer.addListener(listener)
@@ -946,22 +951,40 @@ private fun NowPlayingVideo(
             onStopOrDispose { videoPlayer.playWhenReady = false }
         }
     }
-    Box(modifier) {
+    Box(modifier.clipToBounds()) {
         AndroidView(
             factory = { viewContext ->
                 (LayoutInflater.from(viewContext)
                     .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    clipChildren = true
+                    clipToPadding = true
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
             },
             update = { view ->
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.clipChildren = true
+                view.clipToPadding = true
                 view.player = player
                 view.alpha = if (hasFrame) 1f else 0f
+                val layoutKey = "${videoSize.width}x${videoSize.height}@${videoSize.pixelWidthHeightRatio}:$hasFrame"
+                if (view.tag != layoutKey) {
+                    view.tag = layoutKey
+                    view.post {
+                        view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        view.videoSurfaceView?.requestLayout()
+                        view.requestLayout()
+                    }
+                }
             },
             onRelease = { it.player = null },
-            modifier = Modifier.matchParentSize()
+            modifier = Modifier.matchParentSize().clipToBounds()
         )
         if (hasFrame) {
             Box(

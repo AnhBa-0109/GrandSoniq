@@ -112,6 +112,7 @@ data class FeedbackReport(
     val relatedSongId: String = "",
     val targetType: String = "app", // song | album | artist | app
     val targetId: String = "",
+    val publisherId: String = "",
     val title: String = "",
     val content: String = "",
     val status: ReportStatus = ReportStatus.OPEN,
@@ -226,6 +227,9 @@ data class HomeBanner(
     val subtitle: String = "",
     val detailContent: String = "",
     val imageUrl: String = "",
+    val attachmentUrl: String = "",
+    val attachmentName: String = "",
+    val attachmentMimeType: String = "",
     val targetType: String = TARGET_PLAYLIST, // playlist | album | artist | news (legacy: song)
     val targetId: String = "",
     val priority: Int = 0,

@@ -1026,7 +1026,8 @@ service cloud.firestore {
     // 11. Góp ý, báo lỗi & Xuất dữ liệu (`feedback_reports`, `data_export_logs`)
     match /feedback_reports/{reportId} {
       allow read: if isEditor() ||
-        (isSignedIn() && resource.data.get('user_id', '') == request.auth.uid);
+        (isSignedIn() && resource.data.get('user_id', '') == request.auth.uid) ||
+        (isActiveAccount() && isPublisherRepRaw(resource.data.get('publisher_id', '')));
       allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
         request.resource.data.get('user_id', '') == request.auth.uid &&
         request.resource.data.get('status', 'open') == 'open' && (
@@ -1034,8 +1035,16 @@ service cloud.firestore {
           (request.resource.data.get('related_song_id', '') is string &&
            request.resource.data.get('related_song_id', '').trim().size() > 0)
         );
-      allow update: if noCamelCaseOnUpdate() && isEditor() &&
-        request.resource.data.get('status', 'open') in ['open', 'in_progress', 'in_review', 'resolved', 'closed', 'dismissed'];
+      allow update: if noCamelCaseOnUpdate() && (
+        (isEditor() &&
+          request.resource.data.get('status', 'open') in ['open', 'in_progress', 'in_review', 'resolved', 'closed', 'dismissed']) ||
+        (isActiveAccount() &&
+          isPublisherRepRaw(resource.data.get('publisher_id', '')) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'resolution_note', 'admin_reply', 'handled_by', 'updated_at'
+          ]) &&
+          request.resource.data.get('status', 'open') in ['in_progress', 'in_review', 'resolved'])
+      );
       allow delete: if isEditor();
     }
 

@@ -525,6 +525,30 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    fun reportPublisherSongRevision(song: Song, reason: String) {
+        val cleanReason = reason.trim()
+        if (cleanReason.isBlank() || song.publisherId.isBlank()) return
+        viewModelScope.launch {
+            governanceService.submitArtistPublisherRevisionReport(
+                songId = song.id,
+                publisherId = song.publisherId,
+                songTitle = song.title,
+                reason = cleanReason
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.profile_report_publisher_sent))
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = err.localizedMessage
+                            ?: appLocaleManager.getString(R.string.profile_report_publisher_failed)
+                    )
+                }
+            }
+        }
+    }
+
     fun clearFeedback() {
         _uiState.update { it.copy(feedbackMessage = null) }
     }

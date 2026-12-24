@@ -62,6 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ntu.ntth.grandsoniq.feature.governance.ui.GovernanceDraftStore.optStringList
+import org.json.JSONArray
+import org.json.JSONObject
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.audio.AudioQuality
 import ntu.ntth.grandsoniq.core.auth.AdminRole
@@ -209,6 +212,9 @@ private class EditorGovernanceState(
     var bannerSubtitle by mutableStateOf("")
     var bannerDetailContent by mutableStateOf("")
     var bannerImageUrl by mutableStateOf("")
+    var bannerAttachmentUrl by mutableStateOf("")
+    var bannerAttachmentName by mutableStateOf("")
+    var bannerAttachmentMimeType by mutableStateOf("")
     var bannerTargetType by mutableStateOf(HomeBanner.TARGET_PLAYLIST)
     var bannerTargetId by mutableStateOf("")
     var bannerIsActive by mutableStateOf(true)
@@ -219,6 +225,9 @@ private class EditorGovernanceState(
     var reportStatusFilter by mutableStateOf("all")
     var reportsPage by mutableIntStateOf(0)
     var isUploadingImage by mutableStateOf(false)
+    var isUploadingAttachment by mutableStateOf(false)
+    var draftHydrated by mutableStateOf(false)
+    var showRestoredDraftBanner by mutableStateOf(false)
 
     var activeAudioKey by mutableStateOf<String?>(null)
     var isAudioPreparing by mutableStateOf(false)
@@ -257,9 +266,78 @@ private class EditorGovernanceState(
         bannerSubtitle = ""
         bannerDetailContent = ""
         bannerImageUrl = ""
+        bannerAttachmentUrl = ""
+        bannerAttachmentName = ""
+        bannerAttachmentMimeType = ""
         bannerTargetType = HomeBanner.TARGET_PLAYLIST
         bannerTargetId = ""
         bannerIsActive = true
+    }
+
+    fun hasDraftContent(): Boolean =
+        artistName.isNotBlank() ||
+            artistBio.isNotBlank() ||
+            artistAvatar.isNotBlank() ||
+            artistCover.isNotBlank() ||
+            editorialName.isNotBlank() ||
+            editorialDesc.isNotBlank() ||
+            editorialCoverUrl.isNotBlank() ||
+            selectedSongIds.isNotEmpty() ||
+            bannerTitle.isNotBlank() ||
+            bannerSubtitle.isNotBlank() ||
+            bannerDetailContent.isNotBlank() ||
+            bannerImageUrl.isNotBlank() ||
+            bannerAttachmentUrl.isNotBlank() ||
+            bannerTargetId.isNotBlank()
+
+    fun toDraftJson(): JSONObject = JSONObject().apply {
+        put("editing_artist_id", editingArtistId.orEmpty())
+        put("artist_name", artistName)
+        put("artist_bio", artistBio)
+        put("artist_avatar", artistAvatar)
+        put("artist_cover", artistCover)
+        put("artist_verified", artistVerified)
+        put("editing_playlist_id", editingPlaylistId.orEmpty())
+        put("editorial_name", editorialName)
+        put("editorial_desc", editorialDesc)
+        put("editorial_cover_url", editorialCoverUrl)
+        put("selected_song_ids", JSONArray(selectedSongIds))
+        put("editing_banner_id", editingBannerId.orEmpty())
+        put("banner_title", bannerTitle)
+        put("banner_subtitle", bannerSubtitle)
+        put("banner_detail_content", bannerDetailContent)
+        put("banner_image_url", bannerImageUrl)
+        put("banner_attachment_url", bannerAttachmentUrl)
+        put("banner_attachment_name", bannerAttachmentName)
+        put("banner_attachment_mime_type", bannerAttachmentMimeType)
+        put("banner_target_type", bannerTargetType)
+        put("banner_target_id", bannerTargetId)
+        put("banner_is_active", bannerIsActive)
+    }
+
+    fun restoreFromDraftJson(obj: JSONObject) {
+        editingArtistId = obj.optString("editing_artist_id", "").ifBlank { null }
+        artistName = obj.optString("artist_name", "")
+        artistBio = obj.optString("artist_bio", "")
+        artistAvatar = obj.optString("artist_avatar", "")
+        artistCover = obj.optString("artist_cover", "")
+        artistVerified = obj.optBoolean("artist_verified", false)
+        editingPlaylistId = obj.optString("editing_playlist_id", "").ifBlank { null }
+        editorialName = obj.optString("editorial_name", "")
+        editorialDesc = obj.optString("editorial_desc", "")
+        editorialCoverUrl = obj.optString("editorial_cover_url", "")
+        selectedSongIds = obj.optStringList("selected_song_ids")
+        editingBannerId = obj.optString("editing_banner_id", "").ifBlank { null }
+        bannerTitle = obj.optString("banner_title", "")
+        bannerSubtitle = obj.optString("banner_subtitle", "")
+        bannerDetailContent = obj.optString("banner_detail_content", "")
+        bannerImageUrl = obj.optString("banner_image_url", "")
+        bannerAttachmentUrl = obj.optString("banner_attachment_url", "")
+        bannerAttachmentName = obj.optString("banner_attachment_name", "")
+        bannerAttachmentMimeType = obj.optString("banner_attachment_mime_type", "")
+        bannerTargetType = obj.optString("banner_target_type", HomeBanner.TARGET_PLAYLIST)
+        bannerTargetId = obj.optString("banner_target_id", "")
+        bannerIsActive = obj.optBoolean("banner_is_active", true)
     }
 
     private fun resolveInitialModerationTab(mode: String): String = when (mode) {
@@ -285,6 +363,9 @@ internal fun EditorGovernanceSection(
     catalogAlbums: List<Album> = catalogOptions.albums,
     onUploadImage: suspend (Uri, String) -> Result<String>,
     onUploadAvatar: suspend (Uri, ntu.ntth.grandsoniq.core.network.AvatarScope, String) -> Result<String> = { uri, avatarScope, _ -> onUploadImage(uri, avatarScope.folder) },
+    onUploadBannerAttachment: suspend (Uri) -> Result<ntu.ntth.grandsoniq.core.network.UploadedAttachmentMedia> = {
+        Result.failure(UnsupportedOperationException())
+    },
     onReview: (CatalogSubmission, ModerationStatus, String) -> Unit,
     onRemoveSong: (songId: String, title: String, reason: String) -> Unit = { _, _, _ -> },
     onRemoveAlbum: (albumId: String, title: String, reason: String) -> Unit = { _, _, _ -> },
@@ -293,7 +374,7 @@ internal fun EditorGovernanceSection(
     onUpdateSongArtists: (songId: String, songTitle: String, artistIds: List<String>, artistCredits: List<SongArtistCredit>) -> Unit,
     onSaveEditorialPlaylist: (id: String?, name: String, desc: String, coverUrl: String, songIds: List<String>) -> Unit,
     onDeleteEditorialPlaylist: (id: String) -> Unit,
-    onSaveBanner: (id: String?, title: String, subtitle: String, detailContent: String, imageUrl: String, targetType: String, targetId: String, isActive: Boolean) -> Unit,
+    onSaveBanner: (id: String?, title: String, subtitle: String, detailContent: String, imageUrl: String, targetType: String, targetId: String, isActive: Boolean, attachmentUrl: String, attachmentName: String, attachmentMimeType: String) -> Unit,
     onDeleteBanner: (id: String) -> Unit,
     onUpdateTierPolicies: (TierQuotaConfig) -> Unit,
     onResolveReport: (FeedbackReport, String) -> Unit,
@@ -316,6 +397,49 @@ internal fun EditorGovernanceSection(
     }
 
     val state = remember { EditorGovernanceState(initialSubSection, initialInnerMode) }
+    val draftKey = "editor_${user?.uid.orEmpty()}"
+    LaunchedEffect(draftKey) {
+        val saved = GovernanceDraftStore.readJson(context, GovernanceDraftStore.PREFS_EDITOR, draftKey)
+        if (saved != null) {
+            state.restoreFromDraftJson(saved)
+            if (state.hasDraftContent()) {
+                state.showRestoredDraftBanner = true
+            }
+        }
+        state.draftHydrated = true
+    }
+    LaunchedEffect(
+        state.draftHydrated,
+        draftKey,
+        state.editingArtistId,
+        state.artistName,
+        state.artistBio,
+        state.artistAvatar,
+        state.artistCover,
+        state.artistVerified,
+        state.editingPlaylistId,
+        state.editorialName,
+        state.editorialDesc,
+        state.editorialCoverUrl,
+        state.selectedSongIds,
+        state.editingBannerId,
+        state.bannerTitle,
+        state.bannerSubtitle,
+        state.bannerDetailContent,
+        state.bannerImageUrl,
+        state.bannerTargetType,
+        state.bannerTargetId,
+        state.bannerIsActive
+    ) {
+        if (!state.draftHydrated) return@LaunchedEffect
+        delay(250L)
+        if (state.hasDraftContent()) {
+            GovernanceDraftStore.writeJson(context, GovernanceDraftStore.PREFS_EDITOR, draftKey, state.toDraftJson())
+        } else {
+            state.showRestoredDraftBanner = false
+            GovernanceDraftStore.clear(context, GovernanceDraftStore.PREFS_EDITOR, draftKey)
+        }
+    }
     LaunchedEffect(initialInnerMode) {
         state.applyInitialInnerMode(initialInnerMode)
     }
@@ -329,8 +453,11 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadAvatar(uri, ntu.ntth.grandsoniq.core.network.AvatarScope.ARTIST, state.editingArtistId.orEmpty()).onSuccess { state.artistAvatar = it }
-                state.isUploadingImage = false
+                try {
+                    onUploadAvatar(uri, ntu.ntth.grandsoniq.core.network.AvatarScope.ARTIST, state.editingArtistId.orEmpty()).onSuccess { state.artistAvatar = it }
+                } finally {
+                    state.isUploadingImage = false
+                }
             }
         }
     }
@@ -338,8 +465,11 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.ARTIST_COVERS).onSuccess { state.artistCover = it }
-                state.isUploadingImage = false
+                try {
+                    onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.ARTIST_COVERS).onSuccess { state.artistCover = it }
+                } finally {
+                    state.isUploadingImage = false
+                }
             }
         }
     }
@@ -347,8 +477,11 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.PLAYLIST_COVERS).onSuccess { state.editorialCoverUrl = it }
-                state.isUploadingImage = false
+                try {
+                    onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.PLAYLIST_COVERS).onSuccess { state.editorialCoverUrl = it }
+                } finally {
+                    state.isUploadingImage = false
+                }
             }
         }
     }
@@ -356,8 +489,27 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingImage = true
-                onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.BANNERS).onSuccess { state.bannerImageUrl = it }
-                state.isUploadingImage = false
+                try {
+                    onUploadImage(uri, ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders.BANNERS).onSuccess { state.bannerImageUrl = it }
+                } finally {
+                    state.isUploadingImage = false
+                }
+            }
+        }
+    }
+    val bannerAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                state.isUploadingAttachment = true
+                try {
+                    onUploadBannerAttachment(uri).onSuccess { uploaded ->
+                        state.bannerAttachmentUrl = uploaded.url
+                        state.bannerAttachmentName = uploaded.displayName
+                        state.bannerAttachmentMimeType = uploaded.mimeType
+                    }
+                } finally {
+                    state.isUploadingAttachment = false
+                }
             }
         }
     }
@@ -383,13 +535,37 @@ internal fun EditorGovernanceSection(
         state.audioTotalMs = 0L
     }
 
-    DisposableEffect(subSection) {
-        if (subSection != EditorSubSection.MODERATION) {
-            stopPreviewAudio()
-        }
+    DisposableEffect(subSection, state.moderationTab) {
+        stopPreviewAudio()
         onDispose {
             stopPreviewAudio()
         }
+    }
+    val previewLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(previewLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                stopPreviewAudio()
+            }
+        }
+        previewLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            previewLifecycleOwner.lifecycle.removeObserver(observer)
+            stopPreviewAudio()
+        }
+    }
+
+    val wrappedOnReview: (CatalogSubmission, ModerationStatus, String) -> Unit = { sub, status, note ->
+        stopPreviewAudio()
+        onReview(sub, status, note)
+    }
+    val wrappedOnRemoveSong: (String, String, String) -> Unit = { id, title, reason ->
+        stopPreviewAudio()
+        onRemoveSong(id, title, reason)
+    }
+    val wrappedOnRemoveAlbum: (String, String, String) -> Unit = { id, title, reason ->
+        stopPreviewAudio()
+        onRemoveAlbum(id, title, reason)
     }
 
     LaunchedEffect(state.activeAudioKey, state.isAudioPlaying) {
@@ -546,7 +722,7 @@ internal fun EditorGovernanceSection(
                 numberFormatter = numberFormatter,
                 approveDefaultNote = approveDefaultNote,
                 removeDefaultNote = removeDefaultNote,
-                onReview = onReview,
+                onReview = wrappedOnReview,
                 onTogglePreviewAudio = togglePreviewAudio,
                 onSeekPreviewAudio = seekPreviewAudio,
                 onPlaySong = onPlaySong,
@@ -577,6 +753,7 @@ internal fun EditorGovernanceSection(
                 editorDateFormatter = editorDateFormatter,
                 onPickPlaylistCover = { editorialCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onPickBannerImage = { bannerImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onPickBannerAttachment = { runCatching { bannerAttachmentPicker.launch(arrayOf("*/*")) } },
                 onSaveEditorialPlaylist = onSaveEditorialPlaylist,
                 onSaveBanner = onSaveBanner
             )
@@ -599,9 +776,9 @@ internal fun EditorGovernanceSection(
         onDeleteArtist = onDeleteArtist,
         onDeleteEditorialPlaylist = onDeleteEditorialPlaylist,
         onDeleteBanner = onDeleteBanner,
-        onRemoveSong = onRemoveSong,
-        onRemoveAlbum = onRemoveAlbum,
-        onReview = onReview
+        onRemoveSong = wrappedOnRemoveSong,
+        onRemoveAlbum = wrappedOnRemoveAlbum,
+        onReview = wrappedOnReview
     )
 }
 
@@ -1566,6 +1743,14 @@ private fun EditorArtistsTabContent(
         )
     } else {
         GovernanceSectionCard(title = stringResource(R.string.gov_artists_editor_header, artists.size)) {
+            if (state.showRestoredDraftBanner) {
+                GovernanceRestoredDraftBanner(
+                    onClearDraft = {
+                        state.resetArtistForm()
+                        state.showRestoredDraftBanner = false
+                    }
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GovernanceChip(
                     label = stringResource(R.string.gov_artist_add_tab),
@@ -1826,8 +2011,9 @@ private fun EditorCurationTabContent(
     editorDateFormatter: SimpleDateFormat,
     onPickPlaylistCover: () -> Unit,
     onPickBannerImage: () -> Unit,
+    onPickBannerAttachment: () -> Unit = {},
     onSaveEditorialPlaylist: (id: String?, name: String, desc: String, coverUrl: String, songIds: List<String>) -> Unit,
-    onSaveBanner: (id: String?, title: String, subtitle: String, detailContent: String, imageUrl: String, targetType: String, targetId: String, isActive: Boolean) -> Unit
+    onSaveBanner: (id: String?, title: String, subtitle: String, detailContent: String, imageUrl: String, targetType: String, targetId: String, isActive: Boolean, attachmentUrl: String, attachmentName: String, attachmentMimeType: String) -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GovernanceChip(
@@ -1858,6 +2044,14 @@ private fun EditorCurationTabContent(
         }
 
         GovernanceSectionCard(title = stringResource(R.string.gov_editorial_header, editorialPlaylists.size)) {
+            if (state.showRestoredDraftBanner) {
+                GovernanceRestoredDraftBanner(
+                    onClearDraft = {
+                        state.resetPlaylistForm()
+                        state.showRestoredDraftBanner = false
+                    }
+                )
+            }
             EditorialPlaylistPreviewCard(
                 name = state.editorialName,
                 description = state.editorialDesc,
@@ -2025,6 +2219,14 @@ private fun EditorCurationTabContent(
         }
 
         GovernanceSectionCard(title = stringResource(R.string.gov_banners_header, homeBanners.size)) {
+            if (state.showRestoredDraftBanner) {
+                GovernanceRestoredDraftBanner(
+                    onClearDraft = {
+                        state.resetBannerForm()
+                        state.showRestoredDraftBanner = false
+                    }
+                )
+            }
             PickerLabelText(stringResource(R.string.gov_preview_section_label))
             HomeBannerPreviewCard(
                 title = state.bannerTitle,
@@ -2159,6 +2361,59 @@ private fun EditorCurationTabContent(
                         }
                     }
                 }
+                Text(
+                    text = stringResource(R.string.gov_banner_auto_art_hint),
+                    fontSize = 11.sp,
+                    color = GrandSoniqTextMuted
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onPickBannerAttachment,
+                        enabled = !state.isUploadingAttachment,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (state.bannerAttachmentUrl.isBlank()) R.string.gov_banner_pick_attachment_btn
+                                else R.string.gov_banner_replace_attachment_btn
+                            ),
+                            fontSize = 12.sp,
+                            color = GrandSoniqAccent
+                        )
+                    }
+                    if (state.bannerAttachmentUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                state.bannerAttachmentUrl = ""
+                                state.bannerAttachmentName = ""
+                                state.bannerAttachmentMimeType = ""
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(stringResource(R.string.gov_banner_clear_attachment_btn), fontSize = 11.sp, color = GrandSoniqTextMuted)
+                        }
+                    }
+                }
+                if (state.bannerAttachmentUrl.isNotBlank()) {
+                    Text(
+                        text = stringResource(
+                            R.string.gov_banner_attachment_ready,
+                            state.bannerAttachmentName.ifBlank { state.bannerAttachmentUrl }
+                        ),
+                        fontSize = 11.sp,
+                        color = GrandSoniqAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (state.isUploadingAttachment) {
+                    Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+                }
             }
 
             if (state.isUploadingImage) {
@@ -2212,7 +2467,10 @@ private fun EditorCurationTabContent(
                             effectiveBannerImageUrl,
                             state.bannerTargetType,
                             state.bannerTargetId,
-                            state.bannerIsActive
+                            state.bannerIsActive,
+                            state.bannerAttachmentUrl,
+                            state.bannerAttachmentName,
+                            state.bannerAttachmentMimeType
                         )
                         state.resetBannerForm()
                     },
@@ -2325,6 +2583,9 @@ private fun EditorCurationTabContent(
                                         state.bannerSubtitle = banner.subtitle
                                         state.bannerDetailContent = banner.detailContent
                                         state.bannerImageUrl = banner.imageUrl
+                                        state.bannerAttachmentUrl = banner.attachmentUrl
+                                        state.bannerAttachmentName = banner.attachmentName
+                                        state.bannerAttachmentMimeType = banner.attachmentMimeType
                                         state.bannerTargetType = banner.normalizedTargetType
                                         state.bannerTargetId = banner.targetId
                                         state.bannerIsActive = banner.isActive
@@ -2862,7 +3123,7 @@ private fun EditorGovernanceSectionPreview() {
                 onUpdateSongArtists = { _, _, _, _ -> },
                 onSaveEditorialPlaylist = { _, _, _, _, _ -> },
                 onDeleteEditorialPlaylist = {},
-                onSaveBanner = { _, _, _, _, _, _, _, _ -> },
+                onSaveBanner = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onDeleteBanner = {},
                 onUpdateTierPolicies = {},
                 onResolveReport = { _, _ -> }
@@ -2935,7 +3196,7 @@ private fun EditorSubSectionPreviewShell(
                 onUpdateSongArtists = { _, _, _, _ -> },
                 onSaveEditorialPlaylist = { _, _, _, _, _ -> },
                 onDeleteEditorialPlaylist = {},
-                onSaveBanner = { _, _, _, _, _, _, _, _ -> },
+                onSaveBanner = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onDeleteBanner = {},
                 onUpdateTierPolicies = {},
                 onResolveReport = { _, _ -> },

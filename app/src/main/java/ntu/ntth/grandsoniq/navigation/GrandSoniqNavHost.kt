@@ -113,6 +113,7 @@ import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.AuthViewModel
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileViewModel
 import ntu.ntth.grandsoniq.feature.discover.ui.AlbumDetailScreen
+import ntu.ntth.grandsoniq.feature.discover.ui.BannerDetailRoute
 import ntu.ntth.grandsoniq.feature.discover.ui.ArtistDetailScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.DiscoverScreen
 import ntu.ntth.grandsoniq.feature.discover.ui.HomeScreen
@@ -150,7 +151,7 @@ import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
 import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
-private val AvailableTabs = MainTab.entries.toSet()
+private val AvailableTabs = MainTab.entries.filterNot { it == MainTab.Profile }.toSet()
 private const val ProfileOriginTab = "profile_origin_tab"
 
 private val ListenerProtectedRoutes = setOf(
@@ -303,6 +304,7 @@ internal fun GrandSoniqNavHost(
             currentRoute == AppDestination.PremiumManagement.route ||
             currentRoute == AppDestination.MusicDna.route ||
             currentRoute == AppDestination.AiPlaylist.route ||
+            currentRoute == AppDestination.BannerDetail.route ||
             currentRoute == AppDestination.Notifications.route
 
     LaunchedEffect(pendingAuthMessage) {
@@ -328,6 +330,14 @@ internal fun GrandSoniqNavHost(
         val origin = if (shouldOpenPayment) pendingPaymentOrigin(uid) else null
         if (origin == null) paymentReturnRequest?.let(onPaymentReturnHandled)
         else openPaymentOrigin(origin)
+    }
+
+    var previousAccountUid by remember { mutableStateOf(accountUid) }
+    LaunchedEffect(accountUid) {
+        if (previousAccountUid != null && previousAccountUid != accountUid) {
+            playbackController.stopPlayback()
+        }
+        previousAccountUid = accountUid
     }
 
     LaunchedEffect(
@@ -876,6 +886,11 @@ internal fun GrandSoniqNavHost(
                                     coroutineScope.launch {
                                         snackbarHostState.showFeedback(message)
                                     }
+                                },
+                                onNavigateNews = { newsBanner ->
+                                    navController.navigate(AppDestination.BannerDetail.createRoute(newsBanner.id)) {
+                                        launchSingleTop = true
+                                    }
                                 }
                             )
                         },
@@ -1205,6 +1220,18 @@ internal fun GrandSoniqNavHost(
                     )
                 }
 
+                composable(
+                    route = AppDestination.BannerDetail.route,
+                    arguments = listOf(navArgument("bannerId") { type = NavType.StringType })
+                ) { entry ->
+                    val bannerId = entry.arguments?.getString("bannerId").orEmpty()
+                    BannerDetailRoute(
+                        bannerId = bannerId,
+                        cachedBanners = home.state.banners,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
                 composable(AppDestination.Premium.route) {
                     SubscriptionScreen(
                         accountId = accountUid,
@@ -1453,6 +1480,12 @@ internal fun GrandSoniqNavHost(
                                 )
                             }
                         },
+                        onStopSongPlayback = { targetId ->
+                            val current = playbackSnapshot.currentSong
+                            if (current != null && (current.id == targetId || current.albumId == targetId)) {
+                                playbackController.stopPlayback()
+                            }
+                        },
                         onOpenAccountDrawer = openUserDrawer,
                         onOpenNotifications = openNotificationsScreen,
                         onOpenSettings = {
@@ -1462,6 +1495,7 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
                         },
                         onSignOut = {
+                            playbackController.stopPlayback()
                             authViewModel.signOut()
                         },
                         unreadNotificationCount = unreadNotificationCount
@@ -1524,13 +1558,16 @@ internal fun GrandSoniqNavHost(
                     modifier = if (usesOverlayDock) Modifier else Modifier.background(HomeDesign.Background),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-        var lastMiniPlayerSong by remember { mutableStateOf(playbackSnapshot.currentSong) }
-        if (playbackSnapshot.currentSong != null) {
+        var lastMiniPlayerSong by remember(accountUid) { mutableStateOf<Song?>(null) }
+        if (accountUid != null && playbackSnapshot.currentSong != null) {
             lastMiniPlayerSong = playbackSnapshot.currentSong
+        } else if (accountUid == null || playbackSnapshot.currentSong == null) {
+            lastMiniPlayerSong = null
         }
 
         AnimatedVisibility(
-            visible = !isAdminWorkspace &&
+            visible = accountUid != null &&
+                !isAdminWorkspace &&
                 (!isFullScreenPlayerRoute || (isPublisherWorkspace && currentRoute == AppDestination.Governance.route)) &&
                 currentRoute != AppDestination.Premium.route &&
                 playbackSnapshot.currentSong != null,
@@ -1577,7 +1614,7 @@ internal fun GrandSoniqNavHost(
                 selectedTab = selectedTab,
                 enabledTabs = when {
                     isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
-                    isArtistRestrictedFromFriendsAndLiveJam -> AvailableTabs - MainTab.Friends
+                    isArtistRestrictedFromFriendsAndLiveJam -> (AvailableTabs - MainTab.Friends) + MainTab.Profile
                     else -> AvailableTabs
                 },
                 selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
@@ -1594,6 +1631,7 @@ internal fun GrandSoniqNavHost(
                             MainTab.Discover -> discoverResetTrigger++
                             MainTab.Library -> libraryResetTrigger++
                             MainTab.Friends -> friendsResetTrigger++
+                            MainTab.Profile -> Unit
                         }
                     } else {
                         navigateToMainTab(navController, targetRoute)
@@ -1812,6 +1850,7 @@ private fun MainTab.route(): String = when (this) {
     MainTab.Discover -> AppDestination.Discover.route
     MainTab.Library -> AppDestination.Library.route
     MainTab.Friends -> AppDestination.Friends.route
+    MainTab.Profile -> AppDestination.Profile.route
 }
 
 private fun hasRouteOnBackStack(navController: NavController, route: String): Boolean =
@@ -1835,6 +1874,7 @@ private fun resolveSelectedTab(
     currentRoute == AppDestination.Home.route -> MainTab.Home
     currentRoute == AppDestination.Discover.route -> MainTab.Discover
     currentRoute == AppDestination.Friends.route -> MainTab.Friends
+    currentRoute == AppDestination.Profile.route -> MainTab.Profile
     currentRoute == AppDestination.Library.route ||
         currentRoute == AppDestination.Offline.route -> MainTab.Library
     hasRouteOnBackStack(navController, AppDestination.Library.route) -> MainTab.Library

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -165,6 +168,7 @@ internal fun ArtistGovernanceSection(
 
     var songMode by remember { mutableStateOf(initialSongMode) }
     var songTitle by remember { mutableStateOf("") }
+    var songTitleError by remember { mutableStateOf<String?>(null) }
     var songLyrics by remember { mutableStateOf("") }
     var editingSongId by remember { mutableStateOf<String?>(null) }
     var albumTitle by remember { mutableStateOf("") }
@@ -780,12 +784,24 @@ internal fun ArtistGovernanceSection(
                     isReading = isReadingLyrics,
                     onPickLyricsFile = { runCatching { lyricsPicker.launch(arrayOf("*/*")) } }
                 )
-                val canSubmitSong = songTitle.isNotBlank() && !isUploadingMedia && !isAnyAudioUploading && !isUploadingVideo && (editingSongId != null || currentAudioTiers.hasAnyUrl)
+                val canSubmitSong = !isUploadingMedia && !isAnyAudioUploading && !isUploadingVideo && (editingSongId != null || currentAudioTiers.hasAnyUrl)
+                if (!songTitleError.isNullOrBlank()) {
+                    Text(
+                        text = songTitleError.orEmpty(),
+                        color = GrandSoniqError,
+                        fontSize = 12.sp
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     PrimaryActionButton(
                         text = stringResource(if (editingSongId != null) R.string.gov_artist_edit_song_btn else R.string.gov_submit_song_btn),
                         enabled = canSubmitSong,
                         onClick = {
+                            if (songTitle.trim().isBlank()) {
+                                songTitleError = resources.getString(R.string.gov_err_song_title_required)
+                                return@PrimaryActionButton
+                            }
+                            songTitleError = null
                             val activeEditId = editingSongId
                             val submitCredits = songArtistCredits.ifEmpty {
                                 listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
@@ -829,6 +845,7 @@ internal fun ArtistGovernanceSection(
                         OutlinedButton(
                             onClick = {
                                 editingSongId = null
+                                songTitleError = null
                                 resetSongForm()
                             },
                             shape = RoundedCornerShape(12.dp)
@@ -930,12 +947,17 @@ internal fun ArtistGovernanceSection(
             }
         }
 
-        // 4. Danh sách tác phẩm của nghệ sĩ
-        GovernanceSectionCard(title = stringResource(R.string.gov_submissions_header, submissions.size)) {
-            if (submissions.isEmpty()) {
+        // 4. Danh sách tác phẩm do chính nghệ sĩ đăng tải (ẩn bài do nhà phát hành đăng)
+        val ownSubmissions = remember(submissions, user?.uid) {
+            val uid = user?.uid.orEmpty()
+            if (uid.isBlank()) submissions
+            else submissions.filter { it.submittedByUid == uid }
+        }
+        GovernanceSectionCard(title = stringResource(R.string.gov_submissions_header, ownSubmissions.size)) {
+            if (ownSubmissions.isEmpty()) {
                 Text(stringResource(R.string.gov_queue_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
             }
-            submissions.forEach { sub ->
+            ownSubmissions.forEach { sub ->
                 GovernanceItemCard {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -971,7 +993,7 @@ internal fun ArtistGovernanceSection(
                                     color = GrandSoniqTextMuted
                                 )
                             }
-                            if (sub.reviewNote.isNotBlank()) {
+                            if (sub.moderationStatus != ModerationStatus.APPROVED && sub.reviewNote.isNotBlank()) {
                                 Text(
                                     text = stringResource(R.string.gov_review_note_format, sub.reviewNote),
                                     fontSize = 11.sp,
@@ -980,58 +1002,88 @@ internal fun ArtistGovernanceSection(
                             }
                         }
                         if (sub.type == "song") {
-                            if (sub.moderationStatus != ModerationStatus.REMOVED) {
-                                val matchedSong = catalogOptions.songs.firstOrNull { it.id == sub.id }
-                                IconButton(onClick = {
-                                    songMode = true
-                                    editingSongId = sub.id
-                                    songTitle = matchedSong?.title ?: sub.title
-                                    selectedGenreId = matchedSong?.genreID?.takeIf { it.isNotBlank() } ?: genreOptions.first().first
-                                    itemCoverUrl = matchedSong?.coverUrl.orEmpty()
-                                    shortVideoUrl = matchedSong?.shortVideoUrl.orEmpty()
-                                    shortVideoName = if (shortVideoUrl.isNotBlank()) "Canvas" else ""
-                                    shortVideoDurationMs = 0L
-                                    songLyrics = matchedSong?.lyrics.orEmpty()
-                                    lyricsLoadedFileName = ""
-                                    val prefillNormal = matchedSong?.audioUrls?.normal.orEmpty()
-                                    val prefillHigh = matchedSong?.audioUrls?.high.orEmpty().ifBlank {
-                                        if (prefillNormal.isBlank() && matchedSong?.audioUrls?.lossless.isNullOrBlank()) {
-                                            matchedSong?.audioUrl.orEmpty()
-                                        } else ""
-                                    }
-                                    val prefillLossless = matchedSong?.audioUrls?.lossless.orEmpty()
-                                    songAudioState = AudioTierFormState(
-                                        normalUrl = prefillNormal,
-                                        normalName = if (prefillNormal.isNotBlank()) "128k" else "",
-                                        highUrl = prefillHigh,
-                                        highName = if (prefillHigh.isNotBlank()) "320k" else "",
-                                        losslessUrl = prefillLossless,
-                                        losslessName = if (prefillLossless.isNotBlank()) "Lossless" else "",
-                                        durationMs = matchedSong?.duration ?: 0L
-                                    )
-                                    val existingCredits = matchedSong?.resolvedArtistCredits().orEmpty()
-                                    songArtistCredits = buildList {
-                                        if (existingCredits.none { it.artistId == selectedArtist.artistId }) {
-                                            add(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
-                                        }
-                                        addAll(existingCredits)
-                                    }
-                                }) {
+                            var menuExpanded by remember(sub.id) { mutableStateOf(false) }
+                            val matchedSong = catalogOptions.songs.firstOrNull { it.id == sub.id }
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
                                     Icon(
-                                        imageVector = GrandSoniqIcons.Edit,
-                                        contentDescription = stringResource(R.string.gov_edit_item),
-                                        tint = GrandSoniqAccent,
+                                        imageVector = GrandSoniqIcons.MoreVert,
+                                        contentDescription = stringResource(R.string.common_more_options),
+                                        tint = GrandSoniqTextMuted,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            }
-                            IconButton(onClick = { pendingDeleteSong = sub.id to sub.title }) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Delete,
-                                    contentDescription = stringResource(R.string.gov_pub_delete_song_btn),
-                                    tint = GrandSoniqError,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    containerColor = GrandSoniqPanel
+                                ) {
+                                    if (sub.moderationStatus != ModerationStatus.REMOVED) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = stringResource(R.string.gov_edit_item),
+                                                    color = GrandSoniqTextPrimary,
+                                                    fontSize = 13.sp
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                songMode = true
+                                                editingSongId = sub.id
+                                                songTitle = matchedSong?.title ?: sub.title
+                                                songTitleError = null
+                                                selectedGenreId = matchedSong?.genreID?.takeIf { it.isNotBlank() } ?: genreOptions.first().first
+                                                itemCoverUrl = matchedSong?.coverUrl.orEmpty()
+                                                shortVideoUrl = matchedSong?.shortVideoUrl.orEmpty()
+                                                shortVideoName = if (shortVideoUrl.isNotBlank()) "Canvas" else ""
+                                                shortVideoDurationMs = 0L
+                                                songLyrics = matchedSong?.lyrics.orEmpty()
+                                                lyricsLoadedFileName = ""
+                                                val prefillNormal = matchedSong?.audioUrls?.normal.orEmpty()
+                                                val prefillHigh = matchedSong?.audioUrls?.high.orEmpty().ifBlank {
+                                                    if (prefillNormal.isBlank() && matchedSong?.audioUrls?.lossless.isNullOrBlank()) {
+                                                        matchedSong?.audioUrl.orEmpty()
+                                                    } else ""
+                                                }
+                                                val prefillLossless = matchedSong?.audioUrls?.lossless.orEmpty()
+                                                songAudioState = AudioTierFormState(
+                                                    normalUrl = prefillNormal,
+                                                    normalName = if (prefillNormal.isNotBlank()) "128k" else "",
+                                                    highUrl = prefillHigh,
+                                                    highName = if (prefillHigh.isNotBlank()) "320k" else "",
+                                                    losslessUrl = prefillLossless,
+                                                    losslessName = if (prefillLossless.isNotBlank()) "Lossless" else "",
+                                                    durationMs = matchedSong?.duration ?: 0L
+                                                )
+                                                val existingCredits = matchedSong?.resolvedArtistCredits().orEmpty()
+                                                songArtistCredits = buildList {
+                                                    if (existingCredits.none { it.artistId == selectedArtist.artistId }) {
+                                                        add(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                                                    }
+                                                    addAll(existingCredits)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.gov_pub_delete_song_btn),
+                                                color = GrandSoniqError,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            pendingDeleteSong = sub.id to sub.title
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

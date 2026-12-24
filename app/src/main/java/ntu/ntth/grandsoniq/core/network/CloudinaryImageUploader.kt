@@ -55,6 +55,7 @@ object CloudinaryMediaFolders {
     const val CATALOG_COVERS = "grandsoniq/catalog/covers"
     const val PLAYLIST_COVERS = "grandsoniq/playlists"
     const val BANNERS = "grandsoniq/banners"
+    const val BANNER_ATTACHMENTS = "grandsoniq/banners/attachments"
     const val AUDIO_TRACKS = "grandsoniq/songs"
     const val CANVAS_VIDEOS = "grandsoniq/canvas_videos"
 }
@@ -101,6 +102,12 @@ data class UploadedVideoMedia(
     val url: String,
     val durationMs: Long,
     val displayName: String
+)
+
+data class UploadedAttachmentMedia(
+    val url: String,
+    val displayName: String,
+    val mimeType: String
 )
 
 /**
@@ -425,6 +432,80 @@ class CloudinaryImageUploader @Inject constructor(
                 )
                 urlResult.map { url ->
                     UploadedVideoMedia(url = url, durationMs = durationMs, displayName = displayName)
+                }
+            } finally {
+                runCatching { tempFile.delete() }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            val onlineNow = networkMonitor.currentStatus().isOnline
+            val message = if (error is IOException || NetworkErrorMapper.isNetworkUnavailable(error)) {
+                NetworkErrorMapper.toFriendlyMessage(error, onlineNow, appLocaleManager)
+            } else {
+                error.localizedMessage ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
+            }
+            Result.failure(IllegalStateException(message, error))
+        }
+    }
+
+    suspend fun uploadBannerAttachment(
+        fileUri: Uri,
+        folder: String = CloudinaryMediaFolders.BANNER_ATTACHMENTS
+    ): Result<UploadedAttachmentMedia> = withContext(Dispatchers.IO) {
+        try {
+            if (!networkMonitor.currentStatus().isOnline) {
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_offline))
+                )
+            }
+            val cloudName = BuildConfig.CLOUDINARY_CLOUD_NAME.trim()
+            val uploadPreset = BuildConfig.CLOUDINARY_UPLOAD_PRESET.trim()
+            if (cloudName.isBlank() || uploadPreset.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException(appLocaleManager.getString(R.string.cloudinary_err_not_configured))
+                )
+            }
+            val resolver = context.contentResolver
+            val displayName = resolveDisplayName(fileUri) ?: "attachment_${System.currentTimeMillis()}"
+            val detectedMime = resolver.getType(fileUri)?.substringBefore(';')?.trim()?.lowercase()
+                .orEmpty()
+                .ifBlank { "application/octet-stream" }
+            val ext = displayName.substringAfterLast('.', "").lowercase()
+                .takeIf { it.isNotBlank() && it.length <= 6 } ?: "bin"
+            val mediaType = runCatching { detectedMime.toMediaType() }
+                .getOrElse { "application/octet-stream".toMediaType() }
+            val tempFile = copyUriToTempFile(
+                uri = fileUri,
+                prefix = "gs_att_",
+                suffix = ".$ext",
+                maxBytes = 20L * 1024L * 1024L,
+                tooLargeDetailProvider = { sizeMb, maxMb ->
+                    appLocaleManager.getString(R.string.cloudinary_err_video_too_large_detail, sizeMb, maxMb)
+                },
+                unreadableMessageRes = R.string.cloudinary_err_generic
+            ).getOrElse { return@withContext Result.failure(it) }
+            try {
+                val resourcePath = if (detectedMime.startsWith("image/")) "image" else "raw"
+                val endpoint = "https://api.cloudinary.com/v1_1/$cloudName/$resourcePath/upload"
+                val requestBody = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("upload_preset", uploadPreset)
+                    .addFormDataPart("folder", folder)
+                    .addFormDataPart("file", displayName, tempFile.asRequestBody(mediaType))
+                    .build()
+                val request = Request.Builder().url(endpoint).post(requestBody).build()
+                val (statusCode, responseBody) = executeRequest(request)
+                parseCloudinaryUploadResponse(
+                    statusCode = statusCode,
+                    body = responseBody,
+                    uploadPreset = uploadPreset,
+                    invalidResponseMessage = appLocaleManager.getString(R.string.cloudinary_err_invalid_response),
+                    presetMissingMessage = appLocaleManager.getString(R.string.cloudinary_err_preset, uploadPreset),
+                    failedReasonProvider = { reason -> appLocaleManager.getString(R.string.cloudinary_err_failed_reason, reason) },
+                    failedCodeMessage = appLocaleManager.getString(R.string.cloudinary_err_failed_code, statusCode)
+                ).map { url ->
+                    UploadedAttachmentMedia(url = url, displayName = displayName, mimeType = detectedMime)
                 }
             } finally {
                 runCatching { tempFile.delete() }

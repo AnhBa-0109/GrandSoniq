@@ -30,6 +30,10 @@ sealed class AppDestination(val route: String) {
         fun createRoute(publisherId: String): String = "publisher/${encodeRouteSegment(publisherId)}"
     }
 
+    data object BannerDetail : AppDestination("banner/{bannerId}") {
+        fun createRoute(bannerId: String): String = "banner/${encodeRouteSegment(bannerId)}"
+    }
+
     data object Premium : AppDestination("premium")
     data object PremiumManagement : AppDestination("premium_management")
     data object Player : AppDestination("player")

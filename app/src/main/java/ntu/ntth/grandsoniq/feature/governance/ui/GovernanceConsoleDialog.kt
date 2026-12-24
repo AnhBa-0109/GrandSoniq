@@ -135,6 +135,7 @@ private class GovernanceScreenState(initialTab: GovernanceTab) {
     var artistChartEntriesByArtist by mutableStateOf<Map<String, List<ArtistChartEntry>>>(emptyMap())
     var publisherSummaries by mutableStateOf<List<PublisherAnalyticsSummary>>(emptyList())
     var publisherSubmissions by mutableStateOf<List<CatalogSubmission>>(emptyList())
+    var publisherArtistReports by mutableStateOf<List<FeedbackReport>>(emptyList())
     var moderationQueue by mutableStateOf<List<CatalogSubmission>>(emptyList())
     var managedArtists by mutableStateOf<List<Artist>>(emptyList())
     var editorCatalogSongs by mutableStateOf<List<Song>>(emptyList())
@@ -174,6 +175,7 @@ fun GovernanceScreen(
     modifier: Modifier = Modifier,
     onOpenArtistProfile: (String) -> Unit = {},
     onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
+    onStopSongPlayback: (String) -> Unit = {},
     isDedicatedWorkspace: Boolean = false,
     onOpenAccountDrawer: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
@@ -367,6 +369,8 @@ fun GovernanceScreen(
                         .onSuccess { (sums, subs) ->
                             state.publisherSummaries = sums
                             state.publisherSubmissions = subs
+                            governanceService.loadPublisherArtistReports(sums.map { it.publisherId })
+                                .onSuccess { reports -> state.publisherArtistReports = reports }
                         }
                         .onFailure {
                             state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_publisher_failed))
@@ -377,6 +381,7 @@ fun GovernanceScreen(
                 } else {
                     state.publisherSummaries = emptyList()
                     state.publisherSubmissions = emptyList()
+                    state.publisherArtistReports = emptyList()
                 }
             }
 
@@ -699,6 +704,40 @@ fun GovernanceScreen(
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_song_failed)) }
                         .also { state.isBusy = false }
                 },
+                onUpdateSong = { songId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, participatingArtistIds, shortVideoUrl, artistCredits ->
+                    state.isBusy = true
+                    governanceService.updatePublisherSong(
+                        songId = songId,
+                        title = title,
+                        genreId = genreId,
+                        audioUrl = audioTiers.primaryFallbackUrl(),
+                        coverUrl = coverUrl,
+                        lyrics = lyrics,
+                        durationMs = durationMs,
+                        participatingArtistIds = participatingArtistIds,
+                        audioTiers = audioTiers,
+                        shortVideoUrl = shortVideoUrl,
+                        artistCredits = artistCredits
+                    )
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_song_updated_msg, title)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        .also { state.isBusy = false }
+                },
+                artistReports = state.publisherArtistReports,
+                onResolveArtistReport = { reportId, replyNote ->
+                    state.isBusy = true
+                    governanceService.resolvePublisherArtistReport(reportId, replyNote)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_report_resolved_msg)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        .also { state.isBusy = false }
+                },
+                onSelectSubSection = { next -> state.publisherSection = next },
                 onSubmitAlbum = { pubId, artistId, title, coverUrl, songIds ->
                     state.isBusy = true
                     governanceService.submitAlbumForReview(pubId, artistId, title, coverUrl, songIds)
@@ -785,7 +824,12 @@ fun GovernanceScreen(
                     governanceService.uploadAvatarMedia(uri, avatarScope, ownerId)
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                 },
+                onUploadBannerAttachment = { uri ->
+                    governanceService.uploadBannerAttachment(uri)
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
+                },
                 onReview = { sub, status, note ->
+                    onStopSongPlayback(sub.id)
                     scope.launch {
                         state.isBusy = true
                         governanceService.reviewSubmission(sub.type, sub.id, status, note)
@@ -802,6 +846,7 @@ fun GovernanceScreen(
                     }
                 },
                 onRemoveSong = { songId, songTitle, reason ->
+                    onStopSongPlayback(songId)
                     scope.launch {
                         state.isBusy = true
                         governanceService.removeViolatingContent("song", songId, reason)
@@ -814,6 +859,7 @@ fun GovernanceScreen(
                     }
                 },
                 onRemoveAlbum = { albumId, albumTitle, reason ->
+                    onStopSongPlayback(albumId)
                     scope.launch {
                         state.isBusy = true
                         governanceService.removeViolatingContent("album", albumId, reason)
@@ -885,7 +931,7 @@ fun GovernanceScreen(
                         state.isBusy = false
                     }
                 },
-                onSaveBanner = { id, title, subtitle, detailContent, imageUrl, targetType, targetId, isActive ->
+                onSaveBanner = { id, title, subtitle, detailContent, imageUrl, targetType, targetId, isActive, attachmentUrl, attachmentName, attachmentMimeType ->
                     scope.launch {
                         state.isBusy = true
                         governanceService.upsertHomeBanner(
@@ -897,7 +943,10 @@ fun GovernanceScreen(
                             targetType = targetType,
                             targetId = targetId,
                             priority = 10,
-                            isActive = isActive
+                            isActive = isActive,
+                            attachmentUrl = attachmentUrl,
+                            attachmentName = attachmentName,
+                            attachmentMimeType = attachmentMimeType
                         )
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_banner_saved, title)

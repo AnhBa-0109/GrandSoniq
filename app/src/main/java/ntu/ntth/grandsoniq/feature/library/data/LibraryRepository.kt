@@ -761,7 +761,7 @@ class LibraryRepository @Inject constructor(
                             .whereIn(FIELD_PUBLISHER_ID, pubIds)
                             .get().await().documents
                             .mapNotNull { it.toSongSafe() }
-                        hydrateSongs(raw).sortedByDescending { it.createdAt }
+                        hydrateSongs(raw, includeUnapproved = (ownerUid == null)).sortedByDescending { it.createdAt }
                     }.getOrDefault(emptyList())
                 }
             }
@@ -1008,7 +1008,10 @@ class LibraryRepository @Inject constructor(
                         .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
                 }.getOrDefault(emptyList())
             }
-            val allArtistSongs = hydrateSongs(songDocsDeferred.await().mapNotNull { it.toSongSafe() })
+            val allArtistSongs = hydrateSongs(
+                songDocsDeferred.await().mapNotNull { it.toSongSafe() },
+                includeUnapproved = (ownerUid == null)
+            )
                 .sortedByDescending { it.createdAt }
             val allArtistAlbums = hydrateAlbums(albumDocsDeferred.await().mapNotNull { it.toAlbumSafe() })
                 .sortedByDescending { maxOf(it.releaseDate, it.createdAt) }

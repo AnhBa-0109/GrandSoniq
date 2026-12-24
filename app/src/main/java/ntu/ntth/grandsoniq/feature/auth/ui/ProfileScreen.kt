@@ -34,6 +34,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -85,6 +87,7 @@ import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
+import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.CatalogSubmission
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
@@ -236,6 +239,7 @@ fun ProfileRoute(
                 onAlbumClick = { albumId ->
                     if (accessSummary.workspaceMode != AppWorkspaceMode.ADMIN) onOpenAlbum(albumId)
                 },
+                onReportPublisherSong = viewModel::reportPublisherSongRevision,
                 canOpenPlaylists = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN,
                 modifier = Modifier.homeScrollBlur(blurTop = false),
                 contentBottomPadding = HomeDesign.DockContentPadding
@@ -307,6 +311,7 @@ internal fun ProfileScreenContent(
     onOpenFollowers: () -> Unit = {},
     onOpenFollowing: () -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
+    onReportPublisherSong: (Song, String) -> Unit = { _, _ -> },
     canOpenPlaylists: Boolean = true
 ) {
     val user = state.user
@@ -328,6 +333,13 @@ internal fun ProfileScreenContent(
     val linkedArtistHeader = state.linkedArtists.firstOrNull()
     val useFullArtistHero = isArtistMode && linkedArtistHeader != null
     var isArtistBioExpanded by remember(linkedArtistHeader?.id) { mutableStateOf(false) }
+    var showAllProfileSongs by remember(user?.uid) { mutableStateOf(false) }
+    var showAllProfileAlbums by remember(user?.uid) { mutableStateOf(false) }
+    var showAllProfilePlaylists by remember(user?.uid) { mutableStateOf(false) }
+    var showAllProfilePending by remember(user?.uid) { mutableStateOf(false) }
+    var showAllProfileRelated by remember(user?.uid) { mutableStateOf(false) }
+    var reportingPublisherSong by remember { mutableStateOf<Song?>(null) }
+    var reportPublisherReason by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier
@@ -733,50 +745,100 @@ internal fun ProfileScreenContent(
         if (isAdminOrEditor) {
             // Admin và Editor không hiển thị thẻ Thông tin tài khoản hoặc Thiết lập cơ bản trên trang Hồ sơ.
         } else if (isStrictGovernance) {
-            when (accessSummary.workspaceMode) {
-                AppWorkspaceMode.ADMIN, AppWorkspaceMode.EDITOR -> Unit
-                AppWorkspaceMode.PUBLISHER -> {
-                    item {
-                        ProfileCatalogTabsSection(
-                            state = state,
-                            displayName = displayName,
-                            canOpenPlaylists = canOpenPlaylists,
-                            onAlbumClick = onAlbumClick,
-                            onPlaylistClick = onPlaylistClick,
-                            onPlaySong = onPlayRecentSong
-                        )
-                    }
-                }
-                AppWorkspaceMode.LISTENER -> Unit
-            }
             if (isPublisherMode) {
-                profilePendingSubmissionsSection(state.pendingSubmissions)
+                val sortedPubSongs = state.publishedSongs.sortedByDescending { it.createdAt }
+                val pendingOnlySubmissions = state.pendingSubmissions.filter {
+                    it.moderationStatus != ModerationStatus.REMOVED
+                }
+                val removedOnlySubmissions = state.pendingSubmissions.filter {
+                    it.moderationStatus == ModerationStatus.REMOVED
+                }
+                profileArtistSongsSection(
+                    songs = sortedPubSongs,
+                    onPlaySong = onPlayRecentSong,
+                    expanded = showAllProfileSongs,
+                    onToggleExpanded = { showAllProfileSongs = !showAllProfileSongs }
+                )
+                profileArtistAlbumsSection(
+                    albums = state.publishedAlbums,
+                    onAlbumClick = onAlbumClick,
+                    expanded = showAllProfileAlbums,
+                    onToggleExpanded = { showAllProfileAlbums = !showAllProfileAlbums }
+                )
+                profileArtistPlaylistsSection(
+                    playlists = state.myPlaylists,
+                    onPlaylistClick = onPlaylistClick,
+                    expanded = showAllProfilePlaylists,
+                    onToggleExpanded = { showAllProfilePlaylists = !showAllProfilePlaylists }
+                )
+                profilePendingSubmissionsSection(
+                    pendingSubmissions = pendingOnlySubmissions,
+                    expanded = showAllProfilePending,
+                    onToggleExpanded = { showAllProfilePending = !showAllProfilePending }
+                )
+                if (removedOnlySubmissions.isNotEmpty()) {
+                    profileRemovedSubmissionsSection(removedSubmissions = removedOnlySubmissions)
+                }
                 profileRelatedPlaylistsSection(
                     playlists = state.relatedPlaylists,
-                    onPlaylistClick = onPlaylistClick
+                    onPlaylistClick = onPlaylistClick,
+                    expanded = showAllProfileRelated,
+                    onToggleExpanded = { showAllProfileRelated = !showAllProfileRelated }
                 )
             }
         } else if (isArtistMode && user != null) {
-            item {
-                Box(modifier = Modifier.padding(horizontal = if (useFullArtistHero) HomeDesign.Gutter else 0.dp)) {
-                    ProfileCatalogTabsSection(
-                        state = state,
-                        displayName = displayName,
-                        canOpenPlaylists = true,
-                        onAlbumClick = onAlbumClick,
-                        onPlaylistClick = onPlaylistClick,
-                        onPlaySong = onPlayRecentSong
-                    )
-                }
+            val sectionPad = if (useFullArtistHero) HomeDesign.Gutter else 0.dp
+            val sortedArtistSongs = state.publishedSongs.sortedByDescending { it.createdAt }
+            val pendingOnlySubmissions = state.pendingSubmissions.filter {
+                it.moderationStatus != ModerationStatus.REMOVED
             }
-            profilePendingSubmissionsSection(
-                pendingSubmissions = state.pendingSubmissions,
-                horizontalPadding = if (useFullArtistHero) HomeDesign.Gutter else 0.dp
+            val removedOnlySubmissions = state.pendingSubmissions.filter {
+                it.moderationStatus == ModerationStatus.REMOVED
+            }
+            profileArtistSongsSection(
+                songs = sortedArtistSongs,
+                onPlaySong = onPlayRecentSong,
+                horizontalPadding = sectionPad,
+                currentUserUid = user.uid,
+                onReportPublisherSong = { song ->
+                    reportingPublisherSong = song
+                    reportPublisherReason = ""
+                },
+                expanded = showAllProfileSongs,
+                onToggleExpanded = { showAllProfileSongs = !showAllProfileSongs }
             )
+            profileArtistAlbumsSection(
+                albums = state.publishedAlbums,
+                onAlbumClick = onAlbumClick,
+                horizontalPadding = sectionPad,
+                expanded = showAllProfileAlbums,
+                onToggleExpanded = { showAllProfileAlbums = !showAllProfileAlbums }
+            )
+            profileArtistPlaylistsSection(
+                playlists = state.myPlaylists,
+                onPlaylistClick = onPlaylistClick,
+                horizontalPadding = sectionPad,
+                expanded = showAllProfilePlaylists,
+                onToggleExpanded = { showAllProfilePlaylists = !showAllProfilePlaylists }
+            )
+            profilePendingSubmissionsSection(
+                pendingSubmissions = pendingOnlySubmissions,
+                horizontalPadding = sectionPad,
+                expanded = showAllProfilePending,
+                onToggleExpanded = { showAllProfilePending = !showAllProfilePending }
+            )
+            if (removedOnlySubmissions.isNotEmpty()) {
+                profileRemovedSubmissionsSection(
+                    removedSubmissions = removedOnlySubmissions,
+                    horizontalPadding = sectionPad
+                )
+            }
             profileRelatedPlaylistsSection(
                 playlists = state.relatedPlaylists,
                 onPlaylistClick = onPlaylistClick,
-                horizontalPadding = if (useFullArtistHero) HomeDesign.Gutter else 0.dp
+                horizontalPadding = sectionPad,
+                expanded = showAllProfileRelated,
+                onToggleExpanded = { showAllProfileRelated = !showAllProfileRelated }
             )
         } else if (user != null && state.visibility.playlists) {
             item {
@@ -902,6 +964,72 @@ internal fun ProfileScreenContent(
         if (user != null && !isStrictGovernance && !isAdminOrEditor && !isArtistMode) {
             profileRecentSection(state, onSelectRecentTab, onToggleShowAllRecent, onArtistClick, onPlayRecentSong)
         }
+    }
+
+    reportingPublisherSong?.let { targetSong ->
+        AlertDialog(
+            onDismissRequest = {
+                reportingPublisherSong = null
+                reportPublisherReason = ""
+            },
+            containerColor = GrandSoniqPanel,
+            title = {
+                Text(
+                    text = stringResource(R.string.profile_report_publisher_title),
+                    color = GrandSoniqTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.profile_report_publisher_body, targetSong.title),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp
+                    )
+                    OutlinedTextField(
+                        value = reportPublisherReason,
+                        onValueChange = { reportPublisherReason = it },
+                        label = { Text(stringResource(R.string.profile_report_publisher_reason_label)) },
+                        minLines = 3,
+                        maxLines = 5,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = GrandSoniqAccent,
+                            unfocusedBorderColor = GrandSoniqDivider,
+                            focusedTextColor = GrandSoniqTextPrimary,
+                            unfocusedTextColor = GrandSoniqTextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = reportPublisherReason.trim().isNotBlank(),
+                    onClick = {
+                        onReportPublisherSong(targetSong, reportPublisherReason.trim())
+                        reportingPublisherSong = null
+                        reportPublisherReason = ""
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.profile_report_publisher_submit),
+                        color = if (reportPublisherReason.trim().isNotBlank()) GrandSoniqAccent else GrandSoniqTextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        reportingPublisherSong = null
+                        reportPublisherReason = ""
+                    }
+                ) {
+                    Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
+                }
+            }
+        )
     }
 }
 
@@ -1274,9 +1402,407 @@ private fun ProfileCatalogTabsSection(
 
 private fun keyOrSong(k: String): String = k
 
+private const val PROFILE_LIST_PREVIEW_COUNT = 5
+
+private fun LazyListScope.profileExpandToggleItem(
+    key: String,
+    totalCount: Int,
+    expanded: Boolean,
+    horizontalPadding: Dp,
+    onToggle: () -> Unit
+) {
+    if (totalCount <= PROFILE_LIST_PREVIEW_COUNT) return
+    item(key = key) {
+        TextButton(
+            onClick = onToggle,
+            modifier = Modifier.padding(horizontal = horizontalPadding)
+        ) {
+            Text(
+                text = if (expanded) {
+                    stringResource(R.string.profile_see_less)
+                } else {
+                    stringResource(R.string.profile_see_more, totalCount - PROFILE_LIST_PREVIEW_COUNT)
+                },
+                color = GrandSoniqAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+private fun LazyListScope.profileArtistSongsSection(
+    songs: List<Song>,
+    onPlaySong: (Song) -> Unit,
+    horizontalPadding: Dp = 0.dp,
+    currentUserUid: String = "",
+    onReportPublisherSong: ((Song) -> Unit)? = null,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {}
+) {
+    item {
+        Text(
+            text = stringResource(R.string.profile_artist_songs_title, songs.size),
+            modifier = Modifier
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 20.dp, bottom = 10.dp)
+                .semantics { heading() },
+            color = GrandSoniqTextPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    if (songs.isEmpty()) {
+        item {
+            Text(
+                text = stringResource(R.string.profile_artist_songs_empty),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = horizontalPadding)
+            )
+        }
+    } else {
+        val visibleSongs = if (expanded) songs else songs.take(PROFILE_LIST_PREVIEW_COUNT)
+        items(visibleSongs.size, key = { idx -> "artist_song_${visibleSongs[idx].id}" }) { index ->
+            val song = visibleSongs[index]
+            val canReportPublisher = onReportPublisherSong != null &&
+                song.publisherId.isNotBlank() &&
+                currentUserUid.isNotBlank() &&
+                song.submittedByUid != currentUserUid
+            var menuExpanded by remember(song.id) { mutableStateOf(false) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(10.dp))
+                    .clickable { onPlaySong(song) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "${index + 1}",
+                    color = if (index < 3) GrandSoniqAccent else GrandSoniqTextMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(22.dp)
+                )
+                GrandSoniqArtwork(
+                    url = song.coverUrl,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    fallbackIcon = GrandSoniqIcons.MusicNote
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = song.title,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = listOfNotNull(
+                        song.artistName.takeIf { it.isNotBlank() },
+                        if (song.playCount > 0L) NumberFormat.getIntegerInstance().format(song.playCount) else null
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = GrandSoniqTextMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.MoreVert,
+                            contentDescription = stringResource(R.string.common_more_options),
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = GrandSoniqPanel
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_play), color = GrandSoniqTextPrimary, fontSize = 13.sp) },
+                            onClick = {
+                                menuExpanded = false
+                                onPlaySong(song)
+                            }
+                        )
+                        if (canReportPublisher) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.profile_report_publisher_action),
+                                        color = Color(0xFFFFB74D),
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onReportPublisherSong?.invoke(song)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        profileExpandToggleItem(
+            key = "expand_profile_songs",
+            totalCount = songs.size,
+            expanded = expanded,
+            horizontalPadding = horizontalPadding,
+            onToggle = onToggleExpanded
+        )
+    }
+}
+
+private fun LazyListScope.profileArtistAlbumsSection(
+    albums: List<Album>,
+    onAlbumClick: (String) -> Unit,
+    horizontalPadding: Dp = 0.dp,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {}
+) {
+    item {
+        Text(
+            text = stringResource(R.string.profile_artist_albums_title, albums.size),
+            modifier = Modifier
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 24.dp, bottom = 10.dp)
+                .semantics { heading() },
+            color = GrandSoniqTextPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    if (albums.isEmpty()) {
+        item {
+            Text(
+                text = stringResource(R.string.profile_artist_albums_empty),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = horizontalPadding)
+            )
+        }
+    } else {
+        val visibleAlbums = if (expanded) albums else albums.take(PROFILE_LIST_PREVIEW_COUNT)
+        items(visibleAlbums, key = { "artist_album_${it.id}" }) { album ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(10.dp))
+                    .clickable { onAlbumClick(album.id) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = album.coverUrl,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    fallbackIcon = GrandSoniqIcons.Album
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = album.title,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.gov_editor_playlist_tracks_count, album.songIds.size),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        profileExpandToggleItem(
+            key = "expand_profile_albums",
+            totalCount = albums.size,
+            expanded = expanded,
+            horizontalPadding = horizontalPadding,
+            onToggle = onToggleExpanded
+        )
+    }
+}
+
+private fun LazyListScope.profileArtistPlaylistsSection(
+    playlists: List<Playlist>,
+    onPlaylistClick: (String) -> Unit,
+    horizontalPadding: Dp = 0.dp,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {}
+) {
+    item {
+        Text(
+            text = stringResource(R.string.profile_artist_playlists_title, playlists.size),
+            modifier = Modifier
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 24.dp, bottom = 10.dp)
+                .semantics { heading() },
+            color = GrandSoniqTextPrimary,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    if (playlists.isEmpty()) {
+        item {
+            Text(
+                text = stringResource(R.string.profile_artist_playlists_empty),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = horizontalPadding)
+            )
+        }
+    } else {
+        val visiblePlaylists = if (expanded) playlists else playlists.take(PROFILE_LIST_PREVIEW_COUNT)
+        items(visiblePlaylists, key = { "artist_pl_${it.id}" }) { playlist ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(10.dp))
+                    .clickable { onPlaylistClick(playlist.id) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = playlist.coverUrl,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    fallbackIcon = GrandSoniqIcons.QueueMusic
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = playlist.name,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.gov_editor_playlist_tracks_count, playlist.songIds.size),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        profileExpandToggleItem(
+            key = "expand_profile_playlists",
+            totalCount = playlists.size,
+            expanded = expanded,
+            horizontalPadding = horizontalPadding,
+            onToggle = onToggleExpanded
+        )
+    }
+}
+
+private fun LazyListScope.profileRemovedSubmissionsSection(
+    removedSubmissions: List<CatalogSubmission>,
+    horizontalPadding: Dp = 0.dp
+) {
+    item {
+        Text(
+            text = stringResource(R.string.profile_removed_works_title, removedSubmissions.size),
+            modifier = Modifier
+                .padding(horizontal = horizontalPadding)
+                .padding(top = 24.dp, bottom = 10.dp)
+                .semantics { heading() },
+            color = Color(0xFFFF7D7D),
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+    items(removedSubmissions, key = { "removed_${it.type}_${it.id}" }) { sub ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = 4.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(GrandSoniqPanel)
+                .border(1.dp, Color(0xFFFF7D7D).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = sub.coverUrl,
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    fallbackIcon = if (sub.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = sub.title,
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val typeLabel = stringResource(
+                        if (sub.type == "album") R.string.gov_artist_album_tab else R.string.gov_artist_song_tab
+                    )
+                    Text(
+                        text = listOfNotNull(typeLabel, sub.artistName.takeIf { it.isNotBlank() }).joinToString(" · "),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = stringResource(sub.moderationStatus.displayNameRes),
+                    color = Color(0xFFFF7D7D),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (sub.reviewNote.isNotBlank()) {
+                Text(
+                    text = sub.reviewNote,
+                    color = Color(0xFFFF9B9B),
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
 internal fun LazyListScope.profilePendingSubmissionsSection(
     pendingSubmissions: List<CatalogSubmission>,
-    horizontalPadding: Dp = 0.dp
+    horizontalPadding: Dp = 0.dp,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {}
 ) {
     item {
         Text(
@@ -1300,7 +1826,8 @@ internal fun LazyListScope.profilePendingSubmissionsSection(
             )
         }
     } else {
-        items(pendingSubmissions, key = { "pending_${it.type}_${it.id}" }) { sub ->
+        val visiblePending = if (expanded) pendingSubmissions else pendingSubmissions.take(PROFILE_LIST_PREVIEW_COUNT)
+        items(visiblePending, key = { "pending_${it.type}_${it.id}" }) { sub ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1361,13 +1888,22 @@ internal fun LazyListScope.profilePendingSubmissionsSection(
                 }
             }
         }
+        profileExpandToggleItem(
+            key = "expand_profile_pending",
+            totalCount = pendingSubmissions.size,
+            expanded = expanded,
+            horizontalPadding = horizontalPadding,
+            onToggle = onToggleExpanded
+        )
     }
 }
 
 internal fun LazyListScope.profileRelatedPlaylistsSection(
     playlists: List<Playlist>,
     onPlaylistClick: (String) -> Unit,
-    horizontalPadding: Dp = 0.dp
+    horizontalPadding: Dp = 0.dp,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {}
 ) {
     item {
         Text(
@@ -1391,7 +1927,8 @@ internal fun LazyListScope.profileRelatedPlaylistsSection(
             )
         }
     } else {
-        items(playlists, key = { "rel_pl_${it.id}" }) { playlist ->
+        val visibleRelated = if (expanded) playlists else playlists.take(PROFILE_LIST_PREVIEW_COUNT)
+        items(visibleRelated, key = { "rel_pl_${it.id}" }) { playlist ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1425,6 +1962,13 @@ internal fun LazyListScope.profileRelatedPlaylistsSection(
                 }
             }
         }
+        profileExpandToggleItem(
+            key = "expand_profile_related",
+            totalCount = playlists.size,
+            expanded = expanded,
+            horizontalPadding = horizontalPadding,
+            onToggle = onToggleExpanded
+        )
     }
 }
 

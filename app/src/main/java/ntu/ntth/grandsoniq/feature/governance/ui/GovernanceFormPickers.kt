@@ -2,6 +2,24 @@ package ntu.ntth.grandsoniq.feature.governance.ui
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -412,9 +430,19 @@ internal class GovernanceAudioPreviewState {
 @Composable
 internal fun rememberGovernanceAudioPreviewState(isVisible: Boolean = true): GovernanceAudioPreviewState {
     val state = remember { GovernanceAudioPreviewState() }
-    DisposableEffect(isVisible) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(isVisible, lifecycleOwner) {
         if (!isVisible) state.stop()
-        onDispose { state.stop() }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                state.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            state.stop()
+        }
     }
     LaunchedEffect(state.activeAudioKey, state.isAudioPlaying) {
         while (state.activeAudioKey != null && state.isAudioPlaying) {
@@ -743,6 +771,7 @@ internal fun ShortVideoCanvasPicker(
     onClearVideo: () -> Unit,
     errorMessage: String? = null
 ) {
+    var showPreviewDialog by remember(shortVideoUrl) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PickerLabelText(stringResource(R.string.gov_canvas_picker_label))
         Text(
@@ -768,13 +797,14 @@ internal fun ShortVideoCanvasPicker(
                     .clip(RoundedCornerShape(10.dp))
                     .background(GrandSoniqBackground)
                     .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .clickable { showPreviewDialog = true }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = GrandSoniqIcons.Play,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.gov_canvas_preview_btn),
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(18.dp)
                 )
@@ -787,13 +817,16 @@ internal fun ShortVideoCanvasPicker(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (durationMs > 0L) {
-                        Text(
-                            text = formatGovernanceDuration(durationMs),
-                            color = GrandSoniqAccent,
-                            fontSize = 10.sp
-                        )
+                    val metaText = if (durationMs > 0L) {
+                        "${formatGovernanceDuration(durationMs)} · ${stringResource(R.string.gov_canvas_preview_btn)}"
+                    } else {
+                        stringResource(R.string.gov_canvas_preview_btn)
                     }
+                    Text(
+                        text = metaText,
+                        color = GrandSoniqAccent,
+                        fontSize = 10.sp
+                    )
                 }
                 IconButton(onClick = onClearVideo, modifier = Modifier.size(28.dp)) {
                     Icon(
@@ -803,6 +836,13 @@ internal fun ShortVideoCanvasPicker(
                         modifier = Modifier.size(15.dp)
                     )
                 }
+            }
+            if (showPreviewDialog) {
+                CanvasVideoPreviewDialog(
+                    videoUrl = shortVideoUrl,
+                    title = displayName.ifBlank { stringResource(R.string.gov_canvas_preview_title) },
+                    onDismiss = { showPreviewDialog = false }
+                )
             }
         }
         if (!errorMessage.isNullOrBlank()) {
@@ -1875,6 +1915,166 @@ internal fun BannerTargetSearchPicker(
                             HorizontalDivider(color = GrandSoniqDivider.copy(alpha = 0.55f))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@android.annotation.SuppressLint("InflateParams")
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun CanvasVideoPreviewDialog(
+    videoUrl: String,
+    title: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var player by remember(videoUrl) { mutableStateOf<ExoPlayer?>(null) }
+    var hasFrame by remember(videoUrl) { mutableStateOf(false) }
+    var hasError by remember(videoUrl) { mutableStateOf(false) }
+    var videoSize by remember(videoUrl) { mutableStateOf(VideoSize.UNKNOWN) }
+
+    DisposableEffect(context, videoUrl) {
+        val exoPlayer = ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                hasFrame = true
+                hasError = false
+            }
+
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoSize = size
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                hasError = true
+                hasFrame = false
+            }
+        }
+        exoPlayer.addListener(listener)
+        exoPlayer.setMediaItem(MediaItem.fromUri(videoUrl))
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+        player = exoPlayer
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+            player = null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = GrandSoniqPanel,
+            border = BorderStroke(1.dp, GrandSoniqDivider)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = title.ifBlank { stringResource(R.string.gov_canvas_preview_title) },
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = stringResource(R.string.common_close),
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clipToBounds()
+                        .background(GrandSoniqBackground),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { viewContext ->
+                            (LayoutInflater.from(viewContext)
+                                .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                clipChildren = true
+                                clipToPadding = true
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            }
+                        },
+                        update = { view ->
+                            view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            view.player = player
+                            view.alpha = if (hasFrame) 1f else 0f
+                            val layoutKey = "${videoSize.width}x${videoSize.height}:$hasFrame"
+                            if (view.tag != layoutKey) {
+                                view.tag = layoutKey
+                                view.post {
+                                    view.videoSurfaceView?.requestLayout()
+                                    view.requestLayout()
+                                }
+                            }
+                        },
+                        onRelease = { it.player = null },
+                        modifier = Modifier.fillMaxSize().clipToBounds()
+                    )
+                    if (hasError) {
+                        Text(
+                            text = stringResource(R.string.cloudinary_err_video_unreadable),
+                            color = GrandSoniqError,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else if (!hasFrame) {
+                        LinearProgressIndicator(
+                            color = GrandSoniqAccent,
+                            trackColor = GrandSoniqElevated,
+                            modifier = Modifier.fillMaxWidth(0.55f)
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_close),
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }
