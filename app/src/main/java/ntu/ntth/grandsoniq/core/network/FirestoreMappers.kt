@@ -24,6 +24,7 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.model.UserNotification
 import ntu.ntth.grandsoniq.core.model.UserRoleAssignment
 import ntu.ntth.grandsoniq.core.model.UserSettings
+import ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -314,8 +315,8 @@ internal fun mapToArtist(docId: String, data: Map<String, Any?>): Artist {
         id = data.str("id", docId),
         name = name,
         nameLowercase = data.schemaStr("name_lowercase", "nameLowercase").ifBlank { name.lowercase() },
-        avatarUrl = data.schemaStr("avatar_url", "avatarUrl"),
-        coverUrl = data.schemaStr("cover_url", "coverUrl"),
+        avatarUrl = data.schemaStr("avatar_url", "avatarUrl").takeUnless { isPlaceholderAvatarUrl(it) }.orEmpty(),
+        coverUrl = data.schemaStr("cover_url", "coverUrl").takeUnless { isPlaceholderAvatarUrl(it) }.orEmpty(),
         bio = data.str("bio"),
         followerCount = data.schemaNumLong("follower_count", "followerCount"),
         isVerified = data.schemaBool("is_verified", "isVerified"),

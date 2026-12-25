@@ -2044,11 +2044,10 @@ private fun EditorArtistsTabContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = art.avatarUrl.ifBlank { art.coverUrl },
-                                modifier = Modifier.size(44.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = art.name,
+                                avatarUrl = art.avatarUrl,
+                                size = 44.dp
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(

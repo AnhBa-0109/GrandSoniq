@@ -576,10 +576,10 @@ private fun FavoriteArtistsScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                                GrandSoniqArtwork(
-                                    url = artist.avatarUrl.ifBlank { artist.coverUrl },
-                                    shape = CircleShape,
-                                    fallbackIcon = GrandSoniqIcons.Person,
+                                ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                    name = artist.name,
+                                    avatarUrl = artist.avatarUrl,
+                                    size = null,
                                     modifier = Modifier.fillMaxSize().border(
                                         if (checked) 2.dp else 0.dp,
                                         if (checked) GrandSoniqAccent else Color.Transparent,

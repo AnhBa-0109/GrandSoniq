@@ -216,7 +216,7 @@ private fun FollowListsScreen(
                         FollowListRow(
                             id = artist.id,
                             name = artist.name.ifBlank { stringResource(R.string.common_artist) },
-                            avatarUrl = artist.avatarUrl.ifBlank { artist.coverUrl },
+                            avatarUrl = artist.avatarUrl,
                             subtitle = stringResource(R.string.common_artist),
                             onOpen = { onOpenArtist(artist.id) }
                         )
@@ -409,13 +409,24 @@ private fun FollowAvatar(id: String, avatarUrl: String, name: String) {
         name.trim().split(Regex("\\s+")).take(2)
             .joinToString("") { word -> word.take(1).uppercase() }
     }
+    val cleanUrl = avatarUrl.trim()
+    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
     Box(
         Modifier.size(FollowListDesign.AvatarSize).clip(CircleShape).background(color),
         contentAlignment = Alignment.Center
     ) {
         Text(initials, color = androidx.compose.ui.graphics.Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        if (avatarUrl.isNotBlank()) {
-            AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (cleanUrl.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&
+            !loadFailed
+        ) {
+            AsyncImage(
+                model = cleanUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true }
+            )
         }
     }
 }

@@ -663,6 +663,16 @@ fun GovernanceScreen(
                         state.isBusy = false
                     }
                 },
+                onEnsureCollaboratorArtist = { customName ->
+                    governanceService.ensureArtistCollaboratorProfile(customName)
+                        .onSuccess { created ->
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_artist_created_msg, created.name)
+                            refreshCatalog()
+                        }
+                        .onFailure {
+                            state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed))
+                        }
+                },
                 chartEntriesByArtist = state.artistChartEntriesByArtist,
                 onPlaySong = onPlaySong
             )
@@ -1602,12 +1612,24 @@ private fun RoleWorkspaceSidebarSheet(
                     .fillMaxWidth()
                     .padding(4.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = user?.effectiveAvatarUrl.orEmpty(),
-                    modifier = Modifier.size(44.dp),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.ManageAccounts
-                )
+                when (selectedTab) {
+                    GovernanceTab.ARTIST -> ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                        name = user?.displayName?.ifBlank { workspaceTitle }.orEmpty(),
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 44.dp
+                    )
+                    GovernanceTab.PUBLISHER -> ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = user?.displayName?.ifBlank { workspaceTitle }.orEmpty(),
+                        logoUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 44.dp
+                    )
+                    else -> GrandSoniqArtwork(
+                        url = user?.effectiveAvatarUrl.orEmpty(),
+                        modifier = Modifier.size(44.dp),
+                        shape = CircleShape,
+                        fallbackIcon = GrandSoniqIcons.ManageAccounts
+                    )
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = workspaceTitle,

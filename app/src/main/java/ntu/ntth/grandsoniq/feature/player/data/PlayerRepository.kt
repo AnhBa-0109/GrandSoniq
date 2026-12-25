@@ -36,6 +36,7 @@ import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections as FirestoreCollections
@@ -55,6 +56,7 @@ import javax.inject.Singleton
 
 data class SongCredits(
     val artists: List<Artist> = emptyList(),
+    val artistCredits: List<SongArtistCredit> = emptyList(),
     val publisher: Publisher? = null
 )
 
@@ -296,16 +298,24 @@ class PlayerRepositoryImpl private constructor(
                             embedded
                         }
                     }
-                    val resolvedArtistIds = song.resolvedArtistIds()
-                        .ifEmpty { catalogHydrator.fetchSongArtistIds(song.id) }
+                    val freshCredits = if (song.id.isNotBlank() && !song.id.startsWith("local_")) {
+                        catalogHydrator.fetchSongArtistCredits(song.id)
+                    } else {
+                        emptyList()
+                    }
+                    val effectiveCredits = freshCredits.ifEmpty { song.resolvedArtistCredits() }
+                    val resolvedArtistIds = effectiveCredits.map { it.artistId }
+                        .ifEmpty { song.resolvedArtistIds() }
+                        .distinct()
                     val artistsById = catalogHydrator.fetchArtistsByIds(resolvedArtistIds)
-                    val effectiveSong = if (resolvedArtistIds.isNotEmpty() && song.artistIds.isEmpty()) {
-                        song.copy(artistIds = resolvedArtistIds)
+                    val effectiveSong = if (resolvedArtistIds.isNotEmpty()) {
+                        song.copy(artistIds = resolvedArtistIds, artistCredits = effectiveCredits)
                     } else {
                         song
                     }
                     SongCredits(
                         artists = mergeResolvedArtists(effectiveSong, artistsById),
+                        artistCredits = effectiveCredits,
                         publisher = publisherDeferred.await()
                     )
                 }

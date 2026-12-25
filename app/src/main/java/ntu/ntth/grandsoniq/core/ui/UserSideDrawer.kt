@@ -99,16 +99,31 @@ internal fun UserSideDrawerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = user?.effectiveAvatarUrl.orEmpty(),
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, DrawerAvatarBorder, CircleShape),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person,
-                    iconSizeFraction = 0.55f
-                )
+                when {
+                    summary.workspaceMode == ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.PUBLISHER -> PublisherAvatar(
+                        name = displayName,
+                        logoUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 52.dp,
+                        modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
+                    )
+                    AdminRole.ARTIST in summary.adminRoles &&
+                        summary.workspaceMode == ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> ArtistInitialAvatar(
+                        name = displayName,
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 52.dp,
+                        modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
+                    )
+                    else -> GrandSoniqArtwork(
+                        url = user?.effectiveAvatarUrl.orEmpty(),
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, DrawerAvatarBorder, CircleShape),
+                        shape = CircleShape,
+                        fallbackIcon = GrandSoniqIcons.Person,
+                        iconSizeFraction = 0.55f
+                    )
+                }
 
                 Column(
                     modifier = Modifier.weight(1f),

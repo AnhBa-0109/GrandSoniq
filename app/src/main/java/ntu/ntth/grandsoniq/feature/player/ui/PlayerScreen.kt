@@ -222,17 +222,18 @@ fun PlayerRoute(
         }
     }
 
-    LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
+    LaunchedEffect(showArtistsSheet, showSongInfoDialog, state.currentSong?.id) {
         val activeSong = state.currentSong ?: return@LaunchedEffect
         val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
+        val forceRefresh = showArtistsSheet || showSongInfoDialog
         if (!alreadyLoading && (
-                showArtistsSheet ||
+                forceRefresh ||
                     activeSong.resolvedArtistIds().isNotEmpty() ||
                     activeSong.publisherId.isNotBlank() ||
                     activeSong.publisher != null
                 )
         ) {
-            viewModel.loadArtistsForSong(activeSong)
+            viewModel.loadArtistsForSong(activeSong, forceRefresh = forceRefresh)
         }
     }
 
@@ -441,6 +442,8 @@ fun PlayerRoute(
         SongInfoDialog(
             song = currentSong,
             currentQuality = state.effectiveQuality,
+            resolvedArtists = state.songArtists.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
+            resolvedCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
             onDismiss = { showSongInfoDialog = false }
         )
     }
@@ -470,6 +473,7 @@ fun PlayerRoute(
             },
             onToggleFollow = if (allowFollow) viewModel::toggleFollowArtist else null,
             onToggleFollowPublisher = if (allowFollow) viewModel::toggleFollowPublisher else null,
+            artistCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
             onDismiss = { showArtistsSheet = false }
         )
     }
@@ -653,13 +657,24 @@ fun PlayerScreen(
 
             val fallbackArtistName = stringResource(R.string.common_artist)
             val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == song.id }.orEmpty()
+            val loadedCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == song.id }.orEmpty()
             val artists = remember(song, loadedArtists, fallbackArtistName) {
-                PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
+                loadedArtists.ifEmpty { PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap()) }
                     .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
             }
             val songPublisher = state.songPublisher ?: song.publisher
-            val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
-                .ifEmpty { artists.map { it.name } }.joinToString(", ")
+            val displayArtists = remember(song, artists, loadedCredits, fallbackArtistName) {
+                val creditsById = loadedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
+                val performingNames = artists.filter { artist ->
+                    val role = artist.id.takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
+                    role == null || role.isPerforming
+                }.map { it.name }
+                performingNames
+                    .ifEmpty { artists.map { it.name } }
+                    .ifEmpty { song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName } }
+                    .distinct()
+                    .joinToString(", ")
+            }
 
             val lyricIndex = state.activeLyricIndex
             val lyric = state.lyrics.getOrNull(lyricIndex)?.text
@@ -1466,17 +1481,11 @@ private fun PlayerCreditsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val url = artist.avatarUrl.ifBlank { artist.coverUrl }
-                    if (url.isNotBlank()) {
-                        GrandSoniqArtwork(url, Modifier.size(44.dp), CircleShape)
-                    } else {
-                        val initials = artist.name.trim().split(Regex("\\s+")).take(2)
-                            .joinToString("") { it.take(1) }.uppercase()
-                        Box(Modifier.size(44.dp).background(lerp(base, Color.Black, 0.12f + index * 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Text(initials, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                        name = artist.name,
+                        avatarUrl = artist.avatarUrl,
+                        size = 44.dp
+                    )
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
