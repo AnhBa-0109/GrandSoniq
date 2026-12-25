@@ -445,12 +445,10 @@ internal fun AlbumDetailContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = artist?.avatarUrl.orEmpty(),
-                                modifier = Modifier.size(32.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person,
-                                iconSizeFraction = 0.6f
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = album.artistName.ifBlank { artist?.name.orEmpty() },
+                                avatarUrl = artist?.avatarUrl.orEmpty(),
+                                size = 32.dp
                             )
                             Text(
                                 text = album.artistName.ifBlank {

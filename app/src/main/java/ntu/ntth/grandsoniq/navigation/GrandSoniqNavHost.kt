@@ -234,6 +234,7 @@ internal fun GrandSoniqNavHost(
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
+    val inspectedSongInfo by playerViewModel.inspectedSongInfo.collectAsStateWithLifecycle()
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
     fun openPremiumForAccount() {
@@ -270,7 +271,6 @@ internal fun GrandSoniqNavHost(
 
     var songMenuRequest by remember { mutableStateOf<SongMenuRequest?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
-    var songForInfoDialog by remember { mutableStateOf<Song?>(null) }
     var songForShareSheet by remember { mutableStateOf<Song?>(null) }
     var pendingAuthMessage by remember { mutableStateOf<String?>(null) }
     var activePermissionDenial by remember { mutableStateOf<PermissionCheckResult.Denied?>(null) }
@@ -284,7 +284,7 @@ internal fun GrandSoniqNavHost(
         )
         if (activePermissionDenial != next) {
             songForPlaylistDialog = null
-            songForInfoDialog = null
+            playerViewModel.closeSongInfo()
             activePermissionDenial = next
         }
     }
@@ -293,7 +293,7 @@ internal fun GrandSoniqNavHost(
         authViewModel.denialEvents.collect { denial ->
             if (activePermissionDenial != denial) {
                 songForPlaylistDialog = null
-                songForInfoDialog = null
+                playerViewModel.closeSongInfo()
                 activePermissionDenial = denial
             }
         }
@@ -1842,7 +1842,7 @@ internal fun GrandSoniqNavHost(
             },
             onShowSongInfo = {
                 songMenuRequest = null
-                songForInfoDialog = sheetSong
+                playerViewModel.openSongInfo(sheetSong)
             },
             onPlay = request.onPlay?.let { play ->
                 {
@@ -1873,11 +1873,13 @@ internal fun GrandSoniqNavHost(
         )
     }
 
-    songForInfoDialog?.let { infoSong ->
+    inspectedSongInfo.song?.let { infoSong ->
         SongInfoDialog(
             song = infoSong,
             currentQuality = playerUiState.audioQuality,
-            onDismiss = { songForInfoDialog = null }
+            resolvedArtists = inspectedSongInfo.artists,
+            resolvedCredits = inspectedSongInfo.artistCredits,
+            onDismiss = playerViewModel::closeSongInfo
         )
     }
 
@@ -1899,6 +1901,7 @@ internal fun GrandSoniqNavHost(
             },
             onToggleFollow = if (!isRestrictedFromPersonalSocial) playerViewModel::toggleFollowArtist else null,
             onToggleFollowPublisher = if (!isRestrictedFromPersonalSocial) playerViewModel::toggleFollowPublisher else null,
+            artistCredits = inspectedCredits.artistCredits,
             onDismiss = playerViewModel::closeCreditsSheetForSong
         )
     }

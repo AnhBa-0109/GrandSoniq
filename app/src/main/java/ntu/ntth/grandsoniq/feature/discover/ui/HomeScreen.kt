@@ -349,9 +349,10 @@ internal fun HomeScreen(
                                     subtitle = stringResource(
                                         if (isPreferred) R.string.home_artist_preferred else R.string.common_artist
                                     ),
-                                    url = artist.avatarUrl.ifBlank { artist.coverUrl },
+                                    url = artist.avatarUrl,
                                     gradientIndex = index,
                                     fallbackIcon = GrandSoniqIcons.Person,
+                                    useInitialAvatar = true,
                                     onClick = { onArtistClick(artist.id) }
                                 )
                             }
@@ -1619,6 +1620,7 @@ private fun ArtworkCard(
     url: String,
     gradientIndex: Int,
     fallbackIcon: ImageVector,
+    useInitialAvatar: Boolean = false,
     onClick: () -> Unit
 ) {
     val ring = remember(gradientIndex) {
@@ -1635,7 +1637,16 @@ private fun ArtworkCard(
     ) {
         Box(Modifier.size(HomeDesign.ArtistCover).background(ring, CircleShape)
             .padding(3.dp).background(Background, CircleShape).padding(3.dp)) {
-            HomeArtwork(url, Modifier.fillMaxSize(), CircleShape, fallbackIcon)
+            if (useInitialAvatar) {
+                ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                    name = title,
+                    avatarUrl = url,
+                    size = null,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                HomeArtwork(url, Modifier.fillMaxSize(), CircleShape, fallbackIcon)
+            }
         }
         Spacer(Modifier.height(10.dp))
         MediaText(title, subtitle, horizontalAlignment = Alignment.CenterHorizontally)

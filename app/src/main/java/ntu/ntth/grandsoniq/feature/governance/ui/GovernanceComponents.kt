@@ -138,13 +138,16 @@ internal fun ArtistProfilePreviewCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(84.dp)
+                .background(GrandSoniqBackground)
         ) {
-            GrandSoniqArtwork(
-                url = coverUrl,
-                modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-                fallbackIcon = GrandSoniqIcons.Album
-            )
+            if (!ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(coverUrl)) {
+                GrandSoniqArtwork(
+                    url = coverUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+                    fallbackIcon = GrandSoniqIcons.Album
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -166,11 +169,10 @@ internal fun ArtistProfilePreviewCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            GrandSoniqArtwork(
-                url = avatarUrl,
-                modifier = Modifier.size(44.dp),
-                shape = CircleShape,
-                fallbackIcon = GrandSoniqIcons.Person
+            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                name = name.ifBlank { "A" },
+                avatarUrl = avatarUrl,
+                size = 44.dp
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(

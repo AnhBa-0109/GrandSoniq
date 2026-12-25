@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -130,6 +131,63 @@ fun PublisherAvatar(
             AsyncImage(
                 model = cleanUrl,
                 contentDescription = name,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+    }
+}
+
+/**
+ * Avatar hình tròn chuẩn cho Nghệ sĩ (`ARTISTS`):
+ * chỉ hiển thị ảnh đại diện thật của chính nghệ sĩ; nếu chưa có, là ảnh mặc định hệ thống hoặc tải lỗi
+ * thì tự động hiển thị chữ cái đầu viết hoa từ tên nghệ sĩ (không dùng ảnh bìa, ảnh bài hát hay icon mặc định).
+ */
+@Composable
+fun ArtistInitialAvatar(
+    name: String,
+    avatarUrl: String,
+    modifier: Modifier = Modifier,
+    size: Dp? = 44.dp,
+    contentDescription: String? = name.takeIf { it.isNotBlank() }
+) {
+    val cleanUrl = avatarUrl.trim()
+    val initials = remember(name) {
+        name.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "A" }
+    }
+    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+    val baseModifier = if (size != null) modifier.size(size) else modifier
+
+    BoxWithConstraints(
+        modifier = baseModifier
+            .clip(CircleShape)
+            .background(GrandSoniqAccent.copy(alpha = 0.16f))
+            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        val fontSizeSp = (maxWidth.value.takeIf { it.isFinite() && it > 0f } ?: (size?.value ?: 44f)) *
+            if (initials.length > 1) 0.36f else 0.42f
+        Text(
+            text = initials,
+            color = GrandSoniqAccent,
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+        if (cleanUrl.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&
+            !loadFailed
+        ) {
+            AsyncImage(
+                model = cleanUrl,
+                contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 onError = { loadFailed = true },
                 modifier = Modifier.matchParentSize()

@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.auth.ui.resolvePermissionDeniedMessage
 import ntu.ntth.grandsoniq.feature.governance.data.ArtistChartEntry
+import ntu.ntth.grandsoniq.feature.governance.data.ArtistSearchMatcher
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
@@ -133,6 +135,7 @@ internal fun ArtistGovernanceSection(
     onSubmitAlbum: (artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit,
     onSubmitAlbumSong: suspend (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String> = { _, _, _, _, _, _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
     onDeleteSong: (songId: String, title: String) -> Unit = { _, _ -> },
+    onEnsureCollaboratorArtist: suspend (name: String) -> Result<Artist> = { Result.failure(UnsupportedOperationException()) },
     chartEntriesByArtist: Map<String, List<ArtistChartEntry>> = emptyMap(),
     onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
     initialSongMode: Boolean = true
@@ -182,6 +185,24 @@ internal fun ArtistGovernanceSection(
         mutableStateOf(
             listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
         )
+    }
+    var createdArtists by remember { mutableStateOf<List<Artist>>(emptyList()) }
+    val artistOptions = remember(catalogOptions.artists, createdArtists) {
+        (catalogOptions.artists + createdArtists).distinctBy { it.id }
+    }
+    var pendingSongArtistQuery by remember { mutableStateOf("") }
+    var songArtistResetNonce by remember { mutableIntStateOf(0) }
+    var isResolvingArtists by remember { mutableStateOf(false) }
+    val resolveOrCreateTypedArtist: suspend (String) -> Result<Artist> = { rawName ->
+        val clean = rawName.trim()
+        val exact = ArtistSearchMatcher.findExactMatch(clean, artistOptions)
+        if (exact != null) {
+            Result.success(exact)
+        } else {
+            onEnsureCollaboratorArtist(clean).onSuccess { created ->
+                createdArtists = (createdArtists + created).distinctBy { it.id }
+            }
+        }
     }
     var shortVideoUrl by remember { mutableStateOf("") }
     var shortVideoName by remember { mutableStateOf("") }
@@ -385,6 +406,8 @@ internal fun ArtistGovernanceSection(
         songArtistCredits = listOf(
             SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)
         )
+        pendingSongArtistQuery = ""
+        songArtistResetNonce++
         showRestoredDraftBanner = false
         clearArtistStudioDraft(context, selectedArtist.artistId)
     }
@@ -409,14 +432,13 @@ internal fun ArtistGovernanceSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                    name = resolvedArtistName,
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                         avatarUrlInput,
                         selectedArtist.avatarUrl
                     ),
-                    modifier = Modifier.size(56.dp),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person
+                    size = 56.dp
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
@@ -657,12 +679,21 @@ internal fun ArtistGovernanceSection(
             }
 
             if (songMode) {
-                val previewSongArtistLabel = remember(selectedArtist.artistName, songArtistCredits, catalogOptions.artists) {
+                val previewSongArtistLabel = remember(selectedArtist.artistName, songArtistCredits, artistOptions, pendingSongArtistQuery) {
                     val performing = songArtistCredits.filter { it.role.isPerforming }.ifEmpty { songArtistCredits }
-                    performing.mapNotNull { c ->
+                    val resolvedNames = performing.mapNotNull { c ->
                         if (c.artistId == selectedArtist.artistId) selectedArtist.artistName
-                        else catalogOptions.artists.firstOrNull { it.id == c.artistId }?.name
-                    }.ifEmpty { listOf(selectedArtist.artistName) }.distinct().joinToString(", ")
+                        else artistOptions.firstOrNull { it.id == c.artistId }?.name
+                    }.toMutableList()
+                    pendingSongArtistQuery.split(',', ';')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .forEach { typed ->
+                            if (resolvedNames.none { it.equals(typed, ignoreCase = true) }) {
+                                resolvedNames += typed
+                            }
+                        }
+                    resolvedNames.ifEmpty { listOf(selectedArtist.artistName) }.distinct().joinToString(", ")
                 }
                 val currentAudioTiers = songAudioState.toInput()
                 val primaryAudioName = listOf(songAudioState.highName, songAudioState.normalName, songAudioState.losslessName)
@@ -685,7 +716,7 @@ internal fun ArtistGovernanceSection(
                 )
                 ParticipatingArtistsPicker(
                     label = stringResource(R.string.gov_participating_artists_optional_label),
-                    allArtists = catalogOptions.artists,
+                    allArtists = artistOptions,
                     selectedArtistIds = songArtistCredits.map { it.artistId }.filter { it != selectedArtist.artistId },
                     lockedPrimaryArtist = Artist(
                         id = selectedArtist.artistId,
@@ -696,7 +727,22 @@ internal fun ArtistGovernanceSection(
                     allowReorderPrimary = false,
                     onSelectedArtistIdsChange = {},
                     selectedCredits = songArtistCredits,
-                    onSelectedCreditsChange = { songArtistCredits = it }
+                    onSelectedCreditsChange = { songArtistCredits = it },
+                    onPendingQueryChange = { pendingSongArtistQuery = it },
+                    resetQueryNonce = songArtistResetNonce,
+                    onCreateArtistFromQuery = { typedName ->
+                        scope.launch {
+                            resolveOrCreateTypedArtist(typedName).onSuccess { created ->
+                                if (songArtistCredits.none { it.artistId == created.id }) {
+                                    songArtistCredits = songArtistCredits + SongArtistCredit(
+                                        artistId = created.id,
+                                        role = SongArtistRole.FEATURED,
+                                        position = songArtistCredits.size + 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 )
                 Text(
                     text = stringResource(R.string.gov_auto_artist_note),
@@ -787,7 +833,7 @@ internal fun ArtistGovernanceSection(
                     isReading = isReadingLyrics,
                     onPickLyricsFile = { runCatching { lyricsPicker.launch(arrayOf("*/*")) } }
                 )
-                val canSubmitSong = !isUploadingMedia && !isAnyAudioUploading && !isUploadingVideo && (editingSongId != null || currentAudioTiers.hasAnyUrl)
+                val canSubmitSong = !isUploadingMedia && !isAnyAudioUploading && !isUploadingVideo && !isResolvingArtists && (editingSongId != null || currentAudioTiers.hasAnyUrl)
                 if (!songTitleError.isNullOrBlank()) {
                     Text(
                         text = songTitleError.orEmpty(),
@@ -806,41 +852,72 @@ internal fun ArtistGovernanceSection(
                             }
                             songTitleError = null
                             val activeEditId = editingSongId
-                            val submitCredits = songArtistCredits.ifEmpty {
-                                listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                            val titleToSubmit = songTitle
+                            val genreToSubmit = selectedGenreId
+                            val tiersToSubmit = currentAudioTiers
+                            val coverToSubmit = itemCoverUrl
+                            val lyricsToSubmit = songLyrics
+                            val durationToSubmit = songAudioState.durationMs
+                            val albumToSubmit = selectedAlbumId
+                            val videoToSubmit = shortVideoUrl
+                            val pendingRaw = pendingSongArtistQuery
+                            val initialCredits = songArtistCredits
+                            scope.launch {
+                                isResolvingArtists = true
+                                try {
+                                    var resolvedCredits = initialCredits.ifEmpty {
+                                        listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                                    }
+                                    val pendingNames = pendingRaw.split(',', ';')
+                                        .map { it.trim() }
+                                        .filter { it.isNotBlank() }
+                                    for (name in pendingNames) {
+                                        val res = resolveOrCreateTypedArtist(name)
+                                        val created = res.getOrElse { return@launch }
+                                        if (resolvedCredits.none { it.artistId == created.id }) {
+                                            resolvedCredits = resolvedCredits + SongArtistCredit(
+                                                artistId = created.id,
+                                                role = SongArtistRole.FEATURED,
+                                                position = resolvedCredits.size + 1
+                                            )
+                                        }
+                                    }
+                                    val extraIds = resolvedCredits.map { it.artistId }.filter { it != selectedArtist.artistId }
+                                    if (activeEditId != null) {
+                                        onUpdateSong(
+                                            activeEditId,
+                                            titleToSubmit,
+                                            genreToSubmit,
+                                            tiersToSubmit,
+                                            coverToSubmit,
+                                            lyricsToSubmit,
+                                            durationToSubmit.takeIf { it > 0L },
+                                            extraIds,
+                                            videoToSubmit,
+                                            resolvedCredits
+                                        )
+                                        editingSongId = null
+                                    } else {
+                                        onSubmitSong(
+                                            selectedArtist.artistId,
+                                            titleToSubmit,
+                                            genreToSubmit,
+                                            tiersToSubmit,
+                                            coverToSubmit,
+                                            lyricsToSubmit,
+                                            albumToSubmit,
+                                            durationToSubmit,
+                                            extraIds,
+                                            videoToSubmit,
+                                            resolvedCredits
+                                        )
+                                    }
+                                    selectedAlbumId = ""
+                                    resetSongForm()
+                                } finally {
+                                    isResolvingArtists = false
+                                }
                             }
-                            val extraIds = submitCredits.map { it.artistId }.filter { it != selectedArtist.artistId }
-                            if (activeEditId != null) {
-                                onUpdateSong(
-                                    activeEditId,
-                                    songTitle,
-                                    selectedGenreId,
-                                    currentAudioTiers,
-                                    itemCoverUrl,
-                                    songLyrics,
-                                    songAudioState.durationMs.takeIf { it > 0L },
-                                    extraIds,
-                                    shortVideoUrl,
-                                    submitCredits
-                                )
-                                editingSongId = null
-                            } else {
-                                onSubmitSong(
-                                    selectedArtist.artistId,
-                                    songTitle,
-                                    selectedGenreId,
-                                    currentAudioTiers,
-                                    itemCoverUrl,
-                                    songLyrics,
-                                    selectedAlbumId,
-                                    songAudioState.durationMs,
-                                    extraIds,
-                                    shortVideoUrl,
-                                    submitCredits
-                                )
-                            }
-                            selectedAlbumId = ""
-                            resetSongForm()
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -894,6 +971,8 @@ internal fun ArtistGovernanceSection(
                     onUploadShortVideo = onUploadShortVideo,
                     onReadLyrics = onReadLyrics,
                     onSubmitAlbumSong = onSubmitAlbumSong,
+                    artistOptions = artistOptions,
+                    onEnsureCollaboratorArtist = resolveOrCreateTypedArtist,
                     onSubmitAlbum = {
                         onSubmitAlbum(selectedArtist.artistId, albumTitle, itemCoverUrl, albumSongIds)
                         albumTitle = ""
@@ -981,6 +1060,15 @@ internal fun ArtistGovernanceSection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (sub.artistName.isNotBlank()) {
+                                Text(
+                                    text = sub.artistName,
+                                    color = GrandSoniqTextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1039,20 +1127,20 @@ internal fun ArtistGovernanceSection(
                                                 editingSongId = sub.id
                                                 songTitle = matchedSong?.title ?: sub.title
                                                 songTitleError = null
-                                                selectedGenreId = matchedSong?.genreID?.takeIf { it.isNotBlank() } ?: genreOptions.first().first
-                                                itemCoverUrl = matchedSong?.coverUrl.orEmpty()
-                                                shortVideoUrl = matchedSong?.shortVideoUrl.orEmpty()
+                                                selectedGenreId = (matchedSong?.genreID ?: sub.genreId).takeIf { it.isNotBlank() } ?: genreOptions.first().first
+                                                itemCoverUrl = matchedSong?.coverUrl?.ifBlank { sub.coverUrl } ?: sub.coverUrl
+                                                shortVideoUrl = matchedSong?.shortVideoUrl?.ifBlank { sub.shortVideoUrl } ?: sub.shortVideoUrl
                                                 shortVideoName = if (shortVideoUrl.isNotBlank()) "Canvas" else ""
                                                 shortVideoDurationMs = 0L
-                                                songLyrics = matchedSong?.lyrics.orEmpty()
+                                                songLyrics = matchedSong?.lyrics?.ifBlank { sub.lyrics } ?: sub.lyrics
                                                 lyricsLoadedFileName = ""
-                                                val prefillNormal = matchedSong?.audioUrls?.normal.orEmpty()
-                                                val prefillHigh = matchedSong?.audioUrls?.high.orEmpty().ifBlank {
-                                                    if (prefillNormal.isBlank() && matchedSong?.audioUrls?.lossless.isNullOrBlank()) {
-                                                        matchedSong?.audioUrl.orEmpty()
+                                                val prefillNormal = (matchedSong?.audioUrls?.normal ?: sub.audioUrls.normal).ifBlank { "" }
+                                                val prefillHigh = (matchedSong?.audioUrls?.high ?: sub.audioUrls.high).ifBlank {
+                                                    if (prefillNormal.isBlank() && (matchedSong?.audioUrls?.lossless ?: sub.audioUrls.lossless).isBlank()) {
+                                                        matchedSong?.audioUrl?.ifBlank { sub.audioUrl } ?: sub.audioUrl
                                                     } else ""
                                                 }
-                                                val prefillLossless = matchedSong?.audioUrls?.lossless.orEmpty()
+                                                val prefillLossless = (matchedSong?.audioUrls?.lossless ?: sub.audioUrls.lossless).ifBlank { "" }
                                                 songAudioState = AudioTierFormState(
                                                     normalUrl = prefillNormal,
                                                     normalName = if (prefillNormal.isNotBlank()) "128k" else "",
@@ -1060,15 +1148,17 @@ internal fun ArtistGovernanceSection(
                                                     highName = if (prefillHigh.isNotBlank()) "320k" else "",
                                                     losslessUrl = prefillLossless,
                                                     losslessName = if (prefillLossless.isNotBlank()) "Lossless" else "",
-                                                    durationMs = matchedSong?.duration ?: 0L
+                                                    durationMs = (matchedSong?.duration ?: sub.durationMs).coerceAtLeast(0L)
                                                 )
-                                                val existingCredits = matchedSong?.resolvedArtistCredits().orEmpty()
+                                                val existingCredits = sub.artistCredits.ifEmpty { matchedSong?.resolvedArtistCredits().orEmpty() }
                                                 songArtistCredits = buildList {
                                                     if (existingCredits.none { it.artistId == selectedArtist.artistId }) {
                                                         add(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
                                                     }
                                                     addAll(existingCredits)
                                                 }
+                                                pendingSongArtistQuery = ""
+                                                songArtistResetNonce++
                                             }
                                         )
                                     }
@@ -1174,6 +1264,8 @@ private fun AlbumSubmissionForm(
         shortVideoUrl: String,
         artistCredits: List<SongArtistCredit>
     ) -> Result<String>,
+    artistOptions: List<Artist> = catalogOptions.artists,
+    onEnsureCollaboratorArtist: suspend (name: String) -> Result<Artist> = { Result.failure(UnsupportedOperationException()) },
     onSubmitAlbum: () -> Unit
 ) {
     val audioPreviewState = rememberGovernanceAudioPreviewState()
@@ -1245,7 +1337,7 @@ private fun AlbumSubmissionForm(
     if (showInlineTrackUploader) {
         InlineAlbumTrackUploader(
             selectedArtist = selectedArtist,
-            catalogArtists = catalogOptions.artists,
+            catalogArtists = artistOptions,
             genreOptions = genreOptions,
             fallbackCoverUrl = albumCoverUrl,
             onUploadImage = onUploadImage,
@@ -1253,6 +1345,7 @@ private fun AlbumSubmissionForm(
             onUploadShortVideo = onUploadShortVideo,
             onReadLyrics = onReadLyrics,
             onSubmitAlbumSong = onSubmitAlbumSong,
+            onEnsureCollaboratorArtist = onEnsureCollaboratorArtist,
             onTrackCreated = { newSong ->
                 createdAlbumSongs = (createdAlbumSongs + newSong).distinctBy { it.id }
                 if (newSong.id.isNotBlank() && newSong.id !in albumSongIds) {
@@ -1313,6 +1406,7 @@ private fun AlbumSubmissionForm(
             shortVideoUrl: String,
             artistCredits: List<SongArtistCredit>
         ) -> Result<String>,
+        onEnsureCollaboratorArtist: suspend (name: String) -> Result<Artist> = { Result.failure(UnsupportedOperationException()) },
         onTrackCreated: (Song) -> Unit
     ) {
         val context = LocalContext.current
@@ -1332,6 +1426,9 @@ private fun AlbumSubmissionForm(
         var credits by remember(selectedArtist.artistId) {
             mutableStateOf(listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1)))
         }
+        var pendingArtistQuery by remember { mutableStateOf("") }
+        var artistResetNonce by remember { mutableIntStateOf(0) }
+        var isResolvingArtists by remember { mutableStateOf(false) }
         var uploadingMedia by remember { mutableStateOf(false) }
         var uploadingTiers by remember { mutableStateOf<Set<AudioQuality>>(emptySet()) }
         val anyAudioUploading = uploadingTiers.isNotEmpty()
@@ -1425,7 +1522,22 @@ private fun AlbumSubmissionForm(
                     allowReorderPrimary = false,
                     onSelectedArtistIdsChange = {},
                     selectedCredits = credits,
-                    onSelectedCreditsChange = { credits = it }
+                    onSelectedCreditsChange = { credits = it },
+                    onPendingQueryChange = { pendingArtistQuery = it },
+                    resetQueryNonce = artistResetNonce,
+                    onCreateArtistFromQuery = { typedName ->
+                        scope.launch {
+                            onEnsureCollaboratorArtist(typedName).onSuccess { created ->
+                                if (credits.none { it.artistId == created.id }) {
+                                    credits = credits + SongArtistCredit(
+                                        artistId = created.id,
+                                        role = SongArtistRole.FEATURED,
+                                        position = credits.size + 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 )
                 PickerLabelText(stringResource(R.string.gov_genre_picker_label))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1494,38 +1606,58 @@ private fun AlbumSubmissionForm(
                 )
                 PrimaryActionButton(
                     text = stringResource(R.string.gov_album_upload_add_btn),
-                    enabled = title.isNotBlank() && tiersInput.hasAnyUrl && !uploadingMedia && !anyAudioUploading && !uploadingVideo,
+                    enabled = title.isNotBlank() && tiersInput.hasAnyUrl && !uploadingMedia && !anyAudioUploading && !uploadingVideo && !isResolvingArtists,
                     onClick = {
                         scope.launch {
-                            val creditsToSend = credits.ifEmpty {
-                                listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
-                            }
-                            val extraIds = creditsToSend.map { it.artistId }.filter { it != selectedArtist.artistId }
-                            val resolvedTrackCover = coverUrl.trim()
-                                .ifBlank { fallbackCoverUrl.trim() }
-                                .ifBlank { selectedArtist.avatarUrl.ifBlank { selectedArtist.coverUrl } }
-                            onSubmitAlbumSong(
-                                selectedArtist.artistId,
-                                title.trim(),
-                                genreId,
-                                tiersInput,
-                                resolvedTrackCover,
-                                lyrics,
-                                audioState.durationMs,
-                                extraIds,
-                                videoUrl,
-                                creditsToSend
-                            ).onSuccess { newSongId ->
-                                val newSong = Song(
-                                    id = newSongId,
-                                    title = title.trim(),
-                                    artistId = selectedArtist.artistId,
-                                    artistName = selectedArtist.artistName,
-                                    coverUrl = resolvedTrackCover,
-                                    duration = audioState.durationMs,
-                                    moderationStatus = ModerationStatus.PENDING
-                                )
-                                onTrackCreated(newSong)
+                            isResolvingArtists = true
+                            try {
+                                var creditsToSend = credits.ifEmpty {
+                                    listOf(SongArtistCredit(artistId = selectedArtist.artistId, role = SongArtistRole.MAIN, position = 1))
+                                }
+                                val pendingNames = pendingArtistQuery.split(',', ';')
+                                    .map { it.trim() }
+                                    .filter { it.isNotBlank() }
+                                for (name in pendingNames) {
+                                    val created = onEnsureCollaboratorArtist(name).getOrElse { return@launch }
+                                    if (creditsToSend.none { it.artistId == created.id }) {
+                                        creditsToSend = creditsToSend + SongArtistCredit(
+                                            artistId = created.id,
+                                            role = SongArtistRole.FEATURED,
+                                            position = creditsToSend.size + 1
+                                        )
+                                    }
+                                }
+                                val extraIds = creditsToSend.map { it.artistId }.filter { it != selectedArtist.artistId }
+                                val resolvedTrackCover = coverUrl.trim()
+                                    .ifBlank { fallbackCoverUrl.trim() }
+                                    .ifBlank { selectedArtist.avatarUrl.ifBlank { selectedArtist.coverUrl } }
+                                onSubmitAlbumSong(
+                                    selectedArtist.artistId,
+                                    title.trim(),
+                                    genreId,
+                                    tiersInput,
+                                    resolvedTrackCover,
+                                    lyrics,
+                                    audioState.durationMs,
+                                    extraIds,
+                                    videoUrl,
+                                    creditsToSend
+                                ).onSuccess { newSongId ->
+                                    pendingArtistQuery = ""
+                                    artistResetNonce++
+                                    val newSong = Song(
+                                        id = newSongId,
+                                        title = title.trim(),
+                                        artistId = selectedArtist.artistId,
+                                        artistName = selectedArtist.artistName,
+                                        coverUrl = resolvedTrackCover,
+                                        duration = audioState.durationMs,
+                                        moderationStatus = ModerationStatus.PENDING
+                                    )
+                                    onTrackCreated(newSong)
+                                }
+                            } finally {
+                                isResolvingArtists = false
                             }
                         }
                     }
