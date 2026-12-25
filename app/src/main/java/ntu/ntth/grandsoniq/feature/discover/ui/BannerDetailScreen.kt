@@ -41,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +72,6 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
-import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 @Composable
 internal fun BannerDetailRoute(
@@ -234,18 +235,28 @@ internal fun BannerDetailContent(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                        val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+                        val hasHeroImage = banner.imageUrl.isNotBlank()
                         Text(
-                            text = stringResource(R.string.home_banner_badge_news),
-                            color = HomeDesign.Lime,
+                            text = stringResource(R.string.home_banner_badge_news).uppercase(currentLocale),
+                            color = if (hasHeroImage) Color.White else Color(0xFF141414),
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(12.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.52f))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                .background(
+                                    if (hasHeroImage) Color.Black.copy(alpha = 0.48f)
+                                    else Color.Black.copy(alpha = 0.12f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (hasHeroImage) Color.White.copy(alpha = 0.22f)
+                                    else Color.Black.copy(alpha = 0.16f),
+                                    CircleShape
+                                )
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
