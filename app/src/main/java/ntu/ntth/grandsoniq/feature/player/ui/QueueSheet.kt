@@ -146,23 +146,11 @@ internal fun QueueSheetContent(
     onReorderRestricted: () -> Unit = {}
 ) {
     val startUpcomingIndex = (currentIndex + 1).coerceAtLeast(0)
-    val upcomingEntries = remember(queue, currentIndex, autoplaySongIds) {
-        if (startUpcomingIndex > queue.lastIndex) emptyList()
-        else (startUpcomingIndex until queue.size)
-            .map { idx -> IndexedValue(idx, queue[idx]) }
-            .filter { entry -> entry.value.id !in autoplaySongIds }
+    val upcomingEntries = remember(queue, currentIndex) {
+        queue.withIndex().drop(startUpcomingIndex)
     }
-    val previousEntries = remember(queue, currentIndex, autoplaySongIds) {
-        if (currentIndex <= 0 || queue.isEmpty()) emptyList()
-        else (0 until currentIndex.coerceAtMost(queue.size))
-            .map { idx -> IndexedValue(idx, queue[idx]) }
-            .filter { entry -> entry.value.id !in autoplaySongIds }
-    }
-    val upcomingUserEntries = remember(upcomingEntries, userQueuedSongIds) {
-        upcomingEntries.takeWhile { it.value.id in userQueuedSongIds }
-    }
-    val upcomingContextEntries = remember(upcomingEntries, upcomingUserEntries) {
-        upcomingEntries.drop(upcomingUserEntries.size)
+    val previousEntries = remember(queue, currentIndex) {
+        queue.withIndex().take(currentIndex.coerceAtLeast(0))
     }
     val minUpcomingIdx = upcomingEntries.firstOrNull()?.index ?: -1
     val maxUpcomingIdx = upcomingEntries.lastOrNull()?.index ?: -1
@@ -214,9 +202,7 @@ internal fun QueueSheetContent(
         QueueHeader(
             isEmpty = queue.isEmpty(),
             subtitle = run {
-                val activeVisibleCount =
-                    if (queue.getOrNull(currentIndex)?.let { it.id !in autoplaySongIds } == true) 1 else 0
-                val total = previousEntries.size + activeVisibleCount + upcomingEntries.size
+                val total = queue.size
                 when {
                     queue.isEmpty() -> stringResource(R.string.queue_empty_short)
                     canReorderQueue -> stringResource(R.string.queue_drag_hint, total)
@@ -339,45 +325,36 @@ internal fun QueueSheetContent(
                     contentPadding = PaddingValues(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (upcomingUserEntries.isNotEmpty()) {
-                        item(key = "header_user_queue") {
-                            QueueSectionLabel(
-                                text = stringResource(
-                                    R.string.queue_section_user_added,
-                                    upcomingUserEntries.size
-                                ),
-                                highlighted = true,
-                                modifier = Modifier.padding(top = 0.dp, bottom = 6.dp)
-                            )
-                        }
-                        itemsIndexed(
-                            items = upcomingUserEntries,
-                            key = { _, entry ->
-                                "user_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}"
+                    var start = 0
+                    while (start < upcomingEntries.size) {
+                        fun section(index: Int): Int {
+                            val id = upcomingEntries[index].value.id
+                            return when (id) {
+                                in userQueuedSongIds -> R.string.queue_section_user_added
+                                in autoplaySongIds -> R.string.queue_autoplay_title
+                                else -> R.string.queue_section_playlist_default
                             }
-                        ) { _, entry -> renderRow(entry, entry.index == currentIndex) }
-                    }
-
-                    if (upcomingContextEntries.isNotEmpty()) {
-                        item(key = "header_context_queue") {
+                        }
+                        val label = section(start)
+                        var end = start + 1
+                        while (end < upcomingEntries.size && section(end) == label) end++
+                        val entries = upcomingEntries.subList(start, end)
+                        item(key = "header_${entries.first().index}") {
                             QueueSectionLabel(
-                                text = if (sourceTitle.isNotBlank()) {
-                                    stringResource(R.string.queue_section_from_source, sourceTitle)
-                                } else {
-                                    stringResource(R.string.queue_section_playlist_default)
+                                text = when {
+                                    label == R.string.queue_section_user_added -> stringResource(label, entries.size)
+                                    label == R.string.queue_section_playlist_default && sourceTitle.isNotBlank() ->
+                                        stringResource(R.string.queue_section_from_source, sourceTitle)
+                                    else -> stringResource(label)
                                 },
-                                modifier = Modifier.padding(
-                                    top = if (upcomingUserEntries.isNotEmpty()) 16.dp else 0.dp,
-                                    bottom = 6.dp
-                                )
+                                highlighted = label == R.string.queue_section_user_added,
+                                modifier = Modifier.padding(bottom = 6.dp)
                             )
                         }
-                        itemsIndexed(
-                            items = upcomingContextEntries,
-                            key = { _, entry ->
-                                "ctx_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}"
-                            }
-                        ) { _, entry -> renderRow(entry, entry.index == currentIndex) }
+                        itemsIndexed(entries, key = { _, entry -> occurrenceCounts[entry.index] }) { _, entry ->
+                            renderRow(entry, false)
+                        }
+                        start = end
                     }
 
                     if (previousEntries.isNotEmpty()) {

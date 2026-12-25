@@ -853,6 +853,8 @@ fun PlayerScreen(
                 isPlaying = state.isPlaying,
                 isBuffering = state.isBuffering,
                 isShuffle = state.isShuffle,
+                canGoBack = state.currentIndex > 0,
+                canGoForward = state.currentIndex < state.queue.lastIndex || state.autoplayEnabled,
                 repeatMode = state.repeatMode,
                 playIconColor = lerp(base, Color.Black, 0.30f),
                 onToggleShuffle = onToggleShuffle,
@@ -1247,6 +1249,8 @@ private fun PlayerTransportControls(
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onCycleRepeatMode: () -> Unit,
+    canGoBack: Boolean = true,
+    canGoForward: Boolean = true,
     trackControlsEnabled: Boolean = true
 ) {
     val trackTint = Color.White.copy(alpha = if (trackControlsEnabled) 1f else 0.35f)
@@ -1259,8 +1263,8 @@ private fun PlayerTransportControls(
                 Icon(GrandSoniqIcons.Shuffle, stringResource(if (isShuffle) R.string.player_shuffle_off_desc else R.string.player_shuffle_on_desc),
                     Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else trackTint)
             }
-            IconButton(onClick = onSkipPrevious, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
-                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = trackTint)
+            IconButton(onClick = onSkipPrevious, enabled = trackControlsEnabled && canGoBack, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
+                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = if (canGoBack) trackTint else Color.White.copy(alpha = 0.35f))
             }
             Surface(
                 onClick = onTogglePlayPause, shape = CircleShape,
@@ -1277,8 +1281,8 @@ private fun PlayerTransportControls(
                     }
                 }
             }
-            IconButton(onClick = onSkipNext, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
-                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = trackTint)
+            IconButton(onClick = onSkipNext, enabled = trackControlsEnabled && canGoForward, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
+                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = if (canGoForward) trackTint else Color.White.copy(alpha = 0.35f))
             }
             val repeatActive = repeatMode != RepeatMode.OFF
             val repeatIcon = if (repeatMode == RepeatMode.ONE) GrandSoniqIcons.RepeatOne else GrandSoniqIcons.Repeat

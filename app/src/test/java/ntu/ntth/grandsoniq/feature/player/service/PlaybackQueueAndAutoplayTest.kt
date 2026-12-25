@@ -172,6 +172,39 @@ class PlaybackQueueAndAutoplayTest {
     }
 
     @Test
+    fun `early next shares the pending suggestion request and advances only once`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val ctrl = PlaybackController(RecordingBridge(), SleepTimerManager(scope), scope)
+            val result = kotlinx.coroutines.CompletableDeferred<List<Song>>()
+            var requests = 0
+            var skips = 0
+            ctrl.autoplayResolver = { _, _ ->
+                requests++
+                result.await()
+            }
+            ctrl.skipPermissionGate = {
+                skips++
+                PermissionCheckResult.Allowed
+            }
+            val first = sampleSong("first")
+            ctrl.playSong(first)
+            ctrl.skipNext()
+            ctrl.skipNext()
+            assertEquals("first", ctrl.snapshot.value.currentSong?.id)
+            result.complete(listOf(first, sampleSong("b"), sampleSong("c")))
+            assertEquals(1, requests)
+            assertEquals(1, skips)
+            assertEquals("b", ctrl.snapshot.value.currentSong?.id)
+            assertEquals(setOf("b", "c"), ctrl.snapshot.value.autoplaySongIds)
+            ctrl.setAutoplayEnabled(false)
+            assertEquals(listOf("first", "b"), ctrl.snapshot.value.queue.map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `dataSaver caps active streaming URL to NORMAL without overwriting preferred quality`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val bridge = RecordingBridge()

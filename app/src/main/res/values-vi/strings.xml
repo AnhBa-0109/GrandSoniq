@@ -1748,7 +1748,7 @@
     <string name="queue_free_reorder_banner">Gói Free phát theo thứ tự mặc định hoặc Ngẫu nhiên. Nâng cấp Premium để tự do sắp xếp hàng đợi.</string>
     <string name="queue_reorder_locked_desc">Sắp xếp hàng đợi chỉ dành cho Premium</string>
     <string name="queue_save_playlist_btn">Lưu playlist</string>
-    <string name="queue_autoplay_title">Autoplay</string>
+    <string name="queue_autoplay_title">Gợi ý ngẫu nhiên</string>
     <string name="queue_autoplay_subtitle">Tự thêm &amp; phát bài gợi ý khi hết hàng đợi</string>
     <string name="queue_empty_card">Danh sách chờ đang trống.</string>
     <string name="queue_heading_count">Hàng đợi (%1$d)</string>
