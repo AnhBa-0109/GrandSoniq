@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,6 +70,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
+import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
 @Composable
 internal fun BannerDetailRoute(
@@ -209,27 +211,42 @@ internal fun BannerDetailContent(
                         .padding(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (banner.imageUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = banner.imageUrl,
-                            contentDescription = banner.title,
-                            contentScale = ContentScale.Crop,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(GrandSoniqPanel)
+                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(26.dp))
+                    ) {
+                        if (banner.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = banner.imageUrl,
+                                contentDescription = banner.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            DynamicFluidBannerSurface(
+                                seed = banner.id.ifBlank { banner.title },
+                                title = "",
+                                compact = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.home_banner_badge_news),
+                            color = HomeDesign.Lime,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(GrandSoniqPanel)
-                                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(18.dp))
-                        )
-                    } else {
-                        DynamicFluidBannerSurface(
-                            seed = banner.id.ifBlank { banner.title },
-                            title = "",
-                            compact = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .align(Alignment.TopStart)
+                                .padding(12.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.52f))
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
 

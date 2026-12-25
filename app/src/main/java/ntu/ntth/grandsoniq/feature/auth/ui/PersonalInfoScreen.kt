@@ -78,6 +78,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
@@ -187,6 +188,7 @@ internal fun PersonalInfoRoute(
         birthDateDraft != initialBirthIso ||
         (photoDraft != null && cropDraft != null)
 
+    val accessSummary = remember(user) { PermissionChecker.summarize(user) }
     val listState = rememberLazyListState()
     val headerAlpha by remember {
         derivedStateOf {
@@ -213,17 +215,19 @@ internal fun PersonalInfoRoute(
                 )
             }
 
-            item {
-                val expiryText = remember(user.premiumUntil) {
-                    user.premiumUntil?.let {
-                        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(it))
+            if (!accessSummary.isPremiumRoleExempt) {
+                item {
+                    val expiryText = remember(user.premiumUntil) {
+                        user.premiumUntil?.let {
+                            SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(it))
+                        }
                     }
-                }
-                PersonalSection(title = stringResource(R.string.personal_info_plan_section)) {
-                    YourPlanCard(
-                        isPremium = user.hasEffectivePremium(),
-                        expiryDate = expiryText
-                    )
+                    PersonalSection(title = stringResource(R.string.personal_info_plan_section)) {
+                        YourPlanCard(
+                            isPremium = user.hasEffectivePremium(),
+                            expiryDate = expiryText
+                        )
+                    }
                 }
             }
 

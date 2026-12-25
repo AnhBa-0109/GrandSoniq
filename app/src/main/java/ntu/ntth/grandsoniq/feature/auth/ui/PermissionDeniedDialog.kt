@@ -58,7 +58,8 @@ fun PermissionDeniedDialog(
     onDismiss: () -> Unit,
     onOpenAuth: () -> Unit,
     onOpenPremium: () -> Unit,
-    isPremiumUser: Boolean = false
+    isPremiumUser: Boolean = false,
+    isRoleExemptFromPremium: Boolean = false
 ) {
     val icon = when (denial.reason) {
         PermissionDenialReason.ACCOUNT_LOCKED -> GrandSoniqIcons.Lock
@@ -72,7 +73,7 @@ fun PermissionDeniedDialog(
     val isAlertRed = denial.reason == PermissionDenialReason.ACCOUNT_LOCKED ||
         denial.reason == PermissionDenialReason.PREMIUM_EXPIRED
 
-    val showUpgradeForQuota = denial.allowUpgradeAction && !isPremiumUser
+    val showUpgradeForQuota = denial.allowUpgradeAction && !isPremiumUser && !isRoleExemptFromPremium
     if (denial.reason == PermissionDenialReason.DAILY_QUOTA_EXCEEDED && !showUpgradeForQuota) {
         EditorialQuotaExhaustedDialog(
             denial = denial,
@@ -86,9 +87,13 @@ fun PermissionDeniedDialog(
             onDismiss()
             onOpenAuth()
         }
-        PermissionDenialReason.PREMIUM_REQUIRED -> stringResource(R.string.permission_action_upgrade_premium) to {
-            onDismiss()
-            onOpenPremium()
+        PermissionDenialReason.PREMIUM_REQUIRED -> if (!isRoleExemptFromPremium && denial.allowUpgradeAction) {
+            stringResource(R.string.permission_action_upgrade_premium) to {
+                onDismiss()
+                onOpenPremium()
+            }
+        } else {
+            null
         }
         PermissionDenialReason.DAILY_QUOTA_EXCEEDED -> if (showUpgradeForQuota) {
             stringResource(R.string.permission_action_upgrade_premium) to {
@@ -98,9 +103,13 @@ fun PermissionDeniedDialog(
         } else {
             null
         }
-        PermissionDenialReason.PREMIUM_EXPIRED -> stringResource(R.string.permission_action_renew_premium) to {
-            onDismiss()
-            onOpenPremium()
+        PermissionDenialReason.PREMIUM_EXPIRED -> if (!isRoleExemptFromPremium && denial.allowUpgradeAction) {
+            stringResource(R.string.permission_action_renew_premium) to {
+                onDismiss()
+                onOpenPremium()
+            }
+        } else {
+            null
         }
         PermissionDenialReason.ACCOUNT_LOCKED -> stringResource(R.string.permission_action_switch_account) to {
             onDismiss()

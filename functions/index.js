@@ -633,7 +633,7 @@ exports.verifyAndActivatePremium = onCall(async (request) => {
   if (isRoleExemptFromPremium(caller.roles)) {
     throw new HttpsError(
       "failed-precondition",
-      "Chỉ tài khoản User thông thường mới cần nâng cấp Premium; Publisher, Editor và Admin được miễn ràng buộc Premium."
+      "Chỉ tài khoản User thông thường mới cần nâng cấp Premium; Nghệ sĩ, Nhà phát hành, Biên tập viên và Quản trị viên được miễn ràng buộc Premium."
     );
   }
 
@@ -812,8 +812,14 @@ exports.consumeDailyQuota = onCall(async (request) => {
   if (quotaType === "skip" && effectiveTier === "premium") {
     return { allowed: true, effectiveTier, downgraded, unlimited: true };
   }
-  if (quotaType === "ai_playlist" && hasRole(userData, "editor")) {
-    return { allowed: true, effectiveTier, downgraded, unlimited: true };
+  if (
+    quotaType === "ai_playlist" &&
+    ["admin", "editor", "publisher", "artist"].some((r) => hasRole(userData, r))
+  ) {
+    throw new HttpsError(
+      "permission-denied",
+      "Tài khoản phân quyền không sử dụng tính năng AI Playlist."
+    );
   }
 
   const limit = quotaType === "skip"

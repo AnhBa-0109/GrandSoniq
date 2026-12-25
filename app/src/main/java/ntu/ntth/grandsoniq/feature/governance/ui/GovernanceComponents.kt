@@ -49,8 +49,8 @@ import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
-import ntu.ntth.grandsoniq.core.ui.DynamicFluidBannerSurface
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHomeBannerCard
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
@@ -389,80 +389,24 @@ internal fun HomeBannerPreviewCard(
         else -> stringResource(R.string.home_banner_badge_playlist)
     }
 
+    val cleanTitle = title.trim()
+    val cleanSub = subtitle.trim().ifBlank {
+        if (normalizedType == HomeBanner.TARGET_NEWS) detailContent.trim() else ""
+    }
+    val previewBanner = HomeBanner(
+        id = cleanTitle.ifBlank { targetName.ifBlank { "banner" } },
+        title = cleanTitle.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_title) },
+        subtitle = cleanSub,
+        imageUrl = imageUrl,
+        targetType = normalizedType,
+        detailContent = detailContent
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(136.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(GrandSoniqElevated)
-                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(16.dp))
-        ) {
-            val cleanTitle = title.trim()
-            val cleanSub = subtitle.trim().ifBlank {
-                if (normalizedType == HomeBanner.TARGET_NEWS) detailContent.trim() else ""
-            }
-            if (imageUrl.isNotBlank()) {
-                GrandSoniqArtwork(
-                    url = imageUrl,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(16.dp),
-                    fallbackIcon = GrandSoniqIcons.Album
-                )
-                if (cleanTitle.isNotBlank() || cleanSub.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.78f),
-                                        Color.Black.copy(alpha = 0.35f),
-                                        Color.Black.copy(alpha = 0.12f)
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.Bottom
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            if (cleanTitle.isNotBlank()) {
-                                Text(
-                                    text = cleanTitle,
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (cleanSub.isNotBlank()) {
-                                Text(
-                                    text = cleanSub,
-                                    color = Color.White.copy(alpha = 0.86f),
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                DynamicFluidBannerSurface(
-                    seed = cleanTitle.ifBlank { targetName.ifBlank { "banner" } },
-                    title = cleanTitle.ifBlank { stringResource(R.string.gov_banner_preview_placeholder_title) },
-                    subtitle = cleanSub,
-                    ctaLabel = if (normalizedType == HomeBanner.TARGET_NEWS) stringResource(R.string.gov_banner_cta_label) else "",
-                    compact = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+        GrandSoniqHomeBannerCard(
+            banner = previewBanner,
+            modifier = Modifier.fillMaxWidth()
+        )
         val tapHint = when {
             normalizedType == HomeBanner.TARGET_NEWS -> {
                 if (detailContent.isNotBlank()) {

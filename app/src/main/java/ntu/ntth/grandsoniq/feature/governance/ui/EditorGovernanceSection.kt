@@ -2629,84 +2629,69 @@ private fun EditorCurationTabContent(
                 }
 
                 GovernanceItemCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        val resolvedBannerImageUrl = if (banner.isNewsBanner) {
-                            banner.imageUrl
-                        } else {
-                            statusFromServer?.imageUrl?.ifBlank { banner.imageUrl } ?: banner.imageUrl
-                        }
-                        GrandSoniqArtwork(
-                            url = resolvedBannerImageUrl,
-                            modifier = Modifier.size(48.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            fallbackIcon = GrandSoniqIcons.Album
+                    val resolvedBannerImageUrl = if (banner.isNewsBanner) {
+                        banner.imageUrl
+                    } else {
+                        statusFromServer?.imageUrl?.ifBlank { banner.imageUrl } ?: banner.imageUrl
+                    }
+                    val previewBanner = banner.copy(
+                        imageUrl = resolvedBannerImageUrl,
+                        subtitle = banner.subtitle.ifBlank { targetName }
+                    )
+                    val metaText = when {
+                        banner.isNewsBanner -> bannerTypeLabel
+                        isTargetMissing -> stringResource(R.string.gov_banner_item_broken_target, bannerTypeLabel)
+                        targetName.isNotBlank() -> "$bannerTypeLabel · $targetName"
+                        else -> bannerTypeLabel
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ntu.ntth.grandsoniq.core.ui.GrandSoniqHomeBannerCard(
+                            banner = previewBanner,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (banner.title.isNotBlank()) {
-                                Text(
-                                    text = banner.title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = GrandSoniqTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (banner.subtitle.isNotBlank()) {
-                                Text(
-                                    text = banner.subtitle,
-                                    fontSize = 11.sp,
-                                    color = GrandSoniqTextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            val metaText = when {
-                                banner.isNewsBanner -> bannerTypeLabel
-                                isTargetMissing -> stringResource(R.string.gov_banner_item_broken_target, bannerTypeLabel)
-                                targetName.isNotBlank() -> "$bannerTypeLabel · $targetName"
-                                else -> bannerTypeLabel
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
                                 text = metaText,
                                 fontSize = 11.sp,
                                 color = if (isTargetMissing) GrandSoniqError else GrandSoniqTextMuted,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-                        StatusBadge(
-                            label = stringResource(if (banner.isActive) R.string.common_on else R.string.common_off),
-                            isPositive = banner.isActive
-                        )
-                        EditorItemOverflowMenu(
-                            actions = listOf(
-                                EditorOverflowAction(
-                                    label = stringResource(R.string.gov_edit_item),
-                                    onClick = {
-                                        state.editingBannerId = banner.id
-                                        state.bannerTitle = banner.title
-                                        state.bannerSubtitle = banner.subtitle
-                                        state.bannerDetailContent = banner.detailContent
-                                        state.bannerImageUrl = banner.imageUrl
-                                        state.bannerAttachmentUrl = banner.attachmentUrl
-                                        state.bannerAttachmentName = banner.attachmentName
-                                        state.bannerAttachmentMimeType = banner.attachmentMimeType
-                                        state.bannerTargetType = banner.normalizedTargetType
-                                        state.bannerTargetId = banner.targetId
-                                        state.bannerIsActive = banner.isActive
-                                    }
-                                ),
-                                EditorOverflowAction(
-                                    label = stringResource(R.string.gov_delete_item_btn),
-                                    isDestructive = true,
-                                    onClick = { state.pendingDeleteBanner = banner }
+                            StatusBadge(
+                                label = stringResource(if (banner.isActive) R.string.common_on else R.string.common_off),
+                                isPositive = banner.isActive
+                            )
+                            EditorItemOverflowMenu(
+                                actions = listOf(
+                                    EditorOverflowAction(
+                                        label = stringResource(R.string.gov_edit_item),
+                                        onClick = {
+                                            state.editingBannerId = banner.id
+                                            state.bannerTitle = banner.title
+                                            state.bannerSubtitle = banner.subtitle
+                                            state.bannerDetailContent = banner.detailContent
+                                            state.bannerImageUrl = banner.imageUrl
+                                            state.bannerAttachmentUrl = banner.attachmentUrl
+                                            state.bannerAttachmentName = banner.attachmentName
+                                            state.bannerAttachmentMimeType = banner.attachmentMimeType
+                                            state.bannerTargetType = banner.normalizedTargetType
+                                            state.bannerTargetId = banner.targetId
+                                            state.bannerIsActive = banner.isActive
+                                        }
+                                    ),
+                                    EditorOverflowAction(
+                                        label = stringResource(R.string.gov_delete_item_btn),
+                                        isDestructive = true,
+                                        onClick = { state.pendingDeleteBanner = banner }
+                                    )
                                 )
                             )
-                        )
+                        }
                     }
                 }
             }
