@@ -1761,6 +1761,7 @@
     <string name="queue_upcoming_empty">No upcoming songs in queue.</string>
     <string name="widget_up_next_user_badge">Queued</string>
     <string name="queue_remove_item_desc">Remove from queue</string>
+    <string name="queue_swipe_release_remove">Release to remove</string>
     <string name="queue_save_title">Save queue (%1$d tracks)</string>
     <string name="queue_playlist_name_label">New playlist name</string>
     <string name="queue_playlist_desc_label">Description (optional)</string>

@@ -1,8 +1,10 @@
 package ntu.ntth.grandsoniq.feature.player.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,7 +36,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -362,6 +368,7 @@ internal fun QueueSheetContent(
                                     song = entry.value,
                                     isCurrent = false,
                                     isDragging = isDragging,
+                                    isAnyItemDragging = draggedIndex >= 0,
                                     dragOffsetY = dragOffsetY,
                                     canReorder = canReorderQueue,
                                     modifier = if (isDragging) Modifier else Modifier.animateItem(),
@@ -374,7 +381,8 @@ internal fun QueueSheetContent(
                                     onResetDrag = resetDrag,
                                     onDragDelta = handleDragDelta,
                                     onReorderRestricted = onReorderRestricted,
-                                    onPlayAt = onPlayAt
+                                    onPlayAt = onPlayAt,
+                                    onRemoveAt = onRemoveAt
                                 )
                             }
                             start = end
@@ -416,6 +424,7 @@ internal fun QueueSheetContent(
                                     song = entry.value,
                                     isCurrent = false,
                                     isDragging = isDragging,
+                                    isAnyItemDragging = draggedIndex >= 0,
                                     dragOffsetY = dragOffsetY,
                                     canReorder = canReorderQueue,
                                     modifier = if (isDragging) Modifier else Modifier.animateItem(),
@@ -428,7 +437,8 @@ internal fun QueueSheetContent(
                                     onResetDrag = resetDrag,
                                     onDragDelta = handleDragDelta,
                                     onReorderRestricted = onReorderRestricted,
-                                    onPlayAt = onPlayAt
+                                    onPlayAt = onPlayAt,
+                                    onRemoveAt = onRemoveAt
                                 )
                             }
                         }
@@ -733,6 +743,7 @@ private fun QueueSectionLabel(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueUpcomingRow(
     dragKey: Any,
@@ -740,6 +751,7 @@ private fun QueueUpcomingRow(
     song: Song,
     isCurrent: Boolean,
     isDragging: Boolean,
+    isAnyItemDragging: Boolean,
     dragOffsetY: Float,
     canReorder: Boolean,
     modifier: Modifier = Modifier,
@@ -748,7 +760,8 @@ private fun QueueUpcomingRow(
     onResetDrag: () -> Unit,
     onDragDelta: (Float) -> Unit,
     onReorderRestricted: () -> Unit,
-    onPlayAt: (Int) -> Unit
+    onPlayAt: (Int) -> Unit,
+    onRemoveAt: (Int) -> Unit
 ) {
     val availability = songPlaybackAvailability(song)
     val playClick = songPlaybackAvailabilityClick(song) { onPlayAt(index) }
@@ -757,10 +770,44 @@ private fun QueueUpcomingRow(
     val currentOnResetDrag by rememberUpdatedState(onResetDrag)
     val currentOnDragDelta by rememberUpdatedState(onDragDelta)
     val currentOnReorderRestricted by rememberUpdatedState(onReorderRestricted)
+    val currentOnRemoveAt by rememberUpdatedState(onRemoveAt)
     val haptic = LocalHapticFeedback.current
     val rowShape = RoundedCornerShape(14.dp)
 
-    Row(
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnRemoveAt(currentIndex)
+                true
+            } else {
+                false
+            }
+        }
+    )
+    val isSwiping = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+    val isArmed = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+    val swipeBgColor by animateColorAsState(
+        targetValue = if (isArmed) Color(0xFFE53935).copy(alpha = 0.52f) else Color(0xFFE53935).copy(alpha = 0.24f),
+        animationSpec = tween(150),
+        label = "queue_swipe_bg"
+    )
+    val swipeBorderColor by animateColorAsState(
+        targetValue = if (isArmed) Color(0xFFFF7676).copy(alpha = 0.72f) else Color(0xFFFF5C5C).copy(alpha = 0.35f),
+        animationSpec = tween(150),
+        label = "queue_swipe_border"
+    )
+    val indicatorScale by animateFloatAsState(
+        targetValue = if (isArmed) 1.06f else 1f,
+        animationSpec = tween(150),
+        label = "queue_swipe_scale"
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = !isAnyItemDragging,
+        gesturesEnabled = !isAnyItemDragging,
         modifier = modifier
             .fillMaxWidth()
             .zIndex(if (isDragging) 1f else 0f)
@@ -771,18 +818,65 @@ private fun QueueUpcomingRow(
                     scaleY = 1.02f
                 }
             }
-            .onSizeChanged { size -> onRowMeasured(size.height) }
-            .shadow(if (isDragging) 12.dp else 0.dp, rowShape)
-            .clip(rowShape)
-            .background(if (isDragging) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-            .then(
-                if (isDragging) {
-                    Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), rowShape)
-                } else {
-                    Modifier
+            .onSizeChanged { size -> onRowMeasured(size.height) },
+        backgroundContent = {
+            if (isSwiping) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(rowShape)
+                        .background(swipeBgColor)
+                        .border(1.dp, swipeBorderColor, rowShape)
+                        .padding(end = 16.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = indicatorScale
+                            scaleY = indicatorScale
+                        }
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Delete,
+                            contentDescription = stringResource(R.string.queue_remove_item_desc),
+                            tint = if (isArmed) Color.White else Color(0xFFFFD9D9),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (isArmed) R.string.queue_swipe_release_remove else R.string.queue_remove_item_desc
+                            ),
+                            color = if (isArmed) Color.White else Color(0xFFFFD9D9),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
-            )
-            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
+            }
+        }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(if (isDragging) 12.dp else 0.dp, rowShape)
+                .clip(rowShape)
+                .background(
+                    when {
+                        isDragging -> Color.White.copy(alpha = 0.16f)
+                        isSwiping -> Color(0xFF1A212B).copy(alpha = 0.92f)
+                        else -> Color.Transparent
+                    }
+                )
+                .then(
+                    if (isDragging) {
+                        Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), rowShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .clickable(onClick = playClick)
             .padding(start = 4.dp, end = 0.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -865,6 +959,7 @@ private fun QueueUpcomingRow(
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
         }
     }
 }

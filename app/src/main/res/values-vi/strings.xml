@@ -1761,6 +1761,7 @@
     <string name="queue_upcoming_empty">Chưa có bài hát tiếp theo trong hàng đợi.</string>
     <string name="widget_up_next_user_badge">Hàng đợi</string>
     <string name="queue_remove_item_desc">Xóa khỏi hàng đợi</string>
+    <string name="queue_swipe_release_remove">Thả để xóa</string>
     <string name="queue_save_title">Lưu hàng đợi (%1$d bài)</string>
     <string name="queue_playlist_name_label">Tên playlist mới</string>
     <string name="queue_playlist_desc_label">Mô tả (không bắt buộc)</string>
