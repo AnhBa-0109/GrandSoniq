@@ -1748,7 +1748,9 @@
     <string name="queue_free_reorder_banner">Free plan plays in default or shuffle order. Upgrade to Premium to reorder your queue.</string>
     <string name="queue_reorder_locked_desc">Queue reordering requires Premium</string>
     <string name="queue_save_playlist_btn">Save playlist</string>
+    <string name="queue_save_chip">Save</string>
     <string name="queue_autoplay_title">Random suggestion</string>
+    <string name="queue_autoplay_chip">Autoplay</string>
     <string name="queue_autoplay_subtitle">Automatically play suggested tracks when the queue ends</string>
     <string name="queue_empty_card">Your queue is empty.</string>
     <string name="queue_heading_count">Queue (%1$d)</string>

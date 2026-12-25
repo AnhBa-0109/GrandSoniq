@@ -20,6 +20,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -67,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -252,6 +254,12 @@ fun PlayerRoute(
         }
     }
 
+    val queueBlurRadius by animateDpAsState(
+        targetValue = if (showQueueSheet) 10.dp else 0.dp,
+        animationSpec = tween(220),
+        label = "player_queue_backdrop_blur"
+    )
+
     Scaffold(
         containerColor = Color.Transparent,
         snackbarHost = { GrandSoniqSnackbarHost(hostState = snackbarHostState) }
@@ -286,7 +294,9 @@ fun PlayerRoute(
             onDismissError = viewModel::clearError,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(innerPadding)
+                .then(if (queueBlurRadius > 0.dp) Modifier.blur(queueBlurRadius) else Modifier)
         )
     }
 

@@ -9,8 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,11 +29,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,16 +46,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -73,11 +82,11 @@ import ntu.ntth.grandsoniq.core.ui.SavePlaylistFullScreenDialog
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.SongPlaybackStatusIcon
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
-import ntu.ntth.grandsoniq.ui.theme.GrandSoniqElevated
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqOnAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqPanel
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
@@ -102,11 +111,16 @@ fun QueueSheet(
     onReorderRestricted: () -> Unit = {},
     onSaveQueueAsPlaylist: () -> Unit = {}
 ) {
+    var isDraggingItem by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = GrandSoniqPanel,
+        sheetGesturesEnabled = !isDraggingItem,
+        dragHandle = null,
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = 0.30f),
         contentColor = GrandSoniqTextPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     ) {
         QueueSheetContent(
             queue = queue,
@@ -122,7 +136,8 @@ fun QueueSheet(
             onMoveAt = onMoveAt,
             onReorderRestricted = onReorderRestricted,
             onToggleAutoplay = onToggleAutoplay,
-            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist
+            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist,
+            onDraggingChange = { isDraggingItem = it }
         )
     }
 }
@@ -143,7 +158,8 @@ internal fun QueueSheetContent(
     autoplaySongIds: Set<String> = emptySet(),
     sourceTitle: String = "",
     canReorderQueue: Boolean = true,
-    onReorderRestricted: () -> Unit = {}
+    onReorderRestricted: () -> Unit = {},
+    onDraggingChange: (Boolean) -> Unit = {}
 ) {
     val startUpcomingIndex = (currentIndex + 1).coerceAtLeast(0)
     val upcomingEntries = remember(queue, currentIndex) {
@@ -190,192 +206,232 @@ internal fun QueueSheetContent(
     val resetDrag: () -> Unit = {
         draggedIndex = -1
         dragOffsetY = 0f
+        onDraggingChange(false)
     }
 
-    Column(
+    val activeSong = queue.getOrNull(currentIndex)
+    val coverTint = rememberCoverColor(activeSong?.coverUrl.orEmpty(), Color(0xFF425870))
+    val glassTop = remember(coverTint) { lerp(coverTint, Color(0xFF1A2028), 0.72f).copy(alpha = 0.48f) }
+    val glassMid = remember(coverTint) { lerp(coverTint, Color(0xFF14181E), 0.80f).copy(alpha = 0.60f) }
+    val glassBottom = remember { Color(0xFF0E1116).copy(alpha = 0.72f) }
+    val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 24.dp)
-    ) {
-        // ---------- Header ----------
-        QueueHeader(
-            isEmpty = queue.isEmpty(),
-            subtitle = run {
-                val total = queue.size
-                when {
-                    queue.isEmpty() -> stringResource(R.string.queue_empty_short)
-                    canReorderQueue -> stringResource(R.string.queue_drag_hint, total)
-                    else -> stringResource(R.string.queue_free_order_hint, total)
+            .clip(sheetShape)
+            .background(Brush.verticalGradient(listOf(glassTop, glassMid, glassBottom)))
+            .drawWithCache {
+                val topSheen = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.09f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.26f, 0f),
+                    radius = size.width * 0.75f
+                )
+                onDrawBehind {
+                    drawRect(topSheen)
                 }
-            },
-            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ---------- Autoplay ----------
-        Row(
+            }
+            .border(1.dp, Color.White.copy(alpha = 0.20f), sheetShape)
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(GrandSoniqElevated)
-                .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 18.dp)
+                .padding(top = 10.dp, bottom = 22.dp)
         ) {
-            Text(
-                text = stringResource(R.string.queue_autoplay_title),
-                color = GrandSoniqTextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = autoplayEnabled,
-                onCheckedChange = onToggleAutoplay,
-                modifier = Modifier.testTag("queue_autoplay_switch"),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = GrandSoniqOnAccent,
-                    checkedTrackColor = GrandSoniqAccent,
-                    uncheckedThumbColor = GrandSoniqTextMuted,
-                    uncheckedTrackColor = GrandSoniqPanel,
-                    uncheckedBorderColor = GrandSoniqTextMuted.copy(alpha = 0.4f)
-                )
-            )
-        }
-
-        // ---------- Premium banner (hiển thị 1 lần duy nhất) ----------
-        if (!canReorderQueue && queue.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            ReorderLockedBanner(onClick = onReorderRestricted)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (queue.isEmpty()) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.queue_empty_card),
-                    color = GrandSoniqTextMuted,
-                    fontSize = 14.sp
-                )
-            }
-        } else {
-            val activeSong = queue.getOrNull(currentIndex)
-            if (activeSong != null) {
-                NowPlayingCard(
-                    song = activeSong,
-                    isPlaying = isPlaying,
-                    onClick = songPlaybackAvailabilityClick(activeSong) { onPlayAt(currentIndex) }
-                )
-                Spacer(modifier = Modifier.height(16.dp))
+                    .align(Alignment.CenterHorizontally)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.32f))
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // ---------- Header + Autoplay & Save frosted pills ----------
+            QueueHeader(
+                isEmpty = queue.isEmpty(),
+                subtitle = run {
+                    val total = queue.size
+                    when {
+                        queue.isEmpty() -> stringResource(R.string.queue_empty_short)
+                        canReorderQueue -> stringResource(R.string.queue_drag_hint, total)
+                        else -> stringResource(R.string.queue_free_order_hint, total)
+                    }
+                },
+                autoplayEnabled = autoplayEnabled,
+                onToggleAutoplay = onToggleAutoplay,
+                onSaveQueueAsPlaylist = onSaveQueueAsPlaylist
+            )
+
+            // ---------- Premium banner (hiển thị 1 lần duy nhất) ----------
+            if (!canReorderQueue && queue.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                ReorderLockedBanner(onClick = onReorderRestricted)
             }
 
-            val occurrenceCounts = remember(queue) {
-                val seen = HashMap<String, Int>()
-                queue.map { song ->
-                    val occ = seen.getOrDefault(song.id, 0)
-                    seen[song.id] = occ + 1
-                    "${song.id}#$occ"
-                }
-            }
+            Spacer(modifier = Modifier.height(14.dp))
 
-            if (upcomingEntries.isEmpty() && previousEntries.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.queue_upcoming_empty),
-                    color = GrandSoniqTextMuted,
-                    fontSize = 13.sp,
+            if (queue.isEmpty()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 16.dp)
-                )
-            } else {
-                // Dùng chung 1 lambda cho cả 3 nhóm để tránh lặp code
-                val renderRow: @Composable (IndexedValue<Song>, Boolean) -> Unit = { entry, isCurrent ->
-                    QueueUpcomingRow(
-                        index = entry.index,
-                        song = entry.value,
-                        queueSize = queue.size,
-                        isCurrent = isCurrent,
-                        isDragging = entry.index == draggedIndex,
-                        dragOffsetY = dragOffsetY,
-                        canReorder = canReorderQueue,
-                        onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },
-                        onStartDrag = { idx ->
-                            draggedIndex = idx
-                            dragOffsetY = 0f
-                        },
-                        onResetDrag = resetDrag,
-                        onDragDelta = handleDragDelta,
-                        onReorderRestricted = onReorderRestricted,
-                        onPlayAt = onPlayAt
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.queue_empty_card),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 14.sp
                     )
                 }
+            } else {
+                if (activeSong != null) {
+                    NowPlayingCard(
+                        song = activeSong,
+                        isPlaying = isPlaying,
+                        onClick = songPlaybackAvailabilityClick(activeSong) { onPlayAt(currentIndex) }
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    var start = 0
-                    while (start < upcomingEntries.size) {
-                        fun section(index: Int): Int {
-                            val id = upcomingEntries[index].value.id
-                            return when (id) {
-                                in userQueuedSongIds -> R.string.queue_section_user_added
-                                in autoplaySongIds -> R.string.queue_autoplay_title
-                                else -> R.string.queue_section_playlist_default
-                            }
-                        }
-                        val label = section(start)
-                        var end = start + 1
-                        while (end < upcomingEntries.size && section(end) == label) end++
-                        val entries = upcomingEntries.subList(start, end)
-                        item(key = "header_${entries.first().index}") {
-                            QueueSectionLabel(
-                                text = when {
-                                    label == R.string.queue_section_user_added -> stringResource(label, entries.size)
-                                    label == R.string.queue_section_playlist_default && sourceTitle.isNotBlank() ->
-                                        stringResource(R.string.queue_section_from_source, sourceTitle)
-                                    else -> stringResource(label)
-                                },
-                                highlighted = label == R.string.queue_section_user_added,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                        }
-                        itemsIndexed(entries, key = { _, entry -> occurrenceCounts[entry.index] }) { _, entry ->
-                            renderRow(entry, false)
-                        }
-                        start = end
+                val occurrenceCounts = remember(queue) {
+                    val seen = HashMap<String, Int>()
+                    queue.map { song ->
+                        val occ = seen.getOrDefault(song.id, 0)
+                        seen[song.id] = occ + 1
+                        "${song.id}#$occ"
                     }
+                }
 
-                    if (previousEntries.isNotEmpty()) {
-                        item(key = "header_previous_queue") {
-                            QueueSectionLabel(
-                                text = stringResource(
-                                    R.string.queue_section_previous,
-                                    previousEntries.size
-                                ),
-                                modifier = Modifier.padding(
-                                    top = if (upcomingEntries.isNotEmpty()) 16.dp else 0.dp,
-                                    bottom = 6.dp
-                                )
-                            )
-                        }
-                        itemsIndexed(
-                            items = previousEntries,
-                            key = { _, entry ->
-                                "prev_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}"
+                if (upcomingEntries.isEmpty() && previousEntries.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.queue_upcoming_empty),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        userScrollEnabled = draggedIndex < 0,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 430.dp),
+                        contentPadding = PaddingValues(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        var start = 0
+                        while (start < upcomingEntries.size) {
+                            fun section(index: Int): Int {
+                                val id = upcomingEntries[index].value.id
+                                return when (id) {
+                                    in userQueuedSongIds -> R.string.queue_section_user_added
+                                    in autoplaySongIds -> R.string.queue_autoplay_title
+                                    else -> R.string.queue_section_playlist_default
+                                }
                             }
-                        ) { _, entry -> renderRow(entry, false) }
+                            val label = section(start)
+                            var end = start + 1
+                            while (end < upcomingEntries.size && section(end) == label) end++
+                            val entries = upcomingEntries.subList(start, end)
+                            item(key = "header_${entries.first().index}") {
+                                QueueSectionLabel(
+                                    text = when {
+                                        label == R.string.queue_section_user_added -> stringResource(label, entries.size)
+                                        label == R.string.queue_section_playlist_default && sourceTitle.isNotBlank() ->
+                                            stringResource(R.string.queue_section_from_source, sourceTitle)
+                                        else -> stringResource(label)
+                                    },
+                                    highlighted = label == R.string.queue_section_user_added,
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                            }
+                            itemsIndexed(entries, key = { _, entry -> occurrenceCounts[entry.index] }) { _, entry ->
+                                val itemKey = occurrenceCounts[entry.index]
+                                val isDragging = entry.index == draggedIndex
+                                QueueUpcomingRow(
+                                    dragKey = itemKey,
+                                    index = entry.index,
+                                    song = entry.value,
+                                    isCurrent = false,
+                                    isDragging = isDragging,
+                                    dragOffsetY = dragOffsetY,
+                                    canReorder = canReorderQueue,
+                                    modifier = if (isDragging) Modifier else Modifier.animateItem(),
+                                    onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },
+                                    onStartDrag = { idx ->
+                                        draggedIndex = idx
+                                        dragOffsetY = 0f
+                                        onDraggingChange(true)
+                                    },
+                                    onResetDrag = resetDrag,
+                                    onDragDelta = handleDragDelta,
+                                    onReorderRestricted = onReorderRestricted,
+                                    onPlayAt = onPlayAt
+                                )
+                            }
+                            start = end
+                        }
+
+                        if (previousEntries.isNotEmpty()) {
+                            item(key = "header_previous_queue") {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        top = if (upcomingEntries.isNotEmpty()) 12.dp else 0.dp,
+                                        bottom = 6.dp
+                                    )
+                                ) {
+                                    if (upcomingEntries.isNotEmpty()) {
+                                        HorizontalDivider(
+                                            color = Color.White.copy(alpha = 0.12f),
+                                            modifier = Modifier.padding(bottom = 10.dp)
+                                        )
+                                    }
+                                    QueueSectionLabel(
+                                        text = stringResource(
+                                            R.string.queue_section_previous,
+                                            previousEntries.size
+                                        )
+                                    )
+                                }
+                            }
+                            itemsIndexed(
+                                items = previousEntries,
+                                key = { _, entry ->
+                                    "prev_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}"
+                                }
+                            ) { _, entry ->
+                                val itemKey = "prev_${occurrenceCounts.getOrElse(entry.index) { entry.index.toString() }}"
+                                val isDragging = entry.index == draggedIndex
+                                QueueUpcomingRow(
+                                    dragKey = itemKey,
+                                    index = entry.index,
+                                    song = entry.value,
+                                    isCurrent = false,
+                                    isDragging = isDragging,
+                                    dragOffsetY = dragOffsetY,
+                                    canReorder = canReorderQueue,
+                                    modifier = if (isDragging) Modifier else Modifier.animateItem(),
+                                    onRowMeasured = { h -> if (h > 0) rowHeightPx = h.toFloat() },
+                                    onStartDrag = { idx ->
+                                        draggedIndex = idx
+                                        dragOffsetY = 0f
+                                        onDraggingChange(true)
+                                    },
+                                    onResetDrag = resetDrag,
+                                    onDragDelta = handleDragDelta,
+                                    onReorderRestricted = onReorderRestricted,
+                                    onPlayAt = onPlayAt
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -387,8 +443,13 @@ internal fun QueueSheetContent(
 private fun QueueHeader(
     isEmpty: Boolean,
     subtitle: String,
+    autoplayEnabled: Boolean,
+    onToggleAutoplay: (Boolean) -> Unit,
     onSaveQueueAsPlaylist: () -> Unit
 ) {
+    val autoplayStateDesc = stringResource(
+        if (autoplayEnabled) R.string.common_on else R.string.common_off
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -397,42 +458,91 @@ private fun QueueHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.queue_title),
-                color = GrandSoniqTextPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = GrandSoniqTextMuted,
-                fontSize = 13.sp
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        if (!isEmpty) {
-            Spacer(modifier = Modifier.width(12.dp))
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Surface(
-                onClick = onSaveQueueAsPlaylist,
+                onClick = { onToggleAutoplay(!autoplayEnabled) },
                 shape = CircleShape,
-                color = GrandSoniqAccent.copy(alpha = 0.14f),
-                modifier = Modifier.testTag("queue_save_playlist_button")
+                color = if (autoplayEnabled) GrandSoniqAccent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.12f),
+                border = BorderStroke(
+                    1.dp,
+                    if (autoplayEnabled) GrandSoniqAccent.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.20f)
+                ),
+                modifier = Modifier
+                    .testTag("queue_autoplay_switch")
+                    .semantics {
+                        role = Role.Switch
+                        stateDescription = autoplayStateDesc
+                    }
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
                     Icon(
-                        imageVector = GrandSoniqIcons.PlaylistAdd,
+                        painter = painterResource(R.drawable.ic_autoplay),
                         contentDescription = null,
-                        tint = GrandSoniqAccent,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (autoplayEnabled) GrandSoniqAccent else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.queue_save_playlist_btn),
-                        color = GrandSoniqAccent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = stringResource(R.string.queue_autoplay_chip),
+                        color = if (autoplayEnabled) GrandSoniqAccent else Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
+                }
+            }
+
+            if (!isEmpty) {
+                Surface(
+                    onClick = onSaveQueueAsPlaylist,
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                    modifier = Modifier.testTag("queue_save_playlist_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.PlaylistAdd,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.queue_save_chip),
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -504,96 +614,105 @@ private fun NowPlayingCard(
     } else {
         0f
     }
-    Column {
-        QueueSectionLabel(
-            text = stringResource(R.string.common_playing),
-            highlighted = true,
-            modifier = Modifier.padding(bottom = 6.dp)
-        )
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(16.dp),
-            color = GrandSoniqAccent.copy(alpha = 0.10f),
-            border = BorderStroke(
-                1.dp,
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White.copy(alpha = 0.12f),
+        border = BorderStroke(
+            1.dp,
+            if (isPlaying) {
                 GrandSoniqAccent.copy(
-                    alpha = if (isPlaying) {
-                        0.32f + 0.16f * sin(wavePhase * 2f * PI.toFloat()).let { (it + 1f) * 0.5f }
-                    } else {
-                        0.35f
-                    }
+                    alpha = 0.28f + 0.18f * sin(wavePhase * 2f * PI.toFloat()).let { (it + 1f) * 0.5f }
                 )
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                if (isPlaying) {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        // Dải sóng sin dịu nhẹ chạy dọc cạnh dưới card đang phát
-                        val wavePath = Path()
-                        val baseY = size.height * 0.84f
-                        val amplitude = 4.dp.toPx()
-                        val phaseRad = wavePhase * 2f * PI.toFloat()
-                        wavePath.moveTo(0f, size.height)
-                        wavePath.lineTo(0f, baseY)
-                        val steps = 36
-                        for (i in 0..steps) {
-                            val x = size.width * (i.toFloat() / steps)
-                            val angle = (i.toFloat() / steps) * (3.2f * PI.toFloat()) - phaseRad
-                            val y = baseY + sin(angle) * amplitude
-                            wavePath.lineTo(x, y)
-                        }
-                        wavePath.lineTo(size.width, size.height)
-                        wavePath.close()
-                        drawPath(
-                            path = wavePath,
-                            color = GrandSoniqAccent.copy(alpha = 0.08f)
-                        )
+            } else {
+                Color.White.copy(alpha = 0.22f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (isPlaying) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    // Dải sóng sin dịu nhẹ chạy dọc cạnh dưới card đang phát
+                    val wavePath = Path()
+                    val baseY = size.height * 0.84f
+                    val amplitude = 4.dp.toPx()
+                    val phaseRad = wavePhase * 2f * PI.toFloat()
+                    wavePath.moveTo(0f, size.height)
+                    wavePath.lineTo(0f, baseY)
+                    val steps = 36
+                    for (i in 0..steps) {
+                        val x = size.width * (i.toFloat() / steps)
+                        val angle = (i.toFloat() / steps) * (3.2f * PI.toFloat()) - phaseRad
+                        val y = baseY + sin(angle) * amplitude
+                        wavePath.lineTo(x, y)
                     }
-                }
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GrandSoniqArtwork(
-                        url = song.coverUrl,
-                        modifier = Modifier
-                            .padding(end = 12.dp)
-                            .size(56.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        fallbackIcon = GrandSoniqIcons.MusicNote
+                    wavePath.lineTo(size.width, size.height)
+                    wavePath.close()
+                    drawPath(
+                        path = wavePath,
+                        color = GrandSoniqAccent.copy(alpha = 0.08f)
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = song.title,
-                            color = GrandSoniqAccent,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = song.artistName,
-                            color = GrandSoniqTextMuted,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                }
+            }
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GrandSoniqArtwork(
+                    url = song.coverUrl,
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .size(50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    fallbackIcon = GrandSoniqIcons.MusicNote
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.common_playing).uppercase(),
+                        color = GrandSoniqAccent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.7.sp
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = song.title,
+                        color = GrandSoniqAccent,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = song.artistName,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(GrandSoniqAccent.copy(alpha = 0.14f))
+                        .border(1.dp, GrandSoniqAccent.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     PlayingWaveBadge(
                         isPlaying = isPlaying,
                         color = GrandSoniqAccent,
                         badgeSize = 34.dp,
-                        waveSize = 18.dp,
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp)
-                            .semantics { contentDescription = statusDescription }
+                        waveSize = 16.dp,
+                        modifier = Modifier.semantics { contentDescription = statusDescription }
                     )
-                    SongPlaybackStatusIcon(availability)
                 }
+                SongPlaybackStatusIcon(availability)
             }
         }
     }
@@ -607,8 +726,8 @@ private fun QueueSectionLabel(
 ) {
     Text(
         text = text,
-        color = if (highlighted) GrandSoniqAccent else GrandSoniqTextMuted,
-        fontSize = 13.sp,
+        color = if (highlighted) GrandSoniqAccent else Color.White.copy(alpha = 0.64f),
+        fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier
     )
@@ -616,13 +735,14 @@ private fun QueueSectionLabel(
 
 @Composable
 private fun QueueUpcomingRow(
+    dragKey: Any,
     index: Int,
     song: Song,
-    queueSize: Int,
     isCurrent: Boolean,
     isDragging: Boolean,
     dragOffsetY: Float,
     canReorder: Boolean,
+    modifier: Modifier = Modifier,
     onRowMeasured: (Int) -> Unit,
     onStartDrag: (Int) -> Unit,
     onResetDrag: () -> Unit,
@@ -632,11 +752,16 @@ private fun QueueUpcomingRow(
 ) {
     val availability = songPlaybackAvailability(song)
     val playClick = songPlaybackAvailabilityClick(song) { onPlayAt(index) }
-    val latestOnReorderRestricted by rememberUpdatedState(onReorderRestricted)
+    val currentIndex by rememberUpdatedState(index)
+    val currentOnStartDrag by rememberUpdatedState(onStartDrag)
+    val currentOnResetDrag by rememberUpdatedState(onResetDrag)
+    val currentOnDragDelta by rememberUpdatedState(onDragDelta)
+    val currentOnReorderRestricted by rememberUpdatedState(onReorderRestricted)
+    val haptic = LocalHapticFeedback.current
     val rowShape = RoundedCornerShape(14.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .zIndex(if (isDragging) 1f else 0f)
             .graphicsLayer {
@@ -647,28 +772,17 @@ private fun QueueUpcomingRow(
                 }
             }
             .onSizeChanged { size -> onRowMeasured(size.height) }
-            .shadow(if (isDragging) 10.dp else 0.dp, rowShape)
+            .shadow(if (isDragging) 12.dp else 0.dp, rowShape)
             .clip(rowShape)
-            .background(if (isDragging) GrandSoniqElevated else Color.Transparent)
-            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
-            .pointerInput(index, queueSize, canReorder) {
-                if (canReorder) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { onStartDrag(index) },
-                        onDragEnd = onResetDrag,
-                        onDragCancel = onResetDrag,
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            onDragDelta(dragAmount.y)
-                        }
-                    )
+            .background(if (isDragging) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+            .then(
+                if (isDragging) {
+                    Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), rowShape)
                 } else {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { latestOnReorderRestricted() },
-                        onDrag = { change, _ -> change.consume() }
-                    )
+                    Modifier
                 }
-            }
+            )
+            .alpha(if (availability == SongPlaybackAvailability.AVAILABLE) 1f else 0.45f)
             .clickable(onClick = playClick)
             .padding(start = 4.dp, end = 0.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -677,15 +791,15 @@ private fun QueueUpcomingRow(
             url = song.coverUrl,
             modifier = Modifier
                 .padding(end = 12.dp)
-                .size(48.dp),
+                .size(46.dp),
             shape = RoundedCornerShape(10.dp),
             fallbackIcon = GrandSoniqIcons.MusicNote
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.title,
-                color = if (isCurrent) GrandSoniqAccent else GrandSoniqTextPrimary,
-                fontSize = 15.sp,
+                color = if (isCurrent) GrandSoniqAccent else Color.White,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -693,37 +807,41 @@ private fun QueueUpcomingRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = song.artistName,
-                color = GrandSoniqTextMuted,
-                fontSize = 13.sp,
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         SongPlaybackStatusIcon(availability)
 
-        // Tay kéo / khoá đặt bên phải (giống các app nghe nhạc phổ biến)
+        // Tay kéo 6 chấm: bắt buộc nhấn giữ trực tiếp vào icon 6 chấm mới cho phép kéo liên tục nhiều bài
         if (canReorder) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .pointerInput(index, queueSize) {
-                        detectDragGestures(
-                            onDragStart = { onStartDrag(index) },
-                            onDragEnd = onResetDrag,
-                            onDragCancel = onResetDrag,
+                    .pointerInput(dragKey) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                currentOnStartDrag(currentIndex)
+                            },
+                            onDragEnd = { currentOnResetDrag() },
+                            onDragCancel = { currentOnResetDrag() },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                onDragDelta(dragAmount.y)
+                                currentOnDragDelta(dragAmount.y)
                             }
                         )
+                    }
+                    .semantics {
+                        contentDescription = ""
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = GrandSoniqIcons.DragHandle,
-                    contentDescription = stringResource(R.string.playlist_drag_reorder_desc),
-                    tint = if (isDragging) GrandSoniqAccent else GrandSoniqTextMuted,
-                    modifier = Modifier.size(24.dp)
+                SixDotDragHandleIcon(
+                    tint = if (isDragging) GrandSoniqAccent else Color.White.copy(alpha = 0.45f),
+                    contentDescription = stringResource(R.string.playlist_drag_reorder_desc)
                 )
             }
         } else {
@@ -731,10 +849,10 @@ private fun QueueUpcomingRow(
                 modifier = Modifier
                     .size(40.dp)
                     .testTag("queue_locked_reorder_$index")
-                    .clickable(onClick = latestOnReorderRestricted)
-                    .pointerInput(index, queueSize) {
-                        detectDragGestures(
-                            onDragStart = { latestOnReorderRestricted() },
+                    .clickable(onClick = currentOnReorderRestricted)
+                    .pointerInput(dragKey) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { currentOnReorderRestricted() },
                             onDrag = { change, _ -> change.consume() }
                         )
                     },
@@ -743,9 +861,31 @@ private fun QueueUpcomingRow(
                 Icon(
                     imageVector = GrandSoniqIcons.Lock,
                     contentDescription = stringResource(R.string.queue_reorder_locked_desc),
-                    tint = GrandSoniqTextMuted.copy(alpha = 0.6f),
+                    tint = Color.White.copy(alpha = 0.45f),
                     modifier = Modifier.size(18.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SixDotDragHandleIcon(
+    tint: Color,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .size(16.dp)
+            .semantics { this.contentDescription = contentDescription }
+    ) {
+        val radius = 1.6.dp.toPx()
+        val colOffsets = listOf(size.width * 0.34f, size.width * 0.66f)
+        val rowOffsets = listOf(size.height * 0.22f, size.height * 0.50f, size.height * 0.78f)
+        rowOffsets.forEach { y ->
+            colOffsets.forEach { x ->
+                drawCircle(color = tint, radius = radius, center = Offset(x, y))
             }
         }
     }

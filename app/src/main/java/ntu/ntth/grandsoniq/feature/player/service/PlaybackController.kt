@@ -422,7 +422,30 @@ class PlaybackController internal constructor(
             fromIndex > current.currentIndex && toIndex <= current.currentIndex -> current.currentIndex + 1
             else -> current.currentIndex
         }
-        _snapshot.update { it.copy(queue = updated, currentIndex = nextCurrentIndex) }
+        val promotedFromAutoplay = moved.id in current.autoplaySongIds &&
+            toIndex > nextCurrentIndex &&
+            (
+                toIndex < fromIndex ||
+                    updated.subList(toIndex + 1, updated.size).any { it.id !in current.autoplaySongIds }
+                )
+        val nextAutoplaySongIds = if (promotedFromAutoplay) {
+            current.autoplaySongIds - moved.id
+        } else {
+            current.autoplaySongIds
+        }
+        val nextUserQueuedSongIds = if (promotedFromAutoplay) {
+            current.userQueuedSongIds + moved.id
+        } else {
+            current.userQueuedSongIds
+        }
+        _snapshot.update {
+            it.copy(
+                queue = updated,
+                currentIndex = nextCurrentIndex,
+                autoplaySongIds = nextAutoplaySongIds,
+                userQueuedSongIds = nextUserQueuedSongIds
+            )
+        }
         refreshPreparedNextTrack()
     }
 

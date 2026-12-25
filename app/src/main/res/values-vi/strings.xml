@@ -1741,14 +1741,16 @@
     <string name="eq_replaygain_active_subtitle">Đang áp dụng %1$s cho bài hiện tại</string>
     <string name="eq_replaygain_idle_subtitle">Tự cân bằng độ lớn khi nguồn nhạc có metadata ReplayGain</string>
     <string name="eq_replaygain_title">Chuẩn hóa âm lượng (ReplayGain)</string>
-    <string name="queue_title">Danh sách chờ phát</string>
+    <string name="queue_title">Danh sách chờ</string>
     <string name="queue_empty_short">Trống</string>
     <string name="queue_drag_hint">%1$d bài · Kéo thả để đổi thứ tự</string>
     <string name="queue_free_order_hint">%1$d bài · Thứ tự mặc định hoặc Ngẫu nhiên</string>
     <string name="queue_free_reorder_banner">Gói Free phát theo thứ tự mặc định hoặc Ngẫu nhiên. Nâng cấp Premium để tự do sắp xếp hàng đợi.</string>
     <string name="queue_reorder_locked_desc">Sắp xếp hàng đợi chỉ dành cho Premium</string>
     <string name="queue_save_playlist_btn">Lưu playlist</string>
+    <string name="queue_save_chip">Lưu</string>
     <string name="queue_autoplay_title">Gợi ý ngẫu nhiên</string>
+    <string name="queue_autoplay_chip">Autoplay</string>
     <string name="queue_autoplay_subtitle">Tự thêm &amp; phát bài gợi ý khi hết hàng đợi</string>
     <string name="queue_empty_card">Danh sách chờ đang trống.</string>
     <string name="queue_heading_count">Hàng đợi (%1$d)</string>
