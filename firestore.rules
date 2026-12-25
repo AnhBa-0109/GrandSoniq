@@ -568,16 +568,7 @@ service cloud.firestore {
     }
 
     match /albums/{albumId} {
-      allow get: if resource == null ||
-        resource.data.moderation_status == 'approved' ||
-        resource.data.get('moderation_status', 'approved') == 'approved' ||
-        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
-        (isActiveAccount() && (
-          isEditorRaw() ||
-          isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
-          ownsArtistMediaRaw(resource.data)
-        ));
-      allow list: if resource.data.moderation_status == 'approved' ||
+      allow read: if resource.data.moderation_status == 'approved' ||
         resource.data.get('moderation_status', 'approved') == 'approved' ||
         (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
         (isActiveAccount() && (
@@ -626,25 +617,10 @@ service cloud.firestore {
     // Public chart documents only. Internal samples remain private.
     match /weekly_charts/{scope} {
       allow get: if scope == 'global' || scope.matches('genre_.+');
-      allow list: if isEditor();
-      allow write: if false;
-
-      match /internal/{docId} {
-        allow read, write: if false;
-      }
     }
 
     match /songs/{songId} {
-      allow get: if resource == null ||
-        resource.data.moderation_status == 'approved' ||
-        resource.data.get('moderation_status', 'approved') == 'approved' ||
-        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
-        (isActiveAccount() && (
-          isEditorRaw() ||
-          isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
-          ownsArtistMediaRaw(resource.data)
-        ));
-      allow list: if resource.data.moderation_status == 'approved' ||
+      allow read: if resource.data.moderation_status == 'approved' ||
         resource.data.get('moderation_status', 'approved') == 'approved' ||
         (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
         (isActiveAccount() && (
