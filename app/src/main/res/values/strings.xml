@@ -110,6 +110,8 @@
     <string name="demo_premium_desc">User mặc định · Gói Premium còn hạn, Lossless &amp; Live Jam</string>
     <string name="demo_artist_label">Nghệ sĩ (Artist)</string>
     <string name="demo_artist_desc">Nghe nhạc bình thường + Studio Nghệ sĩ: sửa hồ sơ, gửi bài hát/album &amp; xem thống kê</string>
+    <string name="demo_artist_den_label">Nghệ sĩ Đen Vâu</string>
+    <string name="demo_artist_den_desc">Tài khoản demo Nghệ sĩ Đen (art_den): đã xác thực sẵn, vào thẳng Studio Nghệ sĩ</string>
     <string name="demo_publisher_label">Nhà phát hành (Publisher)</string>
     <string name="demo_publisher_desc">Workspace phát hành: gửi duyệt bài hát/album, quản lý nghệ sĩ &amp; thống kê</string>
     <string name="demo_editor_label">Biên tập viên (Editor)</string>

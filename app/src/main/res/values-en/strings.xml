@@ -103,6 +103,8 @@
     <string name="demo_premium_desc">Default user · Active Premium, Lossless &amp; Live Jam</string>
     <string name="demo_artist_label">Artist</string>
     <string name="demo_artist_desc">Full listener access + Artist Studio: edit profile, submit music &amp; view analytics</string>
+    <string name="demo_artist_den_label">Artist Đen Vâu</string>
+    <string name="demo_artist_den_desc">Verified demo account for Artist Đen (art_den): direct access to Artist Studio</string>
     <string name="demo_publisher_label">Publisher</string>
     <string name="demo_publisher_desc">Publishing workspace: submit tracks/albums for review, manage artists &amp; analytics</string>
     <string name="demo_editor_label">Editor</string>
