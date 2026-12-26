@@ -24,6 +24,7 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.model.UserNotification
 import ntu.ntth.grandsoniq.core.model.UserRoleAssignment
 import ntu.ntth.grandsoniq.core.model.UserSettings
+import ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl
 import ntu.ntth.grandsoniq.core.notifications.PushNotificationCategory
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -170,6 +171,7 @@ internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
         email = data.str("email"),
         emailVerified = data.schemaBool("email_verified", "emailVerified"),
         emailVerifiedAt = data.schemaValue("email_verified_at", "emailVerifiedAt").toEpochMillisOrNull(),
+        twoFactorEnabled = data.schemaBool("two_factor_enabled", "mfa_enabled"),
         avatarUrl = (data.schemaValue("avatar_url", "avatarUrl") as? String).orEmpty(),
         gender = data.str("gender", "unspecified"),
         birthDate = data.schemaValue("birth_date", "birthDate").toEpochMillisOrNull(),
@@ -313,8 +315,8 @@ internal fun mapToArtist(docId: String, data: Map<String, Any?>): Artist {
         id = data.str("id", docId),
         name = name,
         nameLowercase = data.schemaStr("name_lowercase", "nameLowercase").ifBlank { name.lowercase() },
-        avatarUrl = data.schemaStr("avatar_url", "avatarUrl"),
-        coverUrl = data.schemaStr("cover_url", "coverUrl"),
+        avatarUrl = data.schemaStr("avatar_url", "avatarUrl").takeUnless { isPlaceholderAvatarUrl(it) }.orEmpty(),
+        coverUrl = data.schemaStr("cover_url", "coverUrl").takeUnless { isPlaceholderAvatarUrl(it) }.orEmpty(),
         bio = data.str("bio"),
         followerCount = data.schemaNumLong("follower_count", "followerCount"),
         isVerified = data.schemaBool("is_verified", "isVerified"),
@@ -368,20 +370,34 @@ internal fun mapToUserRoleAssignment(docId: String, data: Map<String, Any?>): Us
     )
 }
 
-internal fun mapToFeedbackReport(docId: String, data: Map<String, Any?>): FeedbackReport = FeedbackReport(
-    id = data.str("id", docId),
-    userId = data.schemaStr("user_id", "reporterUid"),
-    category = data.str("category", "feedback"),
-    targetType = data.schemaStr("target_type", "targetType", "app"),
-    targetId = data.schemaStr("target_id", "targetId"),
-    title = data.schemaStr("title", "reason"),
-    content = data.schemaStr("content", "detail").ifBlank { data.str("message") },
-    status = ReportStatus.fromKey(data.str("status", "open")),
-    resolutionNote = data.schemaStr("resolution_note", "resolutionNote"),
-    handledBy = data.schemaStr("handled_by", "handledBy"),
-    createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
-    updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
-)
+internal fun mapToFeedbackReport(docId: String, data: Map<String, Any?>): FeedbackReport {
+    val category = data.str("category", "feedback")
+    val targetType = data.schemaStr("target_type", "targetType", "app")
+    val targetId = data.schemaStr("target_id", "targetId")
+    val feedbackType = data.schemaStr("feedback_type", "feedbackType").ifBlank { category }
+    val relatedSongId = data.schemaStr("related_song_id", "relatedSongId")
+        .ifBlank { if (targetType == "song") targetId else "" }
+    val resolutionNote = data.schemaStr("resolution_note", "resolutionNote")
+    val adminReply = data.schemaStr("admin_reply", "adminReply").ifBlank { resolutionNote }
+    return FeedbackReport(
+        id = data.str("id", docId),
+        userId = data.schemaStr("user_id", "reporterUid"),
+        category = category,
+        feedbackType = feedbackType,
+        relatedSongId = relatedSongId,
+        targetType = targetType,
+        targetId = targetId,
+        publisherId = data.schemaStr("publisher_id", "publisherId"),
+        title = data.schemaStr("title", "reason"),
+        content = data.schemaStr("content", "detail").ifBlank { data.str("message") },
+        status = ReportStatus.fromKey(data.str("status", "open")),
+        resolutionNote = resolutionNote,
+        adminReply = adminReply,
+        handledBy = data.schemaStr("handled_by", "handledBy"),
+        createdAt = data.schemaValue("created_at", "createdAt").toEpochMillis(),
+        updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
+    )
+}
 
 internal fun mapToComment(docId: String, data: Map<String, Any?>): Comment = Comment(
     id = data.str("id", docId),
@@ -473,6 +489,9 @@ internal fun mapToHomeBanner(docId: String, data: Map<String, Any?>): HomeBanner
     subtitle = data.str("subtitle"),
     detailContent = data.schemaStr("detail_content", "detailContent", "content"),
     imageUrl = data.schemaStr("image_url", "imageUrl"),
+    attachmentUrl = data.schemaStr("attachment_url", "attachmentUrl"),
+    attachmentName = data.schemaStr("attachment_name", "attachmentName"),
+    attachmentMimeType = data.schemaStr("attachment_mime_type", "attachmentMimeType"),
     targetType = HomeBanner.normalizeTargetType(data.schemaStr("target_type", "targetType", HomeBanner.TARGET_PLAYLIST)),
     targetId = data.schemaStr("target_id", "targetId"),
     priority = data.numLong("priority").toInt(),

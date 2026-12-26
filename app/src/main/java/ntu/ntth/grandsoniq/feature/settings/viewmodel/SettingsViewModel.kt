@@ -96,6 +96,7 @@ class SettingsViewModel @Inject constructor(
         dialogsFlow,
         settingsRepository.notificationPreferences
     ) { netPrefs, playerPrefs: PlayerPreferences, user, dialogs, notifPrefs: NotificationPreferences ->
+        val accessSummary = PermissionChecker.summarize(user)
         SettingsUiState(
             language = netPrefs.language,
             audioQuality = netPrefs.streamQuality,
@@ -113,7 +114,9 @@ class SettingsViewModel @Inject constructor(
             notifPremiumUpdatesEnabled = notifPrefs.premiumUpdatesEnabled,
             notifSystemAnnouncementsEnabled = notifPrefs.systemAnnouncementsEnabled,
             isSignedIn = user != null,
-            isStrictGovernanceWorkspace = PermissionChecker.summarize(user).isStrictGovernanceWorkspace,
+            isStrictGovernanceWorkspace = accessSummary.isStrictGovernanceWorkspace ||
+                accessSummary.isRestrictedFromPersonalSettings,
+            isPremiumRoleExempt = accessSummary.isPremiumRoleExempt,
             userName = user?.displayName.orEmpty(),
             userEmail = user?.email.orEmpty(),
             userAvatarUrl = user?.avatarUrl.orEmpty(),

@@ -152,7 +152,20 @@ class BillingRepository @Inject constructor(
                 snapshot.metadata.hasPendingWrites()
             ) return@withLock null
 
-            val summary = updatePremiumAccount(uid, snapshot.toUserSafe())
+            val serverUser = snapshot.toUserSafe()
+            val existingSummary = _accessSummary.value
+            val mergedUser = if (serverUser != null && uid == observedUid &&
+                serverUser.adminRoles.isEmpty() && existingSummary.adminRoles.isNotEmpty()
+            ) {
+                serverUser.copy(
+                    adminRoles = existingSummary.adminRoles.toList(),
+                    managedArtistIds = serverUser.managedArtistIds.ifEmpty { existingSummary.managedArtistIds.toList() },
+                    representedPublishers = serverUser.representedPublishers.ifEmpty { existingSummary.representedPublishers }
+                )
+            } else {
+                serverUser
+            }
+            val summary = updatePremiumAccount(uid, mergedUser)
             lastServerVerifiedMs = System.currentTimeMillis()
             try {
                 premiumCache.saveVerifiedSnapshot(

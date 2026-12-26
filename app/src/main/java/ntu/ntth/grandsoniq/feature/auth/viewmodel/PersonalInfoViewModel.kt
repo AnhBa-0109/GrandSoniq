@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.network.AvatarScope
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -94,15 +95,17 @@ class PersonalInfoViewModel @Inject constructor(
                     appLocaleManager.getString(R.string.cloudinary_err_offline)
                 }
                 val avatarUrl = if (photo != null && crop != null) {
-                    val upload = cloudinaryImageUploader.uploadImage(
-                        photo,
-                        folder = "grandsoniq/avatar",
+                    val upload = cloudinaryImageUploader.uploadAvatar(
+                        imageUri = photo,
+                        scope = AvatarScope.forUser(user),
+                        ownerId = user.uid,
                         crop = crop
                     )
                     if (upload.isFailure) {
                         _events.emit(
                             PersonalInfoUiEvent.ShowMessage(
-                                appLocaleManager.getString(R.string.cloudinary_err_generic)
+                                upload.exceptionOrNull()?.localizedMessage
+                                    ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
                             )
                         )
                         return@launch
@@ -143,17 +146,14 @@ class PersonalInfoViewModel @Inject constructor(
 
     fun changePassword(currentPassword: String, newPassword: String, confirmPassword: String) {
         if (_uiState.value.isChangingPassword) return
-        val errorMsg = when {
-            currentPassword.isBlank() || newPassword.isBlank() ->
-                appLocaleManager.getString(R.string.personal_info_password_empty_err)
-            newPassword.length < 6 ->
-                appLocaleManager.getString(R.string.personal_info_password_length_err)
-            newPassword != confirmPassword ->
-                appLocaleManager.getString(R.string.personal_info_password_mismatch_err)
-            else -> null
+        val errorRes = when {
+            currentPassword.isBlank() || newPassword.isEmpty() -> R.string.personal_info_password_empty_err
+            newPassword == currentPassword -> R.string.personal_info_password_same_err
+            else -> newPasswordError(newPassword)
+                ?: R.string.personal_info_password_mismatch_err.takeIf { newPassword != confirmPassword }
         }
-        if (errorMsg != null) {
-            _uiState.update { it.copy(passwordError = errorMsg) }
+        if (errorRes != null) {
+            _uiState.update { it.copy(passwordError = appLocaleManager.getString(errorRes)) }
             return
         }
 

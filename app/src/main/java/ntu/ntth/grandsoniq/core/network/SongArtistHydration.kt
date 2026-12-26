@@ -96,10 +96,10 @@ internal fun mergeSongArtists(
         val resolvedCoverUrl = song.coverUrl.ifBlank {
             ids.firstNotNullOfOrNull { id ->
                 artistsById[id]?.let { art ->
-                    art.avatarUrl.ifBlank { art.coverUrl }
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(art.avatarUrl, art.coverUrl)
                 }?.takeIf { it.isNotBlank() }
             } ?: artistsById[song.artistId]?.let { art ->
-                art.avatarUrl.ifBlank { art.coverUrl }
+                ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(art.avatarUrl, art.coverUrl)
             }?.takeIf { it.isNotBlank() }.orEmpty()
         }
 

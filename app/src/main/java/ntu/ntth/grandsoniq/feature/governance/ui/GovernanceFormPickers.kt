@@ -2,6 +2,24 @@ package ntu.ntth.grandsoniq.feature.governance.ui
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +33,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -95,7 +119,9 @@ internal fun ArtistAutocompleteField(
     showSelectedPreview: Boolean = false,
     showLeadingSearchIcon: Boolean = false,
     onSelectArtist: (Artist) -> Unit,
-    onCreateArtistFromQuery: ((String) -> Unit)? = null
+    onCreateArtistFromQuery: ((String) -> Unit)? = null,
+    onPendingQueryChange: ((String) -> Unit)? = null,
+    resetQueryNonce: Int = 0
 ) {
     val selectedArtist = remember(selectedArtistId, artists) {
         selectedArtistId?.takeIf { it.isNotBlank() }?.let { id -> artists.firstOrNull { it.id == id } }
@@ -107,6 +133,14 @@ internal fun ArtistAutocompleteField(
         if (!clearQueryOnPick) {
             query = selectedArtist?.name.orEmpty()
             isEditingQuery = false
+            onPendingQueryChange?.invoke("")
+        }
+    }
+    LaunchedEffect(resetQueryNonce) {
+        if (resetQueryNonce > 0) {
+            query = ""
+            isEditingQuery = false
+            onPendingQueryChange?.invoke("")
         }
     }
 
@@ -131,11 +165,10 @@ internal fun ArtistAutocompleteField(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                GrandSoniqArtwork(
-                    url = selectedArtist.avatarUrl,
-                    modifier = Modifier.size(28.dp),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person
+                ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                    name = selectedArtist.name,
+                    avatarUrl = selectedArtist.avatarUrl,
+                    size = 28.dp
                 )
                 Text(
                     text = selectedArtist.name,
@@ -155,9 +188,33 @@ internal fun ArtistAutocompleteField(
             onValueChange = {
                 query = it
                 isEditingQuery = true
+                onPendingQueryChange?.invoke(it.trim())
             },
             label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    val doneTrimmed = query.trim()
+                    if (doneTrimmed.isNotBlank()) {
+                        val exact = ArtistSearchMatcher.findExactMatch(
+                            doneTrimmed,
+                            artists.filter { it.id !in excludeIds }
+                        )
+                        if (exact != null) {
+                            onSelectArtist(exact)
+                            query = if (clearQueryOnPick) "" else exact.name
+                            isEditingQuery = false
+                            onPendingQueryChange?.invoke("")
+                        } else if (onCreateArtistFromQuery != null) {
+                            onCreateArtistFromQuery.invoke(doneTrimmed)
+                            query = if (clearQueryOnPick) "" else doneTrimmed
+                            isEditingQuery = false
+                            onPendingQueryChange?.invoke("")
+                        }
+                    }
+                }
+            ),
             leadingIcon = if (showLeadingSearchIcon) {
                 {
                     Icon(GrandSoniqIcons.Search, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(18.dp))
@@ -170,6 +227,7 @@ internal fun ArtistAutocompleteField(
                     IconButton(onClick = {
                         query = ""
                         isEditingQuery = true
+                        onPendingQueryChange?.invoke("")
                     }) {
                         Icon(GrandSoniqIcons.Close, contentDescription = null, tint = GrandSoniqTextMuted, modifier = Modifier.size(16.dp))
                     }
@@ -194,7 +252,7 @@ internal fun ArtistAutocompleteField(
 
         val trimmedQuery = query.trim()
         val canCreateCustom = onCreateArtistFromQuery != null &&
-            trimmedQuery.length >= 2 &&
+            trimmedQuery.isNotEmpty() &&
             ArtistSearchMatcher.findExactMatch(trimmedQuery, artists) == null
         val shouldShowSuggestions = query.isNotBlank() &&
             (clearQueryOnPick || isEditingQuery || selectedArtist == null || !trimmedQuery.equals(selectedArtist.name.trim(), ignoreCase = true))
@@ -223,16 +281,16 @@ internal fun ArtistAutocompleteField(
                                     onSelectArtist(art)
                                     query = if (clearQueryOnPick) "" else art.name
                                     isEditingQuery = false
+                                    onPendingQueryChange?.invoke("")
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = art.avatarUrl,
-                                modifier = Modifier.size(32.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = art.name,
+                                avatarUrl = art.avatarUrl,
+                                size = 32.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -270,6 +328,7 @@ internal fun ArtistAutocompleteField(
                                     onCreateArtistFromQuery.invoke(trimmedQuery)
                                     query = if (clearQueryOnPick) "" else trimmedQuery
                                     isEditingQuery = false
+                                    onPendingQueryChange?.invoke("")
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -407,9 +466,19 @@ internal class GovernanceAudioPreviewState {
 @Composable
 internal fun rememberGovernanceAudioPreviewState(isVisible: Boolean = true): GovernanceAudioPreviewState {
     val state = remember { GovernanceAudioPreviewState() }
-    DisposableEffect(isVisible) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(isVisible, lifecycleOwner) {
         if (!isVisible) state.stop()
-        onDispose { state.stop() }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                state.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            state.stop()
+        }
     }
     LaunchedEffect(state.activeAudioKey, state.isAudioPlaying) {
         while (state.activeAudioKey != null && state.isAudioPlaying) {
@@ -546,7 +615,9 @@ internal fun ParticipatingArtistsPicker(
     onSelectedArtistIdsChange: (List<String>) -> Unit,
     onCreateArtistFromQuery: ((String) -> Unit)? = null,
     selectedCredits: List<SongArtistCredit>? = null,
-    onSelectedCreditsChange: ((List<SongArtistCredit>) -> Unit)? = null
+    onSelectedCreditsChange: ((List<SongArtistCredit>) -> Unit)? = null,
+    onPendingQueryChange: ((String) -> Unit)? = null,
+    resetQueryNonce: Int = 0
 ) {
     val activeCredits = remember(selectedCredits, selectedArtistIds, lockedPrimaryArtist?.id) {
         if (selectedCredits != null) {
@@ -625,11 +696,10 @@ internal fun ParticipatingArtistsPicker(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = art.avatarUrl,
-                                modifier = Modifier.size(30.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = art.name,
+                                avatarUrl = art.avatarUrl,
+                                size = 30.dp
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -723,7 +793,9 @@ internal fun ParticipatingArtistsPicker(
                     onSelectedArtistIdsChange((selectedArtistIds + picked.id).distinct())
                 }
             },
-            onCreateArtistFromQuery = onCreateArtistFromQuery
+            onCreateArtistFromQuery = onCreateArtistFromQuery,
+            onPendingQueryChange = onPendingQueryChange,
+            resetQueryNonce = resetQueryNonce
         )
     }
 }
@@ -735,8 +807,10 @@ internal fun ShortVideoCanvasPicker(
     displayName: String,
     isUploading: Boolean,
     onPickVideo: () -> Unit,
-    onClearVideo: () -> Unit
+    onClearVideo: () -> Unit,
+    errorMessage: String? = null
 ) {
+    var showPreviewDialog by remember(shortVideoUrl) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PickerLabelText(stringResource(R.string.gov_canvas_picker_label))
         Text(
@@ -762,13 +836,14 @@ internal fun ShortVideoCanvasPicker(
                     .clip(RoundedCornerShape(10.dp))
                     .background(GrandSoniqBackground)
                     .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .clickable { showPreviewDialog = true }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = GrandSoniqIcons.Play,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.gov_canvas_preview_btn),
                     tint = GrandSoniqAccent,
                     modifier = Modifier.size(18.dp)
                 )
@@ -781,13 +856,16 @@ internal fun ShortVideoCanvasPicker(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (durationMs > 0L) {
-                        Text(
-                            text = formatGovernanceDuration(durationMs),
-                            color = GrandSoniqAccent,
-                            fontSize = 10.sp
-                        )
+                    val metaText = if (durationMs > 0L) {
+                        "${formatGovernanceDuration(durationMs)} · ${stringResource(R.string.gov_canvas_preview_btn)}"
+                    } else {
+                        stringResource(R.string.gov_canvas_preview_btn)
                     }
+                    Text(
+                        text = metaText,
+                        color = GrandSoniqAccent,
+                        fontSize = 10.sp
+                    )
                 }
                 IconButton(onClick = onClearVideo, modifier = Modifier.size(28.dp)) {
                     Icon(
@@ -798,6 +876,26 @@ internal fun ShortVideoCanvasPicker(
                     )
                 }
             }
+            if (showPreviewDialog) {
+                CanvasVideoPreviewDialog(
+                    videoUrl = shortVideoUrl,
+                    title = displayName.ifBlank { stringResource(R.string.gov_canvas_preview_title) },
+                    onDismiss = { showPreviewDialog = false }
+                )
+            }
+        }
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                color = GrandSoniqError,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(GrandSoniqError.copy(alpha = 0.12f))
+                    .border(1.dp, GrandSoniqError.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
         }
         OutlinedButton(
             onClick = onPickVideo,
@@ -1438,7 +1536,8 @@ internal fun AudioTierUploadSlots(
     isUploading: Boolean,
     uploadingTier: AudioQuality?,
     onPickTier: (AudioQuality) -> Unit,
-    onClearTier: (AudioQuality) -> Unit
+    onClearTier: (AudioQuality) -> Unit,
+    uploadingTiers: Set<AudioQuality> = if (isUploading) setOfNotNull(uploadingTier) else emptySet()
 ) {
     val tierEntries = listOf(
         Triple(AudioQuality.NORMAL, R.string.gov_tier_normal_short, normalUrl to normalName),
@@ -1449,7 +1548,7 @@ internal fun AudioTierUploadSlots(
         PickerLabelText(stringResource(R.string.gov_audio_tiers_label))
         tierEntries.forEach { (tier, labelRes, urlAndName) ->
             val (url, fileName) = urlAndName
-            val isTierUploading = isUploading && uploadingTier == tier
+            val isTierUploading = tier in uploadingTiers
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1473,6 +1572,11 @@ internal fun AudioTierUploadSlots(
                     )
                     when {
                         isTierUploading -> {
+                            LinearProgressIndicator(
+                                color = GrandSoniqAccent,
+                                trackColor = GrandSoniqElevated,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             Text(
                                 text = stringResource(R.string.gov_uploading_media),
                                 color = GrandSoniqAccent,
@@ -1497,7 +1601,7 @@ internal fun AudioTierUploadSlots(
                         }
                     }
                 }
-                if (url.isNotBlank() && !isUploading) {
+                if (url.isNotBlank() && !isTierUploading) {
                     IconButton(
                         onClick = { onClearTier(tier) },
                         modifier = Modifier.size(28.dp)
@@ -1512,7 +1616,7 @@ internal fun AudioTierUploadSlots(
                 }
                 OutlinedButton(
                     onClick = { onPickTier(tier) },
-                    enabled = !isUploading,
+                    enabled = !isTierUploading,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp)
                 ) {
@@ -1537,6 +1641,17 @@ internal fun LyricsInputWithFileUpload(
     isReading: Boolean,
     onPickLyricsFile: () -> Unit
 ) {
+    // Giữ TextFieldValue cục bộ + giới hạn chiều cao cuộn nội bộ để không bị đơ/mất con trỏ khi dán LRC dài rồi nhấn Enter.
+    var fieldValue by remember { mutableStateOf(TextFieldValue(lyrics)) }
+    LaunchedEffect(lyrics) {
+        if (lyrics != fieldValue.text) {
+            fieldValue = TextFieldValue(
+                text = lyrics,
+                selection = androidx.compose.ui.text.TextRange(lyrics.length)
+            )
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
             onClick = onPickLyricsFile,
@@ -1557,11 +1672,45 @@ internal fun LyricsInputWithFileUpload(
                 fontSize = 11.sp
             )
         }
-        GovernanceField(
-            value = lyrics,
-            onValueChange = onLyricsChange,
-            label = stringResource(R.string.gov_lyrics_label),
-            singleLine = false
+        OutlinedTextField(
+            value = fieldValue,
+            onValueChange = { next ->
+                val textChanged = next.text != fieldValue.text
+                fieldValue = next
+                if (textChanged) {
+                    onLyricsChange(next.text)
+                }
+            },
+            label = {
+                Text(
+                    text = stringResource(R.string.gov_lyrics_label),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = false,
+            minLines = 5,
+            maxLines = 10,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Default
+            ),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = GrandSoniqTextPrimary,
+                unfocusedTextColor = GrandSoniqTextPrimary,
+                focusedBorderColor = GrandSoniqAccent,
+                unfocusedBorderColor = GrandSoniqDivider,
+                focusedLabelColor = GrandSoniqAccent,
+                unfocusedLabelColor = GrandSoniqTextMuted,
+                cursorColor = GrandSoniqAccent,
+                focusedContainerColor = GrandSoniqBackground,
+                unfocusedContainerColor = GrandSoniqBackground
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 128.dp, max = 240.dp)
         )
     }
 }
@@ -1805,6 +1954,166 @@ internal fun BannerTargetSearchPicker(
                             HorizontalDivider(color = GrandSoniqDivider.copy(alpha = 0.55f))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@android.annotation.SuppressLint("InflateParams")
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun CanvasVideoPreviewDialog(
+    videoUrl: String,
+    title: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var player by remember(videoUrl) { mutableStateOf<ExoPlayer?>(null) }
+    var hasFrame by remember(videoUrl) { mutableStateOf(false) }
+    var hasError by remember(videoUrl) { mutableStateOf(false) }
+    var videoSize by remember(videoUrl) { mutableStateOf(VideoSize.UNKNOWN) }
+
+    DisposableEffect(context, videoUrl) {
+        val exoPlayer = ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                hasFrame = true
+                hasError = false
+            }
+
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoSize = size
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                hasError = true
+                hasFrame = false
+            }
+        }
+        exoPlayer.addListener(listener)
+        exoPlayer.setMediaItem(MediaItem.fromUri(videoUrl))
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+        player = exoPlayer
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+            player = null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = GrandSoniqPanel,
+            border = BorderStroke(1.dp, GrandSoniqDivider)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = title.ifBlank { stringResource(R.string.gov_canvas_preview_title) },
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = stringResource(R.string.common_close),
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clipToBounds()
+                        .background(GrandSoniqBackground),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { viewContext ->
+                            (LayoutInflater.from(viewContext)
+                                .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                clipChildren = true
+                                clipToPadding = true
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            }
+                        },
+                        update = { view ->
+                            view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            view.player = player
+                            view.alpha = if (hasFrame) 1f else 0f
+                            val layoutKey = "${videoSize.width}x${videoSize.height}:$hasFrame"
+                            if (view.tag != layoutKey) {
+                                view.tag = layoutKey
+                                view.post {
+                                    view.videoSurfaceView?.requestLayout()
+                                    view.requestLayout()
+                                }
+                            }
+                        },
+                        onRelease = { it.player = null },
+                        modifier = Modifier.fillMaxSize().clipToBounds()
+                    )
+                    if (hasError) {
+                        Text(
+                            text = stringResource(R.string.cloudinary_err_video_unreadable),
+                            color = GrandSoniqError,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else if (!hasFrame) {
+                        LinearProgressIndicator(
+                            color = GrandSoniqAccent,
+                            trackColor = GrandSoniqElevated,
+                            modifier = Modifier.fillMaxWidth(0.55f)
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_close),
+                        color = GrandSoniqTextPrimary,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }

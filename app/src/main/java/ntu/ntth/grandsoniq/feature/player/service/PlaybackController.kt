@@ -135,6 +135,8 @@ class PlaybackController internal constructor(
     private var trackLoadJob: Job? = null
     private var preloadNextJob: Job? = null
     private var autoplayJob: Job? = null
+    private enum class AutoplayAction { PREPARE, SKIP, COMPLETED }
+    private var autoplayAction = AutoplayAction.PREPARE
     private var queuePreparationJob: Job? = null
     private var queuePreparationId: Long = 0L
     private var offlinePlaybackCheckJob: Job? = null
@@ -420,7 +422,30 @@ class PlaybackController internal constructor(
             fromIndex > current.currentIndex && toIndex <= current.currentIndex -> current.currentIndex + 1
             else -> current.currentIndex
         }
-        _snapshot.update { it.copy(queue = updated, currentIndex = nextCurrentIndex) }
+        val promotedFromAutoplay = moved.id in current.autoplaySongIds &&
+            toIndex > nextCurrentIndex &&
+            (
+                toIndex < fromIndex ||
+                    updated.subList(toIndex + 1, updated.size).any { it.id !in current.autoplaySongIds }
+                )
+        val nextAutoplaySongIds = if (promotedFromAutoplay) {
+            current.autoplaySongIds - moved.id
+        } else {
+            current.autoplaySongIds
+        }
+        val nextUserQueuedSongIds = if (promotedFromAutoplay) {
+            current.userQueuedSongIds + moved.id
+        } else {
+            current.userQueuedSongIds
+        }
+        _snapshot.update {
+            it.copy(
+                queue = updated,
+                currentIndex = nextCurrentIndex,
+                autoplaySongIds = nextAutoplaySongIds,
+                userQueuedSongIds = nextUserQueuedSongIds
+            )
+        }
         refreshPreparedNextTrack()
     }
 
@@ -446,7 +471,22 @@ class PlaybackController internal constructor(
 
     fun setAutoplayEnabled(enabled: Boolean) {
         if (_snapshot.value.autoplayEnabled == enabled) return
-        _snapshot.update { it.copy(autoplayEnabled = enabled) }
+        if (!enabled) autoplayJob?.cancel()
+        _snapshot.update { state ->
+            val queue = if (enabled) state.queue else state.queue.filterIndexed { index, song ->
+                index <= state.currentIndex || song.id !in state.autoplaySongIds
+            }
+            state.copy(
+                autoplayEnabled = enabled,
+                queue = queue,
+                autoplaySongIds = state.autoplaySongIds.intersect(queue.map { it.id }.toSet())
+            )
+        }
+        refreshPreparedNextTrack()
+        val current = _snapshot.value
+        if (enabled && current.queue.size == 1 && isNetworkOnline()) {
+            triggerAutoplayFromQueueEnd(current, AutoplayAction.PREPARE)
+        }
         onAutoplayChanged?.invoke(enabled)
     }
 
@@ -729,20 +769,28 @@ class PlaybackController internal constructor(
         val current = _snapshot.value
         val q = current.queue
         if (q.isEmpty()) return
+        val atEnd = current.currentIndex == q.lastIndex
+        if (!fromSongEnd && atEnd && (!current.autoplayEnabled || autoplayResolver == null || !isNetworkOnline())) return
+        if (!fromSongEnd && atEnd && autoplayJob?.isActive == true && autoplayAction != AutoplayAction.PREPARE) return
         val skipGate = skipPermissionGate?.invoke()
         if (skipGate is PermissionCheckResult.Denied) {
             _snapshot.update { it.copy(errorMessage = deniedMessage(skipGate)) }
             return
         }
         if (!isNetworkOnline()) {
-            advanceOfflineQueue(direction = 1, wrap = true)
+            advanceOfflineQueue(direction = 1, wrap = fromSongEnd, stopIfExhausted = fromSongEnd)
             return
         }
         queuePreparationJob?.cancel()
         queuePreparationId++
+        if (!fromSongEnd && atEnd) {
+            triggerAutoplayFromQueueEnd(current, AutoplayAction.SKIP)
+            return
+        }
         val immediateUserQueuedNext = (current.currentIndex + 1)
             .takeIf { it in q.indices && q[it].id in current.userQueuedSongIds }
         val nextIdx = when {
+            !fromSongEnd -> current.currentIndex + 1
             immediateUserQueuedNext != null -> immediateUserQueuedNext
             current.isShuffle && q.size > 1 -> q.indices.filter { it != current.currentIndex }.random()
             else -> (current.currentIndex + 1) % q.size
@@ -759,13 +807,9 @@ class PlaybackController internal constructor(
         if (_snapshot.value.isDemoAdPlaying) return
         val current = _snapshot.value
         val q = current.queue
-        if (q.isEmpty()) return
-        if (current.currentPositionMs > RESTART_THRESHOLD_MS) {
-            seekTo(0L)
-            return
-        }
+        if (current.currentIndex !in 1..q.lastIndex) return
         if (!isNetworkOnline()) {
-            advanceOfflineQueue(direction = -1, wrap = true)
+            advanceOfflineQueue(direction = -1, wrap = false, stopIfExhausted = false)
             return
         }
         queuePreparationJob?.cancel()
@@ -776,7 +820,7 @@ class PlaybackController internal constructor(
             return
         }
         playNextPendingCount = 0
-        val prevIdx = if (current.currentIndex - 1 < 0) q.lastIndex else current.currentIndex - 1
+        val prevIdx = current.currentIndex - 1
         startTrackAt(q, prevIdx, current.sourceTitle)
     }
 
@@ -1047,28 +1091,29 @@ class PlaybackController internal constructor(
         }
     }
 
-    private fun triggerAutoplayFromQueueEnd(snapshotAtEnd: PlaybackUiSnapshot) {
-        val resolver = autoplayResolver ?: run {
-            stopAtQueueEnd()
+    private fun triggerAutoplayFromQueueEnd(
+        snapshotAtEnd: PlaybackUiSnapshot,
+        action: AutoplayAction = AutoplayAction.COMPLETED
+    ) {
+        val resolver = autoplayResolver ?: return
+        val seedSong = snapshotAtEnd.currentSong ?: return
+        if (autoplayJob?.isActive == true) {
+            if (action != AutoplayAction.PREPARE) autoplayAction = action
             return
         }
-        val seedSong = snapshotAtEnd.currentSong ?: snapshotAtEnd.queue.lastOrNull() ?: run {
-            stopAtQueueEnd()
-            return
-        }
-        val requestId = ++trackRequestId
+        autoplayAction = action
+        val requestId = trackRequestId
         val excludeIds = snapshotAtEnd.queue.map { it.id }.toSet()
-        _snapshot.update { it.copy(isBuffering = true) }
-
-        autoplayJob?.cancel()
         autoplayJob = scope.launch {
             val rawCandidates = runCatching { resolver(seedSong, excludeIds) }.getOrDefault(emptyList())
             if (requestId != trackRequestId) return@launch
 
             val latestSnapshot = _snapshot.value
-            val playableCandidates = rawCandidates.filter { candidate ->
+            if (!latestSnapshot.autoplayEnabled || latestSnapshot.currentSong?.id != seedSong.id) return@launch
+            val queuedIds = latestSnapshot.queue.map { it.id }.toSet()
+            val playableCandidates = rawCandidates.distinctBy { it.id }.filter { candidate ->
                 candidate.id.isNotBlank() &&
-                    candidate.id !in excludeIds &&
+                    candidate.id !in queuedIds &&
                     candidate.resolveAudioUrl(
                         candidate.resolveEffectiveQuality(
                             latestSnapshot.audioQuality,
@@ -1077,22 +1122,21 @@ class PlaybackController internal constructor(
                     ).isNotBlank() &&
                     songPermissionGate?.invoke(candidate) !is PermissionCheckResult.Denied
             }
-            if (playableCandidates.isEmpty()) {
-                stopAtQueueEnd()
+            val suggestions = playableCandidates.take(3)
+            val queue = latestSnapshot.queue + suggestions
+            val next = latestSnapshot.currentIndex + 1
+            if (next !in queue.indices) {
+                if (autoplayAction == AutoplayAction.COMPLETED) stopAtQueueEnd()
                 return@launch
             }
-
-            val latestQueue = _snapshot.value.queue
-            val appendedQueue = latestQueue + playableCandidates
-            val nextIdx = latestQueue.size
             _snapshot.update {
-                it.copy(autoplaySongIds = it.autoplaySongIds + playableCandidates.map { c -> c.id })
+                it.copy(queue = queue, autoplaySongIds = it.autoplaySongIds + suggestions.map { song -> song.id })
             }
-            playAfterNaturalTransition(
-                queue = appendedQueue,
-                index = nextIdx,
-                sourceTitle = autoplaySourceTitle(seedSong.title)
-            )
+            when (autoplayAction) {
+                AutoplayAction.PREPARE -> refreshPreparedNextTrack()
+                AutoplayAction.SKIP -> startTrackAt(queue, next, latestSnapshot.sourceTitle)
+                AutoplayAction.COMPLETED -> playAfterNaturalTransition(queue, next, latestSnapshot.sourceTitle)
+            }
         }
     }
 
@@ -1250,7 +1294,7 @@ class PlaybackController internal constructor(
         }
     }
 
-    private fun advanceOfflineQueue(direction: Int, wrap: Boolean) {
+    private fun advanceOfflineQueue(direction: Int, wrap: Boolean, stopIfExhausted: Boolean = true) {
         val current = _snapshot.value
         val queue = current.queue
         if (queue.isEmpty() || current.currentIndex !in queue.indices) return
@@ -1293,7 +1337,7 @@ class PlaybackController internal constructor(
                             OfflinePlaybackNotice.NETWORK_REQUIRED
                         }
                     )
-                } else if (!wrap) {
+                } else if (!wrap && stopIfExhausted) {
                     stopAtQueueEnd()
                 }
                 return@launch
@@ -1472,6 +1516,10 @@ class PlaybackController internal constructor(
                     startOfflinePlaybackChecks(song, fallbackUrl, requestId)
                 }
                 schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
+                val playing = _snapshot.value
+                if (playing.queue.size == 1 && playing.autoplayEnabled && isNetworkOnline()) {
+                    triggerAutoplayFromQueueEnd(playing, AutoplayAction.PREPARE)
+                }
             } else {
                 mediaBridge.clearPreparedNext()
             }
@@ -1582,12 +1630,7 @@ class PlaybackController internal constructor(
     private fun deniedMessage(denied: PermissionCheckResult.Denied): String =
         appLocaleManager?.let { denied.localizedWith(it).message } ?: denied.message
 
-    private fun autoplaySourceTitle(seedTitle: String): String =
-        appLocaleManager?.getString(R.string.player_autoplay_source, seedTitle)
-            ?: "Autoplay · Tương tự $seedTitle"
-
     companion object {
-        private const val RESTART_THRESHOLD_MS = 3_000L
         private const val SEEK_MATCH_TOLERANCE_MS = 1_500L
         private const val SEEK_SETTLE_WINDOW_MS = 1_200L
         internal const val MISSING_AUDIO_URL_MESSAGE = "Bài hát chưa có đường dẫn âm thanh hợp lệ."

@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.LayoutInflater
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -18,12 +19,15 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,12 +77,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -87,6 +94,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -150,6 +158,7 @@ fun PlayerRoute(
     onNavigateArtist: (String) -> Unit,
     onNavigateAlbum: (String) -> Unit,
     onNavigatePublisher: (String) -> Unit = {},
+    allowFollow: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -215,17 +224,18 @@ fun PlayerRoute(
         }
     }
 
-    LaunchedEffect(showArtistsSheet, state.currentSong?.id) {
+    LaunchedEffect(showArtistsSheet, showSongInfoDialog, state.currentSong?.id) {
         val activeSong = state.currentSong ?: return@LaunchedEffect
         val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
+        val forceRefresh = showArtistsSheet || showSongInfoDialog
         if (!alreadyLoading && (
-                showArtistsSheet ||
+                forceRefresh ||
                     activeSong.resolvedArtistIds().isNotEmpty() ||
                     activeSong.publisherId.isNotBlank() ||
                     activeSong.publisher != null
                 )
         ) {
-            viewModel.loadArtistsForSong(activeSong)
+            viewModel.loadArtistsForSong(activeSong, forceRefresh = forceRefresh)
         }
     }
 
@@ -243,6 +253,12 @@ fun PlayerRoute(
             }
         }
     }
+
+    val queueBlurRadius by animateDpAsState(
+        targetValue = if (showQueueSheet) 10.dp else 0.dp,
+        animationSpec = tween(220),
+        label = "player_queue_backdrop_blur"
+    )
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -274,11 +290,13 @@ fun PlayerRoute(
             },
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
-            onToggleFollowArtist = viewModel::toggleFollowArtist,
+            onToggleFollowArtist = if (allowFollow) viewModel::toggleFollowArtist else null,
             onDismissError = viewModel::clearError,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(innerPadding)
+                .then(if (queueBlurRadius > 0.dp) Modifier.blur(queueBlurRadius) else Modifier)
         )
     }
 
@@ -434,6 +452,8 @@ fun PlayerRoute(
         SongInfoDialog(
             song = currentSong,
             currentQuality = state.effectiveQuality,
+            resolvedArtists = state.songArtists.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
+            resolvedCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
             onDismiss = { showSongInfoDialog = false }
         )
     }
@@ -461,8 +481,9 @@ fun PlayerRoute(
                 showArtistsSheet = false
                 onNavigatePublisher(publisherId)
             },
-            onToggleFollow = viewModel::toggleFollowArtist,
-            onToggleFollowPublisher = viewModel::toggleFollowPublisher,
+            onToggleFollow = if (allowFollow) viewModel::toggleFollowArtist else null,
+            onToggleFollowPublisher = if (allowFollow) viewModel::toggleFollowPublisher else null,
+            artistCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
             onDismiss = { showArtistsSheet = false }
         )
     }
@@ -646,13 +667,24 @@ fun PlayerScreen(
 
             val fallbackArtistName = stringResource(R.string.common_artist)
             val loadedArtists = state.songArtists.takeIf { state.songArtistsSongId == song.id }.orEmpty()
+            val loadedCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == song.id }.orEmpty()
             val artists = remember(song, loadedArtists, fallbackArtistName) {
-                PlayerRepositoryImpl.mergeResolvedArtists(song, loadedArtists.associateBy { it.id })
+                loadedArtists.ifEmpty { PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap()) }
                     .filter { it.name.isNotBlank() && it.name != "Nghệ sĩ" && it.name != fallbackArtistName }
             }
             val songPublisher = state.songPublisher ?: song.publisher
-            val displayArtists = song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName }
-                .ifEmpty { artists.map { it.name } }.joinToString(", ")
+            val displayArtists = remember(song, artists, loadedCredits, fallbackArtistName) {
+                val creditsById = loadedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
+                val performingNames = artists.filter { artist ->
+                    val role = artist.id.takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
+                    role == null || role.isPerforming
+                }.map { it.name }
+                performingNames
+                    .ifEmpty { artists.map { it.name } }
+                    .ifEmpty { song.resolvedArtistNames().filterNot { it == "Nghệ sĩ" || it == fallbackArtistName } }
+                    .distinct()
+                    .joinToString(", ")
+            }
 
             val lyricIndex = state.activeLyricIndex
             val lyric = state.lyrics.getOrNull(lyricIndex)?.text
@@ -674,39 +706,44 @@ fun PlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = if (state.hasSyncedLyrics) 8.dp else 28.dp)
+                    .padding(top = if (state.hasSyncedLyrics) 8.dp else 20.dp)
                     .padding(horizontal = PlayerDesign.Gutter),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    PingPongMarqueeText(
                         text = song.title,
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("player_song_title")
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("player_song_title")
                             .sharedPlayerTitle(song.id, sharedTransitionScope, animatedVisibilityScope)
                     )
                     if (displayArtists.isNotBlank()) {
                         Box(
                             Modifier.padding(top = 4.dp)
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(onClick = onOpenArtists)
                                 .testTag("player_artist_line"),
                             contentAlignment = Alignment.TopStart
                         ) {
-                            Text(
+                            PingPongMarqueeText(
                                 text = displayArtists,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                lineHeight = 19.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
+                                style = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    lineHeight = 19.sp
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .sharedPlayerArtist(song.id, sharedTransitionScope, animatedVisibilityScope)
                             )
                         }
                     }
@@ -826,6 +863,8 @@ fun PlayerScreen(
                 isPlaying = state.isPlaying,
                 isBuffering = state.isBuffering,
                 isShuffle = state.isShuffle,
+                canGoBack = state.currentIndex > 0,
+                canGoForward = state.currentIndex < state.queue.lastIndex || state.autoplayEnabled,
                 repeatMode = state.repeatMode,
                 playIconColor = lerp(base, Color.Black, 0.30f),
                 onToggleShuffle = onToggleShuffle,
@@ -873,6 +912,46 @@ fun PlayerScreen(
 }
 
 @Composable
+private fun PingPongMarqueeText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(text, scrollState.maxValue) {
+        scrollState.scrollTo(0)
+        val maxOffset = scrollState.maxValue
+        if (maxOffset <= 0) return@LaunchedEffect
+        val durationMs = (maxOffset * 14L).toInt().coerceAtLeast(1400)
+        while (true) {
+            delay(1200)
+            scrollState.animateScrollTo(
+                value = maxOffset,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+            )
+            delay(1200)
+            scrollState.animateScrollTo(
+                value = 0,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .horizontalScroll(scrollState, enabled = false)
+    ) {
+        Text(
+            text = text,
+            style = style,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun NowPlayingLyric(index: Int, line: String) {
     AnimatedContent(
         targetState = index to line,
@@ -913,16 +992,19 @@ private fun NowPlayingVideo(
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var hasFrame by remember { mutableStateOf(false) }
+    var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
     DisposableEffect(context, videoKey, videoUrl) {
         val videoPlayer = ExoPlayer.Builder(context, playbackRenderersFactory(context)).build().apply {
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ONE
+            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
         }
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { hasFrame = true }
+            override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onPlayerError(error: PlaybackException) { hasFrame = false }
         }
         videoPlayer.addListener(listener)
@@ -945,22 +1027,40 @@ private fun NowPlayingVideo(
             onStopOrDispose { videoPlayer.playWhenReady = false }
         }
     }
-    Box(modifier) {
+    Box(modifier.clipToBounds()) {
         AndroidView(
             factory = { viewContext ->
                 (LayoutInflater.from(viewContext)
                     .inflate(R.layout.view_now_playing_video, null) as PlayerView).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    clipChildren = true
+                    clipToPadding = true
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
             },
             update = { view ->
+                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                view.clipChildren = true
+                view.clipToPadding = true
                 view.player = player
                 view.alpha = if (hasFrame) 1f else 0f
+                val layoutKey = "${videoSize.width}x${videoSize.height}@${videoSize.pixelWidthHeightRatio}:$hasFrame"
+                if (view.tag != layoutKey) {
+                    view.tag = layoutKey
+                    view.post {
+                        view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        view.videoSurfaceView?.requestLayout()
+                        view.requestLayout()
+                    }
+                }
             },
             onRelease = { it.player = null },
-            modifier = Modifier.matchParentSize()
+            modifier = Modifier.matchParentSize().clipToBounds()
         )
         if (hasFrame) {
             Box(
@@ -1130,10 +1230,10 @@ private fun PlayerTopBar(
             text = songTitle.ifBlank { "GrandSoniq" },
             modifier = Modifier.weight(1f).testTag("player_header_title"),
             color = Color.White,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
@@ -1159,6 +1259,8 @@ private fun PlayerTransportControls(
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onCycleRepeatMode: () -> Unit,
+    canGoBack: Boolean = true,
+    canGoForward: Boolean = true,
     trackControlsEnabled: Boolean = true
 ) {
     val trackTint = Color.White.copy(alpha = if (trackControlsEnabled) 1f else 0.35f)
@@ -1171,8 +1273,8 @@ private fun PlayerTransportControls(
                 Icon(GrandSoniqIcons.Shuffle, stringResource(if (isShuffle) R.string.player_shuffle_off_desc else R.string.player_shuffle_on_desc),
                     Modifier.size(24.dp), tint = if (isShuffle) PlayerDesign.Progress else trackTint)
             }
-            IconButton(onClick = onSkipPrevious, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
-                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = trackTint)
+            IconButton(onClick = onSkipPrevious, enabled = trackControlsEnabled && canGoBack, modifier = Modifier.size(skipTouch).testTag("player_prev_button")) {
+                Icon(GrandSoniqIcons.SkipPrevious, stringResource(R.string.lyrics_prev_desc), Modifier.size(30.dp), tint = if (canGoBack) trackTint else Color.White.copy(alpha = 0.35f))
             }
             Surface(
                 onClick = onTogglePlayPause, shape = CircleShape,
@@ -1189,8 +1291,8 @@ private fun PlayerTransportControls(
                     }
                 }
             }
-            IconButton(onClick = onSkipNext, enabled = trackControlsEnabled, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
-                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = trackTint)
+            IconButton(onClick = onSkipNext, enabled = trackControlsEnabled && canGoForward, modifier = Modifier.size(skipTouch).testTag("player_next_button")) {
+                Icon(GrandSoniqIcons.SkipNext, stringResource(R.string.common_next_track), Modifier.size(30.dp), tint = if (canGoForward) trackTint else Color.White.copy(alpha = 0.35f))
             }
             val repeatActive = repeatMode != RepeatMode.OFF
             val repeatIcon = if (repeatMode == RepeatMode.ONE) GrandSoniqIcons.RepeatOne else GrandSoniqIcons.Repeat
@@ -1393,17 +1495,11 @@ private fun PlayerCreditsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val url = artist.avatarUrl.ifBlank { artist.coverUrl }
-                    if (url.isNotBlank()) {
-                        GrandSoniqArtwork(url, Modifier.size(44.dp), CircleShape)
-                    } else {
-                        val initials = artist.name.trim().split(Regex("\\s+")).take(2)
-                            .joinToString("") { it.take(1) }.uppercase()
-                        Box(Modifier.size(44.dp).background(lerp(base, Color.Black, 0.12f + index * 0.12f), CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Text(initials, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                        name = artist.name,
+                        avatarUrl = artist.avatarUrl,
+                        size = 44.dp
+                    )
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
@@ -1458,12 +1554,10 @@ private fun PlayerCreditsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GrandSoniqArtwork(
-                        url = publisher.logoUrl,
-                        modifier = Modifier.size(44.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        fallbackIcon = GrandSoniqIcons.Album,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = publisher.name,
+                        logoUrl = publisher.logoUrl,
+                        size = 44.dp
                     )
                     Column(
                         Modifier.weight(1f),

@@ -10,6 +10,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.player.service.RepeatMode
 
@@ -47,6 +48,7 @@ data class PlayerUiState(
     val userPlaylists: List<Playlist> = emptyList(),
     val isLoadingPlaylists: Boolean = false,
     val songArtists: List<Artist> = emptyList(),
+    val songArtistCredits: List<SongArtistCredit> = emptyList(),
     val songPublisher: Publisher? = null,
     val songArtistsSongId: String = "",
     val isLoadingSongArtists: Boolean = false,
@@ -70,6 +72,7 @@ data class PlayerUiState(
 data class InspectedSongCreditsState(
     val song: Song? = null,
     val artists: List<Artist> = emptyList(),
+    val artistCredits: List<SongArtistCredit> = emptyList(),
     val publisher: Publisher? = null,
     val isLoading: Boolean = false
 )

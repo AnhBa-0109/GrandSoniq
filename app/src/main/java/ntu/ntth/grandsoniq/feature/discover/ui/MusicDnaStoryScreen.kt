@@ -771,14 +771,11 @@ private fun TopArtistsStorySlide(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            GrandSoniqArtwork(
-                url = lead.avatarUrl,
-                modifier = Modifier
-                    .size(136.dp)
-                    .border(3.dp, theme.primary, CircleShape),
-                shape = CircleShape,
-                fallbackIcon = GrandSoniqIcons.Person,
-                iconSizeFraction = 0.45f
+            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                name = lead.artistName,
+                avatarUrl = lead.avatarUrl,
+                size = 136.dp,
+                modifier = Modifier.border(3.dp, theme.primary, CircleShape)
             )
             Text(
                 text = "#1 ${lead.artistName}",
@@ -823,11 +820,10 @@ private fun TopArtistsStorySlide(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(26.dp)
                         )
-                        GrandSoniqArtwork(
-                            url = artist.avatarUrl,
-                            modifier = Modifier.size(44.dp),
-                            shape = CircleShape,
-                            fallbackIcon = GrandSoniqIcons.Person
+                        ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                            name = artist.artistName,
+                            avatarUrl = artist.avatarUrl,
+                            size = 44.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

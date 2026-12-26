@@ -72,6 +72,7 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.MiniPlayerBar
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
+import ntu.ntth.grandsoniq.core.ui.PublisherAvatar
 import ntu.ntth.grandsoniq.core.ui.SongListItem
 import ntu.ntth.grandsoniq.core.ui.SongSwipeOptionsRow
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -416,15 +417,11 @@ internal fun AlbumDetailContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (pub.logoUrl.isNotBlank()) {
-                                GrandSoniqArtwork(
-                                    url = pub.logoUrl,
-                                    modifier = Modifier.size(18.dp),
-                                    shape = CircleShape,
-                                    fallbackIcon = GrandSoniqIcons.Album,
-                                    iconSizeFraction = 0.65f
-                                )
-                            }
+                            PublisherAvatar(
+                                name = pub.name,
+                                logoUrl = pub.logoUrl,
+                                size = 20.dp
+                            )
                             Text(
                                 text = stringResource(R.string.album_released_by, pub.name),
                                 color = GrandSoniqTextMuted,
@@ -448,12 +445,10 @@ internal fun AlbumDetailContent(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GrandSoniqArtwork(
-                                url = artist?.avatarUrl.orEmpty(),
-                                modifier = Modifier.size(32.dp),
-                                shape = CircleShape,
-                                fallbackIcon = GrandSoniqIcons.Person,
-                                iconSizeFraction = 0.6f
+                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                name = album.artistName.ifBlank { artist?.name.orEmpty() },
+                                avatarUrl = artist?.avatarUrl.orEmpty(),
+                                size = 32.dp
                             )
                             Text(
                                 text = album.artistName.ifBlank {

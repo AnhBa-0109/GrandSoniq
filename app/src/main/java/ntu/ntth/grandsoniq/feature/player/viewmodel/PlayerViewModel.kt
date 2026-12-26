@@ -19,9 +19,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,11 +45,13 @@ import ntu.ntth.grandsoniq.core.auth.AppPermission
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
@@ -63,7 +67,7 @@ import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import javax.inject.Inject
 
 @HiltViewModel
-class PlayerViewModel @Inject constructor(
+class PlayerViewModel private constructor(
     private val playbackController: PlaybackController,
     private val playerRepository: PlayerRepository,
     private val lyricsRepository: LyricsRepository,
@@ -76,8 +80,76 @@ class PlayerViewModel @Inject constructor(
     private val accessControlManager: AccessControlManager,
     private val audioEngineHost: AudioEngineHost,
     private val audioOutputManager: AudioOutputManager,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator?,
+    @Suppress("UNUSED_PARAMETER") internalMarker: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        playbackController: PlaybackController,
+        playerRepository: PlayerRepository,
+        lyricsRepository: LyricsRepository,
+        sleepTimerManager: SleepTimerManager,
+        offlineRepository: OfflineRepository,
+        offlineMusicRepository: OfflineMusicRepository,
+        billingRepository: BillingRepository,
+        settingsRepository: SettingsRepository,
+        networkMonitor: NetworkMonitor,
+        accessControlManager: AccessControlManager,
+        audioEngineHost: AudioEngineHost,
+        audioOutputManager: AudioOutputManager,
+        appLocaleManager: AppLocaleManager,
+        playlistSyncCoordinator: PlaylistSyncCoordinator
+    ) : this(
+        playbackController = playbackController,
+        playerRepository = playerRepository,
+        lyricsRepository = lyricsRepository,
+        sleepTimerManager = sleepTimerManager,
+        offlineRepository = offlineRepository,
+        offlineMusicRepository = offlineMusicRepository,
+        billingRepository = billingRepository,
+        settingsRepository = settingsRepository,
+        networkMonitor = networkMonitor,
+        accessControlManager = accessControlManager,
+        audioEngineHost = audioEngineHost,
+        audioOutputManager = audioOutputManager,
+        appLocaleManager = appLocaleManager,
+        playlistSyncCoordinator = playlistSyncCoordinator,
+        internalMarker = Unit
+    )
+
+    internal constructor(
+        playbackController: PlaybackController,
+        playerRepository: PlayerRepository,
+        lyricsRepository: LyricsRepository,
+        sleepTimerManager: SleepTimerManager,
+        offlineRepository: OfflineRepository,
+        offlineMusicRepository: OfflineMusicRepository,
+        billingRepository: BillingRepository,
+        settingsRepository: SettingsRepository,
+        networkMonitor: NetworkMonitor,
+        accessControlManager: AccessControlManager,
+        audioEngineHost: AudioEngineHost,
+        audioOutputManager: AudioOutputManager,
+        appLocaleManager: AppLocaleManager
+    ) : this(
+        playbackController = playbackController,
+        playerRepository = playerRepository,
+        lyricsRepository = lyricsRepository,
+        sleepTimerManager = sleepTimerManager,
+        offlineRepository = offlineRepository,
+        offlineMusicRepository = offlineMusicRepository,
+        billingRepository = billingRepository,
+        settingsRepository = settingsRepository,
+        networkMonitor = networkMonitor,
+        accessControlManager = accessControlManager,
+        audioEngineHost = audioEngineHost,
+        audioOutputManager = audioOutputManager,
+        appLocaleManager = appLocaleManager,
+        playlistSyncCoordinator = null,
+        internalMarker = Unit
+    )
 
     private val musicDnaRepository by lazy { MusicDnaRepository() }
     private var lastRecordedPlayKey: String? = null
@@ -122,6 +194,7 @@ class PlayerViewModel @Inject constructor(
     private data class SongArtistsCache(
         val songId: String = "",
         val artists: List<Artist> = emptyList(),
+        val artistCredits: List<SongArtistCredit> = emptyList(),
         val publisher: Publisher? = null,
         val isLoading: Boolean = false,
         val isLoaded: Boolean = false
@@ -143,20 +216,28 @@ class PlayerViewModel @Inject constructor(
     private val songArtistsState = MutableStateFlow(SongArtistsCache())
     private val _inspectedCredits = MutableStateFlow(InspectedSongCreditsState())
     val inspectedCredits: StateFlow<InspectedSongCreditsState> = _inspectedCredits.asStateFlow()
+    private val _inspectedSongInfo = MutableStateFlow(InspectedSongCreditsState())
+    val inspectedSongInfo: StateFlow<InspectedSongCreditsState> = _inspectedSongInfo.asStateFlow()
     private var loadArtistsJob: Job? = null
     private var loadInspectedCreditsJob: Job? = null
+    private var loadInspectedSongInfoJob: Job? = null
     private var isSavingQueuePlaylist = false
 
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
 
+    // combine waits for every input. Playback must work even if a Firestore
+    // listener never delivers its first snapshot.
     private val remoteFavoriteIdsFlow = playerRepository.observeFavoriteSongIds()
+        .onStart { emit(emptySet()) }
         .catch { emit(emptySet()) }
 
     private val remoteFollowingArtistIdsFlow = playerRepository.observeFollowingArtistIds()
+        .onStart { emit(emptySet()) }
         .catch { emit(emptySet()) }
 
     private val remoteFollowingPublisherIdsFlow = playerRepository.observeFollowingPublisherIds()
+        .onStart { emit(emptySet()) }
         .catch { emit(emptySet()) }
 
     private val canReorderQueueFlow = accessControlManager.currentUser
@@ -304,6 +385,11 @@ class PlayerViewModel @Inject constructor(
             } else {
                 emptyList()
             },
+            songArtistCredits = if (currentSong != null && aux.songArtists.songId == currentSong.id) {
+                aux.songArtists.artistCredits
+            } else {
+                emptyList()
+            },
             songPublisher = if (currentSong != null && aux.songArtists.songId == currentSong.id) {
                 aux.songArtists.publisher ?: currentSong.publisher
             } else {
@@ -355,6 +441,18 @@ class PlayerViewModel @Inject constructor(
 
     init {
         observeCurrentSongChanges()
+        playlistSyncCoordinator?.let { coordinator ->
+            viewModelScope.launch {
+                coordinator.mutationVersion
+                    .drop(1)
+                    .collect {
+                        songArtistsState.value = SongArtistsCache()
+                        uiState.value.currentSong?.id?.takeIf { it.isNotBlank() }?.let { songId ->
+                            refreshCurrentSongDetails(songId)
+                        }
+                    }
+            }
+        }
     }
 
     private fun observeCurrentSongChanges() {
@@ -790,16 +888,26 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun loadArtistsForSong(song: Song) {
+    fun loadArtistsForSong(song: Song, forceRefresh: Boolean = false) {
         val currentCache = songArtistsState.value
-        if (currentCache.songId == song.id && (currentCache.isLoading || currentCache.isLoaded)) {
+        if (!forceRefresh && currentCache.songId == song.id && (currentCache.isLoading || currentCache.isLoaded)) {
             return
         }
-        val fallbackArtists = PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
+        val fallbackArtists = if (currentCache.songId == song.id && currentCache.artists.isNotEmpty()) {
+            currentCache.artists
+        } else {
+            PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
+        }
+        val fallbackCredits = if (currentCache.songId == song.id && currentCache.artistCredits.isNotEmpty()) {
+            currentCache.artistCredits
+        } else {
+            song.resolvedArtistCredits()
+        }
         songArtistsState.value = SongArtistsCache(
             songId = song.id,
             artists = fallbackArtists,
-            publisher = song.publisher,
+            artistCredits = fallbackCredits,
+            publisher = currentCache.takeIf { it.songId == song.id }?.publisher ?: song.publisher,
             isLoading = true,
             isLoaded = false
         )
@@ -811,6 +919,7 @@ class PlayerViewModel @Inject constructor(
                         songArtistsState.value = SongArtistsCache(
                             songId = song.id,
                             artists = credits.artists,
+                            artistCredits = credits.artistCredits,
                             publisher = credits.publisher ?: song.publisher,
                             isLoading = false,
                             isLoaded = true
@@ -830,20 +939,21 @@ class PlayerViewModel @Inject constructor(
 
     fun openCreditsSheetForSong(song: Song) {
         val existingCurrent = songArtistsState.value
-        if (existingCurrent.songId == song.id && existingCurrent.isLoaded) {
-            _inspectedCredits.value = InspectedSongCreditsState(
-                song = song,
-                artists = existingCurrent.artists,
-                publisher = existingCurrent.publisher ?: song.publisher,
-                isLoading = false
-            )
-            return
+        val fallbackArtists = if (existingCurrent.songId == song.id && existingCurrent.artists.isNotEmpty()) {
+            existingCurrent.artists
+        } else {
+            PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
         }
-        val fallbackArtists = PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
+        val fallbackCredits = if (existingCurrent.songId == song.id && existingCurrent.artistCredits.isNotEmpty()) {
+            existingCurrent.artistCredits
+        } else {
+            song.resolvedArtistCredits()
+        }
         _inspectedCredits.value = InspectedSongCreditsState(
             song = song,
             artists = fallbackArtists,
-            publisher = song.publisher,
+            artistCredits = fallbackCredits,
+            publisher = existingCurrent.takeIf { it.songId == song.id }?.publisher ?: song.publisher,
             isLoading = true
         )
         loadInspectedCreditsJob?.cancel()
@@ -854,6 +964,7 @@ class PlayerViewModel @Inject constructor(
                         _inspectedCredits.value = InspectedSongCreditsState(
                             song = song,
                             artists = credits.artists,
+                            artistCredits = credits.artistCredits,
                             publisher = credits.publisher ?: song.publisher,
                             isLoading = false
                         )
@@ -865,6 +976,52 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    fun openSongInfo(song: Song) {
+        val existingCurrent = songArtistsState.value
+        val fallbackArtists = if (existingCurrent.songId == song.id && existingCurrent.artists.isNotEmpty()) {
+            existingCurrent.artists
+        } else {
+            PlayerRepositoryImpl.mergeResolvedArtists(song, emptyMap())
+        }
+        val fallbackCredits = if (existingCurrent.songId == song.id && existingCurrent.artistCredits.isNotEmpty()) {
+            existingCurrent.artistCredits
+        } else {
+            song.resolvedArtistCredits()
+        }
+        _inspectedSongInfo.value = InspectedSongCreditsState(
+            song = song,
+            artists = fallbackArtists,
+            artistCredits = fallbackCredits,
+            publisher = existingCurrent.takeIf { it.songId == song.id }?.publisher ?: song.publisher,
+            isLoading = true
+        )
+        loadInspectedSongInfoJob?.cancel()
+        loadInspectedSongInfoJob = viewModelScope.launch {
+            playerRepository.getCreditsForSong(song)
+                .onSuccess { credits ->
+                    if (_inspectedSongInfo.value.song?.id == song.id) {
+                        _inspectedSongInfo.value = InspectedSongCreditsState(
+                            song = song,
+                            artists = credits.artists,
+                            artistCredits = credits.artistCredits,
+                            publisher = credits.publisher ?: song.publisher,
+                            isLoading = false
+                        )
+                    }
+                }
+                .onFailure {
+                    if (_inspectedSongInfo.value.song?.id == song.id) {
+                        _inspectedSongInfo.value = _inspectedSongInfo.value.copy(isLoading = false)
+                    }
+                }
+        }
+    }
+
+    fun closeSongInfo() {
+        loadInspectedSongInfoJob?.cancel()
+        _inspectedSongInfo.value = InspectedSongCreditsState()
     }
 
     fun closeCreditsSheetForSong() {
@@ -1165,10 +1322,11 @@ class PlayerViewModel @Inject constructor(
                     val existing = songArtistsState.value
                     val needsRefresh = existing.songId != freshSong.id ||
                         (existing.publisher == null && freshSong.publisher != null) ||
+                        existing.artists.size != freshSong.resolvedArtistIds().size ||
                         (existing.artists.all { it.id.isBlank() } && freshSong.resolvedArtistIds().isNotEmpty())
                     if (needsRefresh) {
                         songArtistsState.value = SongArtistsCache()
-                        loadArtistsForSong(freshSong)
+                        loadArtistsForSong(freshSong, forceRefresh = true)
                     }
                 }
             }

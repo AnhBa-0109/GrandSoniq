@@ -1357,11 +1357,10 @@ private fun ArtistRowItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        GrandSoniqArtwork(
-            url = artist.avatarUrl,
-            modifier = Modifier.size(56.dp),
-            shape = CircleShape,
-            fallbackIcon = GrandSoniqIcons.Person
+        ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+            name = artist.name,
+            avatarUrl = artist.avatarUrl,
+            size = 56.dp
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(

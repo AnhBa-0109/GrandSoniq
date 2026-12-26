@@ -52,6 +52,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Publisher
 import ntu.ntth.grandsoniq.core.model.PublisherStatus
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.SongArtistCredit
 import ntu.ntth.grandsoniq.core.model.SongArtistRole
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -75,13 +76,14 @@ fun SongArtistsBottomSheet(
     isLoading: Boolean,
     followingArtistIds: Set<String>,
     onSelectArtist: (String) -> Unit,
-    onToggleFollow: (Artist) -> Unit,
+    onToggleFollow: ((Artist) -> Unit)?,
     onDismiss: () -> Unit,
     publisher: Publisher? = song.publisher,
     showPublisher: Boolean = publisher != null,
     followingPublisherIds: Set<String> = emptySet(),
     onSelectPublisherProfile: ((String) -> Unit)? = null,
-    onToggleFollowPublisher: ((Publisher) -> Unit)? = null
+    onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    artistCredits: List<SongArtistCredit> = emptyList()
 ) {
     var selectedPublisherForInfo by remember(song.id, publisher?.id) {
         mutableStateOf<Publisher?>(null)
@@ -106,7 +108,8 @@ fun SongArtistsBottomSheet(
                     selectedPublisherForInfo = pub
                 }
             },
-            onToggleFollowPublisher = onToggleFollowPublisher
+            onToggleFollowPublisher = onToggleFollowPublisher,
+            artistCredits = artistCredits
         )
     }
 
@@ -128,9 +131,10 @@ internal fun SongArtistsBottomSheetContent(
     validPublisher: Publisher? = null,
     showPublisher: Boolean = validPublisher != null,
     onSelectArtist: (String) -> Unit = {},
-    onToggleFollow: (Artist) -> Unit = {},
+    onToggleFollow: ((Artist) -> Unit)? = null,
     onSelectPublisher: (Publisher) -> Unit = {},
-    onToggleFollowPublisher: ((Publisher) -> Unit)? = null
+    onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    artistCredits: List<SongArtistCredit> = emptyList()
 ) {
     Column(Modifier.fillMaxWidth().testTag("song_artists_sheet")) {
         SongSheetHeader(song, stringResource(R.string.song_artists_sheet_title))
@@ -140,8 +144,8 @@ internal fun SongArtistsBottomSheetContent(
                 modifier = Modifier.fillMaxWidth().height(2.dp)
             )
         }
-        val creditsByArtistId = remember(song.id, song.artistCredits) {
-            song.resolvedArtistCredits().associateBy { it.artistId }
+        val creditsByArtistId = remember(song.id, song.artistCredits, artistCredits) {
+            artistCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
         }
         LazyColumn(
             contentPadding = PaddingValues(top = 8.dp),
@@ -170,13 +174,14 @@ internal fun SongArtistsBottomSheetContent(
                         artist = artist,
                         role = artistRole,
                         canNavigate = canNavigate,
+                        canFollow = canNavigate && onToggleFollow != null,
                         isFollowing = isFollowing,
                         onClick = {
                             if (canNavigate) {
                                 onSelectArtist(artist.id)
                             }
                         },
-                        onToggleFollow = { onToggleFollow(artist) }
+                        onToggleFollow = { onToggleFollow?.invoke(artist) }
                     )
                 }
             }
@@ -209,6 +214,7 @@ private fun SongArtistSheetRow(
     artist: Artist,
     role: SongArtistRole? = null,
     canNavigate: Boolean,
+    canFollow: Boolean = canNavigate,
     isFollowing: Boolean,
     onClick: () -> Unit,
     onToggleFollow: () -> Unit
@@ -236,12 +242,10 @@ private fun SongArtistSheetRow(
             .padding(horizontal = 20.dp)
             .testTag("song_artist_row_${artist.id.ifBlank { displayName }}")
     ) {
-        GrandSoniqArtwork(
-            url = artist.avatarUrl,
-            modifier = Modifier.size(56.dp),
-            shape = CircleShape,
-            fallbackIcon = GrandSoniqIcons.Person,
-            iconSizeFraction = 0.5f
+        ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+            name = displayName,
+            avatarUrl = artist.avatarUrl,
+            size = 56.dp
         )
 
         Spacer(modifier = Modifier.width(16.dp))
@@ -281,7 +285,7 @@ private fun SongArtistSheetRow(
             }
         }
 
-        if (canNavigate) {
+        if (canFollow) {
             Spacer(modifier = Modifier.width(10.dp))
             OutlinedButton(
                 onClick = onToggleFollow,
@@ -332,12 +336,10 @@ private fun SongPublisherSheetRow(
             .songSheetClick(onClick).padding(horizontal = 20.dp)
             .testTag("song_publisher_row_${publisher.id.ifBlank { displayName }}")
     ) {
-        GrandSoniqArtwork(
-            url = publisher.logoUrl,
-            modifier = Modifier.size(40.dp),
-            shape = RoundedCornerShape(12.dp),
-            fallbackIcon = GrandSoniqIcons.Album,
-            iconSizeFraction = 0.56f
+        ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+            name = displayName,
+            logoUrl = publisher.logoUrl,
+            size = 40.dp
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -422,14 +424,10 @@ fun PublisherInfoDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    GrandSoniqArtwork(
-                        url = publisher.logoUrl,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp)),
-                        shape = RoundedCornerShape(12.dp),
-                        fallbackIcon = GrandSoniqIcons.Album,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                        name = displayName,
+                        logoUrl = publisher.logoUrl,
+                        size = 54.dp
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(

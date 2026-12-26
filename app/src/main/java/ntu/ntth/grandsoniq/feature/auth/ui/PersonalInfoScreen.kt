@@ -68,7 +68,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +78,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.PermissionChecker
+import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
@@ -187,6 +188,7 @@ internal fun PersonalInfoRoute(
         birthDateDraft != initialBirthIso ||
         (photoDraft != null && cropDraft != null)
 
+    val accessSummary = remember(user) { PermissionChecker.summarize(user) }
     val listState = rememberLazyListState()
     val headerAlpha by remember {
         derivedStateOf {
@@ -205,7 +207,7 @@ internal fun PersonalInfoRoute(
             item {
                 CenteredAvatarHeader(
                     displayName = user.displayName,
-                    avatarUrl = user.avatarUrl,
+                    avatarUrl = user.effectiveAvatarUrl,
                     croppedBitmap = avatarBitmap,
                     onPickAvatar = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -213,17 +215,19 @@ internal fun PersonalInfoRoute(
                 )
             }
 
-            item {
-                val expiryText = remember(user.premiumUntil) {
-                    user.premiumUntil?.let {
-                        SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(it))
+            if (!accessSummary.isPremiumRoleExempt) {
+                item {
+                    val expiryText = remember(user.premiumUntil) {
+                        user.premiumUntil?.let {
+                            SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(it))
+                        }
                     }
-                }
-                PersonalSection(title = stringResource(R.string.personal_info_plan_section)) {
-                    YourPlanCard(
-                        isPremium = user.isPremium || user.listeningTier.equals("premium", ignoreCase = true),
-                        expiryDate = expiryText
-                    )
+                    PersonalSection(title = stringResource(R.string.personal_info_plan_section)) {
+                        YourPlanCard(
+                            isPremium = user.hasEffectivePremium(),
+                            expiryDate = expiryText
+                        )
+                    }
                 }
             }
 
@@ -962,35 +966,26 @@ private fun ChangePasswordSheet(
                 unfocusedLabelColor = GrandSoniqTextMuted
             )
 
-            OutlinedTextField(
+            AuthPasswordOutlinedField(
                 value = currentPassword,
                 onValueChange = { currentPassword = it },
-                label = { Text(stringResource(R.string.personal_info_current_password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = fieldColors,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                label = stringResource(R.string.personal_info_current_password),
+                enabled = !isSubmitting,
+                colors = fieldColors
             )
-            OutlinedTextField(
+            AuthPasswordOutlinedField(
                 value = newPassword,
                 onValueChange = { newPassword = it },
-                label = { Text(stringResource(R.string.personal_info_new_password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = fieldColors,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                label = stringResource(R.string.personal_info_new_password),
+                enabled = !isSubmitting,
+                colors = fieldColors
             )
-            OutlinedTextField(
+            AuthPasswordOutlinedField(
                 value = confirmPassword,
                 onValueChange = { confirmPassword = it },
-                label = { Text(stringResource(R.string.personal_info_confirm_password)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                colors = fieldColors,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                label = stringResource(R.string.personal_info_confirm_password),
+                enabled = !isSubmitting,
+                colors = fieldColors
             )
 
             if (!errorMessage.isNullOrBlank()) {

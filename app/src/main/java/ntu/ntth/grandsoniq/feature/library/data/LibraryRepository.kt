@@ -43,6 +43,9 @@ import ntu.ntth.grandsoniq.feature.discover.data.CatalogCacheStore
 import ntu.ntth.grandsoniq.core.model.Album
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
+import ntu.ntth.grandsoniq.core.model.CatalogSubmission
+import ntu.ntth.grandsoniq.core.model.HomeBanner
+import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistConcurrentModificationException
@@ -57,6 +60,7 @@ import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.hydrateSongArtists
 import ntu.ntth.grandsoniq.core.network.toAlbumSafe
 import ntu.ntth.grandsoniq.core.network.toArtistSafe
+import ntu.ntth.grandsoniq.core.network.toHomeBannerSafe
 import ntu.ntth.grandsoniq.core.network.toEpochMillis
 import ntu.ntth.grandsoniq.core.network.toPlaylistSafe
 import ntu.ntth.grandsoniq.core.network.toPublisherSafe
@@ -126,7 +130,11 @@ data class ProfileOverviewData(
     val followingUserCount: Int = 0,
     val followingArtistCount: Int = 0,
     val publishedAlbums: List<Album> = emptyList(),
-    val publishedSongs: List<Song> = emptyList()
+    val publishedSongs: List<Song> = emptyList(),
+    val pendingSubmissions: List<CatalogSubmission> = emptyList(),
+    val relatedPlaylists: List<Playlist> = emptyList(),
+    val linkedArtists: List<Artist> = emptyList(),
+    val recentBanners: List<HomeBanner> = emptyList()
 )
 
 @Singleton
@@ -178,7 +186,11 @@ class LibraryRepository @Inject constructor(
         return parsedUser.copy(
             displayName = parsedUser.displayName.ifBlank { firebaseUser.displayName.orEmpty() },
             email = parsedUser.email.ifBlank { firebaseUser.email.orEmpty() },
-            avatarUrl = usableFirestoreAvatar.ifBlank { firebasePhoto }.ifBlank { firestoreAvatar }
+            avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                usableFirestoreAvatar,
+                firebasePhoto,
+                firestoreAvatar
+            )
         )
     }
 
@@ -712,28 +724,81 @@ class LibraryRepository @Inject constructor(
                 .get().await().documents
                 .mapNotNull { it.toPublisherSafe() }
         }.getOrDefault(emptyList())
+        val mergedPublishers = (loadedPublishers + authUserOverlay?.representedPublishers.orEmpty())
+            .groupBy { it.id }
+            .map { (_, group) ->
+                val fresh = group.first()
+                val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                    *group.map { it.logoUrl }.toTypedArray(),
+                    baseUser.avatarUrl
+                )
+                fresh.copy(logoUrl = realLogo)
+            }
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
+                avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                    mergedPublishers.firstOrNull()?.logoUrl,
+                    baseUser.avatarUrl,
+                    authUserOverlay.effectiveAvatarUrl
+                ),
                 adminRoles = authUserOverlay.adminRoles.ifEmpty { baseUser.adminRoles },
                 managedArtistIds = (baseUser.managedArtistIds + authUserOverlay.managedArtistIds).distinct(),
-                representedPublishers = (authUserOverlay.representedPublishers + loadedPublishers).distinctBy { it.id }
+                representedPublishers = mergedPublishers
             )
         } else {
-            if (loadedPublishers.isNotEmpty() && baseUser.representedPublishers.isEmpty()) {
-                baseUser.copy(representedPublishers = loadedPublishers)
+            if (mergedPublishers.isNotEmpty()) {
+                baseUser.copy(
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        mergedPublishers.firstOrNull()?.logoUrl,
+                        baseUser.avatarUrl
+                    ),
+                    representedPublishers = mergedPublishers
+                )
             } else {
                 baseUser
             }
         }
         val user = baseUserWithPubs
         val accessSummary = PermissionChecker.summarize(user)
+        val isEditorProfile = accessSummary.workspaceMode == AppWorkspaceMode.EDITOR
+        if (isEditorProfile) {
+            val editorPlaylistsDeferred = async {
+                runCatching {
+                    val docs = firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo(FIELD_OWNER_ID, uid)
+                        .get().await().documents
+                    hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
+                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                        .take(15)
+                }.getOrDefault(emptyList())
+            }
+            val editorBannersDeferred = async {
+                runCatching {
+                    val rawBanners = firestore.collection("home_banners")
+                        .whereEqualTo("updated_by", uid)
+                        .get().await().documents
+                        .mapNotNull { it.toHomeBannerSafe() }
+                        .sortedByDescending { it.updatedAt }
+                        .take(15)
+                    hydrateEditorBanners(rawBanners)
+                }.getOrDefault(emptyList())
+            }
+            return@coroutineScope ProfileOverviewData(
+                user = user,
+                myPlaylists = editorPlaylistsDeferred.await(),
+                recentSongs = emptyList(),
+                recentArtists = emptyList(),
+                recentBanners = editorBannersDeferred.await()
+            )
+        }
+
         val isPublisherProfile = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER ||
             user.representedPublishers.isNotEmpty() ||
             accessSummary.adminRoles.contains(AdminRole.PUBLISHER)
 
         if (isPublisherProfile) {
             val pubIds = user.representedPublishers.map { it.id }.distinct().take(WHERE_IN_CHUNK)
-            val albumsDeferred = async<List<Album>> {
+            val allPubAlbumsDeferred = async<List<Album>> {
                 if (pubIds.isEmpty()) {
                     emptyList()
                 } else {
@@ -742,13 +807,12 @@ class LibraryRepository @Inject constructor(
                             .whereIn(FIELD_PUBLISHER_ID, pubIds)
                             .get().await().documents
                             .mapNotNull { it.toAlbumSafe() }
-                            .filter { it.isPubliclyApproved }
                         hydrateAlbums(rawAlbums)
                             .sortedByDescending { maxOf(it.releaseDate, it.createdAt) }
                     }.getOrDefault(emptyList())
                 }
             }
-            val songsDeferred = async<List<Song>> {
+            val allPubSongsDeferred = async<List<Song>> {
                 if (pubIds.isEmpty()) {
                     emptyList()
                 } else {
@@ -757,8 +821,7 @@ class LibraryRepository @Inject constructor(
                             .whereIn(FIELD_PUBLISHER_ID, pubIds)
                             .get().await().documents
                             .mapNotNull { it.toSongSafe() }
-                            .filter { it.isPubliclyApproved }
-                        hydrateSongs(raw).sortedByDescending { it.createdAt }
+                        hydrateSongs(raw, includeUnapproved = (ownerUid == null)).sortedByDescending { it.createdAt }
                     }.getOrDefault(emptyList())
                 }
             }
@@ -789,53 +852,313 @@ class LibraryRepository @Inject constructor(
                 }
             } else null
 
+            val allPubAlbums = allPubAlbumsDeferred.await()
+            val allPubSongs = allPubSongsDeferred.await()
+            val approvedAlbums = allPubAlbums.filter { it.isPubliclyApproved }
+            val approvedSongs = allPubSongs.filter { it.isPubliclyApproved }
+            val relatedPlaylistsDeferred = async<List<Playlist>> {
+                val trackIds = approvedSongs.map { it.id }.toSet()
+                if (trackIds.isEmpty()) return@async emptyList()
+                runCatching {
+                    val docs = firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo(FIELD_IS_PUBLIC, true)
+                        .limit(80)
+                        .get().await().documents
+                    val matching = docs.mapNotNull { it.toPlaylistSafe() }
+                        .filter { pl -> pl.songIds.any { it in trackIds } && pl.ownerId != uid }
+                    hydratePlaylists(matching)
+                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                }.getOrDefault(emptyList())
+            }
+            val pendingSubmissions = if (ownerUid == null) {
+                (allPubSongs.filter { !it.isPubliclyApproved }.map { song ->
+                    CatalogSubmission(
+                        id = song.id,
+                        type = "song",
+                        title = song.title,
+                        publisherId = song.publisherId,
+                        artistId = song.artistId,
+                        artistName = song.artistName,
+                        coverUrl = song.coverUrl,
+                        audioUrl = song.audioUrl,
+                        lyrics = song.lyrics,
+                        moderationStatus = song.moderationStatus,
+                        submittedByUid = song.submittedByUid,
+                        reviewNote = song.reviewNote,
+                        createdAt = song.createdAt
+                    )
+                } + allPubAlbums.filter { !it.isPubliclyApproved }.map { album ->
+                    CatalogSubmission(
+                        id = album.id,
+                        type = "album",
+                        title = album.title,
+                        publisherId = album.publisherId,
+                        artistId = album.artistId,
+                        artistName = album.artistName,
+                        coverUrl = album.coverUrl,
+                        moderationStatus = album.moderationStatus,
+                        submittedByUid = album.submittedByUid,
+                        reviewNote = album.reviewNote,
+                        createdAt = album.createdAt
+                    )
+                }).sortedByDescending { it.createdAt }
+            } else emptyList()
+
+            val primaryPub = user.representedPublishers.firstOrNull()
+            val syncedPubUser = if (primaryPub != null) {
+                user.copy(
+                    displayName = primaryPub.name.ifBlank { user.displayName },
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryPub.logoUrl,
+                        user.avatarUrl
+                    )
+                )
+            } else {
+                user
+            }
+
             return@coroutineScope ProfileOverviewData(
-                user = user,
+                user = syncedPubUser,
                 myPlaylists = pubPlaylistsDeferred.await(),
                 recentSongs = emptyList(),
                 recentArtists = emptyList(),
                 followerCount = pubFollowersDeferred?.await() ?: 0,
                 followingUserCount = followingUserCountDeferred?.await() ?: 0,
                 followingArtistCount = followingArtistCountDeferred?.await() ?: 0,
-                publishedAlbums = albumsDeferred.await(),
-                publishedSongs = songsDeferred.await()
+                publishedAlbums = approvedAlbums,
+                publishedSongs = approvedSongs,
+                pendingSubmissions = pendingSubmissions,
+                relatedPlaylists = relatedPlaylistsDeferred.await()
             )
         }
 
-        if (ownerUid == null && accessSummary.isStrictGovernanceWorkspace) {
-            return@coroutineScope when (accessSummary.workspaceMode) {
-                AppWorkspaceMode.EDITOR -> {
-                    val editorialDeferred = async {
+        if (ownerUid == null &&
+            (accessSummary.workspaceMode == AppWorkspaceMode.ADMIN || accessSummary.workspaceMode == AppWorkspaceMode.EDITOR)
+        ) {
+            return@coroutineScope ProfileOverviewData(
+                user = user,
+                myPlaylists = emptyList(),
+                recentSongs = emptyList(),
+                recentArtists = emptyList()
+            )
+        }
+
+        val isArtistProfile = AdminRole.ARTIST in accessSummary.adminRoles || user.managedArtistIds.isNotEmpty()
+        if (isArtistProfile) {
+            val linkedArtists = runCatching {
+                val ownedByUid = firestore.collection(COL_ARTISTS)
+                    .whereEqualTo("owner_uid", uid)
+                    .get().await().documents.mapNotNull { it.toArtistSafe() }
+                val missingIds = user.managedArtistIds.filter { mid -> ownedByUid.none { it.id == mid } }
+                val byManagedIds = if (missingIds.isNotEmpty()) fetchArtistsByIds(missingIds) else emptyList()
+                (ownedByUid + byManagedIds).distinctBy { it.id }
+            }.getOrDefault(emptyList())
+            val artistIds = (user.managedArtistIds + linkedArtists.map { it.id }).distinct().take(WHERE_IN_CHUNK)
+            val primaryArtist = linkedArtists.firstOrNull()
+
+            val songDocsDeferred = async {
+                val bySubmitter = runCatching {
+                    firestore.collection(COL_SONGS)
+                        .whereEqualTo("submitted_by_uid", uid)
+                        .limit(80).get().await().documents
+                }.getOrDefault(emptyList())
+                val byJunctionIds = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_SONG_ARTISTS)
+                            .whereIn(FIELD_ARTIST_ID, artistIds)
+                            .get().await().documents
+                            .mapNotNull { it.getString(FIELD_SONG_ID)?.takeIf(String::isNotBlank) }
+                            .distinct()
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val byJunctionDocs = if (byJunctionIds.isNotEmpty()) {
+                    byJunctionIds.chunked(WHERE_IN_CHUNK).flatMap { chunk ->
                         runCatching {
-                            val editorialDocs = firestore.collection(COL_PLAYLISTS)
-                                .whereEqualTo("category", "editorial")
-                                .limit(30)
+                            firestore.collection(COL_SONGS)
+                                .whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk)
                                 .get().await().documents
-                            val ownDocs = firestore.collection(COL_PLAYLISTS)
-                                .whereEqualTo(FIELD_OWNER_ID, uid)
-                                .limit(20)
-                                .get().await().documents
-                            val combined = (editorialDocs + ownDocs)
-                                .mapNotNull { it.toPlaylistSafe() }
-                                .distinctBy { it.id }
-                            hydratePlaylists(combined)
-                                .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
                         }.getOrDefault(emptyList())
                     }
-                    ProfileOverviewData(
-                        user = user,
-                        myPlaylists = editorialDeferred.await(),
-                        recentSongs = emptyList(),
-                        recentArtists = emptyList()
-                    )
+                } else {
+                    emptyList()
                 }
-                else -> ProfileOverviewData(
-                    user = user,
-                    myPlaylists = emptyList(),
-                    recentSongs = emptyList(),
-                    recentArtists = emptyList()
-                )
+                val byArtistApproved = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_SONGS)
+                            .whereIn(FIELD_ARTIST_ID, artistIds)
+                            .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
+                            .limit(80).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val byArtistAll = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_SONGS)
+                            .whereIn(FIELD_ARTIST_ID, artistIds)
+                            .limit(80).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val byArtistIdsArray = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_SONGS)
+                            .whereArrayContainsAny("artist_ids", artistIds)
+                            .limit(80).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val byLegacyArtistArray = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_SONGS)
+                            .whereArrayContainsAny("artistIds", artistIds)
+                            .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
+                            .limit(80).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                (bySubmitter + byJunctionDocs + byArtistApproved + byArtistAll + byArtistIdsArray + byLegacyArtistArray)
+                    .distinctBy { it.id }
             }
+            val albumDocsDeferred = async {
+                val bySubmitter = runCatching {
+                    firestore.collection(COL_ALBUMS)
+                        .whereEqualTo("submitted_by_uid", uid)
+                        .limit(60).get().await().documents
+                }.getOrDefault(emptyList())
+                val byArtistApproved = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_ALBUMS)
+                            .whereIn(FIELD_ARTIST_ID, artistIds)
+                            .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
+                            .limit(60).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val byArtistAll = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_ALBUMS)
+                            .whereIn(FIELD_ARTIST_ID, artistIds)
+                            .limit(60).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val byLegacyArtist = if (artistIds.isNotEmpty()) {
+                    runCatching {
+                        firestore.collection(COL_ALBUMS)
+                            .whereIn("artistId", artistIds)
+                            .limit(60).get().await().documents
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                (bySubmitter + byArtistApproved + byArtistAll + byLegacyArtist).distinctBy { it.id }
+            }
+            val artistPlaylistsDeferred = async<List<Playlist>> {
+                runCatching {
+                    val docs = firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo(FIELD_OWNER_ID, uid)
+                        .let { q -> if (ownerUid != null) q.whereEqualTo(FIELD_IS_PUBLIC, true) else q }
+                        .get().await().documents
+                    hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
+                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                }.getOrDefault(emptyList())
+            }
+            val allArtistSongs = hydrateSongs(
+                songDocsDeferred.await().mapNotNull { it.toSongSafe() },
+                includeUnapproved = (ownerUid == null)
+            )
+                .sortedByDescending { it.createdAt }
+            val allArtistAlbums = hydrateAlbums(albumDocsDeferred.await().mapNotNull { it.toAlbumSafe() })
+                .sortedByDescending { maxOf(it.releaseDate, it.createdAt) }
+            val approvedSongs = allArtistSongs.filter { it.isPubliclyApproved }
+            val approvedAlbums = allArtistAlbums.filter { it.isPubliclyApproved }
+
+            val relatedPlaylistsDeferred = async<List<Playlist>> {
+                val trackIds = approvedSongs.map { it.id }.toSet()
+                if (trackIds.isEmpty()) return@async emptyList()
+                runCatching {
+                    val publicPlaylists = firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo(FIELD_IS_PUBLIC, true)
+                        .limit(80)
+                        .get().await().documents
+                        .mapNotNull { it.toPlaylistSafe() }
+                        .filter { pl -> pl.songIds.any { it in trackIds } && pl.ownerId != uid }
+                    hydratePlaylists(publicPlaylists)
+                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                }.getOrDefault(emptyList())
+            }
+            val pendingSubmissions = if (ownerUid == null) {
+                (allArtistSongs.filter { !it.isPubliclyApproved }.map { song ->
+                    CatalogSubmission(
+                        id = song.id,
+                        type = "song",
+                        title = song.title,
+                        publisherId = song.publisherId,
+                        artistId = song.artistId,
+                        artistName = song.artistName,
+                        coverUrl = song.coverUrl,
+                        audioUrl = song.audioUrl,
+                        lyrics = song.lyrics,
+                        moderationStatus = song.moderationStatus,
+                        submittedByUid = song.submittedByUid,
+                        reviewNote = song.reviewNote,
+                        createdAt = song.createdAt
+                    )
+                } + allArtistAlbums.filter { !it.isPubliclyApproved }.map { album ->
+                    CatalogSubmission(
+                        id = album.id,
+                        type = "album",
+                        title = album.title,
+                        publisherId = album.publisherId,
+                        artistId = album.artistId,
+                        artistName = album.artistName,
+                        coverUrl = album.coverUrl,
+                        moderationStatus = album.moderationStatus,
+                        submittedByUid = album.submittedByUid,
+                        reviewNote = album.reviewNote,
+                        createdAt = album.createdAt
+                    )
+                }).sortedByDescending { it.createdAt }
+            } else emptyList()
+
+            val syncedUser = if (primaryArtist != null) {
+                user.copy(
+                    displayName = primaryArtist.name.ifBlank { user.displayName },
+                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryArtist.avatarUrl,
+                        user.avatarUrl
+                    ),
+                    managedArtistIds = artistIds
+                )
+            } else user.copy(managedArtistIds = artistIds)
+
+            val artistFollowerCount = maxOf(
+                followerCountDeferred?.await() ?: 0,
+                linkedArtists.sumOf { it.followerCount.toInt() }
+            )
+
+            return@coroutineScope ProfileOverviewData(
+                user = syncedUser,
+                myPlaylists = artistPlaylistsDeferred.await(),
+                recentSongs = emptyList(),
+                recentArtists = emptyList(),
+                followerCount = artistFollowerCount,
+                followingUserCount = followingUserCountDeferred?.await() ?: 0,
+                followingArtistCount = followingArtistCountDeferred?.await() ?: 0,
+                publishedAlbums = approvedAlbums,
+                publishedSongs = approvedSongs,
+                pendingSubmissions = pendingSubmissions,
+                relatedPlaylists = relatedPlaylistsDeferred.await(),
+                linkedArtists = linkedArtists
+            )
         }
 
         val recentSongs = if (recentIds != null) {
@@ -862,12 +1185,43 @@ class LibraryRepository @Inject constructor(
     suspend fun loadProfileFollowIds(uid: String, followers: Boolean): List<String> {
         val ownerField = if (followers) TARGET_UID else FOLLOWER_UID
         val otherField = if (followers) FOLLOWER_UID else TARGET_UID
-        return firestore.collection(USER_FOLLOWING_USERS).whereEqualTo(ownerField, uid)
+        val directIds = firestore.collection(USER_FOLLOWING_USERS).whereEqualTo(ownerField, uid)
             .limit(MAX_FOLLOW_LIST_LIMIT)
             .get()
             .await()
             .documents
             .mapNotNull { it.getString(otherField) }
+        if (!followers) return directIds
+
+        val pubFollowerIds = runCatching {
+            val pubIds = firestore.collection(COL_PUBLISHERS)
+                .whereEqualTo("representative_uid", uid)
+                .get().await().documents.map { it.id }.take(WHERE_IN_CHUNK)
+            if (pubIds.isEmpty()) emptyList() else {
+                firestore.collection(COL_USER_FOLLOWING_PUBLISHERS)
+                    .whereIn(FIELD_PUBLISHER_ID, pubIds)
+                    .limit(MAX_FOLLOW_LIST_LIMIT)
+                    .get().await().documents
+                    .mapNotNull { it.getString(FIELD_USER_ID) }
+            }
+        }.getOrDefault(emptyList())
+
+        val artistFollowerIds = runCatching {
+            val artistIds = firestore.collection(COL_ARTISTS)
+                .whereEqualTo("owner_uid", uid)
+                .get().await().documents.map { it.id }.take(WHERE_IN_CHUNK)
+            if (artistIds.isEmpty()) emptyList() else {
+                firestore.collection(COL_USER_FOLLOWING_ARTISTS)
+                    .whereIn(FIELD_ARTIST_ID, artistIds)
+                    .limit(MAX_FOLLOW_LIST_LIMIT)
+                    .get().await().documents
+                    .mapNotNull { it.getString(FIELD_USER_ID) }
+            }
+        }.getOrDefault(emptyList())
+
+        return (directIds + pubFollowerIds + artistFollowerIds)
+            .filter { it.isNotBlank() && it != uid }
+            .distinct()
     }
 
     suspend fun loadProfileFollowUsers(uid: String, followers: Boolean): List<User> {
@@ -875,8 +1229,15 @@ class LibraryRepository @Inject constructor(
             .filter { it.isNotBlank() }
             .distinct()
         if (memberUids.isEmpty()) return emptyList()
+        // Projection tối thiểu chỉ trả uid, display_name, avatar_url để bảo mật dữ liệu người dùng.
         val usersById = fetchByDocumentIds(COL_USERS, memberUids) { doc ->
-            doc.toUserSafe()?.copy(uid = doc.id)
+            doc.toUserSafe()?.let { safe ->
+                User(
+                    uid = doc.id,
+                    displayName = safe.displayName,
+                    avatarUrl = safe.avatarUrl
+                )
+            }
         }
         return memberUids.mapNotNull { usersById[it] }.sortedBy { it.displayName }
     }
@@ -2284,6 +2645,108 @@ class LibraryRepository @Inject constructor(
     }
 
     private fun compositeId(first: String, second: String): String = "${first}__${second}"
+
+    /**
+     * Đồng bộ ảnh bìa và phụ đề cho banner liên kết của Editor trên trang Profile giống HomeScreen.
+     */
+    private suspend fun hydrateEditorBanners(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
+        val linked = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
+        if (linked.isEmpty()) return@coroutineScope banners
+
+        suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
+            ids.distinct().chunked(WHERE_IN_CHUNK).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(collection)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().associateBy { it.id }
+
+        val albumIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ALBUM }.map { it.targetId.trim() }
+        val artistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ARTIST }.map { it.targetId.trim() }
+        val playlistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_PLAYLIST }.map { it.targetId.trim() }
+        val songIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_SONG }.map { it.targetId.trim() }
+
+        val albumsDef = async { fetchDocsByIds(COL_ALBUMS, albumIds) }
+        val artistsDef = async { catalogHydrator.fetchArtistsByIds(artistIds) }
+        val playlistsDef = async { fetchDocsByIds(COL_PLAYLISTS, playlistIds) }
+        val songsDef = async { catalogHydrator.fetchApprovedSongsByIds(songIds).associateBy { it.id } }
+
+        val albumDocs = albumsDef.await()
+        val parsedAlbums = albumDocs.mapValues { (_, doc) -> doc.toAlbumSafe() }
+        val albumArtistIds = parsedAlbums.values
+            .filterNotNull()
+            .filter { it.artistName.isBlank() && it.artistId.isNotBlank() }
+            .map { it.artistId.trim() }
+        val baseArtists = artistsDef.await()
+        val missingArtistIds = albumArtistIds.filter { it !in baseArtists }.distinct()
+        val artistsById = if (missingArtistIds.isEmpty()) {
+            baseArtists
+        } else {
+            baseArtists + catalogHydrator.fetchArtistsByIds(missingArtistIds)
+        }
+        val parsedPlaylists = playlistsDef.await().mapValues { (_, doc) -> doc.toPlaylistSafe() }
+        val songsById = songsDef.await()
+
+        val blankCoverPlaylistIds = parsedPlaylists.values
+            .filterNotNull()
+            .filter { it.coverUrl.isBlank() }
+            .map { it.id }
+        val playlistFallbackCovers = if (blankCoverPlaylistIds.isNotEmpty()) {
+            val playlistSongIds = runCatching {
+                catalogHydrator.fetchPlaylistSongIds(blankCoverPlaylistIds)
+            }.getOrDefault(emptyMap())
+            val firstIds = blankCoverPlaylistIds.mapNotNull { pid ->
+                playlistSongIds[pid]?.firstOrNull()?.takeIf(String::isNotBlank)
+                    ?: parsedPlaylists[pid]?.songIds?.firstOrNull()?.takeIf(String::isNotBlank)
+            }.distinct()
+            val firstSongs = runCatching { catalogHydrator.fetchApprovedSongsByIds(firstIds) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+            blankCoverPlaylistIds.associateWith { pid ->
+                val orderedIds = playlistSongIds[pid].orEmpty().ifEmpty { parsedPlaylists[pid]?.songIds.orEmpty() }
+                orderedIds.firstNotNullOfOrNull { sid -> firstSongs[sid]?.coverUrl?.takeIf(String::isNotBlank) }.orEmpty()
+            }
+        } else {
+            emptyMap()
+        }
+
+        banners.map { banner ->
+            if (banner.isNewsBanner || banner.isPremiumBanner) return@map banner
+            val tid = banner.targetId.trim()
+            val album = parsedAlbums[tid]
+            val targetImage = when (banner.normalizedTargetType) {
+                HomeBanner.TARGET_ALBUM -> album?.coverUrl.orEmpty()
+                HomeBanner.TARGET_ARTIST -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artistsById[tid]?.avatarUrl)
+                HomeBanner.TARGET_PLAYLIST -> {
+                    val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
+                    direct.ifBlank { playlistFallbackCovers[tid].orEmpty() }
+                }
+                HomeBanner.TARGET_SONG -> songsById[tid]?.coverUrl.orEmpty()
+                else -> ""
+            }
+            val fallbackSubtitle = if (banner.subtitle.isNotBlank()) {
+                banner.subtitle
+            } else {
+                when (banner.normalizedTargetType) {
+                    HomeBanner.TARGET_ALBUM -> album?.artistName?.takeIf { it.isNotBlank() }
+                        ?: artistsById[album?.artistId.orEmpty()]?.name.orEmpty()
+                    HomeBanner.TARGET_ARTIST -> artistsById[tid]?.name.orEmpty()
+                    HomeBanner.TARGET_PLAYLIST -> parsedPlaylists[tid]?.ownerName.orEmpty()
+                    HomeBanner.TARGET_SONG -> songsById[tid]?.artistName.orEmpty()
+                    else -> ""
+                }
+            }
+            banner.copy(
+                imageUrl = targetImage.ifBlank { banner.imageUrl },
+                subtitle = fallbackSubtitle
+            )
+        }
+    }
 
     private companion object {
         const val WHERE_IN_CHUNK = 10

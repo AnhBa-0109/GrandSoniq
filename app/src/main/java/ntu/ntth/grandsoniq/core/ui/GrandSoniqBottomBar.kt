@@ -31,7 +31,8 @@ internal enum class MainTab(@param:StringRes val label: Int, val icon: ImageVect
     Home(R.string.nav_home, GrandSoniqIcons.Nav.Home),
     Discover(R.string.nav_discover, GrandSoniqIcons.Nav.Discover),
     Library(R.string.nav_library, GrandSoniqIcons.Nav.Library),
-    Friends(R.string.nav_friends, GrandSoniqIcons.Nav.Friends)
+    Friends(R.string.nav_friends, GrandSoniqIcons.Nav.Friends),
+    Profile(R.string.nav_profile, GrandSoniqIcons.Person)
 }
 
 @Composable

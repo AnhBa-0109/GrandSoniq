@@ -338,15 +338,23 @@ internal fun SearchScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Artwork(
-                                    url = entity.imageUrl,
-                                    modifier = Modifier.size(48.dp),
-                                    shape = if (entity is QuickEntityItem.ArtistItem || entity is QuickEntityItem.PublisherItem) {
-                                        CircleShape
-                                    } else {
-                                        RoundedCornerShape(8.dp)
-                                    }
-                                )
+                                when (entity) {
+                                    is QuickEntityItem.ArtistItem -> ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                                        name = entity.title,
+                                        avatarUrl = entity.imageUrl,
+                                        size = 48.dp
+                                    )
+                                    is QuickEntityItem.PublisherItem -> ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                                        name = entity.title,
+                                        logoUrl = entity.imageUrl,
+                                        size = 48.dp
+                                    )
+                                    else -> Artwork(
+                                        url = entity.imageUrl,
+                                        modifier = Modifier.size(48.dp),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                }
                                 Column(Modifier.weight(1f)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -661,15 +669,23 @@ private fun TopResultCard(item: QuickEntityItem, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Artwork(
-            url = item.imageUrl,
-            modifier = Modifier.size(72.dp),
-            shape = if (item is QuickEntityItem.ArtistItem || item is QuickEntityItem.PublisherItem) {
-                CircleShape
-            } else {
-                RoundedCornerShape(10.dp)
-            }
-        )
+        when (item) {
+            is QuickEntityItem.ArtistItem -> ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                name = item.title,
+                avatarUrl = item.imageUrl,
+                size = 72.dp
+            )
+            is QuickEntityItem.PublisherItem -> ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+                name = item.title,
+                logoUrl = item.imageUrl,
+                size = 72.dp
+            )
+            else -> Artwork(
+                url = item.imageUrl,
+                modifier = Modifier.size(72.dp),
+                shape = RoundedCornerShape(10.dp)
+            )
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = when (item) {
@@ -861,7 +877,11 @@ private fun SearchArtistRow(artist: Artist, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Artwork(artist.avatarUrl, Modifier.size(52.dp), CircleShape)
+        ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+            name = artist.name,
+            avatarUrl = artist.avatarUrl,
+            size = 52.dp
+        )
         Column(Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -901,7 +921,11 @@ private fun SearchPublisherRow(publisher: Publisher, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Artwork(publisher.logoUrl, Modifier.size(52.dp), CircleShape)
+        ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
+            name = publisher.name,
+            logoUrl = publisher.logoUrl,
+            size = 52.dp
+        )
         Column(Modifier.weight(1f)) {
             Text(
                 text = publisher.name,

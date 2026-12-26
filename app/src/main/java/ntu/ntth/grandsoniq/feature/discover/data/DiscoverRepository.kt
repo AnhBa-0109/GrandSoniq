@@ -261,7 +261,7 @@ internal class DiscoverRepository @Inject constructor(
      * Đồng bộ ảnh cho các banner liên kết Playlist / Album / Nghệ sĩ trực tiếp từ chính đối tượng đích.
      */
     private suspend fun hydrateBannerArtwork(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
-        val linked = banners.filter { !it.isNewsBanner && it.targetId.isNotBlank() }
+        val linked = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
         if (linked.isEmpty()) return@coroutineScope banners
 
         suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
@@ -288,7 +288,20 @@ internal class DiscoverRepository @Inject constructor(
         val songsDef = async { catalogHydrator.fetchApprovedSongsByIds(songIds).associateBy { it.id } }
 
         val albumDocs = albumsDef.await()
-        val artistsById = artistsDef.await()
+        val parsedAlbums = albumDocs.mapValues { (_, doc) -> doc.toAlbumSafe() }
+        val albumArtistIds = parsedAlbums.values
+            .filterNotNull()
+            .filter { it.artistName.isBlank() && it.artistId.isNotBlank() }
+            .map { it.artistId.trim() }
+        val allArtistIds = (artistIds + albumArtistIds).distinct()
+        val artistsById = if (allArtistIds == artistIds.distinct()) {
+            artistsDef.await()
+        } else {
+            val baseArtists = artistsDef.await()
+            val missingIds = albumArtistIds.filter { it !in baseArtists }
+            if (missingIds.isEmpty()) baseArtists
+            else baseArtists + catalogHydrator.fetchArtistsByIds(missingIds)
+        }
         val playlistDocs = playlistsDef.await()
         val songsById = songsDef.await()
 
@@ -317,11 +330,12 @@ internal class DiscoverRepository @Inject constructor(
         }
 
         banners.map { banner ->
-            if (banner.isNewsBanner) return@map banner
+            if (banner.isNewsBanner || banner.isPremiumBanner) return@map banner
             val tid = banner.targetId.trim()
+            val album = parsedAlbums[tid]
             val targetImage = when (banner.normalizedTargetType) {
-                HomeBanner.TARGET_ALBUM -> albumDocs[tid]?.toAlbumSafe()?.coverUrl.orEmpty()
-                HomeBanner.TARGET_ARTIST -> artistsById[tid]?.let { it.avatarUrl.ifBlank { it.coverUrl } }.orEmpty()
+                HomeBanner.TARGET_ALBUM -> album?.coverUrl.orEmpty()
+                HomeBanner.TARGET_ARTIST -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artistsById[tid]?.avatarUrl)
                 HomeBanner.TARGET_PLAYLIST -> {
                     val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
                     direct.ifBlank { playlistFallbackCovers[tid].orEmpty() }
@@ -329,7 +343,22 @@ internal class DiscoverRepository @Inject constructor(
                 HomeBanner.TARGET_SONG -> songsById[tid]?.coverUrl.orEmpty()
                 else -> ""
             }
-            if (targetImage.isNotBlank()) banner.copy(imageUrl = targetImage) else banner
+            val fallbackSubtitle = if (banner.subtitle.isNotBlank()) {
+                banner.subtitle
+            } else {
+                when (banner.normalizedTargetType) {
+                    HomeBanner.TARGET_ALBUM -> album?.artistName?.takeIf { it.isNotBlank() }
+                        ?: artistsById[album?.artistId.orEmpty()]?.name.orEmpty()
+                    HomeBanner.TARGET_ARTIST -> artistsById[tid]?.name.orEmpty()
+                    HomeBanner.TARGET_PLAYLIST -> parsedPlaylists[tid]?.ownerName.orEmpty()
+                    HomeBanner.TARGET_SONG -> songsById[tid]?.artistName.orEmpty()
+                    else -> ""
+                }
+            }
+            banner.copy(
+                imageUrl = targetImage.ifBlank { banner.imageUrl },
+                subtitle = fallbackSubtitle
+            )
         }
     }
 

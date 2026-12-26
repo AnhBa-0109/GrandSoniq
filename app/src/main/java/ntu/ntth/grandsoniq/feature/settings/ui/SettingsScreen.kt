@@ -414,14 +414,16 @@ fun SettingsScreen(
                             checked = state.notifNewReleasesEnabled,
                             onCheckedChange = onToggleNewReleaseNotif
                         )
-                        SectionDivider()
-                        SettingsSwitchRow(
-                            icon = GrandSoniqIcons.Premium,
-                            title = stringResource(R.string.settings_notif_premium_title),
-                            subtitle = stringResource(R.string.settings_notif_premium_subtitle),
-                            checked = state.notifPremiumUpdatesEnabled,
-                            onCheckedChange = onTogglePremiumNotif
-                        )
+                        if (!state.isPremiumRoleExempt) {
+                            SectionDivider()
+                            SettingsSwitchRow(
+                                icon = GrandSoniqIcons.Premium,
+                                title = stringResource(R.string.settings_notif_premium_title),
+                                subtitle = stringResource(R.string.settings_notif_premium_subtitle),
+                                checked = state.notifPremiumUpdatesEnabled,
+                                onCheckedChange = onTogglePremiumNotif
+                            )
+                        }
                     }
                     SectionDivider()
                     SettingsSwitchRow(

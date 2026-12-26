@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.discover.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,7 +103,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import kotlinx.coroutines.delay
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqHomeBannerCard
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqBottomBar
 import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
@@ -143,8 +148,9 @@ internal fun HomeScreen(
     onNotificationsClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
-    onOpenMusicDna: () -> Unit = {},
-    onAddToQueue: ((Song) -> Unit)? = null
+    onOpenMusicDna: (() -> Unit)? = {},
+    onAddToQueue: ((Song) -> Unit)? = null,
+    hidePremiumBanners: Boolean = false
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -191,10 +197,15 @@ internal fun HomeScreen(
             limit = MAX_FEATURED_ITEMS
         )
     }
+    val visibleBanners = remember(state.banners, hidePremiumBanners) {
+        if (hidePremiumBanners) state.banners.filterNot { it.isPremiumBanner }
+        else state.banners
+    }
     var showAllAlbumsSheet by remember { mutableStateOf(false) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pageWidth = minOf(HomeDesign.SongPage, (maxWidth - 58.dp).coerceAtLeast(1.dp))
+        val bannerWidth = minOf(360.dp, (maxWidth - 48.dp).coerceAtLeast(1.dp))
         val songSectionTitle = stringResource(
             if (state.personalizationSignals.hasSignals) R.string.home_section_for_you else R.string.home_section_start_listening
         )
@@ -252,11 +263,11 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (state.banners.isNotEmpty() && !state.isOfflineEmpty) {
+                if (visibleBanners.isNotEmpty() && !state.isOfflineEmpty) {
                     item {
                         HomeBannerCarousel(
-                            banners = state.banners,
-                            pageWidth = pageWidth,
+                            banners = visibleBanners,
+                            pageWidth = bannerWidth,
                             onBannerClick = { banner ->
                                 if (onBannerClick != null) {
                                     onBannerClick(banner)
@@ -274,7 +285,7 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (state.hasAnyContent && !state.isOfflineEmpty) {
+                if (state.hasAnyContent && !state.isOfflineEmpty && onOpenMusicDna != null) {
                     item {
                         WeeklyMusicDnaBanner(
                             dna = state.musicDnaSummary,
@@ -336,9 +347,10 @@ internal fun HomeScreen(
                                     subtitle = stringResource(
                                         if (isPreferred) R.string.home_artist_preferred else R.string.common_artist
                                     ),
-                                    url = artist.avatarUrl.ifBlank { artist.coverUrl },
+                                    url = artist.avatarUrl,
                                     gradientIndex = index,
                                     fallbackIcon = GrandSoniqIcons.Person,
+                                    useInitialAvatar = true,
                                     onClick = { onArtistClick(artist.id) }
                                 )
                             }
@@ -399,72 +411,55 @@ private fun HomeBannerCarousel(
 ) {
     val rowState = rememberLazyListState()
     val fling = rememberSnapFlingBehavior(lazyListState = rowState)
-    LazyRow(
-        state = rowState,
-        flingBehavior = fling,
-        contentPadding = PaddingValues(horizontal = SidePadding),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(banners, key = { it.id }) { banner ->
-            Box(
-                modifier = Modifier
-                    .width(pageWidth)
-                    .height(142.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Panel)
-                    .border(1.dp, Divider, RoundedCornerShape(18.dp))
-                    .clickable { onBannerClick(banner) }
+    val activeIndex by remember {
+        derivedStateOf {
+            val layoutInfo = rowState.layoutInfo
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+            layoutInfo.visibleItemsInfo.minByOrNull { item ->
+                kotlin.math.abs((item.offset + item.size / 2) - viewportCenter)
+            }?.index ?: rowState.firstVisibleItemIndex
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(
+            state = rowState,
+            flingBehavior = fling,
+            contentPadding = PaddingValues(horizontal = SidePadding),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(banners, key = { it.id }) { banner ->
+                GrandSoniqHomeBannerCard(
+                    banner = banner,
+                    modifier = Modifier.width(pageWidth),
+                    onClick = { onBannerClick(banner) }
+                )
+            }
+        }
+
+        if (banners.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (banner.imageUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = banner.imageUrl,
-                        contentDescription = banner.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                banners.forEachIndexed { index, _ ->
+                    val isSelected = index == activeIndex
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (isSelected) 20.dp else 6.dp,
+                        animationSpec = tween(220),
+                        label = "Banner indicator width"
                     )
-                }
-                if (banner.title.isNotBlank() || banner.subtitle.isNotBlank()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .height(6.dp)
+                            .width(dotWidth)
+                            .clip(CircleShape)
                             .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.78f),
-                                        Color.Black.copy(alpha = 0.35f),
-                                        Color.Black.copy(alpha = 0.12f)
-                                    )
-                                )
+                                if (isSelected) HomeDesign.Lime
+                                else Color.White.copy(alpha = 0.24f)
                             )
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.Bottom
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            if (banner.title.isNotBlank()) {
-                                Text(
-                                    text = banner.title,
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (banner.subtitle.isNotBlank()) {
-                                Text(
-                                    text = banner.subtitle,
-                                    color = Color.White.copy(alpha = 0.86f),
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1049,6 +1044,7 @@ private fun ArtworkCard(
     url: String,
     gradientIndex: Int,
     fallbackIcon: ImageVector,
+    useInitialAvatar: Boolean = false,
     onClick: () -> Unit
 ) {
     val ring = remember(gradientIndex) {
@@ -1065,7 +1061,16 @@ private fun ArtworkCard(
     ) {
         Box(Modifier.size(HomeDesign.ArtistCover).background(ring, CircleShape)
             .padding(3.dp).background(Background, CircleShape).padding(3.dp)) {
-            HomeArtwork(url, Modifier.fillMaxSize(), CircleShape, fallbackIcon)
+            if (useInitialAvatar) {
+                ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                    name = title,
+                    avatarUrl = url,
+                    size = null,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                HomeArtwork(url, Modifier.fillMaxSize(), CircleShape, fallbackIcon)
+            }
         }
         Spacer(Modifier.height(10.dp))
         MediaText(title, subtitle, horizontalAlignment = Alignment.CenterHorizontally)
