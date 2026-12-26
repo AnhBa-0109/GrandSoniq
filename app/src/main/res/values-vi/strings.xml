@@ -947,9 +947,13 @@
     <!-- Premium & Ngoại tuyến -->
     <string name="premium_back">Quay lại</string>
     <string name="premium_plan_benefits">Quyền lợi Premium</string>
-    <string name="premium_no_ads_benefit">Không quảng cáo giữa các bài</string>
-    <string name="premium_ai_playlist_benefit">5 lượt tạo Playlist bằng AI</string>
-    <string name="premium_offline_benefit">Tải nhạc để nghe ngoại tuyến</string>
+    <string name="premium_no_ads_benefit">Nghe nhạc không quảng cáo</string>
+    <string name="premium_offline_benefit">Tải nhạc để nghe khi không có mạng</string>
+    <string name="premium_queue_reorder_benefit">Sắp xếp danh sách chờ theo ý thích</string>
+    <string name="premium_high_audio_benefit">Chất lượng âm thanh cao</string>
+    <string name="premium_unlimited_skips_benefit">Bỏ qua bài hát không giới hạn</string>
+    <string name="premium_ai_playlist_benefit">Tạo Playlist bằng AI</string>
+    <string name="premium_live_jam_benefit">Tạo phòng Live Jam để nghe nhạc cùng bạn bè</string>
     <string name="premium_month">Gói tháng</string>
     <string name="premium_price">29.000 ₫/tháng</string>
     <string name="premium_continue_payment">Tiếp tục thanh toán</string>
@@ -1739,14 +1743,16 @@
     <string name="eq_replaygain_active_subtitle">Đang áp dụng %1$s cho bài hiện tại</string>
     <string name="eq_replaygain_idle_subtitle">Tự cân bằng độ lớn khi nguồn nhạc có metadata ReplayGain</string>
     <string name="eq_replaygain_title">Chuẩn hóa âm lượng (ReplayGain)</string>
-    <string name="queue_title">Danh sách chờ phát</string>
+    <string name="queue_title">Danh sách chờ</string>
     <string name="queue_empty_short">Trống</string>
     <string name="queue_drag_hint">%1$d bài · Kéo thả để đổi thứ tự</string>
     <string name="queue_free_order_hint">%1$d bài · Thứ tự mặc định hoặc Ngẫu nhiên</string>
     <string name="queue_free_reorder_banner">Gói Free phát theo thứ tự mặc định hoặc Ngẫu nhiên. Nâng cấp Premium để tự do sắp xếp hàng đợi.</string>
     <string name="queue_reorder_locked_desc">Sắp xếp hàng đợi chỉ dành cho Premium</string>
     <string name="queue_save_playlist_btn">Lưu playlist</string>
-    <string name="queue_autoplay_title">Autoplay</string>
+    <string name="queue_save_chip">Lưu</string>
+    <string name="queue_autoplay_title">Gợi ý ngẫu nhiên</string>
+    <string name="queue_autoplay_chip">Autoplay</string>
     <string name="queue_autoplay_subtitle">Tự thêm &amp; phát bài gợi ý khi hết hàng đợi</string>
     <string name="queue_empty_card">Danh sách chờ đang trống.</string>
     <string name="queue_heading_count">Hàng đợi (%1$d)</string>
@@ -1757,6 +1763,7 @@
     <string name="queue_upcoming_empty">Chưa có bài hát tiếp theo trong hàng đợi.</string>
     <string name="widget_up_next_user_badge">Hàng đợi</string>
     <string name="queue_remove_item_desc">Xóa khỏi hàng đợi</string>
+    <string name="queue_swipe_release_remove">Thả để xóa</string>
     <string name="queue_save_title">Lưu hàng đợi (%1$d bài)</string>
     <string name="queue_playlist_name_label">Tên playlist mới</string>
     <string name="queue_playlist_desc_label">Mô tả (không bắt buộc)</string>
@@ -2672,8 +2679,15 @@
     <string name="music_consent">GrandSoniq sẽ thu khoảng 5 giây âm thanh và gửi đến AudD để nhận diện bài hát.</string>
     <string name="mic_settings">Mở cài đặt</string>
     <string name="home_banner_badge_song">Nổi bật</string>
+    <string name="home_banner_badge_premium">Premium</string>
     <string name="home_banner_cta_listen">Nghe ngay</string>
     <string name="home_banner_cta_play">Phát ngay</string>
     <string name="home_banner_cta_explore">Khám phá</string>
     <string name="home_banner_cta_detail">Xem chi tiết</string>
+    <string name="home_banner_cta_upgrade">Nâng cấp ngay</string>
+    <string name="home_banner_premium_chip_no_ads">Không quảng cáo</string>
+    <string name="home_banner_premium_chip_offline">Tải nhạc offline</string>
+    <string name="home_banner_premium_chip_ai">AI Playlist</string>
+    <string name="home_banner_premium_more_benefits">+%1$d quyền lợi khác</string>
+    <string name="home_banner_premium_all_benefits_note">%1$d đặc quyền Premium</string>
 </resources>

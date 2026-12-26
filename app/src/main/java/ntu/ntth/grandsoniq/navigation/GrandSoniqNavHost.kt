@@ -260,6 +260,13 @@ internal fun GrandSoniqNavHost(
     val isArtistRestrictedFromFriendsAndLiveJam = accessSummary.isArtistRestrictedFromFriendsAndLiveJam
     val isRestrictedFromPersonalDiscoveryAndLibrary = accessSummary.isRestrictedFromPersonalDiscoveryAndLibrary
     val isPremiumRoleExempt = accessSummary.isPremiumRoleExempt
+    fun openPremiumForAccount() {
+        if (!isPremiumRoleExempt) {
+            val route = if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
+            else AppDestination.Premium.route
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
     val openNotificationsScreen: () -> Unit = {
@@ -783,12 +790,7 @@ internal fun GrandSoniqNavHost(
                 },
                 onUpgradeClick = {
                     coroutineScope.launch { drawerState.close() }
-                    if (!isPremiumRoleExempt) {
-                        navController.navigate(
-                            if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
-                            else AppDestination.Premium.route
-                        ) { launchSingleTop = true }
-                    }
+                    openPremiumForAccount()
                 },
                 onSettingsClick = {
                     coroutineScope.launch { drawerState.close() }
@@ -889,6 +891,7 @@ internal fun GrandSoniqNavHost(
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
+                        hidePremiumBanners = isPremiumRoleExempt,
                         onPlaySong = { song ->
                             playerViewModel.playSong(song = song)
                         },
@@ -924,6 +927,7 @@ internal fun GrandSoniqNavHost(
                                         snackbarHostState.showFeedback(message)
                                     }
                                 },
+                                onNavigatePremium = ::openPremiumForAccount,
                                 onNavigateNews = { newsBanner ->
                                     navController.navigate(AppDestination.BannerDetail.createRoute(newsBanner.id)) {
                                         launchSingleTop = true
@@ -1209,6 +1213,7 @@ internal fun GrandSoniqNavHost(
                         },
                         onOpenBanner = { banner ->
                             when {
+                                banner.isPremiumBanner -> openPremiumForAccount()
                                 banner.isNewsBanner || banner.targetId.isBlank() -> {
                                     navController.navigate(AppDestination.BannerDetail.createRoute(banner.id)) {
                                         launchSingleTop = true

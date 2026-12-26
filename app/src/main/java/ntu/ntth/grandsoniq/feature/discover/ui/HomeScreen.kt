@@ -149,7 +149,8 @@ internal fun HomeScreen(
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
     onOpenMusicDna: (() -> Unit)? = {},
-    onAddToQueue: ((Song) -> Unit)? = null
+    onAddToQueue: ((Song) -> Unit)? = null,
+    hidePremiumBanners: Boolean = false
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(resetTrigger) {
@@ -195,6 +196,10 @@ internal fun HomeScreen(
             signals = state.personalizationSignals,
             limit = MAX_FEATURED_ITEMS
         )
+    }
+    val visibleBanners = remember(state.banners, hidePremiumBanners) {
+        if (hidePremiumBanners) state.banners.filterNot { it.isPremiumBanner }
+        else state.banners
     }
     var showAllAlbumsSheet by remember { mutableStateOf(false) }
 
@@ -258,10 +263,10 @@ internal fun HomeScreen(
                         )
                     }
                 }
-                if (state.banners.isNotEmpty() && !state.isOfflineEmpty) {
+                if (visibleBanners.isNotEmpty() && !state.isOfflineEmpty) {
                     item {
                         HomeBannerCarousel(
-                            banners = state.banners,
+                            banners = visibleBanners,
                             pageWidth = bannerWidth,
                             onBannerClick = { banner ->
                                 if (onBannerClick != null) {

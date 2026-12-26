@@ -385,6 +385,7 @@ internal fun HomeBannerPreviewCard(
         HomeBanner.TARGET_NEWS -> stringResource(R.string.home_banner_badge_news)
         HomeBanner.TARGET_ALBUM -> stringResource(R.string.home_banner_badge_album)
         HomeBanner.TARGET_ARTIST -> stringResource(R.string.home_banner_badge_artist)
+        HomeBanner.TARGET_PREMIUM -> stringResource(R.string.home_banner_badge_premium)
         HomeBanner.TARGET_SONG -> stringResource(R.string.home_banners_badge)
         else -> stringResource(R.string.home_banner_badge_playlist)
     }
@@ -415,6 +416,7 @@ internal fun HomeBannerPreviewCard(
                     stringResource(R.string.gov_banner_preview_action_news_missing)
                 }
             }
+            normalizedType == HomeBanner.TARGET_PREMIUM -> stringResource(R.string.home_banner_cta_upgrade)
             targetName.isNotBlank() -> stringResource(
                 R.string.gov_banner_preview_action_linked,
                 typeBadgeLabel,

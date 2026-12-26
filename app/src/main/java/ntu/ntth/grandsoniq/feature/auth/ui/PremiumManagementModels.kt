@@ -1,6 +1,17 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
+import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
+
+internal val PremiumBenefitStringRes: List<Int> = listOf(
+    R.string.premium_no_ads_benefit,
+    R.string.premium_offline_benefit,
+    R.string.premium_queue_reorder_benefit,
+    R.string.premium_high_audio_benefit,
+    R.string.premium_unlimited_skips_benefit,
+    R.string.premium_ai_playlist_benefit,
+    R.string.premium_live_jam_benefit
+)
 
 internal const val PREMIUM_DURATION_DAYS = 30
 private const val MillisPerDay = 24 * 60 * 60 * 1000L
