@@ -261,7 +261,7 @@ internal class DiscoverRepository @Inject constructor(
      * Đồng bộ ảnh cho các banner liên kết Playlist / Album / Nghệ sĩ trực tiếp từ chính đối tượng đích.
      */
     private suspend fun hydrateBannerArtwork(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
-        val linked = banners.filter { !it.isNewsBanner && it.targetId.isNotBlank() }
+        val linked = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
         if (linked.isEmpty()) return@coroutineScope banners
 
         suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
@@ -330,7 +330,7 @@ internal class DiscoverRepository @Inject constructor(
         }
 
         banners.map { banner ->
-            if (banner.isNewsBanner) return@map banner
+            if (banner.isNewsBanner || banner.isPremiumBanner) return@map banner
             val tid = banner.targetId.trim()
             val album = parsedAlbums[tid]
             val targetImage = when (banner.normalizedTargetType) {

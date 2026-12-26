@@ -449,11 +449,6 @@ private fun RenewalDateCard(active: Boolean, date: String, modifier: Modifier = 
 
 @Composable
 private fun PremiumBenefitsCard(modifier: Modifier = Modifier) {
-    val benefits = listOf(
-        R.string.premium_no_ads_benefit,
-        R.string.premium_ai_playlist_benefit,
-        R.string.premium_offline_benefit
-    )
     Column(
         modifier = modifier.premiumSurface().padding(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -464,7 +459,7 @@ private fun PremiumBenefitsCard(modifier: Modifier = Modifier) {
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
-        benefits.forEach { benefitRes ->
+        PremiumBenefitStringRes.forEach { benefitRes ->
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
