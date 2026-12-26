@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -209,27 +212,52 @@ internal fun BannerDetailContent(
                         .padding(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (banner.imageUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = banner.imageUrl,
-                            contentDescription = banner.title,
-                            contentScale = ContentScale.Crop,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(GrandSoniqPanel)
+                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(26.dp))
+                    ) {
+                        if (banner.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = banner.imageUrl,
+                                contentDescription = banner.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            DynamicFluidBannerSurface(
+                                seed = banner.id.ifBlank { banner.title },
+                                title = "",
+                                compact = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+                        val hasHeroImage = banner.imageUrl.isNotBlank()
+                        Text(
+                            text = stringResource(R.string.home_banner_badge_news).uppercase(currentLocale),
+                            color = if (hasHeroImage) Color.White else Color(0xFF141414),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(GrandSoniqPanel)
-                                .border(1.dp, GrandSoniqDivider, RoundedCornerShape(18.dp))
-                        )
-                    } else {
-                        DynamicFluidBannerSurface(
-                            seed = banner.id.ifBlank { banner.title },
-                            title = "",
-                            compact = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .align(Alignment.TopStart)
+                                .padding(12.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (hasHeroImage) Color.Black.copy(alpha = 0.48f)
+                                    else Color.Black.copy(alpha = 0.12f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (hasHeroImage) Color.White.copy(alpha = 0.22f)
+                                    else Color.Black.copy(alpha = 0.16f),
+                                    CircleShape
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
 

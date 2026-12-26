@@ -135,7 +135,7 @@ internal fun DiscoverScreen(
     onNotificationsClick: (() -> Unit)? = null,
     resetTrigger: Int = 0,
     onOpenOffline: () -> Unit = {},
-    onOpenAiPlaylist: () -> Unit = {},
+    onOpenAiPlaylist: (() -> Unit)? = {},
     openRecognitionTrigger: Int = 0,
     onOpenPlayer: () -> Unit = {},
     onAddToQueue: ((Song) -> Unit)? = null,
@@ -301,9 +301,11 @@ internal fun DiscoverScreen(
                                 showRecognitionSheet = true
                             }
                         ) }
-                        item {
-                            Spacer(Modifier.height(12.dp))
-                            AiPlaylistDiscoverHeroBanner(onClick = onOpenAiPlaylist)
+                        if (onOpenAiPlaylist != null) {
+                            item {
+                                Spacer(Modifier.height(12.dp))
+                                AiPlaylistDiscoverHeroBanner(onClick = onOpenAiPlaylist)
+                            }
                         }
                         if (viewModel.isOfflineOverviewEmpty) {
                             item {

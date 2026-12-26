@@ -204,9 +204,15 @@ class AccessControlTest {
         assertTrue(PermissionChecker.check(pubRep, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.REORDER_QUEUE, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.CREATE_LIVE_JAM, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(pubRep, AppPermission.USE_MUSIC_DNA, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        val pubMusicDnaDenied = PermissionChecker.check(pubRep, AppPermission.USE_MUSIC_DNA, config = customConfig, usage = heavyUsage, nowMs = nowMs)
+        assertTrue(pubMusicDnaDenied is PermissionCheckResult.Denied)
+        assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (pubMusicDnaDenied as PermissionCheckResult.Denied).reason)
+        assertFalse(pubMusicDnaDenied.allowUpgradeAction)
         assertTrue(PermissionChecker.check(pubRep, AppPermission.MULTI_DEVICE_SYNC, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
-        assertTrue(PermissionChecker.check(pubRep, AppPermission.GENERATE_AI_PLAYLIST, config = customConfig, usage = heavyUsage, nowMs = nowMs).isAllowed)
+        val pubAiDenied = PermissionChecker.check(pubRep, AppPermission.GENERATE_AI_PLAYLIST, config = customConfig, usage = heavyUsage, nowMs = nowMs)
+        assertTrue(pubAiDenied is PermissionCheckResult.Denied)
+        assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, (pubAiDenied as PermissionCheckResult.Denied).reason)
+        assertFalse(pubAiDenied.allowUpgradeAction)
 
         // Quyền Publisher hợp lệ cho pub_001
         assertTrue(PermissionChecker.check(pubRep, AppPermission.SUBMIT_PUBLISHER_CONTENT, "pub_001", customConfig, nowMs = nowMs).isAllowed)
@@ -278,8 +284,15 @@ class AccessControlTest {
         assertTrue(premiumSongPlay is PermissionCheckResult.Denied)
         assertEquals(PermissionDenialReason.PREMIUM_EXPIRED, (premiumSongPlay as PermissionCheckResult.Denied).reason)
 
-        // Publisher, Editor, Admin không cần nâng cấp Premium dù listeningTier = free hoặc premiumUntil đã qua
+        // Artist, Publisher, Editor, Admin không cần nâng cấp Premium dù listeningTier = free hoặc premiumUntil đã qua
         listOf(
+            User(
+                uid = "u_free_artist",
+                listeningTier = "free",
+                premiumUntil = nowMs - 1_000L,
+                adminRoles = listOf(AdminRole.ARTIST),
+                managedArtistIds = listOf("art_own")
+            ),
             User(
                 uid = "u_free_pub",
                 listeningTier = "free",
@@ -309,7 +322,7 @@ class AccessControlTest {
             assertTrue(PermissionChecker.checkAudioQuality(staffUser, AudioQuality.LOSSLESS, customConfig, nowMs).isAllowed)
             assertTrue(PermissionChecker.check(staffUser, AppPermission.DOWNLOAD_OFFLINE, config = customConfig, nowMs = nowMs).isAllowed)
             assertTrue(PermissionChecker.check(staffUser, AppPermission.REORDER_QUEUE, config = customConfig, nowMs = nowMs).isAllowed)
-            if (AdminRole.EDITOR !in staffUser.adminRoles && AdminRole.ADMIN !in staffUser.adminRoles) {
+            if (AdminRole.PUBLISHER in staffUser.adminRoles) {
                 assertTrue(PermissionChecker.check(staffUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
             } else {
                 assertFalse(PermissionChecker.check(staffUser, AppPermission.CREATE_LIVE_JAM, config = customConfig, nowMs = nowMs).isAllowed)
@@ -555,18 +568,22 @@ class AccessControlTest {
         assertFalse(PermissionChecker.check(editor, AppPermission.SOCIAL_INTERACT, config = customConfig, nowMs = nowMs).isAllowed)
         assertFalse(PermissionChecker.check(admin, AppPermission.SOCIAL_INTERACT, config = customConfig, nowMs = nowMs).isAllowed)
 
-        // Editor được tạo AI Playlist không giới hạn bất kể hạn mức Free/Premium
-        val exhaustedUsage = DailyQuotaUsage(dateKey = DailyQuotaUsage.currentUtcDateKey(nowMs), aiPlaylistsUsed = 999)
-        assertNull(PermissionChecker.resolveDailyLimit(editor, QuotaType.AI_PLAYLIST, customConfig, nowMs))
-        assertTrue(
-            PermissionChecker.check(
-                user = editor,
-                permission = AppPermission.GENERATE_AI_PLAYLIST,
-                config = customConfig.copy(freeDailyAiPlaylistLimit = 1, premiumDailyAiPlaylistLimit = 1),
-                usage = exhaustedUsage,
-                nowMs = nowMs
-            ).isAllowed
-        )
+        // Tất cả tài khoản phân quyền (Admin, Editor, Publisher, Artist) bị chặn AI Playlist và Music DNA
+        listOf(admin, editor, publisher, artistOnly).forEach { roleUser ->
+            assertEquals(0, PermissionChecker.resolveDailyLimit(roleUser, QuotaType.AI_PLAYLIST, customConfig, nowMs))
+            listOf(AppPermission.GENERATE_AI_PLAYLIST, AppPermission.USE_MUSIC_DNA).forEach { perm ->
+                val denied = PermissionChecker.check(
+                    user = roleUser,
+                    permission = perm,
+                    config = customConfig.copy(freeDailyAiPlaylistLimit = 5, premiumDailyAiPlaylistLimit = 50, freeCanUseMusicDna = true),
+                    nowMs = nowMs
+                )
+                assertTrue("Expected $perm denied for ${roleUser.uid}", denied is PermissionCheckResult.Denied)
+                val result = denied as PermissionCheckResult.Denied
+                assertEquals(PermissionDenialReason.INSUFFICIENT_ROLE, result.reason)
+                assertFalse(result.allowUpgradeAction)
+            }
+        }
     }
 
     @Test
@@ -609,7 +626,6 @@ class AccessControlTest {
             AppPermission.REORDER_QUEUE,
             AppPermission.UNLIMITED_SKIPS,
             AppPermission.MANAGE_PERSONAL_LIBRARY,
-            AppPermission.USE_MUSIC_DNA,
             AppPermission.SOCIAL_INTERACT
         ).forEach { allowedPerm ->
             assertTrue(
@@ -618,11 +634,13 @@ class AccessControlTest {
             )
         }
 
-        // Bị chặn Live Jam và Blend (không hiện nút nâng cấp Premium)
+        // Bị chặn Live Jam, Blend, Music DNA và AI Playlist (không hiện nút nâng cấp Premium)
         listOf(
             AppPermission.USE_BLEND,
             AppPermission.JOIN_LIVE_JAM,
-            AppPermission.CREATE_LIVE_JAM
+            AppPermission.CREATE_LIVE_JAM,
+            AppPermission.USE_MUSIC_DNA,
+            AppPermission.GENERATE_AI_PLAYLIST
         ).forEach { blockedPerm ->
             val denied = PermissionChecker.check(artistFree, blockedPerm, config = customConfig, nowMs = nowMs)
             assertTrue("Artist must be blocked from $blockedPerm", denied is PermissionCheckResult.Denied)
