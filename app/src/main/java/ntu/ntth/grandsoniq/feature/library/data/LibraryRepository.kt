@@ -729,8 +729,9 @@ class LibraryRepository @Inject constructor(
             .map { (_, group) ->
                 val fresh = group.first()
                 val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    *group.map { it.logoUrl }.toTypedArray(),
-                    baseUser.avatarUrl
+                    fresh.logoUrl,
+                    baseUser.avatarUrl,
+                    *group.drop(1).map { it.logoUrl }.toTypedArray()
                 )
                 fresh.copy(logoUrl = realLogo)
             }
@@ -1428,9 +1429,25 @@ class LibraryRepository @Inject constructor(
             val freshPub = runCatching {
                 firestore.collection(COL_PUBLISHERS).document(publisherId).get().await().toPublisherSafe()
             }.getOrNull() ?: catalogHydrator.fetchPublisherById(publisherId)
-            val resolved = freshPub ?: throw IllegalStateException(
+            val baseResolved = freshPub ?: throw IllegalStateException(
                 appLocaleManager.getString(R.string.publisher_err_not_found)
             )
+            val resolved = if (ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(baseResolved.logoUrl) &&
+                baseResolved.representativeUid.isNotBlank()
+            ) {
+                val repAvatar = runCatching {
+                    firestore.collection(COL_USERS)
+                        .document(baseResolved.representativeUid.trim())
+                        .get()
+                        .await()
+                        .let { doc -> doc.getString("avatar_url") ?: doc.getString("avatarUrl") }
+                }.getOrNull()
+                baseResolved.copy(
+                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl, repAvatar)
+                )
+            } else {
+                baseResolved
+            }
             val count = maxOf(
                 resolved.followerCount,
                 runCatching {

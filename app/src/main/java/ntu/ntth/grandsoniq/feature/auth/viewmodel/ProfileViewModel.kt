@@ -33,6 +33,7 @@ import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
 import ntu.ntth.grandsoniq.core.network.AvatarScope
+import ntu.ntth.grandsoniq.core.network.CatalogHydrator
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.CloudinaryMediaFolders
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
@@ -99,7 +100,8 @@ class ProfileViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
-    private val governanceService: AdminGovernanceService
+    private val governanceService: AdminGovernanceService,
+    private val catalogHydrator: CatalogHydrator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ProfileUiState())
@@ -270,7 +272,8 @@ class ProfileViewModel @Inject constructor(
                     if (current != null && prev != null && current.uid == prev.uid) {
                         profileChanged = current.displayName != prev.displayName ||
                             current.avatarUrl != prev.avatarUrl ||
-                            current.managedArtistIds != prev.managedArtistIds
+                            current.managedArtistIds != prev.managedArtistIds ||
+                            current.representedPublishers != prev.representedPublishers
                     }
                     val merged = if (current != null && prev?.uid == current.uid) {
                         val linkedArtist = state.linkedArtists.firstOrNull()
@@ -280,7 +283,9 @@ class ProfileViewModel @Inject constructor(
                                 val head = group.first()
                                 head.copy(
                                     logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                                        *group.map { it.logoUrl }.toTypedArray()
+                                        head.logoUrl,
+                                        *group.drop(1).map { it.logoUrl }.toTypedArray(),
+                                        current.avatarUrl
                                     )
                                 )
                             }
@@ -290,8 +295,8 @@ class ProfileViewModel @Inject constructor(
                             }
                             ?: current.displayName.ifBlank { prev.displayName }
                         val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                            linkedArtist?.avatarUrl,
                             mergedPubs.firstOrNull()?.logoUrl,
+                            linkedArtist?.avatarUrl,
                             current.effectiveAvatarUrl,
                             prev.effectiveAvatarUrl
                         )
@@ -451,6 +456,36 @@ class ProfileViewModel @Inject constructor(
                     return@launch
                 }
                 authRepository.updateProfile(user.uid, changedName, avatarUrl)
+                if (user.representedPublishers.isNotEmpty()) {
+                    user.representedPublishers.forEach { pub ->
+                        runCatching {
+                            governanceService.updatePublisherProfile(
+                                publisherId = pub.id,
+                                name = changedName ?: pub.name.ifBlank { name },
+                                logoUrl = avatarUrl
+                            )
+                        }
+                        catalogHydrator.invalidate(publisherId = pub.id)
+                    }
+                }
+                _uiState.update { current ->
+                    val u = current.user ?: return@update current
+                    val updatedName = changedName ?: u.displayName
+                    val updatedAvatar = avatarUrl ?: u.avatarUrl
+                    val updatedPubs = u.representedPublishers.map { pub ->
+                        pub.copy(
+                            name = changedName ?: pub.name,
+                            logoUrl = avatarUrl ?: pub.logoUrl
+                        )
+                    }
+                    current.copy(
+                        user = u.copy(
+                            displayName = updatedName,
+                            avatarUrl = updatedAvatar,
+                            representedPublishers = updatedPubs
+                        )
+                    )
+                }
                 playlistSyncCoordinator.notifyLibraryRefreshNeeded()
                 refresh()
                 savedStateHandle["profile_sheet"] = null

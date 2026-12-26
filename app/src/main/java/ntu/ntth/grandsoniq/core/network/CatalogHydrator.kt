@@ -396,7 +396,11 @@ class CatalogHydrator @Inject constructor(
         return fetchSongArtistCreditRows(listOf(cleanId))[cleanId].orEmpty()
     }
 
-    suspend fun invalidate(songId: String? = null, artistId: String? = null) {
+    suspend fun invalidate(
+        songId: String? = null,
+        artistId: String? = null,
+        publisherId: String? = null
+    ) {
         val cleanSongId = songId?.trim().orEmpty()
         if (cleanSongId.isNotBlank()) {
             hydratedSongCache.remove(cleanSongId)
@@ -406,6 +410,13 @@ class CatalogHydrator @Inject constructor(
         val cleanArtistId = artistId?.trim().orEmpty()
         if (cleanArtistId.isNotBlank()) {
             artistCache.remove(cleanArtistId)
+        }
+        val cleanPubId = publisherId?.trim().orEmpty()
+        if (cleanPubId.isNotBlank()) {
+            publisherCache.remove(cleanPubId)
+            hydratedSongCache.entries.removeAll { (_, song) ->
+                song.publisherId.trim() == cleanPubId || song.publisher?.id?.trim() == cleanPubId
+            }
         }
     }
 
@@ -583,7 +594,7 @@ class CatalogHydrator @Inject constructor(
                 genresById[song.genreID.trim()].orEmpty()
             }.ifBlank { song.genreID }
 
-            val resolvedPublisher = song.publisher ?: publishersById[song.publisherId.trim()]
+            val resolvedPublisher = publishersById[song.publisherId.trim()] ?: song.publisher
             val resolvedArtistCover = resolvedIds.firstNotNullOfOrNull { id ->
                 artistsById[id]?.let { artist ->
                     ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artist.avatarUrl, artist.coverUrl)
@@ -618,8 +629,8 @@ class CatalogHydrator @Inject constructor(
             appName: String = "GrandSoniq"
         ): Publisher {
             val cleanAppName = appName.trim().ifBlank { "GrandSoniq" }
-            val candidate = existing?.takeIf { it.name.isNotBlank() }
-                ?: fetched?.takeIf { it.name.isNotBlank() }
+            val candidate = fetched?.takeIf { it.name.isNotBlank() }
+                ?: existing?.takeIf { it.name.isNotBlank() }
             return if (candidate != null) {
                 if (isLegacyOrDemoPublisherName(candidate.name)) {
                     candidate.copy(name = cleanAppName)

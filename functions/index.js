@@ -1164,20 +1164,23 @@ exports.updatePublisherProfile = onCall(async (request) => {
       }
     }
 
-    if (updates.name && repUid) {
+    const hasLogoUpdate = Object.prototype.hasOwnProperty.call(updates, "logo_url");
+    if ((updates.name || hasLogoUpdate) && repUid) {
       const repSnap = await db.collection("users").doc(repUid).get();
       if (repSnap.exists) {
         const repData = repSnap.data() || {};
         const oldRepName = String(repData.display_name || repData.displayName || "").trim();
-        if (
+        const shouldSyncName = Boolean(updates.name) && (
           repUid === uid ||
           !oldRepName ||
           (oldName && normalizeDuplicateKey(oldRepName) === normalizeDuplicateKey(oldName))
-        ) {
-          await repSnap.ref.update({
-            display_name: updates.name,
-            updated_at: now
-          });
+        );
+        const repUpdates = {};
+        if (shouldSyncName) repUpdates.display_name = updates.name;
+        if (hasLogoUpdate) repUpdates.avatar_url = updates.logo_url;
+        if (Object.keys(repUpdates).length > 0) {
+          repUpdates.updated_at = now;
+          await repSnap.ref.update(repUpdates);
         }
       }
     }
@@ -1825,12 +1828,59 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     }
   }
 
+  const now = FieldValue.serverTimestamp();
   await docRef.update({
     moderation_status: moderationStatus,
     review_note: cleanNote || null,
     reviewed_by: uid,
-    reviewed_at: FieldValue.serverTimestamp()
+    reviewed_at: now
   });
+
+  let cascadedApprovedSongCount = 0;
+  if (targetType === "album" && moderationStatus === "approved") {
+    const rawSongIds = Array.isArray(targetData.song_ids)
+      ? targetData.song_ids
+      : Array.isArray(targetData.songIds)
+        ? targetData.songIds
+        : [];
+    const idsFromAlbum = [...new Set(rawSongIds.map((s) => String(s || "").trim()).filter(Boolean))];
+    const [byAlbumSnake, byAlbumLegacy] = await Promise.all([
+      db.collection("songs").where("album_id", "==", targetId).get(),
+      db.collection("songs").where("albumId", "==", targetId).get()
+    ]);
+    const songsById = new Map();
+    for (const sDoc of [...byAlbumSnake.docs, ...byAlbumLegacy.docs]) {
+      songsById.set(sDoc.id, sDoc);
+    }
+    const missingSongIds = idsFromAlbum.filter((sid) => !songsById.has(sid));
+    if (missingSongIds.length > 0) {
+      const missingSnaps = await Promise.all(
+        missingSongIds.map((sid) => db.collection("songs").doc(sid).get())
+      );
+      for (const sSnap of missingSnaps) {
+        if (sSnap.exists) songsById.set(sSnap.id, sSnap);
+      }
+    }
+    const songsToApprove = [...songsById.values()].filter((sDoc) => {
+      const sData = sDoc.data() || {};
+      const curStatus = String(sData.moderation_status || sData.moderationStatus || "").trim().toLowerCase();
+      return curStatus !== "approved" && curStatus !== "removed";
+    });
+    for (let i = 0; i < songsToApprove.length; i += 400) {
+      const batch = db.batch();
+      const chunk = songsToApprove.slice(i, i + 400);
+      for (const sDoc of chunk) {
+        batch.update(sDoc.ref, {
+          moderation_status: "approved",
+          review_note: cleanNote || null,
+          reviewed_by: uid,
+          reviewed_at: now
+        });
+      }
+      await batch.commit();
+    }
+    cascadedApprovedSongCount = songsToApprove.length;
+  }
 
   await writeAuditLog({
     actorUid: uid,
@@ -1840,7 +1890,7 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     targetType,
     targetId,
     summary: `Kiểm duyệt ${targetType} '${targetData.title || targetId}' -> ${moderationStatus}`,
-    details: { moderationStatus, reviewNote: cleanNote }
+    details: { moderationStatus, reviewNote: cleanNote, cascadedApprovedSongCount }
   });
 
   const notifyResult = await notifyModerationOutcome({
@@ -1856,6 +1906,7 @@ exports.reviewCatalogSubmission = onCall(async (request) => {
     ok: true,
     targetId,
     moderation_status: moderationStatus,
+    cascadedApprovedSongCount,
     emailSent: notifyResult.emailSent,
     emailAttempted: notifyResult.emailAttempted
   };

@@ -290,9 +290,7 @@ class PlayerRepositoryImpl private constructor(
                     val publisherDeferred = async {
                         val embedded = song.publisher
                         val targetPublisherId = song.publisherId.trim().ifBlank { embedded?.id.orEmpty().trim() }
-                        if (embedded != null && !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(embedded.logoUrl)) {
-                            embedded
-                        } else if (targetPublisherId.isNotBlank()) {
+                        if (targetPublisherId.isNotBlank()) {
                             catalogHydrator.fetchPublisherById(targetPublisherId) ?: embedded
                         } else {
                             embedded
