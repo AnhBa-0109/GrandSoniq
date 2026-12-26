@@ -2621,13 +2621,19 @@ class AdminGovernanceService private constructor(
             runCatching {
                 val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
                     ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
-                val publishers = if (user.representedPublishers.isNotEmpty()) {
+                val rawPublishers = if (user.representedPublishers.isNotEmpty()) {
                     user.representedPublishers
                 } else {
                     loadMyPublishers().getOrThrow()
                 }
-                if (publishers.isEmpty()) {
+                if (rawPublishers.isEmpty()) {
                     return@runCatching emptyList<PublisherAnalyticsSummary>() to emptyList()
+                }
+                val primaryPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(rawPublishers, user.displayName)
+                val publishers = if (primaryPub != null) {
+                    listOf(primaryPub) + rawPublishers.filterNot { it.id == primaryPub.id }
+                } else {
+                    rawPublishers
                 }
 
                 val pubIds = publishers.map { it.id }.take(10)

@@ -735,10 +735,11 @@ class LibraryRepository @Inject constructor(
                 )
                 fresh.copy(logoUrl = realLogo)
             }
+        val primaryMergedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(mergedPublishers, baseUser.displayName)
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
                 avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    mergedPublishers.firstOrNull()?.logoUrl,
+                    primaryMergedPub?.logoUrl,
                     baseUser.avatarUrl,
                     authUserOverlay.effectiveAvatarUrl
                 ),
@@ -750,7 +751,7 @@ class LibraryRepository @Inject constructor(
             if (mergedPublishers.isNotEmpty()) {
                 baseUser.copy(
                     avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                        mergedPublishers.firstOrNull()?.logoUrl,
+                        primaryMergedPub?.logoUrl,
                         baseUser.avatarUrl
                     ),
                     representedPublishers = mergedPublishers
@@ -905,7 +906,7 @@ class LibraryRepository @Inject constructor(
                 }).sortedByDescending { it.createdAt }
             } else emptyList()
 
-            val primaryPub = user.representedPublishers.firstOrNull()
+            val primaryPub = user.primaryPublisher
             val syncedPubUser = if (primaryPub != null) {
                 user.copy(
                     displayName = primaryPub.name.ifBlank { user.displayName },

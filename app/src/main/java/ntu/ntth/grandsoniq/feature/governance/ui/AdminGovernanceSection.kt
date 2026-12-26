@@ -393,7 +393,11 @@ private fun AdminUsersTabContent(
     var userSearchQuery by remember { mutableStateOf("") }
     var userRoleFilter by remember { mutableStateOf(initialUserRoleFilter) }
 
-    val publisherByRepUid = remember(publishers) { publishers.associateBy { it.representativeUid } }
+    val publishersByRepUid = remember(publishers) {
+        publishers
+            .filter { it.representativeUid.isNotBlank() }
+            .groupBy { it.representativeUid }
+    }
     val publisherById = remember(publishers) { publishers.associateBy { it.id } }
 
     val roleCounts = remember(managedUsers) {
@@ -413,7 +417,8 @@ private fun AdminUsersTabContent(
         managedUsers.filter { u ->
             val matchesQuery = q.isEmpty() ||
                 u.email.lowercase().contains(q) ||
-                u.displayName.lowercase().contains(q)
+                u.displayName.lowercase().contains(q) ||
+                publishersByRepUid[u.uid].orEmpty().any { it.name.lowercase().contains(q) }
             val matchesFilter = when (userRoleFilter) {
                 "user" -> u.adminRoles.isEmpty() && u.representedPublishers.isEmpty()
                 "publisher" -> AdminRole.PUBLISHER in u.adminRoles || u.representedPublishers.isNotEmpty()
@@ -476,11 +481,18 @@ private fun AdminUsersTabContent(
             filteredUsers.drop(safeUsersPage * ADMIN_LIST_PAGE_SIZE).take(ADMIN_LIST_PAGE_SIZE)
         }
         pagedUsers.forEach { target ->
-            val linkedPub = publisherByRepUid[target.uid]
-                ?: target.representedPublishers.firstOrNull()?.let { publisherById[it.id] ?: it }
+            val repPubs = (publishersByRepUid[target.uid].orEmpty() +
+                target.representedPublishers.map { publisherById[it.id] ?: it })
+                .distinctBy { it.id }
+            val linkedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(repPubs, target.displayName)
+            val extraPublisherNames = repPubs
+                .filter { it.id != linkedPub?.id }
+                .map { it.name.trim() }
+                .filter { it.isNotBlank() }
             AdminUserItemCard(
                 target = target,
                 linkedPub = linkedPub,
+                extraPublisherNames = extraPublisherNames,
                 canManageTarget = target.uid != currentAdminUid,
                 onRequestAction = onRequestAction
             )
@@ -730,6 +742,7 @@ private fun AdminCreateAccountCard(
 private fun AdminUserItemCard(
     target: User,
     linkedPub: Publisher?,
+    extraPublisherNames: List<String> = emptyList(),
     canManageTarget: Boolean,
     onRequestAction: (PendingAccountAction) -> Unit
 ) {
@@ -788,6 +801,15 @@ private fun AdminUserItemCard(
                             ),
                             fontSize = 11.sp,
                             color = if (linkedPub.isActive) GrandSoniqAccent else GrandSoniqError
+                        )
+                    }
+                    if (extraPublisherNames.isNotEmpty()) {
+                        Text(
+                            text = "+${extraPublisherNames.size}: ${extraPublisherNames.joinToString(", ")}",
+                            fontSize = 10.sp,
+                            color = GrandSoniqTextMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

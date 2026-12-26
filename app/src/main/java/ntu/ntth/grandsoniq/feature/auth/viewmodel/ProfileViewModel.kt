@@ -289,13 +289,17 @@ class ProfileViewModel @Inject constructor(
                                     )
                                 )
                             }
+                        val primaryMergedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
+                            mergedPubs,
+                            current.displayName.ifBlank { prev.displayName }
+                        )
                         val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
-                            ?: mergedPubs.firstOrNull()?.name?.takeIf {
+                            ?: primaryMergedPub?.name?.takeIf {
                                 AdminRole.PUBLISHER in current.adminRoles && it.isNotBlank()
                             }
                             ?: current.displayName.ifBlank { prev.displayName }
                         val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                            mergedPubs.firstOrNull()?.logoUrl,
+                            primaryMergedPub?.logoUrl,
                             linkedArtist?.avatarUrl,
                             current.effectiveAvatarUrl,
                             prev.effectiveAvatarUrl
@@ -456,27 +460,31 @@ class ProfileViewModel @Inject constructor(
                     return@launch
                 }
                 authRepository.updateProfile(user.uid, changedName, avatarUrl)
-                if (user.representedPublishers.isNotEmpty()) {
-                    user.representedPublishers.forEach { pub ->
-                        runCatching {
-                            governanceService.updatePublisherProfile(
-                                publisherId = pub.id,
-                                name = changedName ?: pub.name.ifBlank { name },
-                                logoUrl = avatarUrl
-                            )
-                        }
-                        catalogHydrator.invalidate(publisherId = pub.id)
+                val targetPrimaryPub = user.primaryPublisher ?: user.representedPublishers.firstOrNull()
+                if (targetPrimaryPub != null) {
+                    runCatching {
+                        governanceService.updatePublisherProfile(
+                            publisherId = targetPrimaryPub.id,
+                            name = changedName ?: targetPrimaryPub.name.ifBlank { name },
+                            logoUrl = avatarUrl
+                        )
                     }
+                    catalogHydrator.invalidate(publisherId = targetPrimaryPub.id)
                 }
                 _uiState.update { current ->
                     val u = current.user ?: return@update current
                     val updatedName = changedName ?: u.displayName
                     val updatedAvatar = avatarUrl ?: u.avatarUrl
+                    val primaryId = targetPrimaryPub?.id
                     val updatedPubs = u.representedPublishers.map { pub ->
-                        pub.copy(
-                            name = changedName ?: pub.name,
-                            logoUrl = avatarUrl ?: pub.logoUrl
-                        )
+                        if (primaryId != null && pub.id == primaryId) {
+                            pub.copy(
+                                name = changedName ?: pub.name,
+                                logoUrl = avatarUrl ?: pub.logoUrl
+                            )
+                        } else {
+                            pub
+                        }
                     }
                     current.copy(
                         user = u.copy(

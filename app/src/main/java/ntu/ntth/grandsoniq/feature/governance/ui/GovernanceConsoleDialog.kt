@@ -1725,12 +1725,14 @@ private fun RoleWorkspaceSidebarSheet(
             }
 
             HorizontalDivider(color = GrandSoniqDivider)
-            GovernanceSidebarSectionRow(
-                label = stringResource(R.string.gov_sidebar_home),
-                selected = false,
-                icon = GrandSoniqIcons.Home,
-                onClick = onGoHome
-            )
+            if (selectedTab != GovernanceTab.ADMIN) {
+                GovernanceSidebarSectionRow(
+                    label = stringResource(R.string.gov_sidebar_home),
+                    selected = false,
+                    icon = GrandSoniqIcons.Home,
+                    onClick = onGoHome
+                )
+            }
             GovernanceSidebarSectionRow(
                 label = stringResource(R.string.drawer_notifications),
                 selected = false,

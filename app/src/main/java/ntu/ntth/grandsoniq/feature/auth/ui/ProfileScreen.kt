@@ -328,10 +328,15 @@ internal fun ProfileScreenContent(
     val isPublisherMode = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
     val isArtistMode = !isAdminOrEditor && !isPublisherMode && AdminRole.ARTIST in accessSummary.adminRoles
     val isStrictGovernance = accessSummary.isStrictGovernanceWorkspace
+    val primaryPublisher = user?.primaryPublisher
+        ?: ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
+            accessSummary.representedPublishers,
+            user?.displayName.orEmpty()
+        )
     val displayName = when {
         isArtistMode -> state.linkedArtists.firstOrNull()?.name?.ifBlank { user?.displayName.orEmpty() }
             ?: user?.displayName.orEmpty()
-        isPublisherMode -> accessSummary.representedPublishers.firstOrNull()?.name?.ifBlank { user?.displayName.orEmpty() }
+        isPublisherMode -> primaryPublisher?.name?.ifBlank { user?.displayName.orEmpty() }
             ?: user?.displayName.orEmpty()
         else -> user?.displayName.orEmpty()
     }.ifBlank { stringResource(R.string.settings_account_fallback) }
@@ -625,6 +630,7 @@ internal fun ProfileScreenContent(
                 val linkedArtist = state.linkedArtists.firstOrNull()
                 if (isPublisherMode) {
                     val pubLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryPublisher?.logoUrl,
                         accessSummary.representedPublishers.firstOrNull {
                             !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
                         }?.logoUrl,
