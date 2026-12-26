@@ -627,6 +627,23 @@ fun GovernanceScreen(
                         state.isBusy = false
                     }
                 },
+                onUpdateAlbum = { albumId, title, coverUrl, songIds ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.updateArtistAlbum(
+                            albumId = albumId,
+                            title = title,
+                            coverUrl = coverUrl,
+                            songIds = songIds
+                        )
+                            .onSuccess {
+                                state.statusMessage = true to resources.getString(R.string.gov_artist_album_updated, title)
+                                refreshCatalog()
+                            }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
                 onSubmitAlbumSong = { artistId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, featuredArtistIds, shortVideoUrl, artistCredits ->
                     state.isBusy = true
                     governanceService.submitArtistSong(

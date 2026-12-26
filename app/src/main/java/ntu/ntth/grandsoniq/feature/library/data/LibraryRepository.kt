@@ -1113,6 +1113,11 @@ class LibraryRepository @Inject constructor(
                         createdAt = song.createdAt
                     )
                 } + allArtistAlbums.filter { !it.isPubliclyApproved }.map { album ->
+                    val albumFallbackCover = album.coverUrl.ifBlank {
+                        album.songIds.firstNotNullOfOrNull { sid ->
+                            allArtistSongs.firstOrNull { it.id == sid && it.coverUrl.isNotBlank() }?.coverUrl
+                        } ?: allArtistSongs.firstOrNull { it.albumId == album.id && it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                    }
                     CatalogSubmission(
                         id = album.id,
                         type = "album",
@@ -1120,7 +1125,8 @@ class LibraryRepository @Inject constructor(
                         publisherId = album.publisherId,
                         artistId = album.artistId,
                         artistName = album.artistName,
-                        coverUrl = album.coverUrl,
+                        coverUrl = albumFallbackCover,
+                        songIds = album.songIds,
                         moderationStatus = album.moderationStatus,
                         submittedByUid = album.submittedByUid,
                         reviewNote = album.reviewNote,
@@ -2472,8 +2478,10 @@ class LibraryRepository @Inject constructor(
                 }.awaitAll().flatten()
                     .groupBy { it.getString("album_id").orEmpty() }
                     .mapValues { (_, docs) ->
-                        docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
-                            .map { it.id }
+                        val sortedDocs = docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                        sortedDocs.map { it.id } to sortedDocs.firstNotNullOfOrNull { doc ->
+                            (doc.getString("cover_url") ?: doc.getString("coverUrl"))?.trim()?.takeIf { it.isNotBlank() }
+                        }.orEmpty()
                     }
             } else {
                 emptyMap()
@@ -2482,7 +2490,7 @@ class LibraryRepository @Inject constructor(
 
         val artistMap = artistsDeferred.await()
         val publisherMap = publishersDeferred.await()
-        val songIdsMap = songsByAlbumDeferred.await()
+        val songsMetaByAlbum = songsByAlbumDeferred.await()
 
         val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
         val appName = appLocaleManager.getString(R.string.app_name)
@@ -2490,7 +2498,9 @@ class LibraryRepository @Inject constructor(
             val resolvedArtistName = album.artistName.ifBlank {
                 artistMap[album.artistId]?.name.orEmpty()
             }.ifBlank { fallbackArtist }
-            val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            val (fetchedSongIds, firstTrackCover) = songsMetaByAlbum[album.id] ?: (emptyList<String>() to "")
+            val resolvedSongIds = fetchedSongIds.takeIf { it.isNotEmpty() } ?: album.songIds
+            val resolvedCoverUrl = album.coverUrl.ifBlank { firstTrackCover }
             val resolvedPublisher = CatalogHydrator.resolveAlbumPublisher(
                 publisherId = album.publisherId,
                 existing = album.publisher,
@@ -2499,6 +2509,7 @@ class LibraryRepository @Inject constructor(
             )
             album.copy(
                 artistName = resolvedArtistName,
+                coverUrl = resolvedCoverUrl,
                 songIds = resolvedSongIds,
                 publisher = resolvedPublisher
             )

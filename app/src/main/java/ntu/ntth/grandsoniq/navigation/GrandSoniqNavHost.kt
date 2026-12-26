@@ -416,7 +416,11 @@ internal fun GrandSoniqNavHost(
             navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
-        } else if (sessionUser == null && currentRoute == AppDestination.Governance.route) {
+        } else if (accountUid == null && currentRoute == AppDestination.Governance.route) {
+            navController.navigate(AppDestination.Forbidden.route) {
+                launchSingleTop = true
+            }
+        } else if (sessionUser != null && accessSummary.adminRoles.isEmpty() && currentRoute == AppDestination.Governance.route) {
             navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
