@@ -1137,6 +1137,8 @@
     <string name="denial_msg_artist_not_owner">You can only edit profiles and content that you own.</string>
     <string name="denial_msg_review_self_artist">Artists cannot review or approve their own songs or albums.</string>
     <string name="denial_msg_artist_no_friends_livejam">Artist accounts do not have access to Friends or Live Jam features.</string>
+    <string name="denial_msg_role_no_music_dna">Role accounts do not have access to Music DNA.</string>
+    <string name="denial_msg_role_no_ai_playlist">Role accounts do not have access to AI Playlist.</string>
 
     <string name="denial_msg_guest_preview">Guest accounts can only preview for %1$d seconds. Sign in to listen to full tracks.</string>
     <string name="denial_msg_song_unapproved">This song is currently \'%1$s\' and is not publicly available.</string>

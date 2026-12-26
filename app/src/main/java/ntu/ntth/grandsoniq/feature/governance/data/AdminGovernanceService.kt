@@ -3888,7 +3888,7 @@ class AdminGovernanceService private constructor(
     suspend fun resolveBannerTargets(banners: List<HomeBanner>): Map<String, BannerTargetStatus> =
         withContext(Dispatchers.IO) {
             coroutineScope {
-                val linkedBanners = banners.filter { !it.isNewsBanner && it.targetId.isNotBlank() }
+                val linkedBanners = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
                 if (linkedBanners.isEmpty()) return@coroutineScope emptyMap()
 
                 suspend fun fetchDocsByIds(collection: String, ids: List<String>) =

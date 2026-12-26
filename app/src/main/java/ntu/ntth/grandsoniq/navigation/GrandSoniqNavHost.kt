@@ -188,6 +188,7 @@ private val AdminBlockedListenerRoutes = ListenerProtectedRoutes - setOf(
 )
 
 private val PublisherBlockedListenerRoutes = setOf(
+    AppDestination.Library.route,
     AppDestination.Friends.route,
     AppDestination.Premium.route,
     AppDestination.PremiumManagement.route,
@@ -203,7 +204,20 @@ private val EditorBlockedRoutes = setOf(
     AppDestination.Friends.route,
     AppDestination.FollowLists.route,
     AppDestination.UserProfile.route,
+    AppDestination.Premium.route,
+    AppDestination.PremiumManagement.route,
     AppDestination.MusicDna.route,
+    AppDestination.AiPlaylist.route,
+    AppDestination.Widgets.route
+)
+
+private val ArtistBlockedRoutes = setOf(
+    AppDestination.Library.route,
+    AppDestination.Friends.route,
+    AppDestination.Premium.route,
+    AppDestination.PremiumManagement.route,
+    AppDestination.MusicDna.route,
+    AppDestination.AiPlaylist.route,
     AppDestination.Widgets.route
 )
 
@@ -237,11 +251,6 @@ internal fun GrandSoniqNavHost(
     val inspectedSongInfo by playerViewModel.inspectedSongInfo.collectAsStateWithLifecycle()
     val observedUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val sessionUser = observedUser?.takeIf { it.uid == accountUid }
-    fun openPremiumForAccount() {
-        val route = if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
-        else AppDestination.Premium.route
-        navController.navigate(route) { launchSingleTop = true }
-    }
     val accessSummary = remember(sessionUser) { PermissionChecker.summarize(sessionUser) }
     val isAdminWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.ADMIN
     val isPublisherWorkspace = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
@@ -249,13 +258,22 @@ internal fun GrandSoniqNavHost(
     val isStrictGovernanceWorkspace = accessSummary.isStrictGovernanceWorkspace
     val isRestrictedFromPersonalSocial = accessSummary.isRestrictedFromPersonalSocial
     val isArtistRestrictedFromFriendsAndLiveJam = accessSummary.isArtistRestrictedFromFriendsAndLiveJam
+    val isRestrictedFromPersonalDiscoveryAndLibrary = accessSummary.isRestrictedFromPersonalDiscoveryAndLibrary
+    val isPremiumRoleExempt = accessSummary.isPremiumRoleExempt
+    fun openPremiumForAccount() {
+        if (!isPremiumRoleExempt) {
+            val route = if (sessionUser?.hasEffectivePremium() == true) AppDestination.PremiumManagement.route
+            else AppDestination.Premium.route
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
     val tierConfig by authViewModel.tierConfig.collectAsStateWithLifecycle()
     val unreadNotificationCount by notificationsViewModel.unreadCount.collectAsStateWithLifecycle()
     val openNotificationsScreen: () -> Unit = {
         navController.navigate(AppDestination.Notifications.route) { launchSingleTop = true }
     }
     val openPremium = {
-        if (!isStrictGovernanceWorkspace) {
+        if (!isPremiumRoleExempt) {
             navController.navigate(AppDestination.Premium.route) { launchSingleTop = true }
         }
     }
@@ -362,6 +380,7 @@ internal fun GrandSoniqNavHost(
         isEditorWorkspace,
         isRestrictedFromPersonalSocial,
         isArtistRestrictedFromFriendsAndLiveJam,
+        isRestrictedFromPersonalDiscoveryAndLibrary,
         currentRoute,
         sessionUser?.uid
     ) {
@@ -393,7 +412,7 @@ internal fun GrandSoniqNavHost(
                     launchSingleTop = true
                 }
             }
-        } else if (isArtistRestrictedFromFriendsAndLiveJam && currentRoute == AppDestination.Friends.route) {
+        } else if (isArtistRestrictedFromFriendsAndLiveJam && currentRoute in ArtistBlockedRoutes) {
             navController.navigate(AppDestination.Forbidden.route) {
                 launchSingleTop = true
             }
@@ -450,10 +469,10 @@ internal fun GrandSoniqNavHost(
                     null
                 }
             }
-            WidgetDeepLinks.DEST_LIBRARY -> AppDestination.Library.route
+            WidgetDeepLinks.DEST_LIBRARY -> if (isRestrictedFromPersonalDiscoveryAndLibrary) AppDestination.Home.route else AppDestination.Library.route
             WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
-            WidgetDeepLinks.DEST_MUSIC_DNA -> AppDestination.MusicDna.route
-            WidgetDeepLinks.DEST_WIDGETS -> AppDestination.Widgets.route
+            WidgetDeepLinks.DEST_MUSIC_DNA -> if (isRestrictedFromPersonalDiscoveryAndLibrary) AppDestination.Home.route else AppDestination.MusicDna.route
+            WidgetDeepLinks.DEST_WIDGETS -> if (isRestrictedFromPersonalDiscoveryAndLibrary) AppDestination.Home.route else AppDestination.Widgets.route
             WidgetDeepLinks.DEST_AUTH -> AppDestination.Auth.route
             WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) {
                 AppDestination.Profile.route
@@ -501,6 +520,16 @@ internal fun GrandSoniqNavHost(
             req.songId.isBlank()
         ) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
+        } else if ((isEditorWorkspace || isRestrictedFromPersonalSocial) &&
+            route in EditorBlockedRoutes &&
+            req.songId.isBlank()
+        ) {
+            navController.navigate(AppDestination.Home.route) { launchSingleTop = true }
+        } else if (isArtistRestrictedFromFriendsAndLiveJam &&
+            route in ArtistBlockedRoutes &&
+            req.songId.isBlank()
+        ) {
+            navController.navigate(AppDestination.Home.route) { launchSingleTop = true }
         } else when {
             route.startsWith("livejam/") -> {
                 if (isArtistRestrictedFromFriendsAndLiveJam) {
@@ -681,9 +710,13 @@ internal fun GrandSoniqNavHost(
     var libraryResetTrigger by remember { mutableIntStateOf(0) }
     var friendsResetTrigger by remember { mutableIntStateOf(0) }
     val selectedTab = if (currentRoute == AppDestination.Profile.route) {
-        val origin = navBackStackEntry?.savedStateHandle
-            ?.getStateFlow<String?>(ProfileOriginTab, null)?.collectAsStateWithLifecycle()?.value
-        AvailableTabs.firstOrNull { it.route() == origin }
+        if (isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace) {
+            MainTab.Profile
+        } else {
+            val origin = navBackStackEntry?.savedStateHandle
+                ?.getStateFlow<String?>(ProfileOriginTab, null)?.collectAsStateWithLifecycle()?.value
+            AvailableTabs.firstOrNull { it.route() == origin }
+        }
     } else {
         remember(navBackStackEntry, currentRoute) { resolveSelectedTab(navController, currentRoute) }
     }
@@ -696,7 +729,7 @@ internal fun GrandSoniqNavHost(
         }
     }
     val openAiPlaylistScreen = {
-        if (!isStrictGovernanceWorkspace && authViewModel.canOpenAiPlaylist()) {
+        if (!isRestrictedFromPersonalDiscoveryAndLibrary && authViewModel.canOpenAiPlaylist()) {
             navController.navigate(AppDestination.AiPlaylist.route) {
                 launchSingleTop = true
             }
@@ -858,6 +891,7 @@ internal fun GrandSoniqNavHost(
                         onAvatarClick = openUserDrawer,
                         unreadNotificationCount = unreadNotificationCount,
                         onNotificationsClick = openNotificationsScreen,
+                        hidePremiumBanners = isPremiumRoleExempt,
                         onPlaySong = { song ->
                             playerViewModel.playSong(song = song)
                         },
@@ -904,9 +938,13 @@ internal fun GrandSoniqNavHost(
                         onDismissNewsBanner = home::dismissNewsBanner,
                         resetTrigger = homeResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOpenMusicDna = {
-                            navController.navigate(AppDestination.MusicDna.route) {
-                                launchSingleTop = true
+                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
+                            null
+                        } else {
+                            {
+                                navController.navigate(AppDestination.MusicDna.route) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onAddToQueue = { song ->
@@ -955,7 +993,7 @@ internal fun GrandSoniqNavHost(
                         onNotificationsClick = openNotificationsScreen,
                         resetTrigger = discoverResetTrigger,
                         onOpenOffline = openOfflineScreen,
-                        onOpenAiPlaylist = openAiPlaylistScreen,
+                        onOpenAiPlaylist = if (isRestrictedFromPersonalDiscoveryAndLibrary) null else openAiPlaylistScreen,
                         openRecognitionTrigger = discoverRecognitionTrigger,
                         onQueueChart = { songs ->
                             val added = songs.count {
@@ -1198,9 +1236,13 @@ internal fun GrandSoniqNavHost(
                                 }
                             }
                         },
-                        onOpenMusicDna = {
-                            navController.navigate(AppDestination.MusicDna.route) {
-                                launchSingleTop = true
+                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
+                            {}
+                        } else {
+                            {
+                                navController.navigate(AppDestination.MusicDna.route) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onOpenAppSettings = {
@@ -1402,8 +1444,10 @@ internal fun GrandSoniqNavHost(
                     OfflineRoute(
                         onBack = { navController.popBackStack() },
                         onOpenPremiumManagement = {
-                            navController.navigate(AppDestination.PremiumManagement.route) {
-                                launchSingleTop = true
+                            if (!isPremiumRoleExempt) {
+                                navController.navigate(AppDestination.PremiumManagement.route) {
+                                    launchSingleTop = true
+                                }
                             }
                         }
                     )
@@ -1707,8 +1751,9 @@ internal fun GrandSoniqNavHost(
             GrandSoniqBottomBar(
                 selectedTab = selectedTab,
                 enabledTabs = when {
-                    isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
-                    isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace -> (AvailableTabs - MainTab.Friends) + MainTab.Profile
+                    isAdminWorkspace || isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
+                    isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace ->
+                        (AvailableTabs - MainTab.Library - MainTab.Friends) + MainTab.Profile
                     else -> AvailableTabs
                 },
                 selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
@@ -1931,6 +1976,7 @@ internal fun GrandSoniqNavHost(
         PermissionDeniedDialog(
             denial = denial,
             isPremiumUser = sessionUser?.hasEffectivePremium() == true,
+            isRoleExemptFromPremium = isPremiumRoleExempt,
             onDismiss = { activePermissionDenial = null },
             onOpenAuth = {
                 navController.navigate(AppDestination.Auth.route) {

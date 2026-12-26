@@ -774,12 +774,13 @@ class LibraryRepository @Inject constructor(
             }
             val editorBannersDeferred = async {
                 runCatching {
-                    firestore.collection("home_banners")
+                    val rawBanners = firestore.collection("home_banners")
                         .whereEqualTo("updated_by", uid)
                         .get().await().documents
                         .mapNotNull { it.toHomeBannerSafe() }
                         .sortedByDescending { it.updatedAt }
                         .take(15)
+                    hydrateEditorBanners(rawBanners)
                 }.getOrDefault(emptyList())
             }
             return@coroutineScope ProfileOverviewData(
@@ -2644,6 +2645,108 @@ class LibraryRepository @Inject constructor(
     }
 
     private fun compositeId(first: String, second: String): String = "${first}__${second}"
+
+    /**
+     * Đồng bộ ảnh bìa và phụ đề cho banner liên kết của Editor trên trang Profile giống HomeScreen.
+     */
+    private suspend fun hydrateEditorBanners(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
+        val linked = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
+        if (linked.isEmpty()) return@coroutineScope banners
+
+        suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
+            ids.distinct().chunked(WHERE_IN_CHUNK).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(collection)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().associateBy { it.id }
+
+        val albumIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ALBUM }.map { it.targetId.trim() }
+        val artistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ARTIST }.map { it.targetId.trim() }
+        val playlistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_PLAYLIST }.map { it.targetId.trim() }
+        val songIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_SONG }.map { it.targetId.trim() }
+
+        val albumsDef = async { fetchDocsByIds(COL_ALBUMS, albumIds) }
+        val artistsDef = async { catalogHydrator.fetchArtistsByIds(artistIds) }
+        val playlistsDef = async { fetchDocsByIds(COL_PLAYLISTS, playlistIds) }
+        val songsDef = async { catalogHydrator.fetchApprovedSongsByIds(songIds).associateBy { it.id } }
+
+        val albumDocs = albumsDef.await()
+        val parsedAlbums = albumDocs.mapValues { (_, doc) -> doc.toAlbumSafe() }
+        val albumArtistIds = parsedAlbums.values
+            .filterNotNull()
+            .filter { it.artistName.isBlank() && it.artistId.isNotBlank() }
+            .map { it.artistId.trim() }
+        val baseArtists = artistsDef.await()
+        val missingArtistIds = albumArtistIds.filter { it !in baseArtists }.distinct()
+        val artistsById = if (missingArtistIds.isEmpty()) {
+            baseArtists
+        } else {
+            baseArtists + catalogHydrator.fetchArtistsByIds(missingArtistIds)
+        }
+        val parsedPlaylists = playlistsDef.await().mapValues { (_, doc) -> doc.toPlaylistSafe() }
+        val songsById = songsDef.await()
+
+        val blankCoverPlaylistIds = parsedPlaylists.values
+            .filterNotNull()
+            .filter { it.coverUrl.isBlank() }
+            .map { it.id }
+        val playlistFallbackCovers = if (blankCoverPlaylistIds.isNotEmpty()) {
+            val playlistSongIds = runCatching {
+                catalogHydrator.fetchPlaylistSongIds(blankCoverPlaylistIds)
+            }.getOrDefault(emptyMap())
+            val firstIds = blankCoverPlaylistIds.mapNotNull { pid ->
+                playlistSongIds[pid]?.firstOrNull()?.takeIf(String::isNotBlank)
+                    ?: parsedPlaylists[pid]?.songIds?.firstOrNull()?.takeIf(String::isNotBlank)
+            }.distinct()
+            val firstSongs = runCatching { catalogHydrator.fetchApprovedSongsByIds(firstIds) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+            blankCoverPlaylistIds.associateWith { pid ->
+                val orderedIds = playlistSongIds[pid].orEmpty().ifEmpty { parsedPlaylists[pid]?.songIds.orEmpty() }
+                orderedIds.firstNotNullOfOrNull { sid -> firstSongs[sid]?.coverUrl?.takeIf(String::isNotBlank) }.orEmpty()
+            }
+        } else {
+            emptyMap()
+        }
+
+        banners.map { banner ->
+            if (banner.isNewsBanner || banner.isPremiumBanner) return@map banner
+            val tid = banner.targetId.trim()
+            val album = parsedAlbums[tid]
+            val targetImage = when (banner.normalizedTargetType) {
+                HomeBanner.TARGET_ALBUM -> album?.coverUrl.orEmpty()
+                HomeBanner.TARGET_ARTIST -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artistsById[tid]?.avatarUrl)
+                HomeBanner.TARGET_PLAYLIST -> {
+                    val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
+                    direct.ifBlank { playlistFallbackCovers[tid].orEmpty() }
+                }
+                HomeBanner.TARGET_SONG -> songsById[tid]?.coverUrl.orEmpty()
+                else -> ""
+            }
+            val fallbackSubtitle = if (banner.subtitle.isNotBlank()) {
+                banner.subtitle
+            } else {
+                when (banner.normalizedTargetType) {
+                    HomeBanner.TARGET_ALBUM -> album?.artistName?.takeIf { it.isNotBlank() }
+                        ?: artistsById[album?.artistId.orEmpty()]?.name.orEmpty()
+                    HomeBanner.TARGET_ARTIST -> artistsById[tid]?.name.orEmpty()
+                    HomeBanner.TARGET_PLAYLIST -> parsedPlaylists[tid]?.ownerName.orEmpty()
+                    HomeBanner.TARGET_SONG -> songsById[tid]?.artistName.orEmpty()
+                    else -> ""
+                }
+            }
+            banner.copy(
+                imageUrl = targetImage.ifBlank { banner.imageUrl },
+                subtitle = fallbackSubtitle
+            )
+        }
+    }
 
     private companion object {
         const val WHERE_IN_CHUNK = 10

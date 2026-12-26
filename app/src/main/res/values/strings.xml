@@ -1144,6 +1144,8 @@
     <string name="denial_msg_artist_not_owner">Bạn chỉ được chỉnh sửa hồ sơ và nội dung thuộc quyền sở hữu của mình.</string>
     <string name="denial_msg_review_self_artist">Nghệ sĩ không được tự phê duyệt bài hát hoặc album của chính mình.</string>
     <string name="denial_msg_artist_no_friends_livejam">Tài khoản Nghệ sĩ không sử dụng mục Bạn bè và phòng Live Jam.</string>
+    <string name="denial_msg_role_no_music_dna">Tài khoản phân quyền không sử dụng tính năng Music DNA.</string>
+    <string name="denial_msg_role_no_ai_playlist">Tài khoản phân quyền không sử dụng tính năng AI Playlist.</string>
 
     <string name="denial_msg_guest_preview">Tài khoản Khách chỉ được nghe thử %1$d giây. Đăng nhập để nghe trọn bài.</string>
     <string name="denial_msg_song_unapproved">Bài hát đang ở trạng thái \'%1$s\' nên chưa được phát hành công khai.</string>
