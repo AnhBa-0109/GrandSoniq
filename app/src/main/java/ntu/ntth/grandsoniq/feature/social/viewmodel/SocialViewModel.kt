@@ -764,6 +764,17 @@ internal class SocialViewModel private constructor(
         }
     }
 
+    fun kickLiveJamMember(memberUid: String, context: Context? = null) {
+        val roomId = activeLiveJamRoom.value?.roomId ?: return
+        viewModelScope.launch {
+            collabRepository.kickLiveJamMember(roomId, memberUid)
+                .onFailure { err ->
+                    val fallback = context?.let { errorText(err, it) } ?: err.message ?: "Không thể xóa thành viên"
+                    _messages.tryEmit(fallback)
+                }
+        }
+    }
+
     fun leaveLiveJam(newHostId: String? = null) {
         val roomId = liveJamStore.roomId
         liveJamStore.forget()
