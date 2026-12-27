@@ -108,6 +108,7 @@ import ntu.ntth.grandsoniq.feature.auth.ui.ProfileSheetOverlay
 import ntu.ntth.grandsoniq.feature.auth.ui.HiddenListNotice
 import ntu.ntth.grandsoniq.feature.auth.ui.followListTitle
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
+import ntu.ntth.grandsoniq.feature.social.ui.LiveJamSync
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
 import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
@@ -245,6 +246,9 @@ internal fun GrandSoniqNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
+    if (accountUid != null) {
+        LiveJamSync(hiltViewModel<SocialViewModel>(), playbackController, playerViewModel)
+    }
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
     val inspectedSongInfo by playerViewModel.inspectedSongInfo.collectAsStateWithLifecycle()

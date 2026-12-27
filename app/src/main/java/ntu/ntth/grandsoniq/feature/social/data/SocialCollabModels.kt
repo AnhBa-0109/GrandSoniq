@@ -77,8 +77,12 @@ internal data class LiveJamRoom(
     val queue: List<LiveJamTrack> = emptyList(),
     val allowAdd: Boolean = true,
     val allowReorder: Boolean = false,
-    val allowSkip: Boolean = false
+    val allowSkip: Boolean = false,
+    val playRequested: Boolean = false,
+    val hostLastSeenMs: Long? = null
 ) {
+    fun isHostDisconnected(nowMs: Long = System.currentTimeMillis()): Boolean =
+        hostLastSeenMs?.let { nowMs - it >= 60_000L } ?: false
     val inviteLink: String get() = "grandsoniq://livejam/$roomId"
 
     /**

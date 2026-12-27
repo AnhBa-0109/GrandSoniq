@@ -983,6 +983,10 @@ service cloud.firestore {
       allow read: if isSignedIn();
 
       allow create: if isSignedIn() && noCamelCaseOnCreate() &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() <= 160 &&
+        request.resource.data.title.matches('(?s).*[^\\s\\p{Z}].*') &&
+        request.resource.data.is_playing == false &&
         request.resource.data.host_id == request.auth.uid &&
         request.resource.data.member_ids == [request.auth.uid] &&
         request.resource.data.max_members == 6 &&
@@ -1011,15 +1015,22 @@ service cloud.firestore {
         // Thành viên được phép bỏ qua bài
         (isMember() && resource.data.get('allow_skip', false) == true &&
           changed().hasOnly(['queue', 'track_id', 'track_title', 'track_artist', 'is_playing',
-            'position_ms', 'updated_at_ms', 'updated_at_server'])) ||
-        // Tự rời, hoặc loại một người đã mất kết nối
+            'position_ms', 'updated_at_ms', 'updated_at_server', 'play_requested']) &&
+          request.resource.data.is_playing == false &&
+          request.resource.data.play_requested == true) ||
+        // Chủ phòng chủ động chuyển quyền và tạm dừng
+        (isHost() && added().size() == 0 && removed() == [me()] &&
+          changed().hasOnly(['member_ids', 'host_id', 'is_playing', 'play_requested']) &&
+          request.resource.data.host_id in request.resource.data.member_ids &&
+          request.resource.data.is_playing == false && request.resource.data.play_requested == false) ||
+        // Thành viên tự rời hoặc dọn một thành viên mất kết nối
         (isMember() && ownSeenOnly() &&
           changed().hasOnly(['member_ids', 'host_id', 'last_seen', 'active_at_ms']) &&
           added().size() == 0 && removed().size() == 1 &&
           (removed()[0] == me() || isStale(removed()[0])) &&
+          removed()[0] != resource.data.host_id &&
           request.resource.data.host_id in request.resource.data.member_ids &&
-          (resource.data.host_id == removed()[0] ||
-            request.resource.data.host_id == resource.data.host_id))
+          request.resource.data.host_id == resource.data.host_id)
       );
 
       allow delete: if isActiveAccount() && (
