@@ -94,6 +94,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.okhttp)
     implementation(libs.gson)
+    implementation("com.google.crypto.tink:tink-android:1.18.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)

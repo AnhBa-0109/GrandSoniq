@@ -50,7 +50,7 @@ class StorageManagerTest {
             manager.coverFileFor("s2").writeBytes(ByteArray(10))
             assertEquals(50L, manager.computeUsedBytes())
 
-            manager.clearAllOfflineFiles()
+            manager.deleteSongFiles(manager.audioFileFor("s2").path, manager.coverFileFor("s2").path)
             assertEquals(0L, manager.computeUsedBytes())
             assertTrue(manager.totalDeviceBytes() > 0L)
             assertTrue(manager.availableDeviceBytes() >= 0L)

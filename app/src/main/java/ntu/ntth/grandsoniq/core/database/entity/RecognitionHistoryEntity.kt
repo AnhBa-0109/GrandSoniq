@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 /**
  * Lưu lịch sử nhận diện bài hát xung quanh (`recognition_history`).
  */
-@Entity(tableName = "recognition_history")
+@Entity(tableName = "recognition_history", indices = [androidx.room.Index("userId", "recognizedAt")])
 data class RecognitionHistoryEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
@@ -17,5 +17,6 @@ data class RecognitionHistoryEntity(
     val audioUrl: String,
     val matchSource: String,
     val confidence: Float,
-    val recognizedAt: Long
+    val recognizedAt: Long,
+    val userId: String = ""
 )

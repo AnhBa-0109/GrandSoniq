@@ -23,11 +23,11 @@ class PlaybackDatabaseV3MapperTest {
         private val items = MutableStateFlow<List<RecognitionHistoryEntity>>(emptyList())
         private var nextId = 1L
 
-        override fun observeRecent(limit: Int): Flow<List<RecognitionHistoryEntity>> =
-            items.map { list -> list.sortedByDescending { it.recognizedAt }.take(limit) }
+        override fun observeRecent(uid: String, limit: Int): Flow<List<RecognitionHistoryEntity>> =
+            items.map { list -> list.filter { it.userId == uid }.sortedByDescending { it.recognizedAt }.take(limit) }
 
-        override suspend fun getRecent(limit: Int): List<RecognitionHistoryEntity> =
-            items.value.sortedByDescending { it.recognizedAt }.take(limit)
+        override suspend fun getRecent(uid: String, limit: Int): List<RecognitionHistoryEntity> =
+            items.value.filter { it.userId == uid }.sortedByDescending { it.recognizedAt }.take(limit)
 
         override suspend fun insert(entity: RecognitionHistoryEntity): Long {
             val assignedId = if (entity.id == 0L) nextId++ else entity.id
@@ -36,12 +36,12 @@ class PlaybackDatabaseV3MapperTest {
             return assignedId
         }
 
-        override suspend fun deleteById(id: Long) {
-            items.value = items.value.filterNot { it.id == id }
+        override suspend fun deleteById(uid: String, id: Long) {
+            items.value = items.value.filterNot { it.id == id && it.userId == uid }
         }
 
-        override suspend fun clearAll() {
-            items.value = emptyList()
+        override suspend fun clearAll(uid: String) {
+            items.value = items.value.filterNot { it.userId == uid }
         }
     }
 
@@ -90,17 +90,17 @@ class PlaybackDatabaseV3MapperTest {
             recognizedAt = 2_000L
         )
 
-        val id1 = dao.insert(rec1.toEntity())
-        val id2 = dao.insert(rec2.toEntity())
+        val id1 = dao.insert(rec1.toEntity().copy(userId = "A"))
+        val id2 = dao.insert(rec2.toEntity().copy(userId = "A"))
 
-        val recent = dao.observeRecent().first().map { it.toDomain() }
+        val recent = dao.observeRecent("A").first().map { it.toDomain() }
         assertEquals(listOf(id2, id1), recent.map { it.id })
         assertEquals("Bài Hai", recent.first().title)
 
-        dao.deleteById(id2)
-        assertEquals(listOf(id1), dao.getRecent().map { it.id })
+        dao.deleteById("A", id2)
+        assertEquals(listOf(id1), dao.getRecent("A").map { it.id })
 
-        dao.clearAll()
-        assertTrue(dao.getRecent().isEmpty())
+        dao.clearAll("A")
+        assertTrue(dao.getRecent("A").isEmpty())
     }
 }

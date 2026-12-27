@@ -2733,4 +2733,7 @@
     <string name="gov_media_video_preview_tap_hint">Demo video playing · Tap to expand</string>
     <string name="gov_media_image_preview_title">Uploaded image preview</string>
     <string name="gov_media_clear_image_btn">Remove image</string>
+    <string name="offline_space_freed">Freed %1$s</string>
+    <string name="offline_read_failed">Cannot read this download. Try again or download the song again.</string>
+    <string name="download_account_loading">Loading account permissions. Please try again.</string>
 </resources>

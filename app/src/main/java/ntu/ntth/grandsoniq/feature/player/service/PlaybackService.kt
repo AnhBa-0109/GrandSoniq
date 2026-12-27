@@ -90,6 +90,9 @@ class PlaybackService : MediaLibraryService() {
     lateinit var playbackController: PlaybackController
 
     @Inject
+    lateinit var offlineStore: ntu.ntth.grandsoniq.feature.offline.data.OfflineStore
+
+    @Inject
     lateinit var audioEngineHost: AudioEngineHost
 
     @Inject
@@ -361,6 +364,19 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         mainScope.launch {
+            var previous = offlineStore.sessions.changes.value
+            offlineStore.sessions.changes.collect { session ->
+                if (previous !== session) {
+                    crossfadeJob?.cancel()
+                    listOfNotNull(activePlayer, standbyPlayer).forEach {
+                        it.stop()
+                        it.clearMediaItems()
+                    }
+                    previous = session
+                }
+            }
+        }
+        mainScope.launch {
             combine(
                 networkMonitor.status.map { it.isOnline }.distinctUntilChanged(),
                 billingRepository.offlinePlaybackAccess,
@@ -429,7 +445,10 @@ class PlaybackService : MediaLibraryService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(HTTP_CONNECT_TIMEOUT_MS)
             .setReadTimeoutMs(HTTP_READ_TIMEOUT_MS)
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val regular = DefaultDataSource.Factory(this, httpFactory)
+        val dataSourceFactory = androidx.media3.datasource.DataSource.Factory {
+            PlaybackDataSource(regular.createDataSource(), offlineStore)
+        }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 MIN_BUFFER_MS,

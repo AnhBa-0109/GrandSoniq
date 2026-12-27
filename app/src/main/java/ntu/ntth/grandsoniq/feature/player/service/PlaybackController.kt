@@ -23,7 +23,6 @@ import ntu.ntth.grandsoniq.core.auth.OfflinePlaybackRoute
 import ntu.ntth.grandsoniq.core.auth.chooseOfflinePlaybackRoute
 import ntu.ntth.grandsoniq.core.auth.offlinePlaybackNotice
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
-import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
@@ -101,7 +100,6 @@ class PlaybackController internal constructor(
     private val scope: CoroutineScope,
     private val localAudioPathResolver: suspend (String) -> String? = { null },
     private val isNetworkOnline: () -> Boolean = { true },
-    private val legacyLocalAudioPathResolver: (String) -> String? = { null },
     private val offlinePlaybackAccessChecker: suspend (Long) -> OfflinePlaybackAccess? = { null },
     private val appLocaleManager: AppLocaleManager? = null
 ) : MediaPlaybackBridge.Listener {
@@ -112,7 +110,6 @@ class PlaybackController internal constructor(
         sleepTimerManager: SleepTimerManager,
         offlineRepository: OfflineRepository,
         networkMonitor: NetworkMonitor,
-        offlineMusic: OfflineMusicRepository,
         billingRepository: BillingRepository,
         appLocaleManager: AppLocaleManager
     ) : this(
@@ -121,7 +118,6 @@ class PlaybackController internal constructor(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         localAudioPathResolver = offlineRepository::getLocalAudioPathIfDownloaded,
         isNetworkOnline = { networkMonitor.currentStatus().isOnline },
-        legacyLocalAudioPathResolver = offlineMusic::localPlaybackUrl,
         offlinePlaybackAccessChecker = billingRepository::refreshOfflinePlaybackAccess,
         appLocaleManager = appLocaleManager
     )
@@ -644,6 +640,7 @@ class PlaybackController internal constructor(
     }
 
     private fun stopAndClearSession() {
+        queuePreparationJob?.cancel()
         advanceAfterDemoAd = null
         val current = _snapshot.value
         ++trackRequestId
@@ -1228,7 +1225,9 @@ class PlaybackController internal constructor(
     override fun onPlaybackError(message: String) {
         if (finishDemoAd()) return
         offlinePlaybackCheckJob?.cancel()
-        val friendly = if (!isNetworkOnline()) {
+        val friendly = if (activeTrackUsesLocalFile && !activeTrackUsesDeviceFile) {
+            appLocaleManager?.getString(R.string.offline_read_failed) ?: message
+        } else if (!isNetworkOnline()) {
             offlineUnavailableMessage()
         } else {
             message
@@ -1353,8 +1352,7 @@ class PlaybackController internal constructor(
         val current = _snapshot.value
         val url = song.resolveAudioUrl(song.resolveEffectiveQuality(current.audioQuality, current.dataSaverEnabled))
         if (isLocalPlayableUri(url)) return true
-        if (runCatching { localAudioPathResolver(song.id) }.getOrNull().isNullOrBlank().not()) return true
-        return !runCatching { legacyLocalAudioPathResolver(song.id) }.getOrNull().isNullOrBlank()
+        return !runCatching { localAudioPathResolver(song.id) }.getOrNull().isNullOrBlank()
     }
 
     private fun stopForUnavailableQueue(notice: OfflinePlaybackNotice) {
@@ -1537,10 +1535,7 @@ class PlaybackController internal constructor(
         val roomPath = if (directLocalUrl == null) {
             runCatching { localAudioPathResolver(song.id) }.getOrNull()
         } else null
-        val legacyPath = if (directLocalUrl == null && roomPath == null) {
-            runCatching { legacyLocalAudioPathResolver(song.id) }.getOrNull()
-        } else null
-        val localUrl = directLocalUrl ?: resolveLocalUri(roomPath) ?: resolveLocalUri(legacyPath)
+        val localUrl = directLocalUrl ?: resolveLocalUri(roomPath)
             ?: return PlaybackSource(fallbackUrl, isLocal = false)
         val access = offlinePlaybackAccessChecker(System.currentTimeMillis())
             ?: return PlaybackSource(localUrl, isLocal = true)
@@ -1653,13 +1648,14 @@ class PlaybackController internal constructor(
                 (!online || isPremiumDownloadSource(songId, uri))
 
         private fun isDeviceLocalSource(songId: String, uri: String): Boolean =
-            songId.startsWith("local_") || uri.trim().startsWith("content:", ignoreCase = true)
+            !uri.startsWith("gs-offline://") &&
+                (songId.startsWith("local_") || uri.trim().startsWith("content:", ignoreCase = true))
 
         internal fun isLocalPlayableUri(uri: String): Boolean {
             val trimmed = uri.trim()
             if (trimmed.isEmpty()) return false
             val lower = trimmed.lowercase()
-            return lower.startsWith("file:") ||
+            return lower.startsWith("gs-offline://") || lower.startsWith("file:") ||
                 lower.startsWith("content:") ||
                 lower.startsWith("/") ||
                 (!lower.contains("://") && (trimmed.length >= 2 && trimmed[1] == ':'))

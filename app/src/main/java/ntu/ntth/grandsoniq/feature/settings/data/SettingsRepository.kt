@@ -7,6 +7,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withTimeout
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
@@ -93,7 +94,9 @@ class SettingsRepositoryImpl @Inject constructor(
     private val firebaseAuth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val appLocaleManager: AppLocaleManager,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val widgets: ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache,
+    private val sessions: ntu.ntth.grandsoniq.core.auth.AccountSessions
 ) : SettingsRepository {
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -331,8 +334,14 @@ class SettingsRepositoryImpl @Inject constructor(
     override fun observePlayerPreferences(): Flow<PlayerPreferences> =
         playerPreferencesDao.observePreferences().map { it?.toDomain() ?: PlayerPreferences() }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeHasPlaybackCache(): Flow<Boolean> =
-        playbackCacheDao.observeCache().map { cache -> cache != null && cache.lastSongId.isNotBlank() }
+        sessions.changes.flatMapLatest { session ->
+            val uid = session.uid ?: return@flatMapLatest kotlinx.coroutines.flow.flowOf(false)
+            kotlinx.coroutines.flow.combine(playbackCacheDao.observeCache(uid), widgets.snapshots()) { row, state ->
+                sessions.active(session) && (!row?.lastSongId.isNullOrBlank() || state.song != null || state.queue.isNotEmpty())
+            }
+        }
 
     override suspend fun setAudioQuality(quality: AudioQuality) {
         userPreferences.updatePlaybackSettings(audioQuality = quality.key)
@@ -417,8 +426,10 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun clearPlaybackCache() {
+        val uid = firebaseAuth.currentUser?.uid ?: return
         withContext(Dispatchers.IO) {
-            playbackCacheDao.clear()
+            playbackCacheDao.clear(uid)
+            widgets.clearPlayback(uid)
         }
     }
 

@@ -17,15 +17,15 @@ class StorageManager internal constructor(
     private val rootDir: File
 ) {
     @Inject
-    constructor(@ApplicationContext context: Context) : this(context.filesDir)
+    constructor(@ApplicationContext context: Context) : this(File(context.noBackupFilesDir, "downloads_v1"))
 
-    private val audioDir: File
+    internal val audioDir: File
         get() = File(rootDir, "offline_music").apply { mkdirs() }
 
-    private val coverDir: File
+    internal val coverDir: File
         get() = File(rootDir, "offline_covers").apply { mkdirs() }
 
-    fun audioFileFor(songId: String): File = File(audioDir, "${sanitizeFileName(songId)}.mp3")
+    fun audioFileFor(songId: String): File = File(audioDir, "${sanitizeFileName(songId)}.gsa")
 
     fun coverFileFor(songId: String): File = File(coverDir, "${sanitizeFileName(songId)}.jpg")
 
@@ -37,11 +37,6 @@ class StorageManager internal constructor(
         if (audioPath.isNotBlank()) runCatching { File(audioPath).delete() }
         if (coverPath.isNotBlank()) runCatching { File(coverPath).delete() }
         Unit
-    }
-
-    suspend fun clearAllOfflineFiles() = withContext(Dispatchers.IO) {
-        audioDir.listFiles()?.forEach { runCatching { it.delete() } }
-        coverDir.listFiles()?.forEach { runCatching { it.delete() } }
     }
 
     suspend fun computeUsedBytes(): Long = withContext(Dispatchers.IO) {

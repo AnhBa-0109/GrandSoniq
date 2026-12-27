@@ -52,9 +52,9 @@ data class WidgetPlaybackState(
 
 @Singleton
 class WidgetPlaybackCache @Inject constructor(
-    @ApplicationContext context: Context
+    @param:ApplicationContext private val context: Context
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs get() = context.getSharedPreferences(accountFile(), Context.MODE_PRIVATE)
 
     fun save(
         song: Song?,
@@ -94,6 +94,20 @@ class WidgetPlaybackCache @Inject constructor(
             } else {
                 putString(KEY_QUEUE, queue.take(100).toJsonArray().toString())
             }
+        }
+        publishSnapshot()
+    }
+
+    fun snapshots() = observe(context)
+
+    fun clearPlayback(uid: String) {
+        val file = context.getSharedPreferences(accountFile(uid), Context.MODE_PRIVATE)
+        file.edit {
+            listOf(
+                KEY_CURRENT_SONG, KEY_QUEUE, KEY_CURRENT_INDEX, KEY_USER_QUEUED_IDS, KEY_AUTOPLAY_IDS,
+                KEY_SOURCE_TITLE, KEY_IS_PLAYING, KEY_IS_FAVORITE, KEY_POSITION_MS, KEY_DURATION_MS,
+                KEY_PROGRESS, KEY_CURRENT_LYRIC, KEY_NEXT_LYRIC
+            ).forEach { remove(it) }
         }
         publishSnapshot()
     }
@@ -184,13 +198,14 @@ class WidgetPlaybackCache @Inject constructor(
     )
 
     fun saveLastRecognition(
+        owner: String,
         title: String,
         artistName: String,
         coverUrl: String,
         songId: String = "",
         recognizedAt: Long = System.currentTimeMillis()
     ) {
-        prefs.edit {
+        context.getSharedPreferences(accountFile(owner), Context.MODE_PRIVATE).edit {
             putString(KEY_RECOGNIZED_SONG_ID, songId)
             putString(KEY_RECOGNIZED_TITLE, title)
             putString(KEY_RECOGNIZED_ARTIST, artistName)
@@ -405,6 +420,14 @@ class WidgetPlaybackCache @Inject constructor(
 
     companion object {
         private const val PREFS_NAME = "grandsoniq_widget_cache"
+
+        private fun accountFile(uid: String? = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid): String {
+            return if (uid == null) "${PREFS_NAME}_guest" else "${PREFS_NAME}_${android.net.Uri.encode(uid)}"
+        }
+
+        fun accountChanged(context: Context) {
+            liveState.value = WidgetPlaybackCache(context).read()
+        }
         private const val KEY_CURRENT_SONG = "current_song"
         private const val KEY_QUEUE = "queue"
         private const val KEY_CURRENT_INDEX = "current_index"
@@ -444,9 +467,7 @@ class WidgetPlaybackCache @Inject constructor(
         fun observe(context: Context): Flow<WidgetPlaybackState> {
             val cache = WidgetPlaybackCache(context.applicationContext)
             synchronized(liveStateLock) {
-                if (liveState.value == null) {
-                    liveState.value = cache.read()
-                }
+                liveState.value = cache.read()
             }
             return liveState.filterNotNull()
         }

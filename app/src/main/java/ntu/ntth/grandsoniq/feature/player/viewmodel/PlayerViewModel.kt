@@ -57,7 +57,6 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
-import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
@@ -74,7 +73,6 @@ class PlayerViewModel private constructor(
     private val lyricsRepository: LyricsRepository,
     private val sleepTimerManager: SleepTimerManager,
     private val offlineRepository: OfflineRepository,
-    private val offlineMusicRepository: OfflineMusicRepository,
     private val billingRepository: BillingRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
@@ -93,7 +91,6 @@ class PlayerViewModel private constructor(
         lyricsRepository: LyricsRepository,
         sleepTimerManager: SleepTimerManager,
         offlineRepository: OfflineRepository,
-        offlineMusicRepository: OfflineMusicRepository,
         billingRepository: BillingRepository,
         settingsRepository: SettingsRepository,
         networkMonitor: NetworkMonitor,
@@ -108,7 +105,6 @@ class PlayerViewModel private constructor(
         lyricsRepository = lyricsRepository,
         sleepTimerManager = sleepTimerManager,
         offlineRepository = offlineRepository,
-        offlineMusicRepository = offlineMusicRepository,
         billingRepository = billingRepository,
         settingsRepository = settingsRepository,
         networkMonitor = networkMonitor,
@@ -126,7 +122,6 @@ class PlayerViewModel private constructor(
         lyricsRepository: LyricsRepository,
         sleepTimerManager: SleepTimerManager,
         offlineRepository: OfflineRepository,
-        offlineMusicRepository: OfflineMusicRepository,
         billingRepository: BillingRepository,
         settingsRepository: SettingsRepository,
         networkMonitor: NetworkMonitor,
@@ -140,7 +135,6 @@ class PlayerViewModel private constructor(
         lyricsRepository = lyricsRepository,
         sleepTimerManager = sleepTimerManager,
         offlineRepository = offlineRepository,
-        offlineMusicRepository = offlineMusicRepository,
         billingRepository = billingRepository,
         settingsRepository = settingsRepository,
         networkMonitor = networkMonitor,
@@ -307,10 +301,7 @@ class PlayerViewModel private constructor(
             combine(
                 userPlaylistsState,
                 isLoadingPlaylistsState,
-                combine(
-                    offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
-                    offlineMusicRepository.downloadedSongIds
-                ) { roomIds, legacyIds -> roomIds + legacyIds },
+                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
                 offlineRepository.downloadingSongIds,
                 networkMonitor.status.map { it.isOnline }.distinctUntilChanged()
             ) { playlists, loading, downloadedIds, downloadingIds, isOnline ->
@@ -415,7 +406,7 @@ class PlayerViewModel private constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = PlayerUiState()
     )
 
@@ -426,7 +417,7 @@ class PlayerViewModel private constructor(
         state.copy(offlinePlaybackAccess = access)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = PlayerUiState()
     )
 
@@ -1143,9 +1134,6 @@ class PlayerViewModel private constructor(
         viewModelScope.launch {
             runCatching {
                 offlineRepository.deleteDownloadedSong(song.id)
-                if (song.id in offlineMusicRepository.downloadedSongIds.value) {
-                    offlineMusicRepository.toggle(listOf(song))
-                }
             }
                 .onSuccess {
                     _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_song_download_deleted, song.title)))

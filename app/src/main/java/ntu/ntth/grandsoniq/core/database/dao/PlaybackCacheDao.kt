@@ -12,21 +12,21 @@ import ntu.ntth.grandsoniq.core.database.entity.PlaybackCacheEntity
 @Dao
 interface PlaybackCacheDao {
 
-    @Query("SELECT * FROM playback_cache WHERE id = ${PlaybackCacheEntity.SINGLETON_ROW_ID} LIMIT 1")
-    fun observeCache(): Flow<PlaybackCacheEntity?>
+    @Query("SELECT * FROM playback_cache WHERE userId = :uid LIMIT 1")
+    fun observeCache(uid: String): Flow<PlaybackCacheEntity?>
 
-    @Query("SELECT * FROM playback_cache WHERE id = ${PlaybackCacheEntity.SINGLETON_ROW_ID} LIMIT 1")
-    suspend fun getCache(): PlaybackCacheEntity?
+    @Query("SELECT * FROM playback_cache WHERE userId = :uid LIMIT 1")
+    suspend fun getCache(uid: String): PlaybackCacheEntity?
 
     @Upsert
     suspend fun saveCache(cache: PlaybackCacheEntity)
 
     @Query(
         "UPDATE playback_cache SET lastPositionMs = :positionMs, updatedAt = :updatedAt " +
-            "WHERE id = ${PlaybackCacheEntity.SINGLETON_ROW_ID}"
+            "WHERE userId = :uid"
     )
-    suspend fun updatePosition(positionMs: Long, updatedAt: Long)
+    suspend fun updatePosition(uid: String, positionMs: Long, updatedAt: Long)
 
-    @Query("DELETE FROM playback_cache")
-    suspend fun clear()
+    @Query("DELETE FROM playback_cache WHERE userId = :uid")
+    suspend fun clear(uid: String)
 }

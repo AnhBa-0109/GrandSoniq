@@ -12,8 +12,8 @@ interface ListeningEventDao {
     @Insert
     suspend fun insert(event: ListeningEventEntity): Long
 
-    @Query("UPDATE listening_events SET listenedMs = listenedMs + :deltaMs WHERE id = :id")
-    suspend fun addListeningMs(id: Long, deltaMs: Long)
+    @Query("UPDATE listening_events SET listenedMs = listenedMs + :deltaMs WHERE id = :id AND userId = :uid")
+    suspend fun addListeningMs(uid: String, id: Long, deltaMs: Long)
 
     @Query(
         "SELECT * FROM listening_events " +

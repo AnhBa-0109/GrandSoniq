@@ -30,7 +30,6 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.core.network.NetworkStatus
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
-import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
@@ -209,7 +208,6 @@ class PlayerViewModelPresenceThrottleTest {
         val playbackController = mock(PlaybackController::class.java)
         val playerRepository = mock(PlayerRepository::class.java)
         val offlineRepository = mock(OfflineRepository::class.java)
-        val offlineMusicRepository = mock(OfflineMusicRepository::class.java)
         val billingRepository = mock(BillingRepository::class.java)
         val settingsRepository = mock(SettingsRepository::class.java)
         val networkMonitor = mock(NetworkMonitor::class.java)
@@ -223,7 +221,6 @@ class PlayerViewModelPresenceThrottleTest {
         `when`(playerRepository.observeFollowingPublisherIds()).thenReturn(publishers)
         `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
         `when`(offlineRepository.downloadingSongIds).thenReturn(MutableStateFlow(emptySet()))
-        `when`(offlineMusicRepository.downloadedSongIds).thenReturn(MutableStateFlow(emptySet()))
         `when`(billingRepository.offlinePlaybackAccess).thenReturn(
             MutableStateFlow(OfflinePlaybackAccess(OfflinePlaybackResult.Allowed, isOnline = true, serverVerified = true))
         )
@@ -239,7 +236,6 @@ class PlayerViewModelPresenceThrottleTest {
             lyricsRepository = LyricsRepository(),
             sleepTimerManager = SleepTimerManager(helperScope),
             offlineRepository = offlineRepository,
-            offlineMusicRepository = offlineMusicRepository,
             billingRepository = billingRepository,
             settingsRepository = settingsRepository,
             networkMonitor = networkMonitor,

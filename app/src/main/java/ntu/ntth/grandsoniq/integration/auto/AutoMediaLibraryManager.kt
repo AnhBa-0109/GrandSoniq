@@ -519,7 +519,7 @@ class AutoMediaLibraryManager @Inject constructor(
     }
 
     private suspend fun loadOfflineSongs(): List<Song> {
-        val downloaded = runCatching { offlineRepository.observeDownloadedSongs().first() }.getOrDefault(emptyList())
+        val downloaded = runCatching { offlineRepository.currentDownloads() }.getOrDefault(emptyList())
         return downloaded.map { dl ->
             Song(
                 id = dl.songId,
