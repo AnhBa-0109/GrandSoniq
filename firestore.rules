@@ -951,10 +951,6 @@ service cloud.firestore {
     }
 
     match /listening_rooms/{roomId} {
-      function freeCanCreateLiveJam() {
-        return exists(/databases/$(database)/documents/tier_policies/free) &&
-          get(/databases/$(database)/documents/tier_policies/free).data.get('can_create_live_jam', false) == true;
-      }
       function me() { return request.auth.uid; }
       function isMember() { return me() in resource.data.get('member_ids', []); }
       function isHost() { return resource.data.get('host_id', '') == me(); }
