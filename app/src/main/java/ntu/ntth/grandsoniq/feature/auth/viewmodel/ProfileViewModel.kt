@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import android.graphics.Rect
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -515,13 +516,13 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun createPlaylist(name: String) {
+    fun createPlaylist(name: String, accessChoice: PlaylistAccessChange) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || _uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             runCatching {
-                libraryRepository.createPlaylist(name = cleanName)
+                libraryRepository.createPlaylist(name = cleanName, accessChoice = accessChoice)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(
@@ -535,7 +536,7 @@ class ProfileViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.profile_create_playlist_failed_msg)
+                        feedbackMessage = appLocaleManager.getString(R.string.profile_create_playlist_failed_msg)
                     )
                 }
             }

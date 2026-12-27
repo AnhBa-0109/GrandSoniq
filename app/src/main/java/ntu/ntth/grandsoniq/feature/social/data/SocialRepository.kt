@@ -69,7 +69,10 @@ internal data class FriendProfile(
 }
 
 
-internal data class FriendPlaylist(val title: String, val songCount: Int, val coverUrl: String)
+internal data class FriendPlaylist(
+    val title: String, val songCount: Int, val coverUrl: String,
+    val id: String = "", val friendsOnly: Boolean = false
+)
 
 internal data class FriendConnections(
     val following: Set<String> = emptySet(),

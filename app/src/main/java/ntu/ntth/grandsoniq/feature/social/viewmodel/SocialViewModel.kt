@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.social.viewmodel
 
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamTrack
 import android.content.Context
 import androidx.lifecycle.ViewModel
@@ -81,6 +84,7 @@ internal data class FollowListsUiState(
 }
 
 internal interface SocialPrivacyLookup {
+    fun observeVisibility(uid: String): Flow<ProfilePrivacy> = flow { emit(loadPrivacy(uid)) }
     suspend fun loadPrivacy(uid: String): ProfilePrivacy
 }
 
@@ -118,6 +122,7 @@ internal class SocialViewModel private constructor(
         privacyLookup = object : SocialPrivacyLookup {
             override suspend fun loadPrivacy(uid: String): ProfilePrivacy =
                 settingsRepository.loadPrivacy(uid)
+            override fun observeVisibility(uid: String) = settingsRepository.observeProfileVisibility(uid)
         },
         libraryLookup = object : SocialLibraryLookup {
             override fun currentUid(): String = libraryRepository.currentUid()
@@ -203,13 +208,23 @@ internal class SocialViewModel private constructor(
             }
             _viewedProfile.value = ViewedFriendProfile(uid, person = person)
             try {
-                val privacy = privacyLookup.loadPrivacy(uid)
-                val visibility = ProfileVisibility.from(privacy, isOwner = false)
-                val overview = if (visibility.playlists || visibility.recent) {
-                    libraryLookup.loadProfileOverview(visibility, ownerUid = uid)
-                } else null
-                currentCoroutineContext().ensureActive()
-                _viewedProfile.value = ViewedFriendProfile(uid, privacy, overview, person = person)
+                privacyLookup.observeVisibility(uid).distinctUntilChanged().collectLatest { privacy ->
+                    val visibility = ProfileVisibility.from(privacy, isOwner = false)
+                    // Clear the old sections before fetching the ones that remain visible.
+                    _viewedProfile.value = ViewedFriendProfile(uid, privacy, person = person)
+                    if (!privacy.showFollowLists) {
+                        closeViewedFollowList()
+                        if (_followLists.value.ownerUid == uid && libraryLookup.currentUid() != uid) {
+                            followJob?.cancel()
+                            _followLists.value = FollowListsUiState()
+                        }
+                    }
+                    val overview = if (visibility.playlists || visibility.recent) {
+                        libraryLookup.loadProfileOverview(visibility, ownerUid = uid)
+                    } else null
+                    currentCoroutineContext().ensureActive()
+                    _viewedProfile.value = ViewedFriendProfile(uid, privacy, overview, person = person)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {

@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.library.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -490,13 +491,13 @@ class LibraryViewModel @Inject constructor(
         _uiState.update { it.copy(showCreatePlaylistDialog = visible) }
     }
 
-    fun createPlaylist(name: String) {
+    fun createPlaylist(name: String, accessChoice: PlaylistAccessChange) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || _uiState.value.isCreatingPlaylist) return
         _uiState.update { it.copy(isCreatingPlaylist = true) }
         viewModelScope.launch {
             runCatching {
-                repository.createPlaylist(name = cleanName)
+                repository.createPlaylist(name = cleanName, accessChoice = accessChoice)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(
@@ -514,8 +515,7 @@ class LibraryViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isCreatingPlaylist = false,
-                        feedbackMessage = err.localizedMessage
-                            ?: appLocaleManager.getString(R.string.library_playlist_create_err)
+                        feedbackMessage = appLocaleManager.getString(R.string.library_playlist_create_err)
                     )
                 }
             }

@@ -7,6 +7,21 @@ import org.junit.Test
 
 class ProfilePrivacyTest {
     @Test
+    fun projectOnlyFourFlagsAndKeepEachSwitchIndependent() {
+        for (mask in 0..15) {
+            val privacy = ProfilePrivacy(mask and 1 != 0, mask and 2 != 0, mask and 4 != 0, mask and 8 != 0)
+            val fields = privacy.publicFlags()
+            assertEquals(4, fields.size)
+            assertEquals(privacy, ProfilePrivacy.from(fields))
+            val switched = ProfilePrivacy.from(fields + ("language_code" to "en"))
+                .with(ProfilePrivacySection.PLAYLISTS, !privacy.showPlaylists)
+            assertEquals(privacy.copy(showPlaylists = !privacy.showPlaylists), switched)
+            assertFalse(switched.publicFlags().containsKey("language_code"))
+            assertEquals(privacy.showFollowLists, ProfileVisibility.from(switched, false).followLists)
+        }
+    }
+
+    @Test
     fun missingAndInvalidFieldsDefaultToPublic() {
         assertEquals(ProfilePrivacy(), ProfilePrivacy.from(null))
         assertEquals(

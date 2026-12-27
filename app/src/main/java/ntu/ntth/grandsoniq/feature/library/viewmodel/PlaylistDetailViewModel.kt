@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
+import ntu.ntth.grandsoniq.core.model.PlaylistConcurrentModificationException
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
@@ -44,13 +46,11 @@ class PlaylistDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val playlistId: String = savedStateHandle.get<String>("playlistId").orEmpty()
-    private val isCollabInvite: Boolean = savedStateHandle.get<Boolean>("collab") ?: false
 
     private val _uiState = MutableStateFlow(PlaylistDetailUiState())
     val uiState: StateFlow<PlaylistDetailUiState> = _uiState.asStateFlow()
 
     private var observeJob: Job? = null
-    private var joinHandled = false
     private var pickerJob: Job? = null
     private var pickerCatalog: List<Song>? = null
     private val inFlightAddSongIds = mutableSetOf<String>()
@@ -80,31 +80,23 @@ class PlaylistDetailViewModel @Inject constructor(
         pickerCatalog = null
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         observeJob = viewModelScope.launch {
-            if (isCollabInvite && !joinHandled) {
-                joinHandled = true
-                val joined = runCatching { repository.joinCollaborativePlaylistIfEligible(id) }
-                    .getOrElse { err ->
-                        if (err is CancellationException) throw err
-                        false
-                    }
-                if (joined) {
-                    _uiState.update {
-                        it.copy(
-                            feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_joined_collab)
-                        )
-                    }
-                }
-            }
             repository.observePlaylistDetail(id)
                 .catch { err ->
                     if (err is CancellationException) throw err
                     pickerJob?.cancel()
                     pickerCatalog = null
+                    preDragSongsSnapshot = null
+                    inFlightAddSongIds.clear()
+                    repository.invalidateOverviewCache()
                     _uiState.update {
                         PlaylistDetailUiState(
                             isLoading = false,
-                            errorMessage = err.localizedMessage
-                                ?: appLocaleManager.getString(R.string.playlist_err_load)
+                            errorMessage = appLocaleManager.getString(
+                                if (err is SecurityException ||
+                                    (err as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                                ) R.string.playlist_access_denied else R.string.playlist_err_load
+                            )
                         )
                     }
                 }
@@ -137,35 +129,42 @@ class PlaylistDetailViewModel @Inject constructor(
                         uid,
                         PlaylistAction.SHARE_PLAYLIST
                     )
-                        val distinctServerSongs = data.songs.distinctBy { it.id }
-                        val canSaveAsPersonalCopy = !isOwner &&
-                            data.playlist.isSystemOrAiPlaylist &&
-                            distinctServerSongs.isNotEmpty()
-                        val serverIds = distinctServerSongs.map { it.id }.toSet()
+                    if (!canEditSongs) {
+                        pickerJob?.cancel()
+                        pickerCatalog = null
+                        preDragSongsSnapshot = null
+                        inFlightAddSongIds.clear()
+                    }
+                    val distinctServerSongs = data.songs.distinctBy { it.id }
+                    val canSaveAsPersonalCopy = !isOwner &&
+                        data.playlist.isSystemOrAiPlaylist &&
+                        distinctServerSongs.isNotEmpty()
+                    val serverIds = distinctServerSongs.map { it.id }.toSet()
 
-                        _uiState.update { state ->
-                            val pendingSongs = state.songs.filter {
-                                it.id in inFlightAddSongIds && it.id !in serverIds
-                            }
-                            val mergedSongs = (distinctServerSongs + pendingSongs).distinctBy { it.id }
-                            val existingIds = mergedSongs.map { it.id }.toSet() +
-                                data.playlist.songIds.toSet() +
-                                inFlightAddSongIds
-                            state.copy(
-                                isLoading = false,
-                                errorMessage = null,
-                                playlist = data.playlist,
-                                ownerAvatarUrl = data.ownerAvatarUrl,
-                                songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
-                                availableSongsToAdd = (pickerCatalog ?: data.availableSongs).filterNot { s -> s.id in existingIds },
-                                favoriteSongIds = data.favoriteSongIds,
-                                members = data.members,
-                                currentUserUid = uid,
-                                currentUserRole = role,
-                                isSaved = data.isSaved,
-                                isOwner = isOwner,
-                                canSaveAsPersonalCopy = canSaveAsPersonalCopy,
-                                canEdit = canEditSongs,
+                    _uiState.update { state ->
+                        val pendingSongs = state.songs.filter {
+                            it.id in inFlightAddSongIds && it.id !in serverIds
+                        }
+                        val mergedSongs = (distinctServerSongs + pendingSongs).distinctBy { it.id }
+                        val existingIds = mergedSongs.map { it.id }.toSet() +
+                            data.playlist.songIds.toSet() +
+                            inFlightAddSongIds
+                        state.copy(
+                            isLoading = false,
+                            errorMessage = null,
+                            playlist = data.playlist,
+                            ownerAvatarUrl = data.ownerAvatarUrl,
+                            songs = if (preDragSongsSnapshot != null) state.songs else mergedSongs,
+                            availableSongsToAdd = (pickerCatalog ?: data.availableSongs).filterNot { s -> s.id in existingIds },
+                            favoriteSongIds = data.favoriteSongIds,
+                            members = data.members,
+                            currentUserUid = uid,
+                            currentUserRole = role,
+                            isSaved = data.isSaved,
+                            isOwner = isOwner,
+                            canSaveAsPersonalCopy = canSaveAsPersonalCopy,
+                            canEdit = canEditSongs,
+                            showAddSongsSheet = state.showAddSongsSheet && canEditSongs,
                             canEditMetadata = canEditMeta,
                             canManageMembers = canManageMembers,
                             canDelete = canDelete,
@@ -281,28 +280,51 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
-    fun openInviteCollaboratorSheet() {
+    fun openAccess(invite: Boolean = false) {
         val state = _uiState.value
-        if (!state.canManageMembers) {
-            _uiState.update {
-                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_invite))
-            }
+        if (!state.canManageMembers || state.savingAccess) return
+        _uiState.update {
+            it.copy(accessBase = state.playlist, inviteMode = invite,
+                showMembersSheet = false, showMenuSheet = false, accessError = null)
+        }
+    }
+
+    suspend fun loadInviteOptions() = repository.inviteCandidates()
+
+    fun closeAccess() {
+        if (_uiState.value.savingAccess) return
+        _uiState.update { it.copy(accessBase = null) }
+    }
+
+    fun saveAccess(change: PlaylistAccessChange) {
+        val state = _uiState.value
+        val base = state.accessBase ?: return
+        if (state.savingAccess || !state.canManageMembers || base.id != state.playlist.id) return
+        if (!networkMonitor.currentStatus().isOnline) {
+            _uiState.update { it.copy(accessError = appLocaleManager.getString(R.string.download_err_no_network)) }
             return
         }
-        if (!state.playlist.isPublic) {
-            _uiState.update {
-                it.copy(
-                    showShareSheet = false,
-                    feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_make_public_collab)
-                )
+        _uiState.update { it.copy(savingAccess = true, accessError = null) }
+        viewModelScope.launch {
+            try {
+                repository.savePlaylistAccess(base, change)
+                _uiState.update {
+                    if (it.accessBase != base) it else it.copy(
+                        accessBase = null, savingAccess = false,
+                        showShareSheet = false,
+                        feedbackMessage = appLocaleManager.getString(R.string.playlist_access_saved)
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = if (e is PlaylistConcurrentModificationException)
+                    R.string.playlist_access_changed else R.string.playlist_access_error
+                _uiState.update {
+                    if (it.accessBase != base) it else it.copy(savingAccess = false,
+                        accessError = appLocaleManager.getString(message))
+                }
             }
-            return
-        }
-        if (!state.playlist.isCollaborative && state.canEditMetadata) {
-            _uiState.update { it.copy(showShareSheet = true) }
-            setCollaborativeEnabled(true)
-        } else {
-            _uiState.update { it.copy(showShareSheet = true) }
         }
     }
 
@@ -319,69 +341,6 @@ class PlaylistDetailViewModel @Inject constructor(
             return
         }
         _uiState.update { it.copy(isReorderingSongs = !it.isReorderingSongs) }
-    }
-
-    fun changeMemberRole(memberUid: String, newRole: PlaylistRole) {
-        val state = _uiState.value
-        val id = state.playlist.id
-        if (id.isBlank()) return
-        val uid = state.currentUserUid.ifBlank { repository.currentUid() }
-        if (!PlaylistPermissionChecker.canChangeMemberRole(state.playlist, uid, memberUid, newRole)) {
-            _uiState.update {
-                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_role))
-            }
-            return
-        }
-        viewModelScope.launch {
-            runCatching { repository.updateMemberRole(id, memberUid, newRole) }
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            feedbackMessage = appLocaleManager.getString(
-                                R.string.playlist_msg_role_updated,
-                                appLocaleManager.getString(newRole.displayNameRes)
-                            )
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            feedbackMessage = err.localizedMessage
-                                ?: appLocaleManager.getString(R.string.playlist_err_change_role)
-                        )
-                    }
-                }
-        }
-    }
-
-    fun removeMember(memberUid: String) {
-        val state = _uiState.value
-        val id = state.playlist.id
-        if (id.isBlank()) return
-        val uid = state.currentUserUid.ifBlank { repository.currentUid() }
-        if (!PlaylistPermissionChecker.canRemoveMember(state.playlist, uid, memberUid)) {
-            _uiState.update {
-                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_remove_member))
-            }
-            return
-        }
-        viewModelScope.launch {
-            runCatching { repository.removeMember(id, memberUid) }
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_member_removed))
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            feedbackMessage = err.localizedMessage
-                                ?: appLocaleManager.getString(R.string.playlist_err_remove_member)
-                        )
-                    }
-                }
-        }
     }
 
     fun setEditDialogVisible(visible: Boolean) {
@@ -434,93 +393,6 @@ class PlaylistDetailViewModel @Inject constructor(
         _uiState.update { it.copy(showDeleteConfirmDialog = visible) }
     }
 
-    fun togglePlaylistPublic() {
-        val state = _uiState.value
-        val pl = state.playlist
-        if (pl.id.isBlank()) return
-        if (!state.canEditMetadata) {
-            _uiState.update {
-                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_visibility))
-            }
-            return
-        }
-        val nextPublic = !pl.isPublic
-        viewModelScope.launch {
-            runCatching {
-                repository.updatePlaylist(
-                    playlistId = pl.id,
-                    name = pl.name,
-                    description = pl.description,
-                    isPublic = nextPublic,
-                    isCollaborative = pl.isCollaborative
-                )
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(
-                        canShare = nextPublic,
-                        showShareSheet = it.showShareSheet && nextPublic,
-                        feedbackMessage = if (nextPublic) {
-                            appLocaleManager.getString(R.string.playlist_msg_set_public)
-                        } else {
-                            appLocaleManager.getString(R.string.playlist_msg_set_private)
-                        }
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        feedbackMessage = err.localizedMessage
-                            ?: appLocaleManager.getString(R.string.playlist_err_update_status)
-                    )
-                }
-            }
-        }
-    }
-
-    fun setCollaborativeEnabled(enabled: Boolean) {
-        val state = _uiState.value
-        val pl = state.playlist
-        if (pl.id.isBlank()) return
-        if (!state.canEditMetadata) {
-            _uiState.update {
-                it.copy(feedbackMessage = appLocaleManager.getString(R.string.playlist_msg_owner_only_collab))
-            }
-            return
-        }
-        if (pl.isCollaborative == enabled) return
-        val previousValue = pl.isCollaborative
-        _uiState.update { it.copy(playlist = it.playlist.copy(isCollaborative = enabled)) }
-        viewModelScope.launch {
-            runCatching {
-                repository.updatePlaylist(
-                    playlistId = pl.id,
-                    name = pl.name,
-                    description = pl.description,
-                    isPublic = pl.isPublic,
-                    isCollaborative = enabled
-                )
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(
-                        feedbackMessage = if (enabled) {
-                            appLocaleManager.getString(R.string.playlist_msg_collab_enabled)
-                        } else {
-                            appLocaleManager.getString(R.string.playlist_msg_collab_disabled)
-                        }
-                    )
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        playlist = it.playlist.copy(isCollaborative = previousValue),
-                        feedbackMessage = err.localizedMessage
-                            ?: appLocaleManager.getString(R.string.playlist_err_update)
-                    )
-                }
-            }
-        }
-    }
-
     fun notifyMessage(message: String) {
         _uiState.update { it.copy(feedbackMessage = message) }
     }
@@ -528,8 +400,6 @@ class PlaylistDetailViewModel @Inject constructor(
     fun updatePlaylist(
         name: String,
         description: String,
-        isPublic: Boolean,
-        isCollaborative: Boolean,
         newCoverUri: Uri? = null
     ) {
         val state = _uiState.value
@@ -573,24 +443,13 @@ class PlaylistDetailViewModel @Inject constructor(
                 runCatching {
                     repository.updatePlaylist(
                         playlistId = id,
-                        name = trimmedName,
-                        description = description,
-                        isPublic = isPublic,
-                        isCollaborative = isCollaborative,
+                        name = trimmedName.takeIf { it != state.playlist.name },
+                        description = description.takeIf { it != state.playlist.description },
                         coverUrl = uploadedCoverUrl
                     )
                 }.onSuccess {
                     _uiState.update { current ->
                         current.copy(
-                            playlist = current.playlist.copy(
-                                name = trimmedName,
-                                description = description.trim(),
-                                isPublic = isPublic,
-                                isCollaborative = isCollaborative,
-                                coverUrl = uploadedCoverUrl ?: current.playlist.coverUrl
-                            ),
-                            canShare = isPublic,
-                            showShareSheet = current.showShareSheet && isPublic,
                             isUpdatingPlaylist = false,
                             showEditDialog = false,
                             editErrorMessage = null,
@@ -605,8 +464,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isUpdatingPlaylist = false,
-                            editErrorMessage = err.localizedMessage
-                                ?: appLocaleManager.getString(R.string.playlist_err_save_changes)
+                            editErrorMessage = appLocaleManager.getString(R.string.playlist_err_save_changes)
                         )
                     }
                 }
@@ -897,7 +755,7 @@ class PlaylistDetailViewModel @Inject constructor(
         _uiState.update { it.copy(clonedPersonalPlaylistId = null) }
     }
 
-    fun saveAsPersonalPlaylist(customName: String, description: String, isPublic: Boolean) {
+    fun saveAsPersonalPlaylist(customName: String, description: String, accessChoice: PlaylistAccessChange) {
         val current = _uiState.value
         if (current.isSavingPersonalCopy) return
         val cleanName = customName.trim()
@@ -915,7 +773,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     songs = current.songs,
                     customName = cleanName,
                     description = description,
-                    isPublic = isPublic
+                    accessChoice = accessChoice
                 )
             }.onSuccess { created ->
                 _uiState.update {

@@ -16,7 +16,9 @@ data class Playlist(
     val version: Long = 0L,
     val updatedAt: Long = 0L,
     val lastEditedBy: String = "",
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val accessVersion: Long = 0L,
+    val friendsOnly: Boolean = false
 ) {
     /** Playlist do người dùng tự tạo (cá nhân) thay vì playlist biên tập / AI tự phối của hệ thống. */
     val isPersonalUserPlaylist: Boolean

@@ -134,6 +134,61 @@ class PlaylistDetailRefreshTest {
         assertNull(viewModel.uiState.value.errorMessage)
     }
 
+    @Test
+    fun downgradeDuringDragDropsPreviewAndClosesEditorAndSharing() = runTest {
+        val repository = mock(LibraryRepository::class.java)
+        val playlist = Playlist(id = "pl_1", ownerId = "owner", isPublic = true,
+            memberRoles = mapOf("u_1" to "editor"))
+        val detail = PlaylistDetailData(playlist, "", listOf(Song(id = "a"), Song(id = "b")),
+            true, emptySet(), emptyList())
+        `when`(repository.observePlaylistDetail("pl_1")).thenReturn(flow {
+            emit(detail)
+            delay(500)
+            emit(detail.copy(playlist = playlist.copy(isPublic = false, memberRoles = mapOf("u_1" to "listener")),
+                songs = listOf(Song(id = "b"), Song(id = "c"))))
+        })
+        val vm = createViewModel(repository)
+        runCurrent()
+        vm.beginSongReorder()
+        vm.moveSongPreview(0, 1)
+        vm.setShareSheetVisible(true)
+        vm.setAddSongsSheetVisible(true)
+        assertTrue(vm.uiState.value.showShareSheet && vm.uiState.value.showAddSongsSheet)
+        advanceUntilIdle()
+        vm.cancelSongReorder()
+        val state = vm.uiState.value
+        assertEquals(false, state.canEdit)
+        assertEquals(false, state.showAddSongsSheet)
+        assertEquals(false, state.showShareSheet)
+        assertEquals(listOf("b", "c"), state.songs.map { it.id })
+    }
+
+    @Test
+    fun permissionDeniedClearsPreviouslyVisiblePlaylist() = runTest {
+        val repository = mock(LibraryRepository::class.java)
+        val detail = PlaylistDetailData(
+            playlist = Playlist(id = "pl_1", ownerId = "u_2", isPublic = false,
+                memberRoles = mapOf("u_1" to "listener")),
+            ownerAvatarUrl = "", songs = listOf(Song(id = "s1")), isSaved = true,
+            favoriteSongIds = emptySet(), availableSongs = emptyList(), members = emptyList()
+        )
+        `when`(repository.observePlaylistDetail("pl_1")).thenReturn(flow {
+            emit(detail)
+            delay(500)
+            throw SecurityException("PERMISSION_DENIED")
+        })
+        val vm = createViewModel(repository)
+        runCurrent()
+        assertEquals("pl_1", vm.uiState.value.playlist.id)
+        assertEquals(false, vm.uiState.value.canEdit)
+        vm.openAccess()
+        assertNull(vm.uiState.value.accessBase)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.songs.isEmpty())
+        assertEquals("", vm.uiState.value.playlist.id)
+        assertEquals("Load error", vm.uiState.value.errorMessage)
+    }
+
     private fun createViewModel(repository: LibraryRepository): PlaylistDetailViewModel {
         val offlineRepository = mock(OfflineRepository::class.java)
         val offlineMusic = mock(OfflineMusicRepository::class.java)

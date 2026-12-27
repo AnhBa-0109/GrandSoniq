@@ -1,5 +1,9 @@
 package ntu.ntth.grandsoniq.feature.player.data
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccess
+import ntu.ntth.grandsoniq.core.network.notifyPlaylistInvites
+import ntu.ntth.grandsoniq.core.network.addPlaylistGrants
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldPath
@@ -87,7 +91,7 @@ interface PlayerRepository {
     suspend fun createPlaylistFromQueue(
         name: String,
         description: String,
-        isPublic: Boolean,
+        accessChoice: PlaylistAccessChange,
         songIds: List<String>,
         fallbackCoverUrl: String = ""
     ): Result<Playlist>
@@ -489,7 +493,7 @@ class PlayerRepositoryImpl private constructor(
                 }.distinct()
 
                 val collabDocs = coroutineScope {
-                    memberPlaylistIds.chunked(FIRESTORE_WHERE_IN_LIMIT).map { chunk ->
+                    memberPlaylistIds.chunked(PLAYLIST_QUERY_LIMIT).map { chunk ->
                         async {
                             runCatching {
                                 firestore.collection(FirestoreCollections.PLAYLISTS)
@@ -519,7 +523,7 @@ class PlayerRepositoryImpl private constructor(
                     }
                 }
                 val songIdsByPlaylist = coroutineScope {
-                    merged.keys.chunked(FIRESTORE_WHERE_IN_LIMIT).map { chunk ->
+                    merged.keys.chunked(PLAYLIST_QUERY_LIMIT).map { chunk ->
                         async { catalogHydrator.fetchPlaylistSongIds(chunk) }
                     }.awaitAll().fold(emptyMap<String, List<String>>()) { ids, chunk -> ids + chunk }
                 }
@@ -542,11 +546,13 @@ class PlayerRepositoryImpl private constructor(
                 val playlistRef = firestore.collection(FirestoreCollections.PLAYLISTS).document(playlistId)
                 val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
                     ?: error(appLocaleManager.getString(R.string.playlist_err_not_found))
-                val memberRole = firestore.collection(FirestoreCollections.PLAYLIST_MEMBERS)
-                    .document(FirestoreSchema.compositeId(playlistId, uid))
+                val memberRole = if (rawPlaylist.ownerId == uid) null else firestore.collection(FirestoreCollections.PLAYLIST_MEMBERS)
+                    .whereEqualTo(PlaylistMemberFields.PLAYLIST_ID, playlistId)
+                    .whereEqualTo(PlaylistMemberFields.USER_ID, uid)
                     .get()
                     .await()
-                    .getString(PlaylistMemberFields.MEMBER_ROLE)
+                    .documents.firstOrNull { it.id == FirestoreSchema.compositeId(playlistId, uid) }
+                    ?.getString(PlaylistMemberFields.MEMBER_ROLE)
                     ?.trim()
                     ?.lowercase()
                 val playlist = if (!memberRole.isNullOrBlank()) {
@@ -608,7 +614,7 @@ class PlayerRepositoryImpl private constructor(
     override suspend fun createPlaylistFromQueue(
         name: String,
         description: String,
-        isPublic: Boolean,
+        accessChoice: PlaylistAccessChange,
         songIds: List<String>,
         fallbackCoverUrl: String
     ): Result<Playlist> = withContext(Dispatchers.IO) {
@@ -638,7 +644,9 @@ class PlayerRepositoryImpl private constructor(
                 PlaylistFields.OWNER_ID to uid,
                 PlaylistFields.COVER_URL to fallbackCoverUrl.trim().ifBlank { null },
                 PlaylistFields.CATEGORY to "user",
-                PlaylistFields.IS_PUBLIC to isPublic,
+                PlaylistFields.IS_PUBLIC to accessChoice.isPublic,
+                "friends_only" to (accessChoice.mode == PlaylistAccess.FRIENDS),
+                "access_version" to 1L,
                 PlaylistFields.IS_COLLABORATIVE to false,
                 PlaylistFields.LAST_EDITED_BY to uid,
                 PlaylistFields.CREATED_AT to now,
@@ -671,6 +679,7 @@ class PlayerRepositoryImpl private constructor(
                     PlaylistMemberFields.JOINED_AT to now
                 )
             )
+            batch.addPlaylistGrants(docRef, uid, accessChoice, now)
             batch.commit().await()
 
             val created = Playlist(
@@ -682,16 +691,19 @@ class PlayerRepositoryImpl private constructor(
                 coverUrl = fallbackCoverUrl.trim(),
                 category = "user",
                 songIds = remoteSongIds,
-                isPublic = isPublic,
+                isPublic = accessChoice.isPublic,
+                friendsOnly = accessChoice.mode == PlaylistAccess.FRIENDS,
+                accessVersion = 1L,
                 isCollaborative = false,
                 collaboratorIds = emptyList(),
-                memberRoles = mapOf(uid to "owner"),
+                memberRoles = accessChoice.grants.mapValues { it.value.firestoreValue },
                 version = 1L,
                 updatedAt = now.toDate().time,
                 lastEditedBy = uid,
                 createdAt = now.toDate().time
             )
             playlistSyncCoordinator.notifyPlaylistUpserted(created)
+            notifyPlaylistInvites(created, accessChoice.grants.keys, userNotificationRepository, appLocaleManager)
             created
         }
     }
@@ -749,7 +761,8 @@ class PlayerRepositoryImpl private constructor(
         private const val MAX_RECENT_SONGS = 20
         private const val AUTOPLAY_CANDIDATE_POOL_LIMIT = 80L
         private const val AUTOPLAY_CACHE_TTL_MS = 30L * 60_000L
-        private const val FIRESTORE_WHERE_IN_LIMIT = FirestoreSchema.WHERE_IN_LIMIT
+        // Private track reads can require both parent and membership lookups per playlist.
+        private const val PLAYLIST_QUERY_LIMIT = 5
 
         /**
          * Hợp nhất danh sách nghệ sĩ theo `artistIds`/`artistNames` của bài hát với dữ liệu từ Firestore,
