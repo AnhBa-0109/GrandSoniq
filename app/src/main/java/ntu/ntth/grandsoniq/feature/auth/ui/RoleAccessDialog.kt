@@ -235,15 +235,17 @@ fun RoleAccessDialog(
                             color = GrandSoniqTextPrimary,
                             fontSize = 12.sp
                         )
-                        Text(
-                            text = stringResource(
-                                R.string.role_access_ai_today,
-                                aiQuota.usedToday,
-                                aiQuota.dailyLimit ?: 0
-                            ),
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 12.sp
-                        )
+                        if (!summary.isRestrictedFromPersonalDiscoveryAndLibrary) {
+                            Text(
+                                text = stringResource(
+                                    R.string.role_access_ai_today,
+                                    aiQuota.usedToday,
+                                    aiQuota.dailyLimit ?: 0
+                                ),
+                                color = GrandSoniqTextPrimary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
 
@@ -306,25 +308,27 @@ fun RoleAccessDialog(
                     ) {
                         Text(stringResource(R.string.role_access_test_skip), fontSize = 11.sp, color = GrandSoniqTextPrimary)
                     }
-                    OutlinedButton(
-                        onClick = {
-                            isRunningRemoteCheck = true
-                            coroutineScope.launch {
-                                val res = onTestAiPlaylist()
-                                testResultBanner = when (res) {
-                                    PermissionCheckResult.Allowed ->
-                                        true to resources.getString(R.string.role_access_ai_allowed)
-                                    is PermissionCheckResult.Denied ->
-                                        false to resolvePermissionDeniedMessage(context, res)
+                    if (!summary.isRestrictedFromPersonalDiscoveryAndLibrary) {
+                        OutlinedButton(
+                            onClick = {
+                                isRunningRemoteCheck = true
+                                coroutineScope.launch {
+                                    val res = onTestAiPlaylist()
+                                    testResultBanner = when (res) {
+                                        PermissionCheckResult.Allowed ->
+                                            true to resources.getString(R.string.role_access_ai_allowed)
+                                        is PermissionCheckResult.Denied ->
+                                            false to resolvePermissionDeniedMessage(context, res)
+                                    }
+                                    isRunningRemoteCheck = false
                                 }
-                                isRunningRemoteCheck = false
-                            }
-                        },
-                        enabled = !isRunningRemoteCheck,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.role_access_test_ai), fontSize = 11.sp, color = GrandSoniqTextPrimary)
+                            },
+                            enabled = !isRunningRemoteCheck,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.role_access_test_ai), fontSize = 11.sp, color = GrandSoniqTextPrimary)
+                        }
                     }
                 }
 
@@ -336,7 +340,13 @@ fun RoleAccessDialog(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
-                AppPermission.entries.filterNot { it.isAdminScoped }.forEach { permission ->
+                AppPermission.entries
+                    .filterNot { it.isAdminScoped }
+                    .filterNot {
+                        summary.isRestrictedFromPersonalDiscoveryAndLibrary &&
+                            (it == AppPermission.USE_MUSIC_DNA || it == AppPermission.GENERATE_AI_PLAYLIST)
+                    }
+                    .forEach { permission ->
                     val check = PermissionChecker.check(
                         user = user,
                         permission = permission,

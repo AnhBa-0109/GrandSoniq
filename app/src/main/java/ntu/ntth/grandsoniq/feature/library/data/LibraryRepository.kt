@@ -775,15 +775,17 @@ class LibraryRepository @Inject constructor(
             .map { (_, group) ->
                 val fresh = group.first()
                 val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    *group.map { it.logoUrl }.toTypedArray(),
-                    baseUser.avatarUrl
+                    fresh.logoUrl,
+                    baseUser.avatarUrl,
+                    *group.drop(1).map { it.logoUrl }.toTypedArray()
                 )
                 fresh.copy(logoUrl = realLogo)
             }
+        val primaryMergedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(mergedPublishers, baseUser.displayName)
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
                 avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    mergedPublishers.firstOrNull()?.logoUrl,
+                    primaryMergedPub?.logoUrl,
                     baseUser.avatarUrl,
                     authUserOverlay.effectiveAvatarUrl
                 ),
@@ -795,7 +797,7 @@ class LibraryRepository @Inject constructor(
             if (mergedPublishers.isNotEmpty()) {
                 baseUser.copy(
                     avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                        mergedPublishers.firstOrNull()?.logoUrl,
+                        primaryMergedPub?.logoUrl,
                         baseUser.avatarUrl
                     ),
                     representedPublishers = mergedPublishers
@@ -820,12 +822,13 @@ class LibraryRepository @Inject constructor(
             }
             val editorBannersDeferred = async {
                 runCatching {
-                    firestore.collection("home_banners")
+                    val rawBanners = firestore.collection("home_banners")
                         .whereEqualTo("updated_by", uid)
                         .get().await().documents
                         .mapNotNull { it.toHomeBannerSafe() }
                         .sortedByDescending { it.updatedAt }
                         .take(15)
+                    hydrateEditorBanners(rawBanners)
                 }.getOrDefault(emptyList())
             }
             return@coroutineScope ProfileOverviewData(
@@ -949,7 +952,7 @@ class LibraryRepository @Inject constructor(
                 }).sortedByDescending { it.createdAt }
             } else emptyList()
 
-            val primaryPub = user.representedPublishers.firstOrNull()
+            val primaryPub = user.primaryPublisher
             val syncedPubUser = if (primaryPub != null) {
                 user.copy(
                     displayName = primaryPub.name.ifBlank { user.displayName },
@@ -1158,6 +1161,11 @@ class LibraryRepository @Inject constructor(
                         createdAt = song.createdAt
                     )
                 } + allArtistAlbums.filter { !it.isPubliclyApproved }.map { album ->
+                    val albumFallbackCover = album.coverUrl.ifBlank {
+                        album.songIds.firstNotNullOfOrNull { sid ->
+                            allArtistSongs.firstOrNull { it.id == sid && it.coverUrl.isNotBlank() }?.coverUrl
+                        } ?: allArtistSongs.firstOrNull { it.albumId == album.id && it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+                    }
                     CatalogSubmission(
                         id = album.id,
                         type = "album",
@@ -1165,7 +1173,8 @@ class LibraryRepository @Inject constructor(
                         publisherId = album.publisherId,
                         artistId = album.artistId,
                         artistName = album.artistName,
-                        coverUrl = album.coverUrl,
+                        coverUrl = albumFallbackCover,
+                        songIds = album.songIds,
                         moderationStatus = album.moderationStatus,
                         submittedByUid = album.submittedByUid,
                         reviewNote = album.reviewNote,
@@ -1467,9 +1476,25 @@ class LibraryRepository @Inject constructor(
             val freshPub = runCatching {
                 firestore.collection(COL_PUBLISHERS).document(publisherId).get().await().toPublisherSafe()
             }.getOrNull() ?: catalogHydrator.fetchPublisherById(publisherId)
-            val resolved = freshPub ?: throw IllegalStateException(
+            val baseResolved = freshPub ?: throw IllegalStateException(
                 appLocaleManager.getString(R.string.publisher_err_not_found)
             )
+            val resolved = if (ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(baseResolved.logoUrl) &&
+                baseResolved.representativeUid.isNotBlank()
+            ) {
+                val repAvatar = runCatching {
+                    firestore.collection(COL_USERS)
+                        .document(baseResolved.representativeUid.trim())
+                        .get()
+                        .await()
+                        .let { doc -> doc.getString("avatar_url") ?: doc.getString("avatarUrl") }
+                }.getOrNull()
+                baseResolved.copy(
+                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl, repAvatar)
+                )
+            } else {
+                baseResolved
+            }
             val count = maxOf(
                 resolved.followerCount,
                 runCatching {
@@ -2390,8 +2415,10 @@ class LibraryRepository @Inject constructor(
                 }.awaitAll().flatten()
                     .groupBy { it.getString("album_id").orEmpty() }
                     .mapValues { (_, docs) ->
-                        docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
-                            .map { it.id }
+                        val sortedDocs = docs.sortedBy { (it.get("track_number") as? Number)?.toInt() ?: Int.MAX_VALUE }
+                        sortedDocs.map { it.id } to sortedDocs.firstNotNullOfOrNull { doc ->
+                            (doc.getString("cover_url") ?: doc.getString("coverUrl"))?.trim()?.takeIf { it.isNotBlank() }
+                        }.orEmpty()
                     }
             } else {
                 emptyMap()
@@ -2400,7 +2427,7 @@ class LibraryRepository @Inject constructor(
 
         val artistMap = artistsDeferred.await()
         val publisherMap = publishersDeferred.await()
-        val songIdsMap = songsByAlbumDeferred.await()
+        val songsMetaByAlbum = songsByAlbumDeferred.await()
 
         val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
         val appName = appLocaleManager.getString(R.string.app_name)
@@ -2408,7 +2435,9 @@ class LibraryRepository @Inject constructor(
             val resolvedArtistName = album.artistName.ifBlank {
                 artistMap[album.artistId]?.name.orEmpty()
             }.ifBlank { fallbackArtist }
-            val resolvedSongIds = songIdsMap[album.id]?.takeIf { it.isNotEmpty() } ?: album.songIds
+            val (fetchedSongIds, firstTrackCover) = songsMetaByAlbum[album.id] ?: (emptyList<String>() to "")
+            val resolvedSongIds = fetchedSongIds.takeIf { it.isNotEmpty() } ?: album.songIds
+            val resolvedCoverUrl = album.coverUrl.ifBlank { firstTrackCover }
             val resolvedPublisher = CatalogHydrator.resolveAlbumPublisher(
                 publisherId = album.publisherId,
                 existing = album.publisher,
@@ -2417,6 +2446,7 @@ class LibraryRepository @Inject constructor(
             )
             album.copy(
                 artistName = resolvedArtistName,
+                coverUrl = resolvedCoverUrl,
                 songIds = resolvedSongIds,
                 publisher = resolvedPublisher
             )
@@ -2581,6 +2611,108 @@ class LibraryRepository @Inject constructor(
     }
 
     private fun compositeId(first: String, second: String): String = "${first}__${second}"
+
+    /**
+     * Đồng bộ ảnh bìa và phụ đề cho banner liên kết của Editor trên trang Profile giống HomeScreen.
+     */
+    private suspend fun hydrateEditorBanners(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
+        val linked = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
+        if (linked.isEmpty()) return@coroutineScope banners
+
+        suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
+            ids.distinct().chunked(WHERE_IN_CHUNK).map { chunk ->
+                async {
+                    runCatching {
+                        firestore.collection(collection)
+                            .whereIn(FieldPath.documentId(), chunk)
+                            .get()
+                            .await()
+                            .documents
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().associateBy { it.id }
+
+        val albumIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ALBUM }.map { it.targetId.trim() }
+        val artistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_ARTIST }.map { it.targetId.trim() }
+        val playlistIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_PLAYLIST }.map { it.targetId.trim() }
+        val songIds = linked.filter { it.normalizedTargetType == HomeBanner.TARGET_SONG }.map { it.targetId.trim() }
+
+        val albumsDef = async { fetchDocsByIds(COL_ALBUMS, albumIds) }
+        val artistsDef = async { catalogHydrator.fetchArtistsByIds(artistIds) }
+        val playlistsDef = async { fetchDocsByIds(COL_PLAYLISTS, playlistIds) }
+        val songsDef = async { catalogHydrator.fetchApprovedSongsByIds(songIds).associateBy { it.id } }
+
+        val albumDocs = albumsDef.await()
+        val parsedAlbums = albumDocs.mapValues { (_, doc) -> doc.toAlbumSafe() }
+        val albumArtistIds = parsedAlbums.values
+            .filterNotNull()
+            .filter { it.artistName.isBlank() && it.artistId.isNotBlank() }
+            .map { it.artistId.trim() }
+        val baseArtists = artistsDef.await()
+        val missingArtistIds = albumArtistIds.filter { it !in baseArtists }.distinct()
+        val artistsById = if (missingArtistIds.isEmpty()) {
+            baseArtists
+        } else {
+            baseArtists + catalogHydrator.fetchArtistsByIds(missingArtistIds)
+        }
+        val parsedPlaylists = playlistsDef.await().mapValues { (_, doc) -> doc.toPlaylistSafe() }
+        val songsById = songsDef.await()
+
+        val blankCoverPlaylistIds = parsedPlaylists.values
+            .filterNotNull()
+            .filter { it.coverUrl.isBlank() }
+            .map { it.id }
+        val playlistFallbackCovers = if (blankCoverPlaylistIds.isNotEmpty()) {
+            val playlistSongIds = runCatching {
+                catalogHydrator.fetchPlaylistSongIds(blankCoverPlaylistIds)
+            }.getOrDefault(emptyMap())
+            val firstIds = blankCoverPlaylistIds.mapNotNull { pid ->
+                playlistSongIds[pid]?.firstOrNull()?.takeIf(String::isNotBlank)
+                    ?: parsedPlaylists[pid]?.songIds?.firstOrNull()?.takeIf(String::isNotBlank)
+            }.distinct()
+            val firstSongs = runCatching { catalogHydrator.fetchApprovedSongsByIds(firstIds) }
+                .getOrDefault(emptyList())
+                .associateBy { it.id }
+            blankCoverPlaylistIds.associateWith { pid ->
+                val orderedIds = playlistSongIds[pid].orEmpty().ifEmpty { parsedPlaylists[pid]?.songIds.orEmpty() }
+                orderedIds.firstNotNullOfOrNull { sid -> firstSongs[sid]?.coverUrl?.takeIf(String::isNotBlank) }.orEmpty()
+            }
+        } else {
+            emptyMap()
+        }
+
+        banners.map { banner ->
+            if (banner.isNewsBanner || banner.isPremiumBanner) return@map banner
+            val tid = banner.targetId.trim()
+            val album = parsedAlbums[tid]
+            val targetImage = when (banner.normalizedTargetType) {
+                HomeBanner.TARGET_ALBUM -> album?.coverUrl.orEmpty()
+                HomeBanner.TARGET_ARTIST -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artistsById[tid]?.avatarUrl)
+                HomeBanner.TARGET_PLAYLIST -> {
+                    val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
+                    direct.ifBlank { playlistFallbackCovers[tid].orEmpty() }
+                }
+                HomeBanner.TARGET_SONG -> songsById[tid]?.coverUrl.orEmpty()
+                else -> ""
+            }
+            val fallbackSubtitle = if (banner.subtitle.isNotBlank()) {
+                banner.subtitle
+            } else {
+                when (banner.normalizedTargetType) {
+                    HomeBanner.TARGET_ALBUM -> album?.artistName?.takeIf { it.isNotBlank() }
+                        ?: artistsById[album?.artistId.orEmpty()]?.name.orEmpty()
+                    HomeBanner.TARGET_ARTIST -> artistsById[tid]?.name.orEmpty()
+                    HomeBanner.TARGET_PLAYLIST -> parsedPlaylists[tid]?.ownerName.orEmpty()
+                    HomeBanner.TARGET_SONG -> songsById[tid]?.artistName.orEmpty()
+                    else -> ""
+                }
+            }
+            banner.copy(
+                imageUrl = targetImage.ifBlank { banner.imageUrl },
+                subtitle = fallbackSubtitle
+            )
+        }
+    }
 
     private companion object {
         const val WHERE_IN_CHUNK = 10

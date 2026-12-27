@@ -236,7 +236,7 @@ data class HomeBanner(
     val attachmentUrl: String = "",
     val attachmentName: String = "",
     val attachmentMimeType: String = "",
-    val targetType: String = TARGET_PLAYLIST, // playlist | album | artist | news (legacy: song)
+    val targetType: String = TARGET_PLAYLIST, // playlist | album | artist | news | premium (legacy: song)
     val targetId: String = "",
     val priority: Int = 0,
     val isActive: Boolean = true,
@@ -249,24 +249,30 @@ data class HomeBanner(
     val isNewsBanner: Boolean
         get() = normalizedTargetType == TARGET_NEWS
 
+    val isPremiumBanner: Boolean
+        get() = normalizedTargetType == TARGET_PREMIUM
+
     companion object {
         const val TARGET_PLAYLIST = "playlist"
         const val TARGET_ALBUM = "album"
         const val TARGET_ARTIST = "artist"
         const val TARGET_NEWS = "news"
+        const val TARGET_PREMIUM = "premium"
         const val TARGET_SONG = "song"
 
         val CREATE_TARGET_TYPES: List<String> = listOf(
             TARGET_PLAYLIST,
             TARGET_ALBUM,
             TARGET_ARTIST,
-            TARGET_NEWS
+            TARGET_NEWS,
+            TARGET_PREMIUM
         )
 
         fun normalizeTargetType(raw: String?): String = when (raw?.trim()?.lowercase()) {
             TARGET_ALBUM -> TARGET_ALBUM
             TARGET_ARTIST -> TARGET_ARTIST
             TARGET_SONG -> TARGET_SONG
+            TARGET_PREMIUM -> TARGET_PREMIUM
             TARGET_NEWS, "announcement", "custom", "article", "info" -> TARGET_NEWS
             else -> TARGET_PLAYLIST
         }

@@ -90,8 +90,14 @@ internal class HomeViewModel @Inject constructor(
         onNavigateArtist: (String) -> Unit,
         onPlaySong: (Song) -> Unit,
         onTargetUnavailable: (String) -> Unit,
+        onNavigatePremium: () -> Unit,
         onNavigateNews: ((HomeBanner) -> Unit)? = null
     ) {
+        bannerResolveJob?.cancel()
+        if (banner.isPremiumBanner) {
+            onNavigatePremium()
+            return
+        }
         if (banner.isNewsBanner) {
             if (onNavigateNews != null) {
                 onNavigateNews(banner)
@@ -100,7 +106,6 @@ internal class HomeViewModel @Inject constructor(
             }
             return
         }
-        bannerResolveJob?.cancel()
         bannerResolveJob = viewModelScope.launch {
             val outcome = repository.resolveBannerClickOutcome(
                 banner = banner,

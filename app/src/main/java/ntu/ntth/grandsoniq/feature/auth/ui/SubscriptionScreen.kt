@@ -247,8 +247,9 @@ internal fun SubscriptionContent(
                             Modifier.padding(top = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            PremiumBenefit(stringResource(R.string.premium_no_ads_benefit))
-                            PremiumBenefit(stringResource(R.string.premium_offline_benefit))
+                            PremiumBenefitStringRes.forEach { benefitRes ->
+                                PremiumBenefit(stringResource(benefitRes))
+                            }
                         }
                     }
                     Text(

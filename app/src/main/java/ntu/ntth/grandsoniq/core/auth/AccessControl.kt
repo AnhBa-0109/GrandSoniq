@@ -314,6 +314,9 @@ data class AccountAccessSummary(
         }
     val hasEffectivePremium: Boolean get() = !isLocked && effectiveTier == ListeningTier.PREMIUM
     val hasElevatedRoles: Boolean get() = adminRoles.isNotEmpty()
+    /** Tài khoản có phân quyền (Admin, Editor, Publisher, Artist) không dùng Music DNA, AI Playlist và tab Thư viện. */
+    val isRestrictedFromPersonalDiscoveryAndLibrary: Boolean
+        get() = hasElevatedRoles
     val requiresPremiumUpgrade: Boolean get() = !isGuest && !isLocked && !isPremiumRoleExempt && !hasEffectivePremium
 
     /** Không gian làm việc chính theo role (Artist vẫn giữ trải nghiệm Listener + Studio Nghệ sĩ). */
@@ -449,7 +452,7 @@ object PermissionChecker {
                 ListeningTier.PREMIUM -> null
             }
             QuotaType.AI_PLAYLIST -> when {
-                user != null && AdminRole.EDITOR in user.adminRoles -> null
+                user != null && user.adminRoles.isNotEmpty() -> 0
                 tier == ListeningTier.GUEST -> 0
                 tier == ListeningTier.FREE -> config.freeDailyAiPlaylistLimit.coerceAtLeast(0)
                 ListeningTier.PREMIUM == tier -> config.premiumDailyAiPlaylistLimit.coerceAtLeast(config.freeDailyAiPlaylistLimit)
@@ -585,7 +588,16 @@ object PermissionChecker {
 
             AppPermission.SKIP_SONG -> checkQuotaPermission(user, summary, QuotaType.SKIP_SONG, config, usage, nowMs)
 
-            AppPermission.GENERATE_AI_PLAYLIST -> checkQuotaPermission(user, summary, QuotaType.AI_PLAYLIST, config, usage, nowMs)
+            AppPermission.GENERATE_AI_PLAYLIST -> if (summary.isRestrictedFromPersonalDiscoveryAndLibrary) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản phân quyền không sử dụng tính năng AI Playlist.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_role_no_ai_playlist
+                )
+            } else {
+                checkQuotaPermission(user, summary, QuotaType.AI_PLAYLIST, config, usage, nowMs)
+            }
 
             AppPermission.SOCIAL_INTERACT -> when {
                 user == null -> denyGuest(permission)
@@ -663,13 +675,22 @@ object PermissionChecker {
                 )
             }
 
-            AppPermission.USE_MUSIC_DNA -> checkTierPolicyFlag(
-                user = user,
-                summary = summary,
-                permission = permission,
-                enabledForFree = config.freeCanUseMusicDna,
-                enabledForPremium = config.premiumCanUseMusicDna
-            )
+            AppPermission.USE_MUSIC_DNA -> if (summary.isRestrictedFromPersonalDiscoveryAndLibrary) {
+                PermissionCheckResult.Denied(
+                    reason = PermissionDenialReason.INSUFFICIENT_ROLE,
+                    message = "Tài khoản phân quyền không sử dụng tính năng Music DNA.",
+                    allowUpgradeAction = false,
+                    messageRes = R.string.denial_msg_role_no_music_dna
+                )
+            } else {
+                checkTierPolicyFlag(
+                    user = user,
+                    summary = summary,
+                    permission = permission,
+                    enabledForFree = config.freeCanUseMusicDna,
+                    enabledForPremium = config.premiumCanUseMusicDna
+                )
+            }
 
             AppPermission.MULTI_DEVICE_SYNC -> checkTierPolicyFlag(
                 user = user,

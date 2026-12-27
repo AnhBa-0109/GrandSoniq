@@ -144,22 +144,28 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `seekTo clamps position and skipPrevious obeys 3 second threshold`() {
+    fun `previous plays the last reordered history entry even after seeking`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val (controller, bridge, _) = newController(scope = scope)
-        val q = listOf(song("s1"), song("s2"))
-        controller.playSong(q[1], queue = q)
+        val q = listOf(song("s1"), song("s2"), song("s3"))
+        controller.playSong(q[2], queue = q)
+        controller.moveQueueItem(0, 1)
 
         controller.seekTo(10_000L)
         assertEquals(10_000L, controller.snapshot.value.currentPositionMs)
         assertEquals(10_000L, bridge.seekCalls.last())
 
         controller.skipPrevious()
-        assertEquals("s2", controller.snapshot.value.currentSong?.id)
-        assertEquals(0L, controller.snapshot.value.currentPositionMs)
-
-        controller.skipPrevious()
         assertEquals("s1", controller.snapshot.value.currentSong?.id)
+        controller.skipPrevious()
+        assertEquals("s2", controller.snapshot.value.currentSong?.id)
+        controller.seekTo(5_000L)
+        controller.skipPrevious()
+        assertEquals(5_000L, controller.snapshot.value.currentPositionMs)
+        controller.toggleShuffle()
+        controller.moveQueueItem(2, 1)
+        controller.skipNext()
+        assertEquals("s3", controller.snapshot.value.currentSong?.id)
         scope.cancel()
     }
 

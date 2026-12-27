@@ -261,7 +261,7 @@ internal class DiscoverRepository @Inject constructor(
      * Đồng bộ ảnh cho các banner liên kết Playlist / Album / Nghệ sĩ trực tiếp từ chính đối tượng đích.
      */
     private suspend fun hydrateBannerArtwork(banners: List<HomeBanner>): List<HomeBanner> = coroutineScope {
-        val linked = banners.filter { !it.isNewsBanner && it.targetId.isNotBlank() }
+        val linked = banners.filter { !it.isNewsBanner && !it.isPremiumBanner && it.targetId.isNotBlank() }
         if (linked.isEmpty()) return@coroutineScope banners
 
         suspend fun fetchDocsByIds(collection: String, ids: List<String>): Map<String, DocumentSnapshot> =
@@ -330,11 +330,11 @@ internal class DiscoverRepository @Inject constructor(
         }
 
         banners.map { banner ->
-            if (banner.isNewsBanner) return@map banner
+            if (banner.isNewsBanner || banner.isPremiumBanner) return@map banner
             val tid = banner.targetId.trim()
             val album = parsedAlbums[tid]
             val targetImage = when (banner.normalizedTargetType) {
-                HomeBanner.TARGET_ALBUM -> albumDocs[tid]?.toAlbumSafe()?.coverUrl.orEmpty()
+                HomeBanner.TARGET_ALBUM -> album?.coverUrl.orEmpty()
                 HomeBanner.TARGET_ARTIST -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artistsById[tid]?.avatarUrl)
                 HomeBanner.TARGET_PLAYLIST -> {
                     val direct = parsedPlaylists[tid]?.coverUrl.orEmpty()
@@ -483,6 +483,32 @@ internal class DiscoverRepository @Inject constructor(
 
     private val chartMutex = Mutex()
 
+    private suspend fun refreshChartPublishers(songs: List<Song>): Pair<List<Song>, Boolean> {
+        if (songs.isEmpty()) return songs to false
+        val pubIds = songs.mapNotNull { it.publisherId.trim().takeIf(String::isNotBlank) }.distinct()
+        val publishersById = if (pubIds.isNotEmpty()) {
+            runCatching { catalogHydrator.fetchPublishersByIds(pubIds) }.getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+        var changed = false
+        val updated = songs.map { song ->
+            val targetPubId = song.publisherId.trim()
+            val nextPublisher = if (targetPubId.isBlank()) {
+                null
+            } else {
+                publishersById[targetPubId] ?: song.publisher
+            }
+            if (nextPublisher != song.publisher) {
+                changed = true
+                song.copy(publisher = nextPublisher)
+            } else {
+                song
+            }
+        }
+        return updated to changed
+    }
+
     suspend fun refreshChart(
         forceRefresh: Boolean = false,
         expanded: Boolean = false
@@ -494,7 +520,11 @@ internal class DiscoverRepository @Inject constructor(
             val (cached, checkedAt) = cacheStore.readSongsWithTimestamp(key) ?: (emptyList<Song>() to null)
             val publishedAt = cached.firstOrNull()?.weeklyRank?.publishedAt
             if (!forceRefresh && !expanded && canReuseChartPreview(checkedAt, publishedAt, now)) {
-                return@withLock cached
+                val (refreshed, changed) = refreshChartPublishers(cached)
+                if (changed && checkedAt != null) {
+                    cacheStore.saveSongs(key, refreshed, checkedAt)
+                }
+                return@withLock refreshed
             }
             val ref = firestore.collection("weekly_charts").document("global")
             val doc = ref.get(Source.SERVER).await()
@@ -502,9 +532,10 @@ internal class DiscoverRepository @Inject constructor(
             if (!forceRefresh && updatedAt != null && updatedAt == publishedAt) {
                 val full = cacheStore.readTimestamp(fullKey) == checkedAt
                 if (!expanded || full) {
-                    cacheStore.saveSongs(key, cached, now)
+                    val (refreshed, _) = refreshChartPublishers(cached)
+                    cacheStore.saveSongs(key, refreshed, now)
                     if (full) cacheStore.saveSongs(fullKey, emptyList(), now)
-                    return@withLock cached
+                    return@withLock refreshed
                 }
             }
             val rows = (doc.get("rows") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()

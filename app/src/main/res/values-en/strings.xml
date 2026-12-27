@@ -101,8 +101,10 @@
     <string name="demo_free_desc">Default user· Free tier</string>
     <string name="demo_premium_label">Premium Listener</string>
     <string name="demo_premium_desc">Default user · Active Premium, Lossless &amp; Live Jam</string>
-    <string name="demo_artist_label">Artist</string>
+    <string name="demo_artist_label">Sơn Tùng MTP</string>
     <string name="demo_artist_desc">Full listener access + Artist Studio: edit profile, submit music &amp; view analytics</string>
+    <string name="demo_artist_den_label">Artist Đen Vâu</string>
+    <string name="demo_artist_den_desc">Verified demo account for Artist Đen (art_den): direct access to Artist Studio</string>
     <string name="demo_publisher_label">Publisher</string>
     <string name="demo_publisher_desc">Publishing workspace: submit tracks/albums for review, manage artists &amp; analytics</string>
     <string name="demo_editor_label">Editor</string>
@@ -948,8 +950,12 @@
     <string name="premium_back">Back</string>
     <string name="premium_plan_benefits">Premium Benefits</string>
     <string name="premium_no_ads_benefit">Ad-free music listening</string>
-    <string name="premium_ai_playlist_benefit">5 AI playlist generations</string>
     <string name="premium_offline_benefit">Download music for offline playback</string>
+    <string name="premium_queue_reorder_benefit">Customize and reorder your queue</string>
+    <string name="premium_high_audio_benefit">High-quality audio streaming</string>
+    <string name="premium_unlimited_skips_benefit">Unlimited song skips</string>
+    <string name="premium_ai_playlist_benefit">Create playlists with AI</string>
+    <string name="premium_live_jam_benefit">Host Live Jam rooms with friends</string>
     <string name="premium_month">Monthly plan</string>
     <string name="premium_price">29,000 ₫/month</string>
     <string name="premium_continue_payment">Continue to payment</string>
@@ -1133,6 +1139,8 @@
     <string name="denial_msg_artist_not_owner">You can only edit profiles and content that you own.</string>
     <string name="denial_msg_review_self_artist">Artists cannot review or approve their own songs or albums.</string>
     <string name="denial_msg_artist_no_friends_livejam">Artist accounts do not have access to Friends or Live Jam features.</string>
+    <string name="denial_msg_role_no_music_dna">Role accounts do not have access to Music DNA.</string>
+    <string name="denial_msg_role_no_ai_playlist">Role accounts do not have access to AI Playlist.</string>
 
     <string name="denial_msg_guest_preview">Guest accounts can only preview for %1$d seconds. Sign in to listen to full tracks.</string>
     <string name="denial_msg_song_unapproved">This song is currently \'%1$s\' and is not publicly available.</string>
@@ -1744,7 +1752,9 @@
     <string name="queue_free_reorder_banner">Free plan plays in default or shuffle order. Upgrade to Premium to reorder your queue.</string>
     <string name="queue_reorder_locked_desc">Queue reordering requires Premium</string>
     <string name="queue_save_playlist_btn">Save playlist</string>
-    <string name="queue_autoplay_title">Autoplay</string>
+    <string name="queue_save_chip">Save</string>
+    <string name="queue_autoplay_title">Random suggestion</string>
+    <string name="queue_autoplay_chip">Autoplay</string>
     <string name="queue_autoplay_subtitle">Automatically play suggested tracks when the queue ends</string>
     <string name="queue_empty_card">Your queue is empty.</string>
     <string name="queue_heading_count">Queue (%1$d)</string>
@@ -1755,6 +1765,7 @@
     <string name="queue_upcoming_empty">No upcoming songs in queue.</string>
     <string name="widget_up_next_user_badge">Queued</string>
     <string name="queue_remove_item_desc">Remove from queue</string>
+    <string name="queue_swipe_release_remove">Release to remove</string>
     <string name="queue_save_title">Save queue (%1$d tracks)</string>
     <string name="queue_playlist_name_label">New playlist name</string>
     <string name="queue_playlist_desc_label">Description (optional)</string>
@@ -2327,6 +2338,7 @@
     <string name="gov_create_account_toggle_btn">Create account</string>
     <string name="gov_create_account_type_label">Account type</string>
     <string name="gov_account_type_user">User</string>
+    <string name="gov_account_type_artist">Artist</string>
     <string name="gov_account_type_publisher">Publisher</string>
     <string name="gov_account_type_editor">Editor</string>
     <string name="gov_create_account_name_label">Display name</string>
@@ -2340,7 +2352,9 @@
     <string name="gov_user_filter_listeners">Listeners</string>
     <string name="gov_user_filter_admins">Admins</string>
     <string name="gov_create_account_pub_display_label">Publisher name (Display name)</string>
+    <string name="gov_create_account_artist_display_label">Stage name (Display name)</string>
     <string name="gov_create_account_default_avatar_hint">Defaults to GrandSoniq logo if no photo selected</string>
+    <string name="gov_create_account_artist_avatar_hint">Uses artist initial if no photo is selected</string>
     <string name="gov_pub_linked_org_status">Publisher: %1$s · %2$s</string>
     <string name="gov_empty_role_users">No accounts found in this category</string>
     <string name="gov_page_indicator">Page %1$d / %2$d (%3$d)</string>
@@ -2670,6 +2684,7 @@
     <string name="music_consent">GrandSoniq will record about 5 seconds of audio and send it to AudD to identify the song.</string>
     <string name="mic_settings">Open settings</string>
     <string name="home_banner_badge_song">Featured</string>
+    <string name="home_banner_badge_premium">Premium</string>
     <string name="home_banner_cta_listen">Listen now</string>
     <string name="home_banner_cta_play">Play now</string>
     <string name="home_banner_cta_explore">Explore</string>
@@ -2703,4 +2718,19 @@
     <string name="playlist_no_match">No matching people.</string>
     <string name="playlist_choose_role">Role for %1$s</string>
     <string name="playlist_no_public_link">%1$s · Public link sharing unavailable</string>
+    <string name="home_banner_cta_upgrade">Upgrade now</string>
+    <string name="home_banner_premium_chip_no_ads">Ad-free</string>
+    <string name="home_banner_premium_chip_offline">Offline downloads</string>
+    <string name="home_banner_premium_chip_ai">AI Playlist</string>
+    <string name="home_banner_premium_more_benefits">+%1$d more benefits</string>
+    <string name="home_banner_premium_all_benefits_note">%1$d Premium perks</string>
+    <string name="player_artwork_vinyl_mode">Vinyl</string>
+    <string name="player_artwork_cover_mode">Cover</string>
+    <string name="player_artwork_toggle_desc">Switch between vinyl disc and cover art</string>
+    <string name="gov_media_upload_image_success">Image uploaded successfully</string>
+    <string name="gov_media_upload_video_success">Video uploaded successfully</string>
+    <string name="gov_media_preview_tap_hint">Tap to view full demo image</string>
+    <string name="gov_media_video_preview_tap_hint">Demo video playing · Tap to expand</string>
+    <string name="gov_media_image_preview_title">Uploaded image preview</string>
+    <string name="gov_media_clear_image_btn">Remove image</string>
 </resources>
