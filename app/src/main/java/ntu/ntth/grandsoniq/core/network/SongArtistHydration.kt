@@ -93,15 +93,18 @@ internal fun mergeSongArtists(
         val performingNames = performingCredits
             .mapNotNull { artistsById[it.artistId]?.name?.trim()?.takeIf(String::isNotEmpty) ?: legacyById[it.artistId] }
             .ifEmpty { names }
-        val resolvedCoverUrl = song.coverUrl.ifBlank {
-            ids.firstNotNullOfOrNull { id ->
-                artistsById[id]?.let { art ->
-                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(art.avatarUrl, art.coverUrl)
-                }?.takeIf { it.isNotBlank() }
-            } ?: artistsById[song.artistId]?.let { art ->
-                ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(art.avatarUrl, art.coverUrl)
-            }?.takeIf { it.isNotBlank() }.orEmpty()
-        }
+        val resolvedArtistAvatar = ids.firstNotNullOfOrNull { id ->
+            artistsById[id]?.let { art ->
+                ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(art.avatarUrl)
+            }?.takeIf { it.isNotBlank() }
+        } ?: artistsById[song.artistId]?.let { art ->
+            ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(art.avatarUrl)
+        }?.takeIf { it.isNotBlank() }
+        val resolvedCoverUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+            song.coverUrl,
+            resolvedArtistAvatar,
+            song.publisher?.logoUrl
+        )
 
         if (ids.isEmpty() && names.isEmpty() && resolvedCoverUrl == song.coverUrl) song else song.copy(
             artistId = credits.firstOrNull { it.role.isMainRole }?.artistId ?: ids.firstOrNull() ?: song.artistId,

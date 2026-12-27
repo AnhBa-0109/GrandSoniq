@@ -113,15 +113,11 @@ internal fun UserSideDrawerSheet(
                         size = 52.dp,
                         modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
                     )
-                    else -> GrandSoniqArtwork(
-                        url = user?.effectiveAvatarUrl.orEmpty(),
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, DrawerAvatarBorder, CircleShape),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.Person,
-                        iconSizeFraction = 0.55f
+                    else -> UserInitialAvatar(
+                        name = displayName,
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 52.dp,
+                        modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
                     )
                 }
 

@@ -40,7 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -110,19 +113,31 @@ fun PublisherAvatar(
     }
     var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
 
+    val borderWidth = if (size <= 20.dp) 0.75.dp else 1.dp
+    val fontSizeSp = (size.value * 0.52f).coerceAtLeast(9f)
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
             .background(GrandSoniqAccent.copy(alpha = 0.16f))
-            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
+            .border(borderWidth, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = initial,
             color = GrandSoniqAccent,
-            fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.ExtraBold
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 1f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            )
         )
         if (cleanUrl.isNotBlank() &&
             !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&
@@ -169,17 +184,92 @@ fun ArtistInitialAvatar(
         modifier = baseModifier
             .clip(CircleShape)
             .background(GrandSoniqAccent.copy(alpha = 0.16f))
-            .border(1.dp, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
+            .border(if (size != null && size <= 20.dp) 0.75.dp else 1.dp, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        val fontSizeSp = (maxWidth.value.takeIf { it.isFinite() && it > 0f } ?: (size?.value ?: 44f)) *
-            if (initials.length > 1) 0.36f else 0.42f
+        val rawSize = maxWidth.value.takeIf { it.isFinite() && it > 0f } ?: (size?.value ?: 44f)
+        val fontSizeSp = (rawSize * if (initials.length > 1) 0.36f else 0.46f).coerceAtLeast(8f)
         Text(
             text = initials,
             color = GrandSoniqAccent,
             fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 1f).sp,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            )
+        )
+        if (cleanUrl.isNotBlank() &&
+            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&
+            !loadFailed
+        ) {
+            AsyncImage(
+                model = cleanUrl,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onError = { loadFailed = true },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+    }
+}
+
+/**
+ * Avatar hình tròn chuẩn cho mọi tài khoản người dùng (User / Editor / Admin / cộng tác viên):
+ * hiển thị ảnh đại diện thật nếu có; khi chưa có, là ảnh mặc định hệ thống hoặc tải lỗi
+ * thì tự động hiển thị chữ cái đầu viết hoa từ tên tài khoản.
+ */
+@Composable
+fun UserInitialAvatar(
+    name: String,
+    avatarUrl: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    contentDescription: String? = name.takeIf { it.isNotBlank() }
+) {
+    val cleanUrl = avatarUrl.trim()
+    val initials = remember(name) {
+        name.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "U" }
+    }
+    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+    val borderWidth = if (size <= 20.dp) 0.75.dp else 1.dp
+    val fontSizeSp = (size.value * if (initials.length > 1) 0.36f else 0.46f).coerceAtLeast(8f)
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(GrandSoniqAccent.copy(alpha = 0.16f))
+            .border(borderWidth, GrandSoniqAccent.copy(alpha = 0.45f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = initials,
+            color = GrandSoniqAccent,
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 1f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            )
         )
         if (cleanUrl.isNotBlank() &&
             !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(cleanUrl) &&

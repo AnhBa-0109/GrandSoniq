@@ -46,6 +46,7 @@ internal fun GrandSoniqHeader(
     avatarUrl: String,
     onAvatarClick: (() -> Unit)?,
     subtitle: String? = null,
+    userName: String = "",
     browseStyle: Boolean = false,
     unreadNotificationCount: Int = 0,
     onNotificationsClick: (() -> Unit)? = null,
@@ -72,13 +73,15 @@ internal fun GrandSoniqHeader(
                     else Modifier.clickable(role = Role.Button, onClick = onAvatarClick)
                         .semantics { contentDescription = profileLabel }
                 )
-                .padding(2.dp).clip(CircleShape).background(HomeDesign.Artwork),
+                .padding(2.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(GrandSoniqIcons.Person, null, tint = HomeDesign.Muted, modifier = Modifier.size(24.dp))
-            if (avatarUrl.isNotBlank()) {
-                AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
+            UserInitialAvatar(
+                name = userName.ifBlank { profileLabel },
+                avatarUrl = avatarUrl,
+                size = 44.dp,
+                contentDescription = null
+            )
         }
         Column(Modifier.weight(1f)) {
             if (subtitle != null) {

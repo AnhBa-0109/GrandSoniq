@@ -165,6 +165,7 @@ fun PlayerRoute(
     onNavigateAlbum: (String) -> Unit,
     onNavigatePublisher: (String) -> Unit = {},
     allowFollow: Boolean = true,
+    ownPublisherIds: Set<String> = emptySet(),
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -233,15 +234,8 @@ fun PlayerRoute(
     LaunchedEffect(showArtistsSheet, showSongInfoDialog, state.currentSong?.id) {
         val activeSong = state.currentSong ?: return@LaunchedEffect
         val alreadyLoading = state.isLoadingSongArtists && state.songArtistsSongId == activeSong.id
-        val forceRefresh = showArtistsSheet || showSongInfoDialog
-        if (!alreadyLoading && (
-                forceRefresh ||
-                    activeSong.resolvedArtistIds().isNotEmpty() ||
-                    activeSong.publisherId.isNotBlank() ||
-                    activeSong.publisher != null
-                )
-        ) {
-            viewModel.loadArtistsForSong(activeSong, forceRefresh = forceRefresh)
+        if (!alreadyLoading && activeSong.id.isNotBlank()) {
+            viewModel.loadArtistsForSong(activeSong, forceRefresh = true)
         }
     }
 
@@ -489,6 +483,7 @@ fun PlayerRoute(
             },
             onToggleFollow = if (allowFollow) viewModel::toggleFollowArtist else null,
             onToggleFollowPublisher = if (allowFollow) viewModel::toggleFollowPublisher else null,
+            ownPublisherIds = ownPublisherIds,
             artistCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
             onDismiss = { showArtistsSheet = false }
         )
@@ -744,9 +739,9 @@ fun PlayerScreen(
             }
             val songPublisher = state.songPublisher ?: song.publisher
             val displayArtists = remember(song, artists, loadedCredits, fallbackArtistName) {
-                val creditsById = loadedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
+                val creditsById = loadedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId.trim() }
                 val performingNames = artists.filter { artist ->
-                    val role = artist.id.takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
+                    val role = artist.id.trim().takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
                     role == null || role.isPerforming
                 }.map { it.name }
                 performingNames
@@ -1538,7 +1533,7 @@ private fun PlayerCreditsCard(
     onToggleFollow: ((Artist) -> Unit)?
 ) {
     val creditsByArtistId = remember(artistCredits) {
-        artistCredits.associateBy { it.artistId }
+        artistCredits.associateBy { it.artistId.trim() }
     }
     Column(
         Modifier.fillMaxWidth().padding(top = 16.dp).padding(horizontal = PlayerDesign.CardMargin)
@@ -1602,7 +1597,10 @@ private fun PlayerCreditsCard(
                                 )
                             }
                         }
-                        val roleLabel = when (artist.id.takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }) {
+                        val cleanArtistId = artist.id.trim()
+                        val resolvedRole = cleanArtistId.takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }
+                            ?: artistCredits.getOrNull(index)?.takeIf { cleanArtistId.isBlank() && artistCredits.size == artists.size }?.role
+                        val roleLabel = when (resolvedRole) {
                             SongArtistRole.PRODUCER -> stringResource(R.string.gov_artist_role_producer)
                             SongArtistRole.COMPOSER -> stringResource(R.string.gov_artist_role_composer)
                             SongArtistRole.FEATURED -> "${stringResource(R.string.now_playing_performer)} · ${stringResource(R.string.gov_artist_role_featured)}"

@@ -416,6 +416,7 @@ internal fun LibraryContent(
                 GrandSoniqHeader(
                     title = stringResource(R.string.nav_library),
                     avatarUrl = state.user.avatarUrl,
+                    userName = state.user.displayName,
                     onAvatarClick = onAvatarClick,
                     browseStyle = true,
                     trailingContent = {

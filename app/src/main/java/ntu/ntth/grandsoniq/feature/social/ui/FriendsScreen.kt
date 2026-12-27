@@ -119,7 +119,6 @@ import ntu.ntth.grandsoniq.core.ui.MainTab
 import ntu.ntth.grandsoniq.core.ui.PlayerDockLayout
 import ntu.ntth.grandsoniq.core.ui.browseBackdrop
 import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
-import ntu.ntth.grandsoniq.feature.social.data.DEFAULT_MEMBER_AVATAR_URI
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
@@ -1174,7 +1173,7 @@ private fun AccountDialog(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            FriendAvatar(avatarUrl, 40.dp)
+            FriendAvatar(avatarUrl, 40.dp, name = name)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (handle.isNotBlank()) {
                     Text(
@@ -1410,7 +1409,7 @@ private fun NotificationsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FriendAvatar(person.avatarUrl, 40.dp)
+                    FriendAvatar(person.avatarUrl, 40.dp, name = person.name)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         FriendName(person.name)
                         Text("đã theo dõi bạn.", color = Muted, fontSize = 12.sp)
@@ -1723,7 +1722,7 @@ private fun NowListeningRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box {
-            FriendAvatar(person.avatarUrl, 42.dp)
+            FriendAvatar(person.avatarUrl, 42.dp, name = person.name)
             Box(
                 Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape)
                     .background(Accent).border(2.dp, NowRow, CircleShape)
@@ -2043,7 +2042,7 @@ private fun PeopleSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    FriendAvatar(person.avatarUrl, 40.dp)
+                    FriendAvatar(person.avatarUrl, 40.dp, name = person.name)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         FriendName(person.name)
                         val line = when {
@@ -2278,7 +2277,7 @@ private fun FriendProfileContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                FriendAvatar(person.avatarUrl, 100.dp, Modifier.border(1.dp, Color(0xFF453B35), CircleShape))
+                FriendAvatar(person.avatarUrl, 100.dp, Modifier.border(1.dp, Color(0xFF453B35), CircleShape), name = person.name)
 
                 Column(
                     modifier = Modifier.weight(1f),
@@ -2623,7 +2622,7 @@ internal fun FriendRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        FriendAvatar(person.avatarUrl, 38.dp)
+        FriendAvatar(person.avatarUrl, 38.dp, name = person.name)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FriendName(person.name)
             if (subtitle != null) FriendsMessage(subtitle)
@@ -2644,39 +2643,18 @@ private fun FriendName(name: String) {
 }
 
 @Composable
-internal fun FriendAvatar(url: String, size: Dp, modifier: Modifier = Modifier) {
-    var fallbackToDefault by remember(url) { mutableStateOf(false) }
-    val cleanUrl = url.trim()
-    val effectiveUrl = if (fallbackToDefault || cleanUrl.isBlank()) {
-        DEFAULT_MEMBER_AVATAR_URI
-    } else {
-        cleanUrl
-    }
-    Box(
+internal fun FriendAvatar(
+    url: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    name: String = ""
+) {
+    ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+        name = name,
+        avatarUrl = url,
+        size = size,
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Panel),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = GrandSoniqIcons.Person,
-            contentDescription = null,
-            tint = Muted,
-            modifier = Modifier.size(size * 0.54f)
-        )
-        AsyncImage(
-            model = effectiveUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            onError = {
-                if (!fallbackToDefault && effectiveUrl != DEFAULT_MEMBER_AVATAR_URI) {
-                    fallbackToDefault = true
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-    }
+    )
 }
 
 @Composable
@@ -2783,7 +2761,7 @@ private fun ActiveFriendCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            FriendAvatar(person.avatarUrl, 46.dp)
+            FriendAvatar(person.avatarUrl, 46.dp, name = person.name)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 FriendName(person.name)
                 val statusText = when {

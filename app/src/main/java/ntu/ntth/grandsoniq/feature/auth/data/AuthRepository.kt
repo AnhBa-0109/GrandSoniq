@@ -184,9 +184,6 @@ class AuthRepositoryImpl @Inject constructor(
             val primaryPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(latestPublishers, base.displayName)
             val realPublisherLogo = primaryPub?.logoUrl
                 ?.takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
-                ?: latestPublishers
-                    .firstOrNull { !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl) }
-                    ?.logoUrl
             val realArtistAvatar = latestArtistAvatar
                 ?.takeUnless { ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it) }
             val syncedDisplayName = when {
@@ -195,23 +192,9 @@ class AuthRepositoryImpl @Inject constructor(
                 else -> base.displayName
             }
             val syncedAvatar = when {
-                AdminRole.ARTIST in effectiveRoles && !realArtistAvatar.isNullOrBlank() ->
-                    if (isPureArtist || ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar)) {
-                        realArtistAvatar
-                    } else {
-                        mergedAvatar
-                    }
-                AdminRole.PUBLISHER in effectiveRoles && !realPublisherLogo.isNullOrBlank() ->
-                    if (isPurePublisher || ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar)) {
-                        realPublisherLogo
-                    } else {
-                        mergedAvatar
-                    }
-                !realPublisherLogo.isNullOrBlank() && ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar) ->
-                    realPublisherLogo
-                !realArtistAvatar.isNullOrBlank() && ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(mergedAvatar) ->
-                    realArtistAvatar
-                else -> mergedAvatar
+                isPureArtist -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(realArtistAvatar, mergedAvatar)
+                isPurePublisher -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(realPublisherLogo, mergedAvatar)
+                else -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(mergedAvatar)
             }
             trySend(
                 base.copy(
@@ -653,7 +636,7 @@ class AuthRepositoryImpl @Inject constructor(
                 if (ownedPublishers.isNotEmpty()) {
                     val primaryPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
                         ownedPublishers.mapNotNull { it.toPublisherSafe() },
-                        displayName ?: userSnap.getString("display_name").orEmpty()
+                        userSnap.getString("display_name").orEmpty()
                     )
                     val targetPubDocs = if (ownedPublishers.size == 1 || primaryPub == null) {
                         ownedPublishers

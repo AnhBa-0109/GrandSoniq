@@ -73,7 +73,7 @@ interface PlayerRepository {
     suspend fun toggleFavoriteSong(songId: String): Result<Boolean>
     fun observeFollowingArtistIds(): Flow<Set<String>>
     fun observeFollowingPublisherIds(): Flow<Set<String>> = emptyFlow()
-    suspend fun getCreditsForSong(song: Song): Result<SongCredits>
+    suspend fun getCreditsForSong(song: Song, forceRefresh: Boolean = false): Result<SongCredits>
     suspend fun getArtistsForSong(song: Song): Result<List<Artist>> = getCreditsForSong(song).map { it.artists }
     suspend fun toggleFollowArtist(artistId: String): Result<Boolean>
     suspend fun toggleFollowPublisher(publisherId: String): Result<Boolean> = Result.success(false)
@@ -287,7 +287,7 @@ class PlayerRepositoryImpl private constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun getCreditsForSong(song: Song): Result<SongCredits> =
+    override suspend fun getCreditsForSong(song: Song, forceRefresh: Boolean): Result<SongCredits> =
         withContext(Dispatchers.IO) {
             runCatching {
                 coroutineScope {
@@ -301,6 +301,9 @@ class PlayerRepositoryImpl private constructor(
                         }
                     }
                     val freshCredits = if (song.id.isNotBlank() && !song.id.startsWith("local_")) {
+                        if (forceRefresh) {
+                            catalogHydrator.invalidate(songId = song.id)
+                        }
                         catalogHydrator.fetchSongArtistCredits(song.id)
                     } else {
                         emptyList()

@@ -285,8 +285,7 @@ class ProfileViewModel @Inject constructor(
                                 head.copy(
                                     logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                                         head.logoUrl,
-                                        *group.drop(1).map { it.logoUrl }.toTypedArray(),
-                                        current.avatarUrl
+                                        *group.drop(1).map { it.logoUrl }.toTypedArray()
                                     )
                                 )
                             }
@@ -294,17 +293,34 @@ class ProfileViewModel @Inject constructor(
                             mergedPubs,
                             current.displayName.ifBlank { prev.displayName }
                         )
+                        val isPurePublisher = AdminRole.PUBLISHER in current.adminRoles &&
+                            AdminRole.ADMIN !in current.adminRoles &&
+                            AdminRole.EDITOR !in current.adminRoles
+                        val isPureArtist = AdminRole.ARTIST in current.adminRoles &&
+                            AdminRole.ADMIN !in current.adminRoles &&
+                            AdminRole.EDITOR !in current.adminRoles &&
+                            AdminRole.PUBLISHER !in current.adminRoles
                         val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
                             ?: primaryMergedPub?.name?.takeIf {
-                                AdminRole.PUBLISHER in current.adminRoles && it.isNotBlank()
+                                isPurePublisher && it.isNotBlank()
                             }
                             ?: current.displayName.ifBlank { prev.displayName }
-                        val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                            primaryMergedPub?.logoUrl,
-                            linkedArtist?.avatarUrl,
-                            current.effectiveAvatarUrl,
-                            prev.effectiveAvatarUrl
-                        )
+                        val syncedAvatar = when {
+                            isPurePublisher -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                primaryMergedPub?.logoUrl,
+                                current.avatarUrl,
+                                prev.avatarUrl
+                            )
+                            isPureArtist -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                linkedArtist?.avatarUrl,
+                                current.avatarUrl,
+                                prev.avatarUrl
+                            )
+                            else -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                current.avatarUrl,
+                                prev.avatarUrl
+                            )
+                        }
                         current.copy(
                             avatarUrl = syncedAvatar,
                             displayName = syncedName,

@@ -547,7 +547,7 @@ private fun MemberCard(member: LiveJamMember, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        FriendAvatar(member.avatarUrl, 44.dp)
+        FriendAvatar(member.avatarUrl, 44.dp, name = member.name)
         Text(
             if (member.isMe) "Bạn" else member.name,
             color = Color.White,
@@ -787,7 +787,8 @@ private fun Seat(member: LiveJamMember?) {
     if (member != null) {
         FriendAvatar(
             member.avatarUrl, 40.dp,
-            if (member.isHost) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier
+            if (member.isHost) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier,
+            name = member.name
         )
     } else {
         Box(
@@ -909,7 +910,8 @@ private fun FriendList(
             ) {
                 FriendAvatar(
                     friend.avatarUrl, 46.dp,
-                    if (friend.isNowPlaying) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier
+                    if (friend.isNowPlaying) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier,
+                    name = friend.name
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(

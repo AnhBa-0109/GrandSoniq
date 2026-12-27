@@ -1041,12 +1041,8 @@ function normalizeSongArtistCredits(rawCredits, fallbackIds = [], lockedMainArti
     }
   });
   const lockedId = String(lockedMainArtistId || "").trim();
-  if (lockedId) {
-    if (!byId.has(lockedId)) {
-      byId.set(lockedId, { artistId: lockedId, role: "main", position: 1 });
-    } else if (byId.get(lockedId).role !== "main") {
-      byId.set(lockedId, { ...byId.get(lockedId), role: "main" });
-    }
+  if (lockedId && !byId.has(lockedId)) {
+    byId.set(lockedId, { artistId: lockedId, role: "main", position: 1 });
   }
   return Array.from(byId.values())
     .sort((a, b) => {

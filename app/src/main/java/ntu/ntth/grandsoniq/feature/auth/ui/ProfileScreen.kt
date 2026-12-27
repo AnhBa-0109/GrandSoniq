@@ -632,13 +632,7 @@ internal fun ProfileScreenContent(
                 if (isPublisherMode) {
                     val pubLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                         primaryPublisher?.logoUrl,
-                        accessSummary.representedPublishers.firstOrNull {
-                            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
-                        }?.logoUrl,
-                        user?.representedPublishers?.firstOrNull {
-                            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
-                        }?.logoUrl,
-                        user?.effectiveAvatarUrl
+                        user?.avatarUrl
                     )
                     PublisherAvatar(
                         name = displayName,
@@ -658,15 +652,11 @@ internal fun ProfileScreenContent(
                         modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape)
                     )
                 } else {
-                    GrandSoniqArtwork(
-                        url = user?.effectiveAvatarUrl.orEmpty(),
-                        modifier = Modifier
-                            .size(ProfileAvatarSize)
-                            .clip(CircleShape)
-                            .border(1.dp, Color(0xFF453B35), CircleShape),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.Person,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                        name = displayName,
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = ProfileAvatarSize,
+                        modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape)
                     )
                 }
 

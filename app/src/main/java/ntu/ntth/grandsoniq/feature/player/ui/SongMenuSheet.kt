@@ -695,11 +695,11 @@ fun SongInfoDialog(
     val resources = LocalResources.current
     val availableQualities = song.availableAudioQualities().joinToString(" · ") { resources.getString(it.labelRes) }
     val creditsById = remember(song.id, song.artistCredits, resolvedCredits) {
-        resolvedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
+        resolvedCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId.trim() }
     }
     val performingNames = remember(song, resolvedArtists, creditsById) {
         val performing = resolvedArtists.filter { artist ->
-            val role = artist.id.takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
+            val role = artist.id.trim().takeIf { it.isNotBlank() }?.let { creditsById[it]?.role }
             role == null || role.isPerforming
         }
         performing.mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
@@ -711,14 +711,14 @@ fun SongInfoDialog(
     }
     val composerNames = remember(resolvedArtists, creditsById) {
         resolvedArtists
-            .filter { creditsById[it.id]?.role == SongArtistRole.COMPOSER }
+            .filter { creditsById[it.id.trim()]?.role == SongArtistRole.COMPOSER }
             .mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
             .distinct()
             .joinToString(", ")
     }
     val producerNames = remember(resolvedArtists, creditsById) {
         resolvedArtists
-            .filter { creditsById[it.id]?.role == SongArtistRole.PRODUCER }
+            .filter { creditsById[it.id.trim()]?.role == SongArtistRole.PRODUCER }
             .mapNotNull { it.name.trim().takeIf(String::isNotBlank) }
             .distinct()
             .joinToString(", ")
