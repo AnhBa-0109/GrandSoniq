@@ -1,13 +1,13 @@
 package ntu.ntth.grandsoniq.feature.discover.viewmodel
 
-import android.content.Context
+import ntu.ntth.grandsoniq.feature.discover.data.SearchHistory
+import ntu.ntth.grandsoniq.core.auth.AccountSessions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,15 +25,23 @@ internal class SearchViewModel @Inject constructor(
     private val localScanner: LocalMusicScanner,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager,
-    @ApplicationContext applicationContext: Context
+    private val history: SearchHistory,
+    private val sessions: AccountSessions
 ) : ViewModel() {
-    private val prefs = applicationContext.getSharedPreferences("grandsoniq_search_prefs", Context.MODE_PRIVATE)
+    private var session = sessions.changes.value
     private var searchJob: Job? = null
 
     var uiState by mutableStateOf(SearchUiState(recentSearches = loadRecentSearches()))
         private set
 
     init {
+        viewModelScope.launch {
+            sessions.changes.collect {
+                searchJob?.cancel()
+                session = it
+                uiState = SearchUiState(recentSearches = loadRecentSearches())
+            }
+        }
         viewModelScope.launch {
             playlistSyncCoordinator.deletedPlaylistEvents.collect { deletedId ->
                 repository.removePlaylistFromMemory(deletedId)
@@ -112,30 +120,19 @@ internal class SearchViewModel @Inject constructor(
         uiState = uiState.copy(selectedTab = tab)
     }
 
-    fun saveRecentSearch(keyword: String) {
-        val clean = keyword.trim()
-        if (clean.isBlank()) return
-        val updated = (listOf(clean) + uiState.recentSearches.filterNot { it.equals(clean, ignoreCase = true) })
-            .take(10)
-        prefs.edit().putString("history_list", updated.joinToString("|||")).apply()
-        uiState = uiState.copy(recentSearches = updated)
+    fun saveRecentSearch(keyword: String) = updateHistory { SearchHistory.add(it, keyword) }
+
+    fun removeRecentSearch(keyword: String) = updateHistory { list -> list.filterNot { it == keyword } }
+
+    fun clearAllRecentSearches() = updateHistory { emptyList() }
+
+    private fun updateHistory(transform: (List<String>) -> List<String>) {
+        if (!sessions.active(session)) return
+        uiState = uiState.copy(recentSearches = history.update(sessions.requireUid(session), transform))
     }
 
-    fun removeRecentSearch(keyword: String) {
-        val updated = uiState.recentSearches.filterNot { it == keyword }
-        prefs.edit().putString("history_list", updated.joinToString("|||")).apply()
-        uiState = uiState.copy(recentSearches = updated)
-    }
-
-    fun clearAllRecentSearches() {
-        prefs.edit().remove("history_list").apply()
-        uiState = uiState.copy(recentSearches = emptyList())
-    }
-
-    private fun loadRecentSearches(): List<String> {
-        val raw = prefs.getString("history_list", "").orEmpty()
-        return if (raw.isBlank()) emptyList() else raw.split("|||").filter { it.isNotBlank() }
-    }
+    private fun loadRecentSearches() =
+        if (sessions.active(session)) history.read(sessions.requireUid(session)) else emptyList()
 
     fun retry() {
         if (uiState.query.isNotBlank()) {
@@ -145,6 +142,7 @@ internal class SearchViewModel @Inject constructor(
     }
 
     private suspend fun executeSearch(query: String, forceRefresh: Boolean = false) {
+        val started = session
         uiState = uiState.copy(isLoading = true, errorMessage = null)
         try {
             val normalizedQuery = repository.normalizeKeyword(query)
@@ -227,6 +225,7 @@ internal class SearchViewModel @Inject constructor(
                 combinedSongs.drop(1).forEach { if (size < 3) add(QuickEntityItem.SongItem(it)) }
             }.take(3)
 
+            if (started !== sessions.changes.value) return
             uiState = uiState.copy(
                 isLoading = false,
                 suggestionTexts = mixedTexts,
@@ -245,6 +244,7 @@ internal class SearchViewModel @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (started !== sessions.changes.value) return
             uiState = uiState.copy(
                 isLoading = false,
                 errorMessage = e.localizedMessage ?: appLocaleManager.getString(R.string.search_error_generic)

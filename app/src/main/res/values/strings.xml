@@ -2749,4 +2749,7 @@
     <string name="gov_media_video_preview_tap_hint">Video demo đang phát · Nhấn để phóng to</string>
     <string name="gov_media_image_preview_title">Ảnh demo đã tải lên</string>
     <string name="gov_media_clear_image_btn">Gỡ ảnh</string>
+    <string name="offline_space_freed">Đã giải phóng %1$s</string>
+    <string name="offline_read_failed">Không đọc được bản tải. Hãy thử lại hoặc tải lại bài hát.</string>
+    <string name="download_account_loading">Đang cập nhật quyền tài khoản. Vui lòng thử lại.</string>
 </resources>

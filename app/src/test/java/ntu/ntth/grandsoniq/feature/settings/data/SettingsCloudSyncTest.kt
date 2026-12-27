@@ -135,7 +135,9 @@ class SettingsCloudSyncTest {
         `when`(playerPreferences.observePreferences()).thenReturn(flowOf(null))
         val repository = SettingsRepositoryImpl(
             preferences, playerPreferences, mock(PlaybackCacheDao::class.java),
-            signedInAuth(), firestore, locale, mock(NetworkMonitor::class.java)
+            signedInAuth(), firestore, locale, mock(NetworkMonitor::class.java),
+            mock(ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache::class.java),
+            mock(ntu.ntth.grandsoniq.core.auth.AccountSessions::class.java)
         )
         val authRepository = mock(AuthRepository::class.java)
         `when`(authRepository.observeCurrentUser()).thenReturn(flowOf(null))

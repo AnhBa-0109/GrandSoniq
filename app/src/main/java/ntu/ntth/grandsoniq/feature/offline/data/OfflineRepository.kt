@@ -3,18 +3,19 @@ package ntu.ntth.grandsoniq.feature.offline.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.PermissionDenialReason
 import ntu.ntth.grandsoniq.core.auth.PermissionDeniedException
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
-import ntu.ntth.grandsoniq.core.database.dao.DownloadedSongDao
-import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
 import ntu.ntth.grandsoniq.core.database.mapper.toDomain
 import ntu.ntth.grandsoniq.core.model.DownloadedSong
 import ntu.ntth.grandsoniq.core.model.Song
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,20 +66,24 @@ sealed interface BatchDownloadOutcome {
 interface OfflineRepository {
     val downloadingSongIds: StateFlow<Set<String>>
     fun observeDownloadedSongs(): Flow<List<DownloadedSong>>
+    suspend fun currentDownloads(): List<DownloadedSong> = observeDownloadedSongs().first()
     fun observeDownloadedSongIds(): Flow<Set<String>>
     fun observeTotalSizeBytes(): Flow<Long>
     suspend fun downloadSong(song: Song): Result<DownloadedSong>
-    suspend fun deleteDownloadedSong(songId: String)
-    suspend fun clearAllDownloads()
+    suspend fun deleteDownloadedSong(songId: String): Long
+    suspend fun clearAllDownloads(): Long
     suspend fun getLocalAudioPathIfDownloaded(songId: String): String?
 
+    fun batchGuard(): () -> Unit = {}
+
     suspend fun toggleDownloads(songs: List<Song>): BatchDownloadOutcome {
+        val checkSession = batchGuard()
         val uniqueSongs = songs.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (uniqueSongs.isEmpty()) return BatchDownloadOutcome.Completed(0, 0, null)
 
         val missing = uniqueSongs.filter { getLocalAudioPathIfDownloaded(it.id) == null }
         if (missing.isEmpty()) {
-            uniqueSongs.forEach { deleteDownloadedSong(it.id) }
+            uniqueSongs.forEach { checkSession(); deleteDownloadedSong(it.id) }
             return BatchDownloadOutcome.Removed
         }
 
@@ -86,6 +91,7 @@ interface OfflineRepository {
         var failedCount = 0
         var lastError: String? = null
         for (song in missing) {
+            checkSession()
             val res = downloadSong(song)
             if (res.isSuccess) {
                 downloadedCount++
@@ -108,59 +114,63 @@ interface OfflineRepository {
     }
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @Singleton
-class OfflineRepositoryImpl internal constructor(
-    private val downloadedSongDao: DownloadedSongDao,
-    private val storageManager: StorageManager,
-    override val downloadingSongIds: StateFlow<Set<String>>,
-    private val downloadAction: suspend (Song) -> Result<DownloadedSongEntity>
+class OfflineRepositoryImpl @Inject constructor(
+    private val store: OfflineStore,
+    private val manager: DownloadManager
 ) : OfflineRepository {
+    private val sessions = store.sessions
+    override val downloadingSongIds = manager.downloadingIds
 
-    @Inject
-    constructor(
-        downloadedSongDao: DownloadedSongDao,
-        downloadManager: DownloadManager,
-        storageManager: StorageManager
-    ) : this(
-        downloadedSongDao = downloadedSongDao,
-        storageManager = storageManager,
-        downloadingSongIds = downloadManager.downloadingIds,
-        downloadAction = downloadManager::downloadSong
-    )
+    override fun batchGuard(): () -> Unit {
+        val session = sessions.changes.value
+        return { sessions.requireUid(session) }
+    }
 
     override fun observeDownloadedSongs(): Flow<List<DownloadedSong>> =
-        downloadedSongDao.observeAll().map { list -> list.map { it.toDomain() } }
+        sessions.changes.flatMapLatest { session ->
+            downloads(session).onStart { emit(emptyList()) }
+        }
+
+    override suspend fun currentDownloads() = downloads(sessions.changes.value).first()
+
+    private fun downloads(session: ntu.ntth.grandsoniq.core.auth.AccountSession): Flow<List<DownloadedSong>> {
+        val uid = session.uid ?: return flowOf(emptyList())
+        return store.dao.observeAll(uid).map { rows ->
+            val keys = rows.map { it.keyId }.distinct().associateWith {
+                runCatching { store.keys.available(it) }.getOrDefault(false)
+            }
+            if (!sessions.active(session)) emptyList()
+            else rows.filter { store.playable(it) && keys[it.keyId] == true }
+                .map { it.toDomain(store.uri(session, it.songId)) }
+        }.flowOn(Dispatchers.IO)
+    }
 
     override fun observeDownloadedSongIds(): Flow<Set<String>> =
-        downloadedSongDao.observeDownloadedSongIds().map { it.toSet() }
+        observeDownloadedSongs().map { songs -> songs.mapTo(mutableSetOf()) { it.songId } }
 
     override fun observeTotalSizeBytes(): Flow<Long> =
-        downloadedSongDao.observeTotalSizeBytes()
+        observeDownloadedSongs().map { songs -> songs.sumOf { it.fileSizeBytes } }
 
-    override suspend fun downloadSong(song: Song): Result<DownloadedSong> =
-        downloadAction(song).map { it.toDomain() }
-
-    override suspend fun deleteDownloadedSong(songId: String) {
-        withContext(Dispatchers.IO) {
-            val existing = downloadedSongDao.getById(songId)
-            if (existing != null) {
-                storageManager.deleteSongFiles(existing.localAudioPath, existing.localCoverPath)
-            }
-            downloadedSongDao.deleteById(songId)
-        }
+    override suspend fun downloadSong(song: Song): Result<DownloadedSong> {
+        val session = sessions.changes.value
+        val result = manager.downloadSong(song, session)
+        sessions.requireUid(session)
+        return result.map { it.toDomain(store.uri(session, it.songId)) }
     }
 
-    override suspend fun clearAllDownloads() {
-        withContext(Dispatchers.IO) {
-            storageManager.clearAllOfflineFiles()
-            downloadedSongDao.deleteAll()
-        }
+    override suspend fun deleteDownloadedSong(songId: String) =
+        store.remove(sessions.changes.value, songId)
+
+    override suspend fun clearAllDownloads(): Long {
+        val session = sessions.changes.value
+        return store.dao.ids(sessions.requireUid(session)).sumOf { store.remove(session, it) }
     }
 
-    override suspend fun getLocalAudioPathIfDownloaded(songId: String): String? =
-        withContext(Dispatchers.IO) {
-            val existing = downloadedSongDao.getById(songId) ?: return@withContext null
-            val file = File(existing.localAudioPath)
-            if (file.exists() && file.length() > 0L) existing.localAudioPath else null
-        }
+    override suspend fun getLocalAudioPathIfDownloaded(songId: String): String? {
+        val session = sessions.changes.value
+        val row = store.dao.owned(session.uid ?: return null, songId) ?: return null
+        return if (sessions.active(session) && store.playable(row)) store.uri(session, songId) else null
+    }
 }

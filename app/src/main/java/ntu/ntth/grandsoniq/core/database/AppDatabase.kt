@@ -25,6 +25,7 @@ import ntu.ntth.grandsoniq.core.database.entity.RecognitionHistoryEntity
 @Database(
     entities = [
         DownloadedSongEntity::class,
+        ntu.ntth.grandsoniq.core.database.entity.DownloadOwner::class,
         LocalDeviceSongEntity::class,
         PlaybackCacheEntity::class,
         PlayerPreferencesEntity::class,
@@ -32,7 +33,7 @@ import ntu.ntth.grandsoniq.core.database.entity.RecognitionHistoryEntity
         RecognitionHistoryEntity::class,
         ListeningEventEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -46,6 +47,28 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "grandsoniq_local.db"
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // No reliable ownership exists for v4 downloads or playback snapshots.
+                db.execSQL("ALTER TABLE downloaded_songs RENAME TO legacy_downloads")
+                db.execSQL("""CREATE TABLE downloaded_songs (
+                    songId TEXT NOT NULL, title TEXT NOT NULL, artistName TEXT NOT NULL,
+                    localAudioPath TEXT NOT NULL, localCoverPath TEXT NOT NULL, fileSizeBytes INTEGER NOT NULL,
+                    downloadedAt INTEGER NOT NULL, version TEXT NOT NULL, keyId TEXT NOT NULL,
+                    audioBytes INTEGER NOT NULL, PRIMARY KEY(songId, version))""")
+                db.execSQL("""CREATE TABLE download_owners (
+                    userId TEXT NOT NULL, songId TEXT NOT NULL, version TEXT NOT NULL,
+                    savedAt INTEGER NOT NULL, PRIMARY KEY(userId, songId))""")
+                db.execSQL("CREATE INDEX index_download_owners_songId_version ON download_owners(songId, version)")
+                db.execSQL("ALTER TABLE recognition_history ADD COLUMN userId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX index_recognition_history_userId_recognizedAt ON recognition_history(userId, recognizedAt)")
+                db.execSQL("ALTER TABLE playback_cache RENAME TO legacy_playback_cache")
+                db.execSQL("""CREATE TABLE playback_cache (
+                    userId TEXT NOT NULL PRIMARY KEY, id INTEGER NOT NULL, lastSongId TEXT NOT NULL,
+                    lastPositionMs INTEGER NOT NULL, queueJson TEXT NOT NULL, updatedAt INTEGER NOT NULL)""")
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

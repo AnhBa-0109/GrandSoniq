@@ -45,6 +45,9 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var widgetSyncManager: WidgetSyncManager
 
+    @Inject lateinit var offlineStore: ntu.ntth.grandsoniq.feature.offline.data.OfflineStore
+    @Inject lateinit var downloads: ntu.ntth.grandsoniq.feature.offline.data.DownloadManager
+
     @Inject
     lateinit var accessControlManager: AccessControlManager
 
@@ -82,6 +85,23 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
     @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
+        appScope.launch(Dispatchers.IO) { runCatching { offlineStore.maintain() } }
+        appScope.launch {
+            var previous = offlineStore.sessions.changes.value
+            offlineStore.sessions.changes.collect { session ->
+                if (previous !== session) playbackController.stopPlayback()
+                previous = session
+                downloads.reset(session)
+                ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache.accountChanged(this@GrandSoniqApp)
+            }
+        }
+        appScope.launch {
+            offlineStore.revoked.collect { (session, songId) ->
+                if (offlineStore.sessions.active(session) && playbackController.snapshot.value.currentSong?.id == songId) {
+                    playbackController.stopPlayback()
+                }
+            }
+        }
         notificationManager.ensureNotificationChannels()
         val appId = getString(R.string.facebook_app_id).trim()
         val clientToken = getString(R.string.facebook_client_token).trim()
@@ -177,15 +197,10 @@ class GrandSoniqApp : Application(), ImageLoaderFactory {
             }
         }
         appScope.launch {
-            var lastSignedInUid: String? = null
             authRepository.observeCurrentUser()
                 .map { it?.uid }
                 .distinctUntilChanged()
                 .collect { uid ->
-                    if (lastSignedInUid != null && lastSignedInUid != uid) {
-                        playbackController.stopPlayback()
-                    }
-                    lastSignedInUid = uid
                     if (uid.isNullOrBlank()) {
                         settingsRepository.stopRemoteLanguageSync()
                     } else {

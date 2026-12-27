@@ -191,11 +191,9 @@ class PlaylistDetailRefreshTest {
 
     private fun createViewModel(repository: LibraryRepository): PlaylistDetailViewModel {
         val offlineRepository = mock(OfflineRepository::class.java)
-        val offlineMusic = mock(OfflineMusicRepository::class.java)
         val appLocaleManager = mock(AppLocaleManager::class.java)
 
         `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
-        `when`(offlineMusic.downloadedSongIds).thenReturn(MutableStateFlow(emptySet()))
         `when`(repository.currentUid()).thenReturn("u_1")
         `when`(appLocaleManager.getString(anyInt())).thenReturn("Load error")
 
@@ -204,7 +202,6 @@ class PlaylistDetailRefreshTest {
             repository = repository,
             playbackController = mock(PlaybackController::class.java),
             offlineRepository = offlineRepository,
-            offlineMusic = offlineMusic,
             cloudinaryImageUploader = mock(CloudinaryImageUploader::class.java),
             networkMonitor = mock(NetworkMonitor::class.java),
             appLocaleManager = appLocaleManager

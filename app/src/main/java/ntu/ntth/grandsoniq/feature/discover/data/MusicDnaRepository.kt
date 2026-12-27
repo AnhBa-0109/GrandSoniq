@@ -140,31 +140,35 @@ class MusicDnaRepository @Inject constructor(
         }
     }
 
-    suspend fun recordTrackStart(song: Song): Long = withContext(Dispatchers.IO) {
-        val cleanId = song.id.trim()
-        if (cleanId.isBlank()) return@withContext -1L
-        val entity = ListeningEventEntity(
-            userId = activeUserKey(),
-            songId = cleanId,
-            songTitle = song.title.trim(),
-            artistId = song.resolvedArtistIds().firstOrNull().orEmpty(),
-            artistIdsCsv = song.resolvedArtistIds().joinToString(","),
-            artistName = song.artistName.trim().ifBlank { song.resolvedArtistNames().joinToString(", ") },
-            albumId = song.albumId.trim(),
-            genre = song.genre.trim(),
-            coverUrl = song.coverUrl.trim(),
-            durationMs = song.duration.coerceAtLeast(0L),
-            listenedMs = 0L,
-            playedAt = System.currentTimeMillis()
-        )
-        runCatching { listeningEventDao.insert(entity) }.getOrDefault(-1L)
+    suspend fun recordTrackStart(song: Song): Long {
+        val uid = auth.currentUser?.uid ?: return -1L
+        return withContext(Dispatchers.IO) {
+            if (auth.currentUser?.uid != uid) return@withContext -1L
+            val cleanId = song.id.trim()
+            if (cleanId.isBlank()) return@withContext -1L
+            val entity = ListeningEventEntity(
+                userId = uid,
+                songId = cleanId,
+                songTitle = song.title.trim(),
+                artistId = song.resolvedArtistIds().firstOrNull().orEmpty(),
+                artistIdsCsv = song.resolvedArtistIds().joinToString(","),
+                artistName = song.artistName.trim().ifBlank { song.resolvedArtistNames().joinToString(", ") },
+                albumId = song.albumId.trim(),
+                genre = song.genre.trim(),
+                coverUrl = song.coverUrl.trim(),
+                durationMs = song.duration.coerceAtLeast(0L),
+                listenedMs = 0L,
+                playedAt = System.currentTimeMillis()
+            )
+            runCatching { listeningEventDao.insert(entity) }.getOrDefault(-1L)
+        }
     }
 
     suspend fun addListeningDuration(sessionRowId: Long, deltaMs: Long) {
         if (sessionRowId <= 0L || deltaMs <= 0L) return
         withContext(Dispatchers.IO) {
             runCatching {
-                listeningEventDao.addListeningMs(sessionRowId, deltaMs.coerceAtMost(MAX_TICK_DELTA_MS))
+                listeningEventDao.addListeningMs(auth.currentUser?.uid ?: return@withContext, sessionRowId, deltaMs.coerceAtMost(MAX_TICK_DELTA_MS))
             }
         }
     }

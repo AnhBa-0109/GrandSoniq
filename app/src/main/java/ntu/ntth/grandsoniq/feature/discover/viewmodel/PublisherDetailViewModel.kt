@@ -16,7 +16,6 @@ import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.feature.library.data.LibraryRepository
-import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.offline.data.BatchDownloadOutcome
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
@@ -30,7 +29,6 @@ class PublisherDetailViewModel @Inject constructor(
     private val repository: LibraryRepository,
     private val playbackController: PlaybackController,
     private val offlineRepository: OfflineRepository,
-    private val offlineMusic: OfflineMusicRepository,
     private val playlistSyncCoordinator: PlaylistSyncCoordinator,
     private val appLocaleManager: AppLocaleManager
 ) : ViewModel() {
@@ -42,11 +40,7 @@ class PublisherDetailViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            offlineMusic.refresh()
-            combine(
-                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
-                offlineMusic.downloadedSongIds
-            ) { roomIds, legacyIds -> roomIds + legacyIds }
+            offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) }
                 .collect { ids ->
                     _uiState.update { it.copy(downloadedSongIds = ids) }
                 }
@@ -179,21 +173,9 @@ class PublisherDetailViewModel @Inject constructor(
         if (songs.isEmpty()) return
         viewModelScope.launch {
             val unique = songs.filter { it.id.isNotBlank() }.distinctBy { it.id }
-            val legacyToRemove = unique.filter {
-                it.id in offlineMusic.downloadedSongIds.value &&
-                    offlineRepository.getLocalAudioPathIfDownloaded(it.id) == null
-            }
-            if (legacyToRemove.size == unique.size && unique.isNotEmpty()) {
-                offlineMusic.toggle(legacyToRemove)
-                _uiState.update {
-                    it.copy(feedbackMessage = appLocaleManager.getString(R.string.download_removed_msg))
-                }
-                return@launch
-            }
             when (val outcome = offlineRepository.toggleDownloads(unique)) {
                 is BatchDownloadOutcome.PremiumRequired -> onPremiumRequired()
                 BatchDownloadOutcome.Removed -> {
-                    if (legacyToRemove.isNotEmpty()) offlineMusic.toggle(legacyToRemove)
                     _uiState.update {
                         it.copy(feedbackMessage = outcome.feedbackMessage(appLocaleManager))
                     }

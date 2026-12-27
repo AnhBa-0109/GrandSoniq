@@ -82,6 +82,16 @@ class RecognitionViewModel @Inject constructor(
     private val sessionState = MutableStateFlow(RecognitionSessionState())
     private var recognizeJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            recognitionRepository.sessions.changes.collect {
+                recognizeJob?.cancel()
+                recognitionRepository.cancelCapture()
+                sessionState.value = RecognitionSessionState()
+            }
+        }
+    }
+
     private val _events = MutableSharedFlow<RecognitionUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<RecognitionUiEvent> = _events.asSharedFlow()
 
@@ -105,7 +115,7 @@ class RecognitionViewModel @Inject constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = RecognitionUiState()
     )
 
@@ -175,7 +185,9 @@ class RecognitionViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
+            val session = recognitionRepository.sessions.changes.value
             val outcome = recognitionRepository.recognizeFromMicrophone()
+            recognitionRepository.sessions.requireUid(session)
             handleOutcome(outcome)
         }
     }
@@ -250,7 +262,9 @@ class RecognitionViewModel @Inject constructor(
 
     fun playRecord(record: RecognitionRecord) {
         viewModelScope.launch {
+            val session = recognitionRepository.sessions.changes.value
             val song = recognitionRepository.resolveSong(record)
+            recognitionRepository.sessions.requireUid(session)
             if (song == null || song.audioUrl.isBlank() &&
                 song.audioUrls.normal.isBlank() &&
                 song.audioUrls.high.isBlank() &&
