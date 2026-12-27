@@ -76,7 +76,7 @@ internal class OnboardingViewModel @Inject constructor(
     private val authListener = FirebaseAuth.IdTokenListener { resolveAccount() }
 
     private fun initialAccountAccess(): AccountAccess {
-        val user = auth.currentUser ?: return AccountAccess.Checking
+        val user = auth.currentUser ?: return AccountAccess.SignedOut
         if (!onboardingProgress.getBoolean("home_ready_${user.uid}", false)) {
             return AccountAccess.Checking
         }

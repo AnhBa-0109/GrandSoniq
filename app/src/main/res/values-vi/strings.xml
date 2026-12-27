@@ -2119,6 +2119,15 @@
     <string name="widget_manager_pin_unsupported">Trình khởi chạy hiện tại không hỗ trợ ghim tự động. Hãy giữ màn hình chính để thêm widget GrandSoniq.</string>
     <string name="widget_manager_active_count">Đang ghim %1$d trên màn hình chính</string>
     <string name="widget_manager_not_placed">Chưa đặt ngoài màn hình chính</string>
+    <string name="widget_bg_permission_title">Cho phép phát nhạc dưới nền</string>
+    <string name="widget_bg_permission_ready">Đã bật quyền chạy nền và thông báo cho Widget</string>
+    <string name="widget_bg_permission_desc">Cấp quyền chạy nền không giới hạn pin và thông báo để điều khiển phát/chuyển bài mượt mà trực tiếp từ Widget ngay cả khi đã thoát ứng dụng.</string>
+    <string name="widget_bg_permission_grant_btn">Cho phép chạy nền</string>
+    <string name="widget_bg_permission_dialog_title">Bật quyền phát dưới nền cho Widget?</string>
+    <string name="widget_bg_permission_dialog_body">Để nhấn Phát/Tạm dừng hoặc chuyển bài trên Widget khi ứng dụng chạy ngầm không bị hệ thống chặn, hãy cho phép GrandSoniq chạy dưới nền và hiển thị thông báo phát nhạc.</string>
+    <string name="widget_bg_permission_dialog_allow">Cho phép ngay</string>
+    <string name="widget_bg_permission_dialog_later">Để sau</string>
+    <string name="widget_bg_permission_settings_failed">Không thể mở cài đặt pin. Hãy vào Cài đặt > Ứng dụng > GrandSoniq > Pin > Không hạn chế.</string>
     <string name="widget_manager_preview_label">XEM TRƯỚC TRỰC TIẾP</string>
     <string name="widget_manager_enabled_title">Bật widget này</string>
     <string name="widget_manager_enabled_subtitle">Hiển thị đầy đủ nội dung khi đặt ngoài màn hình chính</string>

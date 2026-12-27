@@ -444,33 +444,36 @@ class AdminGovernanceService private constructor(
     suspend fun loadMyArtistOverview(): Result<Pair<List<ArtistAnalyticsSummary>, List<CatalogSubmission>>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_ARTIST_ANALYTICS)
+                val user = accessControlManager.requireSessionFresh(AppPermission.VIEW_OWN_ARTIST_ANALYTICS)
                     ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
                 val isAdmin = PermissionChecker.hasAdminRole(user, AdminRole.ADMIN)
                 val artistDocs = if (isAdmin && user.managedArtistIds.isEmpty()) {
                     firestore.collection("artists").limit(20).get().await().documents
                         .mapNotNull { it.toArtistSafe() }
                 } else {
-                    val byOwner = firestore.collection("artists")
-                        .whereEqualTo("owner_uid", user.uid)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toArtistSafe() }
-                    val extraIds = user.managedArtistIds.filter { id -> byOwner.none { it.id == id } }.take(10)
-                    val byManaged = if (extraIds.isNotEmpty()) {
-                        runCatching {
+                    coroutineScope {
+                        val byOwnerDeferred = async {
                             firestore.collection("artists")
-                                .whereIn(FieldPath.documentId(), extraIds)
+                                .whereEqualTo("owner_uid", user.uid)
                                 .get()
                                 .await()
                                 .documents
                                 .mapNotNull { it.toArtistSafe() }
-                        }.getOrDefault(emptyList())
-                    } else {
-                        emptyList()
+                        }
+                        val managedIds = user.managedArtistIds.distinct().take(10)
+                        val byManagedDeferred = async {
+                            if (managedIds.isEmpty()) emptyList()
+                            else runCatching {
+                                firestore.collection("artists")
+                                    .whereIn(FieldPath.documentId(), managedIds)
+                                    .get()
+                                    .await()
+                                    .documents
+                                    .mapNotNull { it.toArtistSafe() }
+                            }.getOrDefault(emptyList())
+                        }
+                        (byOwnerDeferred.await() + byManagedDeferred.await()).distinctBy { it.id }
                     }
-                    (byOwner + byManaged).distinctBy { it.id }
                 }
                 val resolvedArtistDocs = if (artistDocs.isEmpty() && !isAdmin && AdminRole.ARTIST in PermissionChecker.summarize(user).adminRoles) {
                     val docRef = firestore.collection("artists").document()
@@ -519,122 +522,157 @@ class AdminGovernanceService private constructor(
                 }
 
                 val artistIds = resolvedArtistDocs.map { it.id }.take(10)
-                val junctionLinks = runCatching {
-                    firestore.collection("song_artists")
-                        .whereIn("artist_id", artistIds)
-                        .get()
-                        .await()
-                        .documents
-                }.getOrDefault(emptyList())
-                val junctionSongIdsByArtist = junctionLinks
-                    .mapNotNull { doc ->
-                        val aid = doc.getString("artist_id")?.trim().orEmpty()
-                        val sid = doc.getString("song_id")?.trim().orEmpty()
-                        if (aid.isNotBlank() && sid.isNotBlank()) aid to sid else null
+                val (junctionSongIdsByArtist, rawSongDocs, albumDocs) = coroutineScope {
+                    val junctionDeferred = async {
+                        val links = runCatching {
+                            firestore.collection("song_artists")
+                                .whereIn("artist_id", artistIds)
+                                .get()
+                                .await()
+                                .documents
+                        }.getOrDefault(emptyList())
+                        val idsByArtist = links
+                            .mapNotNull { doc ->
+                                val aid = doc.getString("artist_id")?.trim().orEmpty()
+                                val sid = doc.getString("song_id")?.trim().orEmpty()
+                                if (aid.isNotBlank() && sid.isNotBlank()) aid to sid else null
+                            }
+                            .groupBy({ it.first }, { it.second })
+                            .mapValues { it.value.toSet() }
+                        val allJunctionSongIds = idsByArtist.values.flatten().distinct()
+                        val songs = if (allJunctionSongIds.isEmpty()) {
+                            emptyList()
+                        } else {
+                            allJunctionSongIds.chunked(10).map { chunk ->
+                                async {
+                                    runCatching {
+                                        firestore.collection("songs")
+                                            .whereIn(FieldPath.documentId(), chunk)
+                                            .get()
+                                            .await()
+                                            .documents
+                                            .mapNotNull { it.toSongSafe() }
+                                    }.getOrDefault(emptyList())
+                                }
+                            }.awaitAll().flatten()
+                        }
+                        idsByArtist to songs
                     }
-                    .groupBy({ it.first }, { it.second })
-                    .mapValues { it.value.toSet() }
-                val allJunctionSongIds = junctionSongIdsByArtist.values.flatten().distinct()
-                val songsFromJunction = if (allJunctionSongIds.isEmpty()) {
-                    emptyList()
-                } else {
-                    allJunctionSongIds.chunked(10).flatMap { chunk ->
+                    val songsByMainArtistApprovedDeferred = async {
                         runCatching {
                             firestore.collection("songs")
-                                .whereIn(FieldPath.documentId(), chunk)
+                                .whereIn("artist_id", artistIds)
+                                .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
                                 .get()
                                 .await()
                                 .documents
                                 .mapNotNull { it.toSongSafe() }
                         }.getOrDefault(emptyList())
                     }
+                    val songsByMainArtistAllDeferred = async {
+                        runCatching {
+                            firestore.collection("songs")
+                                .whereIn("artist_id", artistIds)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toSongSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val songsByContributingArtistDeferred = async {
+                        runCatching {
+                            firestore.collection("songs")
+                                .whereArrayContainsAny("artist_ids", artistIds)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toSongSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val songsByLegacyArrayDeferred = async {
+                        runCatching {
+                            firestore.collection("songs")
+                                .whereArrayContainsAny("artistIds", artistIds)
+                                .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toSongSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val songsBySubmitterDeferred = async {
+                        runCatching {
+                            firestore.collection("songs")
+                                .whereEqualTo("submitted_by_uid", user.uid)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toSongSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val albumsByArtistApprovedDeferred = async {
+                        runCatching {
+                            firestore.collection("albums")
+                                .whereIn("artist_id", artistIds)
+                                .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toAlbumSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val albumsByArtistAllDeferred = async {
+                        runCatching {
+                            firestore.collection("albums")
+                                .whereIn("artist_id", artistIds)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toAlbumSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val albumsByLegacyArtistDeferred = async {
+                        runCatching {
+                            firestore.collection("albums")
+                                .whereIn("artistId", artistIds)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toAlbumSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val albumsBySubmitterDeferred = async {
+                        runCatching {
+                            firestore.collection("albums")
+                                .whereEqualTo("submitted_by_uid", user.uid)
+                                .get()
+                                .await()
+                                .documents
+                                .mapNotNull { it.toAlbumSafe() }
+                        }.getOrDefault(emptyList())
+                    }
+                    val (jMap, jSongs) = junctionDeferred.await()
+                    val combinedSongs = (
+                        jSongs +
+                            songsByMainArtistApprovedDeferred.await() +
+                            songsByMainArtistAllDeferred.await() +
+                            songsByContributingArtistDeferred.await() +
+                            songsByLegacyArrayDeferred.await() +
+                            songsBySubmitterDeferred.await()
+                        ).distinctBy { it.id }
+                    val combinedAlbums = (
+                        albumsByArtistApprovedDeferred.await() +
+                            albumsByArtistAllDeferred.await() +
+                            albumsByLegacyArtistDeferred.await() +
+                            albumsBySubmitterDeferred.await()
+                        ).distinctBy { it.id }
+                    Triple(jMap, combinedSongs, combinedAlbums)
                 }
-                val songsByMainArtistApproved = runCatching {
-                    firestore.collection("songs")
-                        .whereIn("artist_id", artistIds)
-                        .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-                val songsByMainArtistAll = runCatching {
-                    firestore.collection("songs")
-                        .whereIn("artist_id", artistIds)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-                val songsByContributingArtist = runCatching {
-                    firestore.collection("songs")
-                        .whereArrayContainsAny("artist_ids", artistIds)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-                val songsByLegacyArray = runCatching {
-                    firestore.collection("songs")
-                        .whereArrayContainsAny("artistIds", artistIds)
-                        .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-                val songsBySubmitter = runCatching {
-                    firestore.collection("songs")
-                        .whereEqualTo("submitted_by_uid", user.uid)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-                val rawSongDocs = (
-                    songsFromJunction +
-                        songsByMainArtistApproved +
-                        songsByMainArtistAll +
-                        songsByContributingArtist +
-                        songsByLegacyArray +
-                        songsBySubmitter
-                    ).distinctBy { it.id }
-                val songDocs = firestore.hydrateSongArtists(rawSongDocs)
-                val albumsByArtistApproved = runCatching {
-                    firestore.collection("albums")
-                        .whereIn("artist_id", artistIds)
-                        .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toAlbumSafe() }
-                }.getOrDefault(emptyList())
-                val albumsByArtistAll = runCatching {
-                    firestore.collection("albums")
-                        .whereIn("artist_id", artistIds)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toAlbumSafe() }
-                }.getOrDefault(emptyList())
-                val albumsByLegacyArtist = runCatching {
-                    firestore.collection("albums")
-                        .whereIn("artistId", artistIds)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toAlbumSafe() }
-                }.getOrDefault(emptyList())
-                val albumsBySubmitter = runCatching {
-                    firestore.collection("albums")
-                        .whereEqualTo("submitted_by_uid", user.uid)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toAlbumSafe() }
-                }.getOrDefault(emptyList())
-                val albumDocs = (albumsByArtistApproved + albumsByArtistAll + albumsByLegacyArtist + albumsBySubmitter)
-                    .distinctBy { it.id }
+                val (songDocs, audioUrlsById) = coroutineScope {
+                    val hydratedDeferred = async { firestore.hydrateSongArtists(rawSongDocs) }
+                    val audioDeferred = async { fetchAudioUrlsBySongIds(rawSongDocs.map { it.id }) }
+                    hydratedDeferred.await() to audioDeferred.await()
+                }
 
                 val artistNames = artistDocs.associate { it.id to it.name }
                 val summaries = artistDocs.map { art ->
@@ -664,7 +702,6 @@ class AdminGovernanceService private constructor(
                     )
                 }
 
-                val audioUrlsById = fetchAudioUrlsBySongIds(songDocs.map { it.id })
                 val songsById = songDocs.associateBy { it.id }
                 val songsByAlbumId = songDocs.filter { it.albumId.isNotBlank() }.groupBy { it.albumId }
                 val submissions = (songDocs.map { s ->
@@ -1493,7 +1530,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadMyPublishers(): Result<List<Publisher>> = withContext(Dispatchers.IO) {
         runCatching {
-            val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
+            val user = accessControlManager.requireSessionFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
             val uid = user?.uid ?: auth.currentUser?.uid ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val isAdmin = PermissionChecker.hasAdminRole(user, AdminRole.ADMIN)
             val snap = if (isAdmin) {
@@ -2619,7 +2656,7 @@ class AdminGovernanceService private constructor(
     suspend fun loadMyPublisherOverview(): Result<Pair<List<PublisherAnalyticsSummary>, List<CatalogSubmission>>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val user = accessControlManager.requireFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
+                val user = accessControlManager.requireSessionFresh(AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS)
                     ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
                 val rawPublishers = if (user.representedPublishers.isNotEmpty()) {
                     user.representedPublishers
@@ -2637,19 +2674,30 @@ class AdminGovernanceService private constructor(
                 }
 
                 val pubIds = publishers.map { it.id }.take(10)
-                val rawSongDocs = firestore.collection("songs")
-                    .whereIn("publisher_id", pubIds)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toSongSafe() }
-                val songDocs = firestore.hydrateSongArtists(rawSongDocs)
-                val albumDocs = firestore.collection("albums")
-                    .whereIn("publisher_id", pubIds)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toAlbumSafe() }
+                val (rawSongDocs, albumDocs) = coroutineScope {
+                    val songsDeferred = async {
+                        firestore.collection("songs")
+                            .whereIn("publisher_id", pubIds)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toSongSafe() }
+                    }
+                    val albumsDeferred = async {
+                        firestore.collection("albums")
+                            .whereIn("publisher_id", pubIds)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { it.toAlbumSafe() }
+                    }
+                    songsDeferred.await() to albumsDeferred.await()
+                }
+                val (songDocs, audioUrlsBySongId) = coroutineScope {
+                    val hydratedDeferred = async { firestore.hydrateSongArtists(rawSongDocs) }
+                    val audioDeferred = async { fetchAudioUrlsBySongIds(rawSongDocs.map { it.id }) }
+                    hydratedDeferred.await() to audioDeferred.await()
+                }
 
                 val tracksByAlbumId = resolveTracksByAlbum(albumDocs, seedSongs = songDocs)
                 val albumSongsList = tracksByAlbumId.values.flatten().distinctBy { it.id }
@@ -2664,25 +2712,26 @@ class AdminGovernanceService private constructor(
                 val artistNamesById = if (allCreditArtistIds.isEmpty()) {
                     emptyMap()
                 } else {
-                    allCreditArtistIds.chunked(10).map { chunk ->
-                        async {
-                            runCatching {
-                                firestore.collection("artists")
-                                    .whereIn(FieldPath.documentId(), chunk)
-                                    .get()
-                                    .await()
-                                    .documents
-                                    .mapNotNull { doc ->
-                                        val artistName = doc.getString("name")?.trim().orEmpty()
-                                        if (artistName.isNotBlank()) doc.id to artistName else null
-                                    }
-                                    .toMap()
-                            }.getOrDefault(emptyMap())
-                        }
-                    }.awaitAll().fold(emptyMap<String, String>()) { acc, m -> acc + m }
+                    coroutineScope {
+                        allCreditArtistIds.chunked(10).map { chunk ->
+                            async {
+                                runCatching {
+                                    firestore.collection("artists")
+                                        .whereIn(FieldPath.documentId(), chunk)
+                                        .get()
+                                        .await()
+                                        .documents
+                                        .mapNotNull { doc ->
+                                            val artistName = doc.getString("name")?.trim().orEmpty()
+                                            if (artistName.isNotBlank()) doc.id to artistName else null
+                                        }
+                                        .toMap()
+                                }.getOrDefault(emptyMap())
+                            }
+                        }.awaitAll().fold(emptyMap<String, String>()) { acc, m -> acc + m }
+                    }
                 }
 
-                val audioUrlsBySongId = fetchAudioUrlsBySongIds(songDocs.map { it.id })
                 val pubNames = publishers.associate { it.id to it.name }
                 val summaries = publishers.map { pub ->
                     val pubSongs = songDocs.filter { it.publisherId == pub.id }
@@ -2805,28 +2854,44 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadModerationQueue(): Result<List<CatalogSubmission>> = withContext(Dispatchers.IO) {
         runCatching {
-            accessControlManager.requireFresh(AppPermission.REVIEW_SUBMISSIONS)
-            val publishersDeferred = async {
-                firestore.collection("publishers")
-                    .limit(100)
-                    .get()
-                    .await()
-                    .documents
-                    .mapNotNull { it.toPublisherSafe() }
-                    .associateBy { it.id }
-            }
-            val genresDeferred = async {
-                loadGenreNamesMap()
-            }
-
+            accessControlManager.requireSessionFresh(AppPermission.REVIEW_SUBMISSIONS)
             val pendingValues = listOf("pending", "pending_review", "rejected")
-            val pendingSongDocsRaw = firestore.collection("songs")
-                .whereIn("moderation_status", pendingValues)
-                .limit(40)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toSongSafe() }
+            val (publishers, genreNamesById, pendingSongDocsRaw, pendingAlbumDocs) = coroutineScope {
+                val publishersDeferred = async {
+                    firestore.collection("publishers")
+                        .limit(100)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toPublisherSafe() }
+                        .associateBy { it.id }
+                }
+                val genresDeferred = async { loadGenreNamesMap() }
+                val pendingSongsDeferred = async {
+                    firestore.collection("songs")
+                        .whereIn("moderation_status", pendingValues)
+                        .limit(40)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toSongSafe() }
+                }
+                val pendingAlbumsDeferred = async {
+                    firestore.collection("albums")
+                        .whereIn("moderation_status", pendingValues)
+                        .limit(20)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toAlbumSafe() }
+                }
+                Tuple4(
+                    publishersDeferred.await(),
+                    genresDeferred.await(),
+                    pendingSongsDeferred.await(),
+                    pendingAlbumsDeferred.await()
+                )
+            }
 
             // Tự động đồng bộ duyệt các bài hát còn ở trạng thái pending nếu album cha đã được duyệt
             val pendingAlbumIdsToCheck = pendingSongDocsRaw
@@ -2890,28 +2955,26 @@ class AdminGovernanceService private constructor(
             }
             val pendingSongDocs = firestore.hydrateSongArtists(filteredPendingSongsRaw)
 
-            val pendingAlbumDocs = firestore.collection("albums")
-                .whereIn("moderation_status", pendingValues)
-                .limit(20)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toAlbumSafe() }
-
-            val publishers = publishersDeferred.await()
-            val genreNamesById = genresDeferred.await()
-            val tracksByAlbumId = resolveTracksByAlbum(pendingAlbumDocs)
-            val audioUrlsBySongId = fetchAudioUrlsBySongIds(pendingSongDocs.map { it.id })
             val allArtistIds = (
                 pendingSongDocs.flatMap { s -> s.resolvedArtistIds() + s.artistCredits.map { it.artistId } } +
                     pendingAlbumDocs.map { it.artistId }
                 ).filter { it.isNotBlank() }.distinct()
-            val artistNamesById = resolveArtistNamesByIds(allArtistIds)
             val userUids = (
                 pendingSongDocs.flatMap { listOf(it.submittedByUid, it.reviewedBy) } +
                     pendingAlbumDocs.flatMap { listOf(it.submittedByUid, it.reviewedBy) }
                 ).filter { it.isNotBlank() }.distinct()
-            val userNamesByUid = resolveUserNamesByUids(userUids)
+            val (tracksByAlbumId, audioUrlsBySongId, artistNamesById, userNamesByUid) = coroutineScope {
+                val tracksDeferred = async { resolveTracksByAlbum(pendingAlbumDocs) }
+                val audioDeferred = async { fetchAudioUrlsBySongIds(pendingSongDocs.map { it.id }) }
+                val artistNamesDeferred = async { resolveArtistNamesByIds(allArtistIds) }
+                val userNamesDeferred = async { resolveUserNamesByUids(userUids) }
+                Tuple4(
+                    tracksDeferred.await(),
+                    audioDeferred.await(),
+                    artistNamesDeferred.await(),
+                    userNamesDeferred.await()
+                )
+            }
 
             val pendingSongs = pendingSongDocs.map { s ->
                 val tierUrls = audioUrlsBySongId[s.id] ?: s.audioUrls
@@ -3330,7 +3393,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadArtists(): Result<List<Artist>> = withContext(Dispatchers.IO) {
         runCatching {
-            accessControlManager.requireFresh(AppPermission.EDIT_ARTIST_PROFILES)
+            accessControlManager.requireSessionFresh(AppPermission.EDIT_ARTIST_PROFILES)
             firestore.collection("artists")
                 .limit(50)
                 .get()
@@ -3431,7 +3494,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadCatalogSongsForEditor(limit: Int = 100): Result<List<Song>> = withContext(Dispatchers.IO) {
         runCatching {
-            accessControlManager.requireFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
+            accessControlManager.requireSessionFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val rawSongs = firestore.collection("songs")
                 .limit(limit.toLong())
@@ -3439,8 +3502,12 @@ class AdminGovernanceService private constructor(
                 .await()
                 .documents
                 .mapNotNull { it.toSongSafe() }
-            val audioUrlsById = fetchAudioUrlsBySongIds(rawSongs.map { it.id })
-            firestore.hydrateSongArtists(rawSongs)
+            val (hydratedSongs, audioUrlsById) = coroutineScope {
+                val hydratedDeferred = async { firestore.hydrateSongArtists(rawSongs) }
+                val audioDeferred = async { fetchAudioUrlsBySongIds(rawSongs.map { it.id }) }
+                hydratedDeferred.await() to audioDeferred.await()
+            }
+            hydratedSongs
                 .map { song ->
                     val fetchedTiers = audioUrlsById[song.id]
                     if (fetchedTiers != null) {
@@ -3467,7 +3534,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadCatalogAlbumsForEditor(limit: Int = 100): Result<List<Album>> = withContext(Dispatchers.IO) {
         runCatching {
-            accessControlManager.requireFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
+            accessControlManager.requireSessionFresh(AppPermission.REMOVE_VIOLATING_CONTENT)
                 ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
             val rawAlbums = firestore.collection("albums")
                 .limit(limit.toLong())
@@ -3970,7 +4037,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadEditorialPlaylists(): Result<List<Playlist>> = withContext(Dispatchers.IO) {
         runCatching {
-            accessControlManager.requireFresh(AppPermission.MANAGE_EDITORIAL_PLAYLISTS)
+            accessControlManager.requireSessionFresh(AppPermission.MANAGE_EDITORIAL_PLAYLISTS)
             firestore.collection("playlists")
                 .whereEqualTo("category", "editorial")
                 .limit(30)
@@ -4112,7 +4179,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadHomeBanners(): Result<List<HomeBanner>> = withContext(Dispatchers.IO) {
         runCatching {
-            accessControlManager.requireFresh(AppPermission.MANAGE_HOME_BANNERS)
+            accessControlManager.requireSessionFresh(AppPermission.MANAGE_HOME_BANNERS)
             firestore.collection("home_banners")
                 .limit(30)
                 .get()
@@ -4589,7 +4656,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadFeedbackReports(): Result<List<FeedbackReport>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.HANDLE_FEEDBACK_REPORTS)
+            accessControlManager.requireSessionFresh(AppPermission.HANDLE_FEEDBACK_REPORTS)
             firestore.collection("feedback_reports")
                 .orderBy("created_at", Query.Direction.DESCENDING)
                 .limit(50)
@@ -4687,14 +4754,14 @@ class AdminGovernanceService private constructor(
     // Publisher pickers and payment rows only display user identity, not role assignments.
     suspend fun loadUserDirectory(): Result<List<User>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
+            accessControlManager.requireSessionFresh(AppPermission.MANAGE_USERS_AND_ROLES)
             firestore.collection("users").limit(60).get().await().documents.mapNotNull { it.toUserSafe() }
         }
     }
 
     suspend fun loadManagedUsers(): Result<List<User>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
+            accessControlManager.requireSessionFresh(AppPermission.MANAGE_USERS_AND_ROLES)
             coroutineScope {
                 val usersDeferred = async { firestore.collection("users").limit(60).get().await() }
                 val rolesDeferred = async { firestore.collection("user_roles").limit(120).get().await() }
@@ -5214,7 +5281,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadAllPublishers(): Result<List<Publisher>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.MANAGE_PUBLISHERS)
+            accessControlManager.requireSessionFresh(AppPermission.MANAGE_PUBLISHERS)
             val rawPublishers = firestore.collection("publishers")
                 .limit(100)
                 .get()
@@ -5447,7 +5514,7 @@ class AdminGovernanceService private constructor(
         cursor: DocumentSnapshot? = null
     ): Result<AuditLogPage> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.VIEW_AUDIT_LOGS)
+            accessControlManager.requireSessionFresh(AppPermission.VIEW_AUDIT_LOGS)
             val boundedSize = pageSize.coerceIn(1, MAX_AUDIT_LOG_PAGE_SIZE)
             var query = firestore.collection("audit_logs")
                 .orderBy("created_at", Query.Direction.DESCENDING)
@@ -5503,7 +5570,7 @@ class AdminGovernanceService private constructor(
     suspend fun loadSubscriptionsAndOrders(): Result<Pair<List<Subscription>, List<PaymentOrderRecord>>> =
         withContext(Dispatchers.IO) {
             runGovernanceCatching {
-                accessControlManager.requireFresh(AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS)
+                accessControlManager.requireSessionFresh(AppPermission.VIEW_SUBSCRIPTIONS_AND_ORDERS)
                 coroutineScope {
                     val subsDeferred = async {
                         firestore.collection("subscriptions").limit(200).get().await()
@@ -5581,7 +5648,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadGenresWithUsageCount(): Result<List<GenreItem>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireRoles(
+            accessControlManager.requireSessionRoles(
                 setOf(AdminRole.ADMIN, AdminRole.EDITOR, AdminRole.PUBLISHER, AdminRole.ARTIST),
                 appLocaleManager.getString(R.string.gov_sub_genres)
             )
@@ -5726,21 +5793,28 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadTopCharts(limit: Int = 25): Result<List<Song>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireRoles(
+            accessControlManager.requireSessionRoles(
                 setOf(AdminRole.ADMIN, AdminRole.EDITOR, AdminRole.PUBLISHER, AdminRole.ARTIST),
                 appLocaleManager.getString(R.string.gov_sub_charts)
             )
-            val rawSongs = firestore.collection("songs")
-                .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
-                .limit(200)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toSongSafe() }
-                .sortedByDescending { it.playCount }
-                .take(limit)
-            val artistNames = firestore.collection("artists").limit(200).get().await()
-                .documents.mapNotNull { it.toArtistSafe() }.associate { it.id to it.name }
+            val (rawSongs, artistNames) = coroutineScope {
+                val songsDeferred = async {
+                    firestore.collection("songs")
+                        .whereEqualTo("moderation_status", ModerationStatus.APPROVED.key)
+                        .limit(200)
+                        .get()
+                        .await()
+                        .documents
+                        .mapNotNull { it.toSongSafe() }
+                        .sortedByDescending { it.playCount }
+                        .take(limit)
+                }
+                val artistsDeferred = async {
+                    firestore.collection("artists").limit(200).get().await()
+                        .documents.mapNotNull { it.toArtistSafe() }.associate { it.id to it.name }
+                }
+                songsDeferred.await() to artistsDeferred.await()
+            }
             firestore.hydrateSongArtists(rawSongs, artistNames)
         }
     }
@@ -5787,7 +5861,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadOpenLiveJamRooms(): Result<List<OpenLiveJamSummary>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.MONITOR_LIVE_JAM)
+            accessControlManager.requireSessionFresh(AppPermission.MONITOR_LIVE_JAM)
             val docs = firestore.collection("listening_rooms")
                 .whereEqualTo("is_active", true)
                 .limit(50)
@@ -5877,7 +5951,7 @@ class AdminGovernanceService private constructor(
 
     suspend fun loadDataExportLogs(): Result<List<DataExportLogEntry>> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
-            accessControlManager.requireFresh(AppPermission.VIEW_DATA_EXPORT_LOGS)
+            accessControlManager.requireSessionFresh(AppPermission.VIEW_DATA_EXPORT_LOGS)
             firestore.collection("data_export_logs")
                 .orderBy("created_at", Query.Direction.DESCENDING)
                 .limit(50)
@@ -6045,6 +6119,8 @@ class AdminGovernanceService private constructor(
             }
         }.sorted().joinToString(", ")
     }
+
+    private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     companion object {
         const val AUDIT_LOG_PAGE_SIZE = 10
