@@ -1556,95 +1556,6 @@ class AdminGovernanceService private constructor(
             }
             firestore.collection("publishers").document(publisherId).update(updates).await()
 
-            val linkedArtists = buildList {
-                val byPublisher = runCatching {
-                    firestore.collection("artists")
-                        .whereEqualTo("publisher_id", publisherId)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toArtistSafe() }
-                }.getOrDefault(emptyList())
-                addAll(byPublisher)
-                if (byPublisher.isEmpty() && oldName.isNotBlank() && repUid.isNotBlank()) {
-                    val byOwner = runCatching {
-                        firestore.collection("artists")
-                            .whereEqualTo("owner_uid", repUid)
-                            .get()
-                            .await()
-                            .documents
-                            .mapNotNull { it.toArtistSafe() }
-                    }.getOrDefault(emptyList())
-                    ArtistSearchMatcher.findExactMatch(oldName, byOwner)?.let(::add)
-                }
-            }.distinctBy { it.id }
-
-            val linkedArtistIds = linkedArtists.map { it.id }.toSet()
-            val oldAutoBio = if (oldName.isNotBlank()) {
-                appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, oldName)
-            } else {
-                ""
-            }
-            linkedArtists.forEach { artist ->
-                val artistUpdates = mutableMapOf<String, Any?>(
-                    "name" to cleanName,
-                    "name_lowercase" to cleanName.lowercase(),
-                    "publisher_id" to publisherId,
-                    "updated_at" to now
-                )
-                if (artist.bio.isBlank() || (oldAutoBio.isNotBlank() && artist.bio == oldAutoBio)) {
-                    artistUpdates["bio"] = appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, cleanName)
-                }
-                if (logoUrl != null) {
-                    val cleanLogo = logoUrl.trim().ifBlank { null }
-                    artistUpdates["avatar_url"] = cleanLogo
-                }
-                runCatching {
-                    firestore.collection("artists")
-                        .document(artist.id)
-                        .update(FirestoreSchemaGuard.assertSnakeCasePayload(artistUpdates, "artists/${artist.id}"))
-                        .await()
-                }
-            }
-
-            if (linkedArtistIds.isNotEmpty()) {
-                val pubSongs = runCatching {
-                    firestore.collection("songs")
-                        .whereEqualTo("publisher_id", publisherId)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toSongSafe() }
-                }.getOrDefault(emptyList())
-                pubSongs.filter { it.artistId in linkedArtistIds && it.resolvedArtistIds().size <= 1 }
-                    .forEach { song ->
-                        runCatching {
-                            firestore.collection("songs")
-                                .document(song.id)
-                                .update(mapOf("artist_name" to cleanName, "updated_at" to now))
-                                .await()
-                        }
-                    }
-
-                val pubAlbums = runCatching {
-                    firestore.collection("albums")
-                        .whereEqualTo("publisher_id", publisherId)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { it.toAlbumSafe() }
-                }.getOrDefault(emptyList())
-                pubAlbums.filter { it.artistId in linkedArtistIds }
-                    .forEach { album ->
-                        runCatching {
-                            firestore.collection("albums")
-                                .document(album.id)
-                                .update(mapOf("artist_name" to cleanName, "updated_at" to now))
-                                .await()
-                        }
-                    }
-            }
-
             if (repUid.isNotBlank()) {
                 val cleanLogo = logoUrl?.trim()?.ifBlank { null }
                 val repDoc = runCatching {
@@ -1978,12 +1889,8 @@ class AdminGovernanceService private constructor(
 
         val docRef = firestore.collection("artists").document()
         val now = Timestamp.now()
-        val ownerUid = if (isPublisherIdentityArtist) actorUid.trim() else ""
-        val bio = if (isPublisherIdentityArtist) {
-            appLocaleManager.getString(R.string.gov_pub_auto_artist_bio, targetName)
-        } else {
-            ""
-        }
+        val ownerUid = ""
+        val bio = ""
         val payload = FirestoreSchemaGuard.assertSnakeCasePayload(
             hashMapOf<String, Any?>(
                 "id" to docRef.id,

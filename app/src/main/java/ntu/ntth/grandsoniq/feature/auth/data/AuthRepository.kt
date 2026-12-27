@@ -654,30 +654,6 @@ class AuthRepositoryImpl @Inject constructor(
                             }
                         }.await()
                     }
-                    val pubArtistUpdates = buildMap<String, Any> {
-                        displayName?.let {
-                            put("name", it)
-                            put("name_lowercase", it.trim().lowercase())
-                        }
-                        avatarUrl?.let { put("avatar_url", it) }
-                        put("updated_at", now)
-                    }
-                    targetPubDocs.map { it.id }.chunked(10).forEach { pubChunk ->
-                        val pubArtistDocs = runCatching {
-                            firestore.collection("artists")
-                                .whereIn("publisher_id", pubChunk)
-                                .get()
-                                .await()
-                                .documents
-                        }.getOrDefault(emptyList())
-                        if (pubArtistDocs.isNotEmpty()) {
-                            firestore.runBatch { batch ->
-                                pubArtistDocs.forEach { artDoc ->
-                                    batch.update(artDoc.reference, pubArtistUpdates)
-                                }
-                            }.await()
-                        }
-                    }
                 }
             }
         }

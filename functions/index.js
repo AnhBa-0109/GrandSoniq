@@ -1105,79 +1105,23 @@ exports.updatePublisherProfile = onCall(async (request) => {
   const now = FieldValue.serverTimestamp();
   await pubRef.update(updates);
 
-  const cleanName = updates.name || oldName;
-  if (updates.name || Object.prototype.hasOwnProperty.call(updates, "logo_url")) {
-    const linkedByPubSnap = await db.collection("artists").where("publisher_id", "==", publisherId).get();
-    const linkedArtists = [...linkedByPubSnap.docs];
-    if (linkedArtists.length === 0 && oldName && repUid) {
-      const ownedSnap = await db.collection("artists").where("owner_uid", "==", repUid).get();
-      const matched = ownedSnap.docs.find((d) =>
-        normalizeDuplicateKey((d.data() || {}).name) === normalizeDuplicateKey(oldName)
+  const hasLogoUpdate = Object.prototype.hasOwnProperty.call(updates, "logo_url");
+  if ((updates.name || hasLogoUpdate) && repUid) {
+    const repSnap = await db.collection("users").doc(repUid).get();
+    if (repSnap.exists) {
+      const repData = repSnap.data() || {};
+      const oldRepName = String(repData.display_name || repData.displayName || "").trim();
+      const shouldSyncName = Boolean(updates.name) && (
+        repUid === uid ||
+        !oldRepName ||
+        (oldName && normalizeDuplicateKey(oldRepName) === normalizeDuplicateKey(oldName))
       );
-      if (matched) linkedArtists.push(matched);
-    }
-    const linkedArtistIds = new Set(linkedArtists.map((d) => d.id));
-    const oldAutoBio = oldName ? `Nghệ sĩ thuộc đơn vị phát hành ${oldName}` : "";
-    for (const artistDoc of linkedArtists) {
-      const aData = artistDoc.data() || {};
-      const artistUpdates = { publisher_id: publisherId, updated_at: now };
-      if (cleanName) {
-        artistUpdates.name = cleanName;
-        artistUpdates.name_lowercase = cleanName.toLowerCase();
-        if (!aData.bio || aData.bio === oldAutoBio) {
-          artistUpdates.bio = `Nghệ sĩ thuộc đơn vị phát hành ${cleanName}`;
-        }
-      }
-      if (Object.prototype.hasOwnProperty.call(updates, "logo_url")) {
-        artistUpdates.avatar_url = updates.logo_url;
-      }
-      await artistDoc.ref.update(artistUpdates);
-    }
-
-    if (cleanName && linkedArtistIds.size > 0) {
-      const [pubSongsSnap, pubAlbumsSnap] = await Promise.all([
-        db.collection("songs").where("publisher_id", "==", publisherId).get(),
-        db.collection("albums").where("publisher_id", "==", publisherId).get()
-      ]);
-      for (const sDoc of pubSongsSnap.docs) {
-        const sData = sDoc.data() || {};
-        const aIds = Array.isArray(sData.artist_ids) ? sData.artist_ids : [];
-        if (linkedArtistIds.has(String(sData.artist_id || "")) && aIds.length <= 1) {
-          await sDoc.ref.update({
-            artist_name: cleanName,
-            updated_at: now
-          });
-        }
-      }
-      for (const alDoc of pubAlbumsSnap.docs) {
-        const alData = alDoc.data() || {};
-        if (linkedArtistIds.has(String(alData.artist_id || ""))) {
-          await alDoc.ref.update({
-            artist_name: cleanName,
-            updated_at: now
-          });
-        }
-      }
-    }
-
-    const hasLogoUpdate = Object.prototype.hasOwnProperty.call(updates, "logo_url");
-    if ((updates.name || hasLogoUpdate) && repUid) {
-      const repSnap = await db.collection("users").doc(repUid).get();
-      if (repSnap.exists) {
-        const repData = repSnap.data() || {};
-        const oldRepName = String(repData.display_name || repData.displayName || "").trim();
-        const shouldSyncName = Boolean(updates.name) && (
-          repUid === uid ||
-          !oldRepName ||
-          (oldName && normalizeDuplicateKey(oldRepName) === normalizeDuplicateKey(oldName))
-        );
-        const repUpdates = {};
-        if (shouldSyncName) repUpdates.display_name = updates.name;
-        if (hasLogoUpdate) repUpdates.avatar_url = updates.logo_url;
-        if (Object.keys(repUpdates).length > 0) {
-          repUpdates.updated_at = now;
-          await repSnap.ref.update(repUpdates);
-        }
+      const repUpdates = {};
+      if (shouldSyncName) repUpdates.display_name = updates.name;
+      if (hasLogoUpdate) repUpdates.avatar_url = updates.logo_url;
+      if (Object.keys(repUpdates).length > 0) {
+        repUpdates.updated_at = now;
+        await repSnap.ref.update(repUpdates);
       }
     }
   }
@@ -1363,8 +1307,8 @@ async function ensureArtistForPublisher(publisherSnap, actorUid, preferredArtist
     name: targetName,
     actorUid,
     publisherId: publisherSnap.id,
-    preferredOwnerUid: isPublisherIdentity ? String(pubData.representative_uid || actorUid || "").trim() : "",
-    bio: isPublisherIdentity ? `Nghệ sĩ thuộc đơn vị phát hành ${targetName}` : "",
+    preferredOwnerUid: "",
+    bio: "",
     createIfMissing
   });
 }

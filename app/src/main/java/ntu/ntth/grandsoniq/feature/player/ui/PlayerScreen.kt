@@ -165,6 +165,7 @@ fun PlayerRoute(
     onNavigateAlbum: (String) -> Unit,
     onNavigatePublisher: (String) -> Unit = {},
     allowFollow: Boolean = true,
+    ownArtistIds: Set<String> = emptySet(),
     ownPublisherIds: Set<String> = emptySet(),
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
@@ -291,6 +292,7 @@ fun PlayerRoute(
             onShareCard = { lyricCardInitialMode = LyricCardMode.SONG },
             onShareLyricsCard = { lyricCardInitialMode = LyricCardMode.LYRICS },
             onToggleFollowArtist = if (allowFollow) viewModel::toggleFollowArtist else null,
+            ownArtistIds = ownArtistIds,
             onDismissError = viewModel::clearError,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
@@ -483,6 +485,7 @@ fun PlayerRoute(
             },
             onToggleFollow = if (allowFollow) viewModel::toggleFollowArtist else null,
             onToggleFollowPublisher = if (allowFollow) viewModel::toggleFollowPublisher else null,
+            ownArtistIds = ownArtistIds,
             ownPublisherIds = ownPublisherIds,
             artistCredits = state.songArtistCredits.takeIf { state.songArtistsSongId == currentSong.id }.orEmpty(),
             onDismiss = { showArtistsSheet = false }
@@ -541,7 +544,8 @@ fun PlayerScreen(
     onDismissError: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
-    onToggleFollowArtist: ((Artist) -> Unit)? = null
+    onToggleFollowArtist: ((Artist) -> Unit)? = null,
+    ownArtistIds: Set<String> = emptySet()
 ) {
     val song = state.currentSong
     val cover = rememberCoverColor(song, PlayerDesign.DefaultBase)
@@ -970,7 +974,8 @@ fun PlayerScreen(
                     onViewAll = onOpenArtists,
                     onArtistClick = onArtistClick,
                     onPublisherClick = onPublisherClick,
-                    onToggleFollow = onToggleFollowArtist
+                    onToggleFollow = onToggleFollowArtist,
+                    ownArtistIds = ownArtistIds
                 )
             }
         }
@@ -1530,7 +1535,8 @@ private fun PlayerCreditsCard(
     onViewAll: () -> Unit,
     onArtistClick: (String) -> Unit,
     onPublisherClick: (Publisher) -> Unit,
-    onToggleFollow: ((Artist) -> Unit)?
+    onToggleFollow: ((Artist) -> Unit)?,
+    ownArtistIds: Set<String> = emptySet()
 ) {
     val creditsByArtistId = remember(artistCredits) {
         artistCredits.associateBy { it.artistId.trim() }
@@ -1552,7 +1558,7 @@ private fun PlayerCreditsCard(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             artists.take(4).forEachIndexed { index, artist ->
                 val hasProfile = artist.id.isNotBlank()
-                val canFollow = hasProfile && onToggleFollow != null
+                val canFollow = hasProfile && artist.id.trim() !in ownArtistIds && onToggleFollow != null
                 val profileLink = if (hasProfile) {
                     Modifier.clip(RoundedCornerShape(12.dp))
                         .clickable { onArtistClick(artist.id) }

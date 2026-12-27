@@ -83,6 +83,7 @@ fun SongArtistsBottomSheet(
     followingPublisherIds: Set<String> = emptySet(),
     onSelectPublisherProfile: ((String) -> Unit)? = null,
     onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    ownArtistIds: Set<String> = emptySet(),
     ownPublisherIds: Set<String> = emptySet(),
     artistCredits: List<SongArtistCredit> = emptyList()
 ) {
@@ -110,6 +111,7 @@ fun SongArtistsBottomSheet(
                 }
             },
             onToggleFollowPublisher = onToggleFollowPublisher,
+            ownArtistIds = ownArtistIds,
             ownPublisherIds = ownPublisherIds,
             artistCredits = artistCredits
         )
@@ -136,6 +138,7 @@ internal fun SongArtistsBottomSheetContent(
     onToggleFollow: ((Artist) -> Unit)? = null,
     onSelectPublisher: (Publisher) -> Unit = {},
     onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    ownArtistIds: Set<String> = emptySet(),
     ownPublisherIds: Set<String> = emptySet(),
     artistCredits: List<SongArtistCredit> = emptyList()
 ) {
@@ -177,7 +180,7 @@ internal fun SongArtistsBottomSheetContent(
                         artist = artist,
                         role = artistRole,
                         canNavigate = canNavigate,
-                        canFollow = canNavigate && onToggleFollow != null,
+                        canFollow = canNavigate && artist.id.trim() !in ownArtistIds && onToggleFollow != null,
                         isFollowing = isFollowing,
                         onClick = {
                             if (canNavigate) {
