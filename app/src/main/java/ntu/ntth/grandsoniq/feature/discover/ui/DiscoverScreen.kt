@@ -130,6 +130,7 @@ internal fun DiscoverScreen(
     onPlaylistClick: (String) -> Unit = {},
     onPublisherClick: (String) -> Unit = {},
     userAvatarUrl: String = "",
+    userName: String = "",
     onAvatarClick: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
     onNotificationsClick: (() -> Unit)? = null,
@@ -279,6 +280,7 @@ internal fun DiscoverScreen(
                         GrandSoniqHeader(
                             title = stringResource(R.string.nav_discover),
                             avatarUrl = userAvatarUrl,
+                            userName = userName,
                             onAvatarClick = onAvatarClick,
                             browseStyle = true,
                             unreadNotificationCount = unreadNotificationCount,
@@ -882,7 +884,7 @@ private fun DiscoverSongRow(
                     ntu.ntth.grandsoniq.core.ui.PublisherAvatar(
                         name = publisher.name,
                         logoUrl = publisher.logoUrl,
-                        size = 16.dp
+                        size = 18.dp
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(publisher.name, color = Muted, fontSize = 11.sp, lineHeight = 14.sp,

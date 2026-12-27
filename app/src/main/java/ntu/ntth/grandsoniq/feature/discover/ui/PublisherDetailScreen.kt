@@ -200,10 +200,7 @@ internal fun PublisherDetailContent(
     }
 
     val publisher = state.publisher
-    val fallbackArtworkUrl = state.albums.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-        ?: state.playlists.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-        ?: state.topSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
-    val logoUrl = publisher.logoUrl.ifBlank { fallbackArtworkUrl }
+    val logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(publisher.logoUrl)
     val accent = rememberCatalogAccent(logoUrl)
     val context = LocalContext.current
 

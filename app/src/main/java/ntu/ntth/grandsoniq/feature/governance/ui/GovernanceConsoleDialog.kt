@@ -1640,11 +1640,10 @@ private fun RoleWorkspaceSidebarSheet(
                         logoUrl = user?.effectiveAvatarUrl.orEmpty(),
                         size = 44.dp
                     )
-                    else -> GrandSoniqArtwork(
-                        url = user?.effectiveAvatarUrl.orEmpty(),
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.ManageAccounts
+                    else -> ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                        name = user?.displayName?.ifBlank { workspaceTitle }.orEmpty(),
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 44.dp
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

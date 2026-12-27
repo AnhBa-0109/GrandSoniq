@@ -184,16 +184,18 @@
                 }
             }
             .stage {
-                height: 250px;
-                position: relative;
-                margin: 12px -24px 0;
-                overflow: hidden;
+                height: auto;
+                margin: 16px 0 4px;
+                display: flex;
+                justify-content: flex-end; /* Đẩy trọn đĩa sang phải */
+                overflow: visible;
             }
+
             .record {
-                --r: 290px;
-                position: absolute;
-                right: -96px;
-                top: -8px;
+                --r: min(210px, 54vw); /* Vừa đủ nổi bật bên phải, không chiếm hết bề ngang */
+                position: relative;
+                right: auto;
+                top: auto;
                 width: var(--r);
                 aspect-ratio: 1;
                 border-radius: 50%;
@@ -206,7 +208,9 @@
                     0 0 0 1px #2c2c35,
                     0 18px 40px -18px rgba(0, 0, 0, 0.35);
                 animation: spin 18s linear infinite;
+                will-change: transform;
             }
+
             .record::before {
                 content: "";
                 position: absolute;

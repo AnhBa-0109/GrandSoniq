@@ -776,30 +776,44 @@ class LibraryRepository @Inject constructor(
                 val fresh = group.first()
                 val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                     fresh.logoUrl,
-                    baseUser.avatarUrl,
                     *group.drop(1).map { it.logoUrl }.toTypedArray()
                 )
                 fresh.copy(logoUrl = realLogo)
             }
+        val resolvedRoles = authUserOverlay?.adminRoles.orEmpty().ifEmpty { baseUser.adminRoles }
+        val isPurePublisher = AdminRole.PUBLISHER in resolvedRoles &&
+            AdminRole.ADMIN !in resolvedRoles &&
+            AdminRole.EDITOR !in resolvedRoles
         val primaryMergedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(mergedPublishers, baseUser.displayName)
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
-                avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    primaryMergedPub?.logoUrl,
-                    baseUser.avatarUrl,
-                    authUserOverlay.effectiveAvatarUrl
-                ),
-                adminRoles = authUserOverlay.adminRoles.ifEmpty { baseUser.adminRoles },
+                avatarUrl = if (isPurePublisher) {
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryMergedPub?.logoUrl,
+                        baseUser.avatarUrl,
+                        authUserOverlay.avatarUrl
+                    )
+                } else {
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        baseUser.avatarUrl,
+                        authUserOverlay.avatarUrl
+                    )
+                },
+                adminRoles = resolvedRoles,
                 managedArtistIds = (baseUser.managedArtistIds + authUserOverlay.managedArtistIds).distinct(),
                 representedPublishers = mergedPublishers
             )
         } else {
             if (mergedPublishers.isNotEmpty()) {
                 baseUser.copy(
-                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                        primaryMergedPub?.logoUrl,
-                        baseUser.avatarUrl
-                    ),
+                    avatarUrl = if (isPurePublisher) {
+                        ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                            primaryMergedPub?.logoUrl,
+                            baseUser.avatarUrl
+                        )
+                    } else {
+                        ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseUser.avatarUrl)
+                    },
                     representedPublishers = mergedPublishers
                 )
             } else {
@@ -1479,22 +1493,9 @@ class LibraryRepository @Inject constructor(
             val baseResolved = freshPub ?: throw IllegalStateException(
                 appLocaleManager.getString(R.string.publisher_err_not_found)
             )
-            val resolved = if (ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(baseResolved.logoUrl) &&
-                baseResolved.representativeUid.isNotBlank()
-            ) {
-                val repAvatar = runCatching {
-                    firestore.collection(COL_USERS)
-                        .document(baseResolved.representativeUid.trim())
-                        .get()
-                        .await()
-                        .let { doc -> doc.getString("avatar_url") ?: doc.getString("avatarUrl") }
-                }.getOrNull()
-                baseResolved.copy(
-                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl, repAvatar)
-                )
-            } else {
-                baseResolved
-            }
+            val resolved = baseResolved.copy(
+                logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl)
+            )
             val count = maxOf(
                 resolved.followerCount,
                 runCatching {

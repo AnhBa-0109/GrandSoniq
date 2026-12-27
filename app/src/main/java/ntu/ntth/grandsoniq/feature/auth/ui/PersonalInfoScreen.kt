@@ -655,15 +655,13 @@ private fun CenteredAvatarHeader(
                         .clickable(onClick = onPickAvatar)
                 )
             } else {
-                GrandSoniqArtwork(
-                    url = avatarUrl,
+                ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                    name = displayName,
+                    avatarUrl = avatarUrl,
+                    size = 96.dp,
                     modifier = Modifier
-                        .fillMaxSize()
                         .border(2.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-                        .clickable(onClick = onPickAvatar),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person,
-                    iconSizeFraction = 0.45f
+                        .clickable(onClick = onPickAvatar)
                 )
             }
             Box(

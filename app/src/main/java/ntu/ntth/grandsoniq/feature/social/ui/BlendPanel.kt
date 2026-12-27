@@ -173,7 +173,7 @@ private fun BlendResult(
         ) {
             Box(Modifier.width(78.dp).height(46.dp)) {
                 FriendAvatar(myAvatarUrl, 46.dp, Modifier.border(2.dp, cardColor, CircleShape))
-                FriendAvatar(friend.avatarUrl, 46.dp, Modifier.offset(x = 32.dp).border(2.dp, cardColor, CircleShape))
+                FriendAvatar(friend.avatarUrl, 46.dp, Modifier.offset(x = 32.dp).border(2.dp, cardColor, CircleShape), name = friend.name)
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -398,7 +398,7 @@ private fun DataStatusRow(avatarUrl: String, name: String, enough: Boolean?) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        FriendAvatar(avatarUrl, 40.dp)
+        FriendAvatar(avatarUrl, 40.dp, name = name)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 name,

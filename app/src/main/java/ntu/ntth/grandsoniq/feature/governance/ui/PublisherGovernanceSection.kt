@@ -590,7 +590,7 @@ internal fun PublisherGovernanceSection(
                 userUid = user?.uid.orEmpty(),
                 publisherLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                     user?.representedPublishers?.firstOrNull { it.id == selectedPub.publisherId }?.logoUrl,
-                    user?.effectiveAvatarUrl
+                    user?.avatarUrl?.takeIf { selectedPub.publisherId == user.primaryPublisher?.id }
                 ),
                 submissions = submissions,
                 catalogOptions = catalogOptions,

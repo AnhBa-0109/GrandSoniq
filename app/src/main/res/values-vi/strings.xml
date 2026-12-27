@@ -249,7 +249,7 @@
     <string name="common_view">Xem</string>
 
     <!-- Core UI & Thông báo & Mạng -->
-    <string name="drawer_guest_name">Khách (Chưa đăng nhập)</string>
+    <string name="drawer_guest_name">Khách</string>
     <string name="drawer_account_locked">Tài khoản bị khóa</string>
     <string name="drawer_role_exempt_tier">Đặc quyền vai trò</string>
     <string name="drawer_premium_expired_tier">Premium (Hết hạn → Miễn phí)</string>

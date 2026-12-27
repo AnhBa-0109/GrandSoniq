@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -372,12 +373,20 @@ fun MiniPlayerBar(
                                 lineHeight = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.sharedPlayerTitle(
-                                    songId = activeSong.id,
-                                    sharedTransitionScope = sharedTransitionScope,
-                                    animatedVisibilityScope = animatedVisibilityScope
-                                )
+                                softWrap = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .sharedPlayerTitle(
+                                        songId = activeSong.id,
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope
+                                    )
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        repeatDelayMillis = 1_500,
+                                        initialDelayMillis = 1_200,
+                                        velocity = 36.dp
+                                    )
                             )
                             val artistDisplay = activeSong.artistName
                                 .ifBlank { activeSong.resolvedArtistNames().joinToString(", ") }

@@ -892,7 +892,7 @@ class PlayerViewModel private constructor(
 
     fun loadArtistsForSong(song: Song, forceRefresh: Boolean = false) {
         val currentCache = songArtistsState.value
-        if (!forceRefresh && currentCache.songId == song.id && (currentCache.isLoading || currentCache.isLoaded)) {
+        if (!forceRefresh && currentCache.songId == song.id && (currentCache.isLoading || (currentCache.isLoaded && currentCache.artistCredits.isNotEmpty()))) {
             return
         }
         val fallbackArtists = if (currentCache.songId == song.id && currentCache.artists.isNotEmpty()) {
@@ -915,7 +915,7 @@ class PlayerViewModel private constructor(
         )
         loadArtistsJob?.cancel()
         loadArtistsJob = viewModelScope.launch {
-            playerRepository.getCreditsForSong(song)
+            playerRepository.getCreditsForSong(song, forceRefresh = forceRefresh)
                 .onSuccess { credits ->
                     if (songArtistsState.value.songId == song.id) {
                         songArtistsState.value = SongArtistsCache(
@@ -932,7 +932,7 @@ class PlayerViewModel private constructor(
                     if (songArtistsState.value.songId == song.id) {
                         songArtistsState.value = songArtistsState.value.copy(
                             isLoading = false,
-                            isLoaded = true
+                            isLoaded = false
                         )
                     }
                 }
