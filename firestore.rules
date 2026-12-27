@@ -967,54 +967,76 @@ service cloud.firestore {
         return exists(/databases/$(database)/documents/tier_policies/free) &&
           get(/databases/$(database)/documents/tier_policies/free).data.get('can_create_live_jam', false) == true;
       }
-
-      function isRoomMember(data) {
-        return request.auth.uid in data.get('member_ids', []) ||
-          request.auth.uid in data.get('memberIds', []);
+      function me() { return request.auth.uid; }
+      function isMember() { return me() in resource.data.get('member_ids', []); }
+      function isHost() { return resource.data.get('host_id', '') == me(); }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function removed() {
+        return resource.data.get('member_ids', []).removeAll(request.resource.data.get('member_ids', []));
+      }
+      function added() {
+        return request.resource.data.get('member_ids', []).removeAll(resource.data.get('member_ids', []));
+      }
+      // Chỉ được ghi last_seen của chính mình
+      function ownSeenOnly() {
+        return request.resource.data.get('last_seen', {})
+          .diff(resource.data.get('last_seen', {})).affectedKeys().hasOnly([me()]);
+      }
+      // 80 giây, thấp hơn mốc 90 giây của app để tránh bị từ chối do lệch giờ
+      function isStale(uid) {
+        return resource.data.get('last_seen', {}).get(uid, request.time)
+          < request.time - duration.value(80, 's');
+      }
+      function ownReaction() {
+        return !changed().hasAny(['last_reaction_from']) ||
+          request.resource.data.last_reaction_from == me();
       }
 
       allow read: if isSignedIn();
-      allow create: if noCamelCaseOnCreate() && !isArtistRestrictedFromLiveJam() &&
-        (hasEffectivePremium() || (isActiveAccount() && freeCanCreateLiveJam()) || isAdmin()) &&
-        request.resource.data.get('host_id', request.resource.data.get('hostId', '')) == request.auth.uid;
+
+      allow create: if isSignedIn() && noCamelCaseOnCreate() &&
+        request.resource.data.host_id == request.auth.uid &&
+        request.resource.data.member_ids == [request.auth.uid] &&
+        request.resource.data.max_members == 6 &&
+        !isArtistRestrictedFromLiveJam() &&
+        isActiveAccount() &&
+        ((hasUserDoc() && isUserDocPremium(userDoc())) || hasRoleRaw('admin'));
+
       allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
         isAdmin() ||
-        (
-          !isArtistRestrictedFromLiveJam() && (
-            resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-              ['member_ids', 'memberIds', 'participantIds', 'listenerIds', 'updatedAt', 'updatedAtMs', 'updated_at', 'updated_at_ms']
-            ) ||
-            (
-              request.auth.uid in resource.data.get('invitedIds', []) &&
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invitedIds'])
-            ) ||
-            (
-              isRoomMember(resource.data) &&
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'host_id', 'hostId',
-                'member_ids', 'memberIds',
-                'track_id', 'trackId',
-                'track_title', 'trackTitle',
-                'track_artist', 'trackArtist',
-                'coverUrl', 'addedByUid', 'addedByName', 'durationSeconds',
-                'is_playing', 'isPlaying',
-                'position_ms', 'positionMs',
-                'updated_at_ms', 'updatedAtMs',
-                'last_reaction_emoji', 'lastReactionEmoji',
-                'last_reaction_from', 'lastReactionFrom', 'lastReactionFromName',
-                'reaction_at_ms', 'reactionAtMs',
-                'queue', 'invitedIds', 'invitedBy',
-                'updatedAt', 'updated_at'
-              ])
-            )
-          )
-        )
+        // Vào phòng
+        (!isArtistRestrictedFromLiveJam() && !isMember() &&
+          changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) && ownSeenOnly() &&
+          added() == [me()] && removed().size() == 0 &&
+          request.resource.data.member_ids.size() <= resource.data.get('max_members', 6)) ||
+        // Chủ phòng: phát nhạc, hàng chờ, quyền
+        (isHost() && ownSeenOnly() && ownReaction() &&
+          !changed().hasAny(['host_id', 'member_ids', 'max_members'])) ||
+        // Chủ phòng mời một người ra
+        (isHost() && ownSeenOnly() &&
+          changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) &&
+          added().size() == 0 && removed().size() == 1 && removed()[0] != me()) ||
+        // Thành viên: tín hiệu kết nối, reaction, hàng chờ
+        (isMember() && ownSeenOnly() && ownReaction() &&
+          changed().hasOnly(['last_seen', 'active_at_ms', 'queue', 'reaction_counts',
+            'last_reaction_emoji', 'last_reaction_from', 'reaction_at_ms'])) ||
+        // Thành viên được phép bỏ qua bài
+        (isMember() && resource.data.get('allow_skip', false) == true &&
+          changed().hasOnly(['queue', 'track_id', 'track_title', 'track_artist', 'is_playing',
+            'position_ms', 'updated_at_ms', 'updated_at_server'])) ||
+        // Tự rời, hoặc loại một người đã mất kết nối
+        (isMember() && ownSeenOnly() &&
+          changed().hasOnly(['member_ids', 'host_id', 'last_seen', 'active_at_ms']) &&
+          added().size() == 0 && removed().size() == 1 &&
+          (removed()[0] == me() || isStale(removed()[0])) &&
+          request.resource.data.host_id in request.resource.data.member_ids &&
+          (resource.data.host_id == removed()[0] ||
+            request.resource.data.host_id == resource.data.host_id))
       );
+
       allow delete: if isActiveAccount() && (
-        resource.data.get('host_id', resource.data.get('hostId', '')) == request.auth.uid ||
-        (request.auth.uid in resource.data.get('member_ids', []) && resource.data.get('member_ids', []).size() <= 1) ||
-        (request.auth.uid in resource.data.get('memberIds', []) && resource.data.get('memberIds', []).size() <= 1) ||
+        isHost() ||
+        (isMember() && resource.data.get('member_ids', []).size() <= 1) ||
         isAdmin()
       );
     }
