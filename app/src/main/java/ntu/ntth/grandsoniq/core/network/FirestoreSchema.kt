@@ -16,6 +16,7 @@ object FirestoreSchema {
         const val USERS = "users"
         const val USER_ROLES = "user_roles"
         const val USER_SETTINGS = "user_settings"
+        const val PROFILE_VISIBILITY = "profile_visibility"
         const val USER_DEVICES = "user_devices"
         const val USER_NOTIFICATIONS = "user_notifications"
         const val EMAIL_VERIFICATIONS = "email_verifications"

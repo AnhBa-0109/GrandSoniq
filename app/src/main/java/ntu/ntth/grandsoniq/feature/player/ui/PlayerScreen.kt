@@ -413,13 +413,13 @@ fun PlayerRoute(
         val previewCoverUrl = state.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
             ?: savableQueue.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
         SaveQueueAsPlaylistDialog(
+            isSaving = viewModel.isSavingQueuePlaylist.collectAsStateWithLifecycle().value,
             songCount = savableQueue.size,
             defaultName = defaultName,
             coverUrl = previewCoverUrl,
             onDismiss = { showSaveQueueDialog = false },
-            onConfirm = { name, desc, isPublic ->
-                showSaveQueueDialog = false
-                viewModel.saveQueueAsPlaylist(name, desc, isPublic)
+            onConfirm = { name, desc, selection ->
+                viewModel.saveQueueAsPlaylist(name, desc, selection) { showSaveQueueDialog = false }
             }
         )
     }

@@ -660,10 +660,8 @@ class CatalogHydrator @Inject constructor(
             if (!playlist.isPersonalUserPlaylist || isSystemOrGovernanceOwner) {
                 return cleanAppName
             }
-            val explicit = playlist.ownerName.trim().takeIf { it.isNotBlank() && !isLegacyOrDemoPublisherName(it) }
-            if (explicit != null) return explicit
-            val fetched = fetchedOwnerDisplayName.trim().takeIf { it.isNotBlank() && !isLegacyOrDemoPublisherName(it) }
-            return fetched ?: cleanAppName
+            // Personal accounts may legitimately use names starting with "Demo".
+            return fetchedOwnerDisplayName.trim().ifBlank { playlist.ownerName.trim().ifBlank { cleanAppName } }
         }
 
         /**

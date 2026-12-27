@@ -131,6 +131,8 @@ class CatalogHydratorTest {
 
         assertEquals("GrandSoniq", CatalogHydrator.resolvePlaylistDisplayOwnerName(editorPlaylist))
         assertEquals("Minh Anh", CatalogHydrator.resolvePlaylistDisplayOwnerName(userPlaylist))
+        assertEquals("Demo Người nghe Free",
+            CatalogHydrator.resolvePlaylistDisplayOwnerName(userPlaylist, "Demo Người nghe Free"))
     }
 
     @Test

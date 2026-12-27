@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.library.ui
 
+import ntu.ntth.grandsoniq.core.ui.icon
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -122,6 +124,7 @@ import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistMember
+import ntu.ntth.grandsoniq.core.model.access
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.ui.DetailScreenSkeleton
@@ -198,7 +201,7 @@ internal fun PlaylistDetailScreen(
             playbackSnapshot = playbackSnapshot,
             onBack = onBack,
             onRetry = { viewModel.load() },
-            onOpenInvite = viewModel::openInviteCollaboratorSheet,
+            onOpenInvite = { viewModel.openAccess(invite = true) },
             onOpenMembers = { viewModel.setMembersSheetVisible(true) },
             onToggleReorder = viewModel::toggleReorderingMode,
             onBeginSongReorder = viewModel::beginSongReorder,
@@ -209,7 +212,7 @@ internal fun PlaylistDetailScreen(
             onToggleDownload = { viewModel.toggleDownloadPlaylist(onPremiumRequired) },
             onShare = { viewModel.setShareSheetVisible(true) },
             onOpenMoreMenu = { viewModel.setMenuSheetVisible(true) },
-            onTogglePublic = viewModel::togglePlaylistPublic,
+            onTogglePublic = { viewModel.openAccess() },
             onToggleShuffle = viewModel::toggleShuffle,
             onPlayAll = { viewModel.playAll(shuffle = playbackSnapshot.isShuffle) },
             onOpenAddSongs = { viewModel.setAddSongsSheetVisible(true) },
@@ -251,6 +254,10 @@ internal fun PlaylistDetailScreen(
         )
     }
 
+    state.accessBase?.let { original ->
+        PlaylistAccessDialog(original, state, viewModel::loadInviteOptions, viewModel::closeAccess, viewModel::saveAccess)
+    }
+
     if (state.showMenuSheet) {
         PlaylistMenuBottomSheet(
             state = state,
@@ -269,7 +276,7 @@ internal fun PlaylistDetailScreen(
             },
             onInvite = {
                 viewModel.setMenuSheetVisible(false)
-                viewModel.openInviteCollaboratorSheet()
+                viewModel.openAccess(invite = true)
             },
             onOpenMembers = {
                 viewModel.setMenuSheetVisible(false)
@@ -289,7 +296,7 @@ internal fun PlaylistDetailScreen(
             },
             onTogglePublic = {
                 viewModel.setMenuSheetVisible(false)
-                viewModel.togglePlaylistPublic()
+                viewModel.openAccess()
             },
             onSaveAsPersonalPlaylist = {
                 viewModel.setMenuSheetVisible(false)
@@ -318,7 +325,6 @@ internal fun PlaylistDetailScreen(
         PlaylistShareBottomSheet(
             state = state,
             onDismiss = { viewModel.setShareSheetVisible(false) },
-            onToggleCollaborative = viewModel::setCollaborativeEnabled,
             onCopyLink = { url ->
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 clipboard?.setPrimaryClip(ClipData.newPlainText("GrandSoniq Playlist Link", url))
@@ -364,9 +370,9 @@ internal fun PlaylistDetailScreen(
             onDismiss = { viewModel.setMembersSheetVisible(false) },
             onInviteClick = {
                 viewModel.setMembersSheetVisible(false)
-                viewModel.openInviteCollaboratorSheet()
+                viewModel.openAccess(invite = true)
             },
-            onRemoveMember = viewModel::removeMember
+            onManageAccess = { viewModel.openAccess(invite = true) }
         )
     }
 
@@ -380,12 +386,10 @@ internal fun PlaylistDetailScreen(
             isSaving = state.isUpdatingPlaylist,
             errorMessage = state.editErrorMessage,
             onDismiss = { viewModel.setEditDialogVisible(false) },
-            onSave = { name, desc, isPublic, newCoverUri ->
+            onSave = { name, desc, newCoverUri ->
                 viewModel.updatePlaylist(
                     name = name,
                     description = desc,
-                    isPublic = isPublic,
-                    isCollaborative = state.playlist.isCollaborative,
                     newCoverUri = newCoverUri
                 )
             },
@@ -614,7 +618,7 @@ internal fun PlaylistDetailContent(
                                     ) {
                                         Icon(
                                             imageVector = GrandSoniqIcons.Add,
-                                            contentDescription = stringResource(R.string.playlist_invite_collab_desc),
+                                            contentDescription = stringResource(R.string.playlist_invite_friends),
                                             tint = GrandSoniqTextPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -666,10 +670,9 @@ internal fun PlaylistDetailContent(
                         if (state.canEditMetadata) {
                             IconButton(onClick = onTogglePublic) {
                                 Icon(
-                                    imageVector = if (playlist.isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
+                                    imageVector = playlist.access.icon,
                                     contentDescription = stringResource(
-                                        if (playlist.isPublic) R.string.playlist_visibility_public
-                                        else R.string.playlist_visibility_private
+                                        playlist.access.label
                                     ),
                                     tint = GrandSoniqTextMuted,
                                     modifier = Modifier.size(22.dp)
@@ -677,13 +680,11 @@ internal fun PlaylistDetailContent(
                             }
                         }
                         if (state.canShare || state.canEditMetadata) {
-                            IconButton(onClick = onShare) {
+                            IconButton(enabled = state.canShare, onClick = onShare) {
                                 Icon(
                                     imageVector = GrandSoniqIcons.Share,
-                                    contentDescription = stringResource(
-                                        if (state.canShare) R.string.playlist_share_link_label
-                                        else R.string.playlist_private_unshareable
-                                    ),
+                                    contentDescription = if (state.canShare) stringResource(R.string.playlist_share_link_label)
+                                            else stringResource(R.string.playlist_no_public_link, stringResource(playlist.access.label)),
                                     tint = if (state.canShare) {
                                         GrandSoniqTextMuted
                                     } else {
@@ -695,8 +696,7 @@ internal fun PlaylistDetailContent(
                         }
                         Text(
                             text = stringResource(
-                                if (playlist.isPublic) R.string.playlist_public_shareable_hint
-                                else R.string.playlist_private_unshareable_hint
+                                playlist.access.label
                             ),
                             color = GrandSoniqTextMuted,
                             fontSize = 12.sp
@@ -847,13 +847,10 @@ internal fun PlaylistDetailContent(
                         Spacer(Modifier.height(10.dp))
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp),
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (state.canEdit) {
                             Row(
@@ -879,24 +876,24 @@ internal fun PlaylistDetailContent(
                                 )
                             }
                         }
-                        if (state.canEditMetadata) {
+                        if (playlist.isPersonalUserPlaylist || state.canEditMetadata) {
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(GrandSoniqElevated)
-                                    .clickable(onClick = onTogglePublic)
+                                    .background(GrandSoniqAccent.copy(alpha = .10f))
+                                    .border(1.dp, GrandSoniqAccent.copy(alpha = .3f), RoundedCornerShape(50))
+                                    .clickable(enabled = state.canEditMetadata, onClick = onTogglePublic)
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val visLabel = stringResource(
-                                    if (playlist.isPublic) R.string.playlist_visibility_public
-                                    else R.string.playlist_visibility_private
+                                    playlist.access.label
                                 )
                                 Icon(
-                                    imageVector = if (playlist.isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
+                                    imageVector = playlist.access.icon,
                                     contentDescription = visLabel,
-                                    tint = if (playlist.isPublic) GrandSoniqAccent else GrandSoniqTextMuted,
+                                    tint = GrandSoniqAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
@@ -931,7 +928,7 @@ internal fun PlaylistDetailContent(
                                 )
                             }
                         }
-                        if (state.members.isNotEmpty()) {
+                        if (state.members.size > 1) {
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
@@ -1050,13 +1047,11 @@ internal fun PlaylistDetailContent(
                                 )
                             }
                             if (state.canShare || state.canEditMetadata) {
-                                IconButton(onClick = onShare) {
+                                IconButton(enabled = state.canShare, onClick = onShare) {
                                     Icon(
                                         imageVector = GrandSoniqIcons.Share,
-                                        contentDescription = stringResource(
-                                            if (state.canShare) R.string.common_share
-                                            else R.string.playlist_private_unshareable
-                                        ),
+                                        contentDescription = if (state.canShare) stringResource(R.string.common_share)
+                                            else stringResource(R.string.playlist_no_public_link, stringResource(playlist.access.label)),
                                         tint = if (state.canShare) {
                                             GrandSoniqTextPrimary
                                         } else {
@@ -1742,13 +1737,12 @@ private fun PlaylistEditDetailsSheet(
     isSaving: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, isPublic: Boolean, newCoverUri: Uri?) -> Unit,
+    onSave: (name: String, description: String, newCoverUri: Uri?) -> Unit,
     onRequestDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
     var description by remember(playlist.id, playlist.description) { mutableStateOf(playlist.description) }
-    var isPublic by remember(playlist.id, playlist.isPublic) { mutableStateOf(playlist.isPublic) }
     var selectedCoverUri by remember(playlist.id) { mutableStateOf<Uri?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -1815,7 +1809,7 @@ private fun PlaylistEditDetailsSheet(
                     fontWeight = FontWeight.Bold
                 )
                 TextButton(
-                    onClick = { onSave(name, description, isPublic, selectedCoverUri) },
+                    onClick = { onSave(name, description, selectedCoverUri) },
                     enabled = canSave
                 ) {
                     if (isSaving) {
@@ -1993,14 +1987,6 @@ private fun PlaylistEditDetailsSheet(
 
             HorizontalDivider(color = GrandSoniqDivider)
 
-            SheetActionRow(
-                icon = if (isPublic) GrandSoniqIcons.Lock else GrandSoniqIcons.Public,
-                label = stringResource(
-                    if (isPublic) R.string.playlist_set_private else R.string.playlist_set_public
-                ),
-                onClick = { if (!isSaving) isPublic = !isPublic }
-            )
-
             if (canDelete) {
                 SheetActionRow(
                     icon = GrandSoniqIcons.Delete,
@@ -2036,7 +2022,7 @@ private fun PlaylistMenuBottomSheet(
         playlist.ownerName.ifBlank { "GrandSoniq" }
     )
     val visibilityLabel = stringResource(
-        if (playlist.isPublic) R.string.playlist_type_public else R.string.playlist_type_private
+        playlist.access.label
     )
 
     SongGlassSheet(title = playlist.name, onDismiss = onDismiss) {
@@ -2048,12 +2034,10 @@ private fun PlaylistMenuBottomSheet(
                 fallbackIcon = GrandSoniqIcons.QueueMusic
             )
 
-            if (state.canShare || state.canEditMetadata) {
+            if (state.canShare) {
                 SongMenuActionItem(
                     icon = GrandSoniqIcons.Share,
-                    label = stringResource(
-                        if (state.canShare) R.string.common_share else R.string.playlist_share_needs_public
-                    ),
+                    label = stringResource(R.string.common_share),
                     onClick = onShare
                 )
             }
@@ -2074,7 +2058,7 @@ private fun PlaylistMenuBottomSheet(
             if (state.canManageMembers) {
                 SongMenuActionItem(
                     icon = GrandSoniqIcons.PersonAdd,
-                    label = stringResource(R.string.playlist_invite_collaborators),
+                    label = stringResource(R.string.playlist_invite_friends),
                     onClick = onInvite
                 )
             }
@@ -2122,9 +2106,9 @@ private fun PlaylistMenuBottomSheet(
             }
             if (state.canEditMetadata) {
                 SongMenuActionItem(
-                    icon = if (playlist.isPublic) GrandSoniqIcons.Lock else GrandSoniqIcons.Public,
+                    icon = playlist.access.icon,
                     label = stringResource(
-                        if (playlist.isPublic) R.string.playlist_set_private else R.string.playlist_set_public
+                        R.string.playlist_access
                     ),
                     onClick = onTogglePublic
                 )
@@ -2138,7 +2122,6 @@ private fun PlaylistMenuBottomSheet(
 private fun PlaylistShareBottomSheet(
     state: PlaylistDetailUiState,
     onDismiss: () -> Unit,
-    onToggleCollaborative: (Boolean) -> Unit,
     onCopyLink: (String) -> Unit,
     onShareSms: (String) -> Unit,
     onShareSystem: (String) -> Unit
@@ -2148,10 +2131,10 @@ private fun PlaylistShareBottomSheet(
         state.songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
     }
     val context = LocalContext.current
-    val shareUrl = remember(playlist.id, playlist.isCollaborative, context) {
+    val shareUrl = remember(playlist.id, context) {
         GrandSoniqShareLinks.playlistUrl(
             playlistId = playlist.id,
-            isCollabInvite = playlist.isCollaborative,
+            isCollabInvite = false,
             languageCode = GrandSoniqShareLinks.resolveLanguageCode(context)
         )
     }
@@ -2178,8 +2161,6 @@ private fun PlaylistShareBottomSheet(
         playlist.id,
         playlist.name,
         playlist.ownerName,
-        playlist.isCollaborative,
-        displayMembers,
         context
     ) {
         GrandSoniqShareLinks.playlistShareText(
@@ -2187,8 +2168,8 @@ private fun PlaylistShareBottomSheet(
             playlistName = playlist.name,
             playlistId = playlist.id,
             ownerName = playlist.ownerName,
-            isCollabInvite = playlist.isCollaborative,
-            memberNames = displayMembers.map { it.displayName }
+            isCollabInvite = false,
+            memberNames = emptyList()
         )
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2338,7 +2319,7 @@ private fun PlaylistShareBottomSheet(
                         val roleColor = when (member.role) {
                             PlaylistRole.OWNER -> GrandSoniqAccent
                             PlaylistRole.EDITOR -> Color(0xFF81D4FA)
-                            PlaylistRole.NONE -> GrandSoniqTextMuted
+                            PlaylistRole.LISTENER, PlaylistRole.NONE -> GrandSoniqTextMuted
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2382,41 +2363,6 @@ private fun PlaylistShareBottomSheet(
                             }
                         }
                     }
-                }
-            }
-
-            if (state.canEditMetadata || playlist.isCollaborative) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.playlist_invite_as_collab),
-                            color = GrandSoniqTextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = stringResource(R.string.playlist_invite_collab_desc_sheet),
-                            color = GrandSoniqTextMuted,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Switch(
-                        checked = playlist.isCollaborative,
-                        enabled = state.canEditMetadata,
-                        onCheckedChange = onToggleCollaborative,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = GrandSoniqOnAccent,
-                            checkedTrackColor = GrandSoniqAccent,
-                            uncheckedTrackColor = GrandSoniqElevated
-                        )
-                    )
                 }
             }
 
@@ -2508,12 +2454,12 @@ private fun PlaylistRoleBadge(role: PlaylistRole) {
     val bgColor = when (role) {
         PlaylistRole.OWNER -> GrandSoniqAccent.copy(alpha = 0.18f)
         PlaylistRole.EDITOR -> Color(0xFF4FC3F7).copy(alpha = 0.18f)
-        PlaylistRole.NONE -> GrandSoniqElevated
+        PlaylistRole.LISTENER, PlaylistRole.NONE -> GrandSoniqElevated
     }
     val textColor = when (role) {
         PlaylistRole.OWNER -> GrandSoniqAccent
         PlaylistRole.EDITOR -> Color(0xFF81D4FA)
-        PlaylistRole.NONE -> GrandSoniqTextMuted
+        PlaylistRole.LISTENER, PlaylistRole.NONE -> GrandSoniqTextMuted
     }
     Surface(
         color = bgColor,
@@ -2521,7 +2467,7 @@ private fun PlaylistRoleBadge(role: PlaylistRole) {
         border = BorderStroke(1.dp, textColor.copy(alpha = 0.35f))
     ) {
         Text(
-            text = stringResource(R.string.playlist_your_role, stringResource(role.displayNameRes)),
+            text = stringResource(role.displayNameRes),
             color = textColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2612,7 +2558,7 @@ private fun CollaborativeMembersSheet(
     canManageMembers: Boolean,
     onDismiss: () -> Unit,
     onInviteClick: () -> Unit,
-    onRemoveMember: (String) -> Unit
+    onManageAccess: () -> Unit
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2632,6 +2578,7 @@ private fun CollaborativeMembersSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
+                    modifier = Modifier.weight(1f),
                     text = stringResource(R.string.playlist_collab_members_title, members.size),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -2668,7 +2615,7 @@ private fun CollaborativeMembersSheet(
                     val roleColor = when (member.role) {
                         PlaylistRole.OWNER -> GrandSoniqAccent
                         PlaylistRole.EDITOR -> Color(0xFF81D4FA)
-                        PlaylistRole.NONE -> GrandSoniqTextMuted
+                        PlaylistRole.LISTENER, PlaylistRole.NONE -> GrandSoniqTextMuted
                     }
 
                     Row(
@@ -2727,13 +2674,13 @@ private fun CollaborativeMembersSheet(
 
                         if (canRemoveThisMember) {
                             IconButton(
-                                onClick = { onRemoveMember(member.uid) },
+                                onClick = onManageAccess,
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = GrandSoniqIcons.Delete,
-                                    contentDescription = stringResource(R.string.playlist_remove_member_desc),
-                                    tint = Color(0xFFFF7A7A),
+                                    imageVector = GrandSoniqIcons.Lock,
+                                    contentDescription = stringResource(R.string.playlist_access),
+                                    tint = GrandSoniqAccent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -2754,14 +2701,13 @@ private fun SaveAiPlaylistAsPersonalDialog(
     isSaving: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit
+    onConfirm: (name: String, description: String, accessChoice: PlaylistAccessChange) -> Unit
 ) {
     SavePlaylistFullScreenDialog(
         title = stringResource(R.string.playlist_save_as_personal_title),
         subtitle = stringResource(R.string.playlist_save_as_personal_subtitle),
         defaultName = defaultName,
         defaultDescription = defaultDescription,
-        defaultPublic = false,
         coverUrl = coverUrl,
         songCount = songCount,
         confirmLabel = stringResource(R.string.playlist_save_as_personal_confirm),

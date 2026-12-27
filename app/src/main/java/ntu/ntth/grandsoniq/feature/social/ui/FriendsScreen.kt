@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.activity.compose.BackHandler
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
 import androidx.compose.foundation.text.BasicTextField
@@ -166,7 +167,7 @@ internal fun FriendsScreen(
     onPlaySongById: (String, String, Long, Boolean) -> Unit = { _, _, _, _ -> },
     onPlaySongIds: (List<String>, String) -> Unit = { _, _ -> },
     onTogglePlayback: () -> Unit = {},
-    onSaveBlendPlaylist: (String, String, List<String>) -> Unit = { _, _, _ -> },
+    onSaveBlendPlaylist: (String, String, List<String>, PlaylistAccessChange) -> Unit = { _, _, _, _ -> },
     onResolveSongsByIds: suspend (List<String>) -> List<Song> = { emptyList() },
     onOpenOwnProfile: (() -> Unit)? = null,
     onOpenNotifications: (() -> Unit)? = null,
@@ -470,6 +471,20 @@ internal fun FriendsScreen(
             blendSession?.toTracks(people).orEmpty()
         }
         val blendIds = blendSession?.blendedSongIds.orEmpty()
+        val savingBlend = remember(target.id) { mutableStateOf(false) }
+        if (savingBlend.value) {
+            ntu.ntth.grandsoniq.core.ui.SavePlaylistFullScreenDialog(
+                title = stringResource(R.string.create_playlist_title),
+                defaultName = "Blend · ${target.name}",
+                confirmLabel = stringResource(R.string.common_save),
+                songCount = blendIds.size,
+                onDismiss = { savingBlend.value = false },
+                onConfirm = { name, description, selection ->
+                    onSaveBlendPlaylist(name, description, blendIds, selection)
+                    savingBlend.value = false
+                }
+            )
+        }
         BlendPanel(
             friend = target,
             myAvatarUrl = userAvatarUrl.ifBlank { viewModel.profileAvatar },
@@ -496,11 +511,7 @@ internal fun FriendsScreen(
             },
             onSavePlaylist = {
                 if (blendIds.isNotEmpty()) {
-                    onSaveBlendPlaylist(
-                        "Blend · ${target.name}",
-                        "Playlist pha trộn gu nhạc cùng ${target.name}",
-                        blendIds
-                    )
+                    savingBlend.value = true
                 } else {
                     android.widget.Toast.makeText(
                         context,
@@ -2220,7 +2231,8 @@ private fun FriendProfileContent(
     val privacy = if (isPreview) ProfilePrivacy() else viewed?.privacy
     val visibility = ProfileVisibility.from(privacy, isOwner = false)
     val playlists = if (isPreview) person.publicPlaylists else viewed?.overview?.myPlaylists.orEmpty()
-        .map { FriendPlaylist(it.name, it.songIds.size, it.coverUrl) }
+        .filter { it.isPublic || (it.friendsOnly && isFriend) }
+        .map { FriendPlaylist(it.name, it.songIds.size, it.coverUrl, it.id, it.friendsOnly) }
     var recentTab by rememberSaveable(person.id) { mutableStateOf(ProfileRecentTab.ARTISTS) }
     var showAllRecent by rememberSaveable(person.id) { mutableStateOf(false) }
     val visibleTab = when {
@@ -2339,7 +2351,7 @@ private fun FriendProfileContent(
         if (visibility.playlists) {
             item {
                 Text(
-                    stringResource(R.string.friends_public_playlists),
+                    stringResource(if (isFriend) R.string.library_filter_playlists else R.string.friends_public_playlists),
                     Modifier.padding(top = 24.dp, bottom = 10.dp).semantics { heading() },
                     color = Foreground, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold
                 )
@@ -2360,8 +2372,7 @@ private fun FriendProfileContent(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
-                            val rawPl = viewed?.overview?.myPlaylists?.firstOrNull { it.name == playlist.title }
-                            if (rawPl != null && rawPl.id.isNotBlank()) onPlaylistClick(rawPl.id)
+                            if (playlist.id.isNotBlank()) onPlaylistClick(playlist.id)
                         }
                         .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2373,7 +2384,9 @@ private fun FriendProfileContent(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         FriendName(playlist.title)
-                        FriendsMessage(stringResource(R.string.friends_playlist_song_count, playlist.songCount))
+                        val label = if (playlist.friendsOnly) R.string.playlist_friends else R.string.playlist_visibility_public
+                        FriendsMessage(stringResource(label) + " · " +
+                            stringResource(R.string.friends_playlist_song_count, playlist.songCount))
                     }
                 }
             }

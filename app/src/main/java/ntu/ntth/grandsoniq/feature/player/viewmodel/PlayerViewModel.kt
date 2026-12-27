@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import android.content.Context
 import android.view.SurfaceView
 import androidx.lifecycle.ViewModel
@@ -221,7 +222,8 @@ class PlayerViewModel private constructor(
     private var loadArtistsJob: Job? = null
     private var loadInspectedCreditsJob: Job? = null
     private var loadInspectedSongInfoJob: Job? = null
-    private var isSavingQueuePlaylist = false
+    private val savingQueue = MutableStateFlow(false)
+    val isSavingQueuePlaylist = savingQueue.asStateFlow()
 
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
@@ -646,7 +648,7 @@ class PlayerViewModel private constructor(
         name: String,
         description: String,
         songIds: List<String>,
-        isPublic: Boolean = false
+        accessChoice: PlaylistAccessChange
     ) {
         val cleanIds = songIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (cleanIds.isEmpty()) {
@@ -659,7 +661,7 @@ class PlayerViewModel private constructor(
             playerRepository.createPlaylistFromQueue(
                 name = name.ifBlank { "Blend Playlist" },
                 description = description,
-                isPublic = isPublic,
+                accessChoice = accessChoice,
                 songIds = cleanIds,
                 fallbackCoverUrl = fallbackCover
             ).onSuccess { playlist ->
@@ -676,7 +678,7 @@ class PlayerViewModel private constructor(
             }.onFailure { err ->
                 _events.tryEmit(
                     PlayerUiEvent.ShowMessage(
-                        err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
+                        appLocaleManager.getString(R.string.player_queue_save_err)
                     )
                 )
             }
@@ -1186,8 +1188,8 @@ class PlayerViewModel private constructor(
         )
     }
 
-    fun saveQueueAsPlaylist(name: String, description: String, isPublic: Boolean) {
-        if (isSavingQueuePlaylist) return
+    fun saveQueueAsPlaylist(name: String, description: String, accessChoice: PlaylistAccessChange, onSaved: () -> Unit) {
+        if (savingQueue.value) return
         val currentQueue = uiState.value.queue.filter { it.id !in uiState.value.autoplaySongIds }
         if (currentQueue.isEmpty()) {
             _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_queue_empty_msg)))
@@ -1195,16 +1197,17 @@ class PlayerViewModel private constructor(
         }
         val coverUrl = uiState.value.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
             ?: currentQueue.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
-        isSavingQueuePlaylist = true
+        savingQueue.value = true
         viewModelScope.launch {
             try {
                 playerRepository.createPlaylistFromQueue(
                     name = name,
                     description = description,
-                    isPublic = isPublic,
+                    accessChoice = accessChoice,
                     songIds = currentQueue.map { it.id },
                     fallbackCoverUrl = coverUrl
                 ).onSuccess { playlist ->
+                    onSaved()
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
                             appLocaleManager.getString(
@@ -1218,12 +1221,12 @@ class PlayerViewModel private constructor(
                 }.onFailure { err ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
+                            appLocaleManager.getString(R.string.player_queue_save_err)
                         )
                     )
                 }
             } finally {
-                isSavingQueuePlaylist = false
+                savingQueue.value = false
             }
         }
     }

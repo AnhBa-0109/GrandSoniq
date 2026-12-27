@@ -279,6 +279,7 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
 internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist {
     val ownerId = data.schemaStr("owner_id", "ownerId")
     val isPublic = data.schemaBool("is_public", "isPublic", true)
+    val accessVersion = data.numLong("access_version", 0L)
     val rawCategory = data.str("category").trim()
     val isSystemOwner = ownerId.equals("demo_admin_01", ignoreCase = true) ||
         ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
@@ -300,8 +301,11 @@ internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist {
         songIds = data.schemaStrList("song_ids", "songIds"),
         isPublic = isPublic,
         isCollaborative = data.schemaBool("is_collaborative", "isCollaborative", false),
-        collaboratorIds = data.schemaStrList("collaborator_ids", "collaboratorIds"),
-        memberRoles = data.schemaStrMap("member_roles", "memberRoles"),
+        accessVersion = accessVersion,
+        friendsOnly = !isPublic && data["friends_only"] == true,
+        collaboratorIds = if (accessVersion > 0) emptyList() else data.schemaStrList("collaborator_ids", "collaboratorIds"),
+        memberRoles = if (accessVersion > 0) emptyMap() else
+            data.schemaStrMap("members", "members") + data.schemaStrMap("member_roles", "memberRoles"),
         version = data.numLong("version", 0L),
         updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis(),
         lastEditedBy = data.schemaStr("last_edited_by", "lastEditedBy"),

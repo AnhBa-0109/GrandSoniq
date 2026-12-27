@@ -16,16 +16,18 @@ enum class PlaylistRole(
 ) {
     OWNER("owner", "Chủ playlist", R.string.playlist_role_owner),
     EDITOR("editor", "Cộng tác viên", R.string.playlist_role_editor),
+    LISTENER("listener", "Chỉ nghe", R.string.playlist_role_listener),
     NONE("none", "Khách", R.string.playlist_role_none);
 
     companion object {
         fun fromFirestoreValue(raw: String?): PlaylistRole = when (raw?.trim()?.lowercase()) {
             "owner" -> OWNER
-            "editor", "viewer" -> EDITOR
+            "editor" -> EDITOR
+            "listener", "viewer" -> LISTENER
             else -> NONE
         }
 
-        val assignableRoles: List<PlaylistRole> = listOf(EDITOR)
+        val assignableRoles: List<PlaylistRole> = listOf(LISTENER, EDITOR)
     }
 }
 
@@ -59,11 +61,12 @@ object PlaylistPermissionChecker {
         if (uid.isBlank()) return PlaylistRole.NONE
         if (playlist.ownerId == uid) return PlaylistRole.OWNER
 
+        if (playlist.friendsOnly) return PlaylistRole.NONE
         val mapped = playlist.memberRoles[uid]?.trim()?.lowercase()
         return when (mapped) {
             // Không bao giờ nâng quyền OWNER qua memberRoles để chống giả mạo dữ liệu.
-            // Mọi thành viên được mời (kể cả dữ liệu cũ 'viewer') đều được phép chỉnh sửa bài hát ngay.
-            "editor", "viewer" -> PlaylistRole.EDITOR
+            "editor" -> PlaylistRole.EDITOR
+            "listener", "viewer" -> PlaylistRole.LISTENER
             null, "" -> if (uid in playlist.collaboratorIds) PlaylistRole.EDITOR else PlaylistRole.NONE
             else -> PlaylistRole.NONE
         }
@@ -93,7 +96,7 @@ object PlaylistPermissionChecker {
         if (playlist.ownerId != actorUid) return false
         if (targetUid == playlist.ownerId) return false
         if (targetUid == actorUid) return false
-        return newRole == PlaylistRole.EDITOR
+        return newRole in PlaylistRole.assignableRoles
     }
 
     fun canRemoveMember(
@@ -131,4 +134,35 @@ object PlaylistPermissionChecker {
     ): List<String> = memberRoles.keys
         .filter { it.isNotBlank() && it != ownerId }
         .distinct()
+}
+
+/** A public link grants listening only. The owner is not an invitee. */
+enum class PlaylistAccess(val label: Int) {
+    PRIVATE(R.string.playlist_visibility_private),
+    FRIENDS(R.string.playlist_friends),
+    LIMITED(R.string.playlist_limited),
+    PUBLIC(R.string.playlist_visibility_public)
+}
+
+fun Playlist.invitedRoles(): Map<String, PlaylistRole> =
+    (collaboratorIds + memberRoles.keys).filter { it.isNotBlank() && it != ownerId }
+        .associateWith { PlaylistPermissionChecker.resolveRole(this, it) }
+        .filterValues { it in PlaylistRole.assignableRoles }
+
+val Playlist.access: PlaylistAccess
+    get() = when {
+        isPublic -> PlaylistAccess.PUBLIC
+        friendsOnly -> PlaylistAccess.FRIENDS
+        invitedRoles().isNotEmpty() -> PlaylistAccess.LIMITED
+        else -> PlaylistAccess.PRIVATE
+    }
+
+data class PlaylistAccessChange(val mode: PlaylistAccess, val grants: Map<String, PlaylistRole> = emptyMap()) : java.io.Serializable {
+    val isPublic: Boolean get() = mode == PlaylistAccess.PUBLIC
+
+    init {
+        require(mode == PlaylistAccess.LIMITED || mode == PlaylistAccess.PUBLIC || grants.isEmpty())
+        require(mode != PlaylistAccess.LIMITED || grants.isNotEmpty())
+        require(grants.all { (id, role) -> id.isNotBlank() && '/' !in id && role in PlaylistRole.assignableRoles })
+    }
 }

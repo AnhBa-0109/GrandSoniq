@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
+import ntu.ntth.grandsoniq.core.model.access
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -820,7 +821,7 @@ internal fun ProfileScreenContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val visibilityText = stringResource(
-                                    if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                                    playlist.access.label
                                 )
                                 Text(
                                     text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),
@@ -1132,7 +1133,7 @@ internal fun ProfileScreenContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val visibilityText = stringResource(
-                                if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                                playlist.access.label
                             )
                             Text(
                                 text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),

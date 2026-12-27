@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.core.ui
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,8 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -80,10 +79,10 @@ fun SavePlaylistFullScreenDialog(
     defaultName: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit,
+    onConfirm: (name: String, description: String, accessChoice: PlaylistAccessChange) -> Unit,
     subtitle: String? = null,
     defaultDescription: String = "",
-    defaultPublic: Boolean = false,
+    defaultAccess: PlaylistAccessChange? = null,
     coverUrl: String = "",
     songCount: Int = 0,
     isSaving: Boolean = false,
@@ -104,7 +103,7 @@ fun SavePlaylistFullScreenDialog(
             onConfirm = onConfirm,
             subtitle = subtitle,
             defaultDescription = defaultDescription,
-            defaultPublic = defaultPublic,
+            defaultAccess = defaultAccess,
             coverUrl = coverUrl,
             songCount = songCount,
             isSaving = isSaving,
@@ -119,19 +118,19 @@ internal fun SavePlaylistFullScreenContent(
     defaultName: String,
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit,
+    onConfirm: (name: String, description: String, accessChoice: PlaylistAccessChange) -> Unit,
     subtitle: String? = null,
     defaultDescription: String = "",
-    defaultPublic: Boolean = false,
+    defaultAccess: PlaylistAccessChange? = null,
     coverUrl: String = "",
     songCount: Int = 0,
     isSaving: Boolean = false,
     errorMessage: String? = null
 ) {
-    var name by remember(defaultName) { mutableStateOf(defaultName) }
+    var name by androidx.compose.runtime.saveable.rememberSaveable(defaultName) { mutableStateOf(defaultName) }
     var description by remember(defaultDescription) { mutableStateOf(defaultDescription) }
-    var isPublic by remember(defaultName, defaultPublic) { mutableStateOf(defaultPublic) }
-    val canSubmit = name.isNotBlank() && !isSaving
+    var accessChoice by androidx.compose.runtime.saveable.rememberSaveable(defaultName, defaultAccess) { mutableStateOf(defaultAccess) }
+    val canSubmit = accessChoice != null && name.isNotBlank() && !isSaving
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = GrandSoniqAccent,
@@ -196,7 +195,7 @@ internal fun SavePlaylistFullScreenContent(
                 )
 
                 TextButton(
-                    onClick = { onConfirm(name, description, isPublic) },
+                    onClick = { accessChoice?.let { onConfirm(name, description, it) } },
                     enabled = canSubmit
                 ) {
                     if (isSaving) {
@@ -362,66 +361,7 @@ internal fun SavePlaylistFullScreenContent(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = GrandSoniqPanel,
-                    border = BorderStroke(1.dp, GrandSoniqDivider),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !isSaving) { isPublic = !isPublic }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(GrandSoniqElevated),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
-                                contentDescription = null,
-                                tint = if (isPublic) GrandSoniqAccent else GrandSoniqTextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.queue_public_switch),
-                                color = GrandSoniqTextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (isPublic) R.string.playlist_type_public else R.string.playlist_type_private
-                                ),
-                                color = GrandSoniqTextMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Switch(
-                            checked = isPublic,
-                            onCheckedChange = { isPublic = it },
-                            enabled = !isSaving,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = GrandSoniqOnAccent,
-                                checkedTrackColor = GrandSoniqAccent,
-                                uncheckedTrackColor = GrandSoniqElevated
-                            )
-                        )
-                    }
-                }
+                PlaylistVisibilityChoice(accessChoice, !isSaving) { accessChoice = it }
             }
 
             Surface(
@@ -431,7 +371,7 @@ internal fun SavePlaylistFullScreenContent(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = GrandSoniqDivider.copy(alpha = 0.65f))
                     Button(
-                        onClick = { onConfirm(name, description, isPublic) },
+                        onClick = { accessChoice?.let { onConfirm(name, description, it) } },
                         enabled = canSubmit,
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
@@ -474,7 +414,7 @@ private fun SavePlaylistFullScreenContentPreview() {
             subtitle = "Tạo bản sao riêng từ playlist này để đặt tên và tự chỉnh sửa theo ý bạn.",
             defaultName = "Daily Mix — Đêm muộn",
             defaultDescription = "Những bản nhạc nhẹ nhàng để thư giãn cuối ngày.",
-            defaultPublic = false,
+            defaultAccess = null,
             songCount = 18,
             confirmLabel = "Lưu playlist",
             onDismiss = {},
