@@ -512,16 +512,18 @@ internal fun GrandSoniqNavHost(
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
+        val hasActiveSong = playbackSnapshot.currentSong != null
         val targetRoute = if (isPublisherWorkspace) {
             when (req.destination) {
-                WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
-                WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
+                WidgetDeepLinks.DEST_PLAYER -> if (hasActiveSong) AppDestination.Player.route else AppDestination.Home.route
+                WidgetDeepLinks.DEST_LYRICS -> if (hasActiveSong) AppDestination.Lyrics.route else AppDestination.Home.route
+                WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
                 WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) AppDestination.Profile.route else AppDestination.Auth.route
                 else -> AppDestination.Governance.route
             }
         } else when (req.destination) {
-            WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
-            WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
+            WidgetDeepLinks.DEST_PLAYER -> if (hasActiveSong) AppDestination.Player.route else AppDestination.Home.route
+            WidgetDeepLinks.DEST_LYRICS -> if (hasActiveSong) AppDestination.Lyrics.route else AppDestination.Home.route
             WidgetDeepLinks.DEST_DISCOVER -> AppDestination.Discover.route
             WidgetDeepLinks.DEST_RECOGNIZE -> {
                 discoverRecognitionTrigger++

@@ -138,6 +138,7 @@ private open class MusicGlanceWidget(
             ?.let { loadRoundedWidgetBitmap(context, it) }
 
         val openPlayer = openAppAction(context, WidgetDeepLinks.DEST_PLAYER, uriSuffix = "now_playing")
+        val openHome = openAppAction(context, WidgetDeepLinks.DEST_HOME, uriSuffix = "now_playing_home")
         val openAuth = openAuthAction(context, uriSuffix = "now_playing_auth")
         val openWidgets = openWidgetManagerAction(context, uriSuffix = "now_playing_widgets")
 
@@ -169,20 +170,21 @@ private open class MusicGlanceWidget(
             val artistText = song?.artistName?.ifBlank { context.getString(R.string.widget_subtitle_idle) }
                 ?: context.getString(R.string.widget_subtitle_idle)
 
+            val cardTapAction: Action = if (song != null) openPlayer else openHome
             val prevAction: Action = if (song != null) {
                 playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PREV, "prev")
             } else {
-                openPlayer
+                openHome
             }
             val playPauseAction: Action = if (song != null) {
                 playbackServiceAction(context, PlaybackService.ACTION_WIDGET_PLAY_PAUSE, "play_pause")
             } else {
-                openPlayer
+                openHome
             }
             val nextAction: Action = if (song != null) {
                 playbackServiceAction(context, PlaybackService.ACTION_WIDGET_NEXT, "next")
             } else {
-                openPlayer
+                openHome
             }
             val favoriteAction: Action = if (song != null) {
                 playbackServiceAction(
@@ -191,7 +193,7 @@ private open class MusicGlanceWidget(
                     "fav_${song.id}"
                 )
             } else {
-                openPlayer
+                openHome
             }
 
             val upcomingSongs = if (state.currentIndex >= 0 && state.currentIndex + 1 < state.queue.size) {
@@ -249,7 +251,7 @@ private open class MusicGlanceWidget(
                             artistText = artistText,
                             upcomingSongs = upcomingSongs,
                             compactHeight = isCompactHeightForLarge,
-                            openPlayer = openPlayer,
+                            openPlayer = cardTapAction,
                             favoriteAction = favoriteAction,
                             prevAction = prevAction,
                             playPauseAction = playPauseAction,
@@ -266,7 +268,7 @@ private open class MusicGlanceWidget(
                             artworkBitmap = artworkBitmap,
                             titleText = titleText,
                             artistText = artistText,
-                            openPlayer = openPlayer,
+                            openPlayer = cardTapAction,
                             favoriteAction = favoriteAction,
                             prevAction = prevAction,
                             playPauseAction = playPauseAction,
@@ -284,7 +286,7 @@ private open class MusicGlanceWidget(
                             statusText = statusText,
                             titleText = titleText,
                             artistText = artistText,
-                            openPlayer = openPlayer,
+                            openPlayer = cardTapAction,
                             favoriteAction = favoriteAction,
                             prevAction = prevAction,
                             playPauseAction = playPauseAction,
