@@ -355,6 +355,19 @@ internal fun GrandSoniqNavHost(
         coroutineScope.launch { drawerState.close() }
     }
 
+    val isAtRootDestination = navBackStackEntry != null && navController.previousBackStackEntry == null
+    BackHandler(
+        enabled = isAtRootDestination &&
+            !drawerState.isOpen &&
+            songMenuRequest == null &&
+            songForPlaylistDialog == null &&
+            songForShareSheet == null &&
+            activePermissionDenial == null &&
+            lockedSongNotice == null
+    ) {
+        (context as? android.app.Activity)?.moveTaskToBack(true)
+    }
+
     val isFullScreenPlayerRoute =
         currentRoute == AppDestination.FollowLists.route ||
             currentRoute == AppDestination.Player.route ||
@@ -401,12 +414,71 @@ internal fun GrandSoniqNavHost(
     var previousAccountUid by remember { mutableStateOf(accountUid) }
     LaunchedEffect(accountUid) {
         if (previousAccountUid != null && previousAccountUid != accountUid) {
+            AppSessionStateStore.clearSession(context, previousAccountUid)
             playbackController.stopPlayback()
         }
         previousAccountUid = accountUid
     }
 
+    var hasRestoredLastSession by rememberSaveable(accountUid) { mutableStateOf(false) }
+    val hasExternalLaunchIntent = openPlayerTrigger > 0 ||
+        widgetNavigationRequest != null ||
+        shareDeepLinkRequest != null ||
+        pushNavigationRequest != null ||
+        paymentReturnRequest != null ||
+        restorePendingPayment
+
     LaunchedEffect(
+        accountUid,
+        sessionUser?.uid,
+        isAdminWorkspace,
+        isPublisherWorkspace,
+        isEditorWorkspace,
+        isRestrictedFromPersonalSocial,
+        isArtistRestrictedFromFriendsAndLiveJam,
+        hasExternalLaunchIntent
+    ) {
+        if (hasRestoredLastSession) return@LaunchedEffect
+        if (accountUid != null && sessionUser == null) return@LaunchedEffect
+        hasRestoredLastSession = true
+        if (hasExternalLaunchIntent) return@LaunchedEffect
+        val savedRoute = AppSessionStateStore.readLastRoute(context, accountUid) ?: return@LaunchedEffect
+        val savedPattern = AppSessionStateStore.routePatternOf(savedRoute)
+        val isBlockedForRole = when {
+            isAdminWorkspace -> savedPattern == AppDestination.Home.route || savedPattern in AdminBlockedListenerRoutes
+            isPublisherWorkspace -> savedPattern in PublisherBlockedListenerRoutes
+            isEditorWorkspace || isRestrictedFromPersonalSocial -> savedPattern in EditorBlockedRoutes
+            isArtistRestrictedFromFriendsAndLiveJam -> savedPattern in ArtistBlockedRoutes
+            accountUid == null -> savedPattern == AppDestination.Governance.route || savedPattern == AppDestination.Profile.route
+            sessionUser != null && accessSummary.adminRoles.isEmpty() -> savedPattern == AppDestination.Governance.route
+            else -> false
+        }
+        if (isBlockedForRole || savedRoute == currentRoute) return@LaunchedEffect
+        runCatching {
+            if (isAdminWorkspace) {
+                navController.navigate(AppDestination.Governance.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                    launchSingleTop = true
+                }
+                if (savedRoute != AppDestination.Governance.route) {
+                    navController.navigate(savedRoute) { launchSingleTop = true }
+                }
+            } else {
+                navController.navigate(savedRoute) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(navBackStackEntry, hasRestoredLastSession, accountUid) {
+        if (!hasRestoredLastSession) return@LaunchedEffect
+        val concreteRoute = AppSessionStateStore.buildConcreteRoute(navBackStackEntry) ?: return@LaunchedEffect
+        AppSessionStateStore.saveLastRoute(context, accountUid, concreteRoute)
+    }
+
+    LaunchedEffect(
+        hasRestoredLastSession,
         isAdminWorkspace,
         isPublisherWorkspace,
         isEditorWorkspace,
@@ -416,6 +488,7 @@ internal fun GrandSoniqNavHost(
         currentRoute,
         sessionUser?.uid
     ) {
+        if (!hasRestoredLastSession) return@LaunchedEffect
         if (currentRoute == AppDestination.Forbidden.route) return@LaunchedEffect
         if (isAdminWorkspace) {
             playbackController.stopPlayback()
@@ -474,16 +547,18 @@ internal fun GrandSoniqNavHost(
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
+        val hasActiveSong = playbackSnapshot.currentSong != null
         val targetRoute = if (isPublisherWorkspace) {
             when (req.destination) {
-                WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
-                WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
+                WidgetDeepLinks.DEST_PLAYER -> if (hasActiveSong) AppDestination.Player.route else AppDestination.Home.route
+                WidgetDeepLinks.DEST_LYRICS -> if (hasActiveSong) AppDestination.Lyrics.route else AppDestination.Home.route
+                WidgetDeepLinks.DEST_HOME -> AppDestination.Home.route
                 WidgetDeepLinks.DEST_PROFILE -> if (accountUid != null) AppDestination.Profile.route else AppDestination.Auth.route
                 else -> AppDestination.Governance.route
             }
         } else when (req.destination) {
-            WidgetDeepLinks.DEST_PLAYER -> AppDestination.Player.route
-            WidgetDeepLinks.DEST_LYRICS -> AppDestination.Lyrics.route
+            WidgetDeepLinks.DEST_PLAYER -> if (hasActiveSong) AppDestination.Player.route else AppDestination.Home.route
+            WidgetDeepLinks.DEST_LYRICS -> if (hasActiveSong) AppDestination.Lyrics.route else AppDestination.Home.route
             WidgetDeepLinks.DEST_DISCOVER -> AppDestination.Discover.route
             WidgetDeepLinks.DEST_RECOGNIZE -> {
                 discoverRecognitionTrigger++
@@ -1640,6 +1715,7 @@ internal fun GrandSoniqNavHost(
                             navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
                         },
                         onSignOut = {
+                            AppSessionStateStore.clearSession(context, accountUid)
                             playbackController.stopPlayback()
                             authViewModel.signOut()
                         },

@@ -154,7 +154,7 @@ internal fun ArtistGovernanceSection(
         return
     }
 
-    var selectedArtistId by remember(summaries) { mutableStateOf(summaries.first().artistId) }
+    var selectedArtistId by rememberSaveable(summaries.first().artistId) { mutableStateOf(summaries.first().artistId) }
     val selectedArtist = summaries.firstOrNull { it.artistId == selectedArtistId } ?: summaries.first()
 
     var artistNameInput by remember(selectedArtist.artistId, selectedArtist.artistName) {

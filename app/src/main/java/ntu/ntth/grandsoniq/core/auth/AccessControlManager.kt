@@ -332,6 +332,44 @@ class AccessControlManager @Inject constructor(
         }
     }
 
+    /**
+     * Guard theo tập vai trò cho tác vụ chỉ đọc (tải danh sách Studio, bảng xếp hạng, thể loại),
+     * ưu tiên dùng phiên user đã đồng bộ realtime trong [maxStaleMs] để tránh gọi Firestore lặp lại.
+     */
+    suspend fun requireSessionRoles(
+        allowedRoles: Set<AdminRole>,
+        actionTitle: String = "thao tác quản trị",
+        emitDenialEvent: Boolean = true,
+        maxStaleMs: Long = SESSION_FRESH_TTL_MS
+    ): User {
+        val authUid = auth.currentUser?.uid
+        val cachedUser = _currentUser.value
+        val now = System.currentTimeMillis()
+        val hasFreshSession = authUid != null &&
+            cachedUser != null &&
+            cachedUser.uid == authUid &&
+            lastSyncedUid == authUid &&
+            (now - lastSyncedAtMs) <= maxStaleMs
+        val resolvedUser = if (hasFreshSession) {
+            cachedUser
+        } else {
+            fetchFreshUser(includeAdminMetadata = true)
+        }
+        when (val check = localizeResult(
+            PermissionChecker.requireRoles(
+                user = resolvedUser,
+                allowedRoles = allowedRoles,
+                actionTitle = actionTitle
+            )
+        )) {
+            PermissionCheckResult.Allowed -> return resolvedUser!!
+            is PermissionCheckResult.Denied -> {
+                if (emitDenialEvent) _denialEvents.tryEmit(check)
+                throw PermissionDeniedException(check)
+            }
+        }
+    }
+
     /** Guard dùng chung kiểm tra quyền sở hữu tài nguyên (ownerUid / publisherId / artistIds). */
     suspend fun requireOwnership(
         ownerUid: String? = null,

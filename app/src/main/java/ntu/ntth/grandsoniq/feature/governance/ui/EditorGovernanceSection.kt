@@ -171,7 +171,7 @@ internal enum class EditorSubSection(@param:StringRes val labelRes: Int) {
 }
 
 @Stable
-private class EditorGovernanceState(
+internal class EditorGovernanceState(
     initialSubSection: EditorSubSection,
     initialInnerMode: String
 ) {
@@ -397,7 +397,8 @@ internal fun EditorGovernanceSection(
     onSelectSubSection: ((EditorSubSection) -> Unit)? = null,
     showSectionTabs: Boolean = true,
     onSectionChanged: (EditorSubSection) -> Unit = {},
-    onPlaySong: ((Song, List<Song>) -> Unit)? = null
+    onPlaySong: ((Song, List<Song>) -> Unit)? = null,
+    externalState: EditorGovernanceState? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -407,9 +408,16 @@ internal fun EditorGovernanceSection(
         return
     }
 
-    val state = remember { EditorGovernanceState(initialSubSection, initialInnerMode) }
+    val state = externalState ?: remember { EditorGovernanceState(initialSubSection, initialInnerMode) }
     val draftKey = "editor_${user?.uid.orEmpty()}"
     LaunchedEffect(draftKey) {
+        // Trạng thái được giữ lại khi quay về từ PlayerScreen: xóa các cờ tạm thời của tác vụ đã bị hủy.
+        state.isUploadingImage = false
+        state.isUploadingAttachment = false
+        state.isAudioPreparing = false
+        state.isAudioPlaying = false
+        state.activeAudioKey = null
+        if (state.draftHydrated) return@LaunchedEffect
         val saved = GovernanceDraftStore.readJson(context, GovernanceDraftStore.PREFS_EDITOR, draftKey)
         if (saved != null) {
             state.restoreFromDraftJson(saved)

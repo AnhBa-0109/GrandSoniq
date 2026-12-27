@@ -2119,6 +2119,15 @@
     <string name="widget_manager_pin_unsupported">Your launcher does not support auto-pinning. Long-press your home screen to add a GrandSoniq widget.</string>
     <string name="widget_manager_active_count">%1$d placed on home screen</string>
     <string name="widget_manager_not_placed">Not placed on home screen</string>
+    <string name="widget_bg_permission_title">Allow background playback</string>
+    <string name="widget_bg_permission_ready">Background playback and notifications are enabled for Widgets</string>
+    <string name="widget_bg_permission_desc">Allow unrestricted background battery usage and media notifications so you can play, pause, and skip tracks from home-screen widgets even after leaving the app.</string>
+    <string name="widget_bg_permission_grant_btn">Allow background</string>
+    <string name="widget_bg_permission_dialog_title">Enable background playback for Widgets?</string>
+    <string name="widget_bg_permission_dialog_body">To control playback directly from home-screen widgets without Android blocking the background audio service, allow GrandSoniq to run in the background and show media notifications.</string>
+    <string name="widget_bg_permission_dialog_allow">Allow now</string>
+    <string name="widget_bg_permission_dialog_later">Later</string>
+    <string name="widget_bg_permission_settings_failed">Unable to open battery settings. Open Settings > Apps > GrandSoniq > Battery > Unrestricted.</string>
     <string name="widget_manager_preview_label">LIVE PREVIEW</string>
     <string name="widget_manager_enabled_title">Enable this widget</string>
     <string name="widget_manager_enabled_subtitle">Show full content when placed on your home screen</string>

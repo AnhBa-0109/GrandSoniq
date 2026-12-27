@@ -33,6 +33,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
@@ -53,6 +54,7 @@ import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackService
 import ntu.ntth.grandsoniq.integration.auto.AutoMediaLibraryManager
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
+import ntu.ntth.grandsoniq.navigation.AppSessionStateStore
 import ntu.ntth.grandsoniq.navigation.GrandSoniqNavHost
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 import javax.inject.Inject
@@ -123,9 +125,16 @@ class MainActivity : ComponentActivity() {
             val localizedContext = remember(currentLanguage, this@MainActivity) {
                 appLocaleManager.localizedContext(this@MainActivity)
             }
+            val hasRestorableSession = remember {
+                AppSessionStateStore.hasRestorableSession(
+                    this@MainActivity,
+                    FirebaseAuth.getInstance().currentUser?.uid
+                )
+            }
             var showSplash by rememberSaveable {
                 mutableStateOf(
                     savedInstanceState == null &&
+                        !hasRestorableSession &&
                         openPlayerTrigger == 0 &&
                         widgetNavigationRequest == null &&
                         shareDeepLinkRequest == null &&

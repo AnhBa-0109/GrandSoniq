@@ -112,7 +112,7 @@ internal enum class PublisherSubSection(@param:StringRes val labelRes: Int) {
 }
 
 @Stable
-private class PublisherGovernanceState(
+internal class PublisherGovernanceState(
     initialPubName: String,
     initialGenreId: String,
     initialSongMode: Boolean
@@ -404,7 +404,8 @@ internal fun PublisherGovernanceSection(
     onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> },
     onUpdatePublisherLogo: (publisherId: String, name: String, logoUrl: String) -> Unit = { _, _, _ -> },
     initialSongMode: Boolean = true,
-    selectedSubSection: PublisherSubSection? = null
+    selectedSubSection: PublisherSubSection? = null,
+    externalState: PublisherGovernanceState? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -422,7 +423,7 @@ internal fun PublisherGovernanceSection(
     val genreOptions = remember(catalogOptions.genres) {
         catalogOptions.genres.ifEmpty { DEFAULT_GENRES }
     }
-    val state = remember(selectedPub.publisherId) {
+    val state = externalState ?: remember(selectedPub.publisherId) {
         PublisherGovernanceState(
             initialPubName = selectedPub.publisherName,
             initialGenreId = genreOptions.first().first,
@@ -431,6 +432,17 @@ internal fun PublisherGovernanceSection(
     }
     val draftKey = "pub_${selectedPub.publisherId}"
     LaunchedEffect(selectedPub.publisherId) {
+        // Trạng thái được giữ lại khi quay về từ PlayerScreen: xóa các cờ tạm thời của tác vụ đã bị hủy.
+        state.isUploadingMedia = false
+        state.uploadingTiers = emptySet()
+        state.isUploadingVideo = false
+        state.isReadingLyrics = false
+        state.isResolvingArtists = false
+        state.inlineUploadingMedia = false
+        state.inlineUploadingTiers = emptySet()
+        state.inlineUploadingVideo = false
+        state.inlineReadingLyrics = false
+        if (state.draftHydrated) return@LaunchedEffect
         val saved = GovernanceDraftStore.readJson(context, GovernanceDraftStore.PREFS_PUBLISHER, draftKey)
         if (saved != null) {
             state.restoreFromDraftJson(saved, genreOptions.map { it.first }.toSet())
