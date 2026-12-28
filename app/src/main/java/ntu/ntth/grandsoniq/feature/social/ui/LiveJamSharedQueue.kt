@@ -119,6 +119,8 @@ internal fun LiveJamSharedQueue(
     val rowSpacingPx = with(LocalDensity.current) { 9.dp.toPx() }
     val haptic = LocalHapticFeedback.current
     val currentOnMove by rememberUpdatedState(onMove)
+    val currentCanReorder by rememberUpdatedState(canReorder)
+    val currentRoomQueue by rememberUpdatedState(room.queue)
     val currentOnDraggingChange by rememberUpdatedState(onDraggingChange)
     val currentOnCacheCovers by rememberUpdatedState(onCacheCovers)
 
@@ -162,11 +164,14 @@ internal fun LiveJamSharedQueue(
         dragStartIndex = -1
         dragOffsetY = 0f
         currentOnDraggingChange(false)
-        if (commit && id != null && start >= 0 && end >= 0 && start != end) {
+        displayQueue = currentRoomQueue
+        if (commit && currentCanReorder && id != null && start >= 0 && end >= 0 && start != end) {
             currentOnMove(id, end - start)
-        } else if (!commit) {
-            displayQueue = room.queue
         }
+    }
+
+    LaunchedEffect(canReorder) {
+        if (!canReorder && draggedId != null) finishDrag(false)
     }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -307,7 +312,7 @@ internal fun LiveJamSharedQueue(
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
                                         val startIdx = displayQueue.indexOfFirst { it.id == track.id }
-                                        if (startIdx >= 0) {
+                                        if (currentCanReorder && startIdx >= 0) {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             expandedId = null
                                             draggedId = track.id
@@ -321,7 +326,7 @@ internal fun LiveJamSharedQueue(
                                     onDrag = { change, dragAmount ->
                                         change.consume()
                                         val activeIdx = displayQueue.indexOfFirst { it.id == track.id }
-                                        if (activeIdx >= 0 && displayQueue.size > 1) {
+                                        if (currentCanReorder && draggedId == track.id && activeIdx >= 0 && displayQueue.size > 1) {
                                             val step = stepVerticalDragSwap(
                                                 currentIndex = activeIdx,
                                                 itemCount = displayQueue.size,
@@ -449,18 +454,28 @@ private fun SongSearchDialog(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var defaultSuggestions by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var loadingSuggestions by remember { mutableStateOf(false) }
+    var suggestionsFailed by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var addedCount by remember { mutableIntStateOf(0) }
     val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
 
-    LaunchedEffect(Unit) {
-        if (suggestions.isEmpty()) {
-            searching = true
-            runCatching { onSearch("") }
-                .onSuccess { defaultSuggestions = it }
-            searching = false
+    val hasPlayerSuggestions = suggestions.any { it.id.isNotBlank() && it.id !in excludedIds }
+    LaunchedEffect(hasPlayerSuggestions) {
+        if (!hasPlayerSuggestions && defaultSuggestions.isEmpty()) {
+            loadingSuggestions = true
+            suggestionsFailed = false
+            try {
+                defaultSuggestions = onSearch("")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                suggestionsFailed = true
+            } finally {
+                loadingSuggestions = false
+            }
         }
     }
 
@@ -627,6 +642,8 @@ private fun SongSearchDialog(
                     .let { if (query.isBlank()) it.take(15) else it }
 
                 val status = when {
+                    query.isBlank() && loadingSuggestions && shown.isEmpty() -> "Đang tải bài hát gợi ý…"
+                    query.isBlank() && suggestionsFailed && shown.isEmpty() -> "Không tải được gợi ý. Bạn có thể tìm theo tên bài."
                     searching -> "Đang tìm bài hát…"
                     failed -> "Không tìm được, vui lòng thử lại."
                     query.isNotBlank() && shown.isEmpty() -> "Không tìm thấy bài hát phù hợp."

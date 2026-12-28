@@ -707,6 +707,8 @@ internal class SocialViewModel private constructor(
     suspend fun loadSongSearchIndex(): Result<List<Pair<String, String>>> =
         collabRepository.loadSongSearchIndex()
 
+    suspend fun loadSuggestedJamSongs(): Result<List<Song>> = collabRepository.loadSuggestedJamSongs()
+
     private fun queueAction(action: suspend (String) -> Result<Unit>) {
         val roomId = activeLiveJamRoom.value?.roomId ?: return
         viewModelScope.launch {
@@ -723,8 +725,14 @@ internal class SocialViewModel private constructor(
 
     fun voteLiveJamTrack(trackId: String) = queueAction { collabRepository.voteLiveJamTrack(it, trackId) }
 
-    fun moveLiveJamTrack(trackId: String, delta: Int) =
+    fun moveLiveJamTrack(trackId: String, delta: Int) {
+        val room = activeLiveJamRoom.value ?: return
+        if (room.hostId != myUid && !room.allowReorder) {
+            _messages.tryEmit("Chủ phòng chưa cấp quyền đổi thứ tự.")
+            return
+        }
         queueAction { collabRepository.moveLiveJamTrack(it, trackId, delta) }
+    }
 
     fun removeLiveJamTrack(trackId: String) = queueAction { collabRepository.removeLiveJamTrack(it, trackId) }
 

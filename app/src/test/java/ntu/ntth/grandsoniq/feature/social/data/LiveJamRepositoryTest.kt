@@ -117,6 +117,25 @@ class LiveJamRepositoryTest {
     }
 
     @Test
+    fun guestReorderRequiresCurrentRoomPermission() = runBlocking {
+        val store = RoomTransaction()
+        val host = store.repository("host")
+        host.createLiveJamRoom(title = "Jam", initialQueue = listOf(track("a"), track("b"))).getOrThrow()
+        store.fields["member_ids"] = listOf("host", "friend")
+        val friend = store.repository("friend")
+
+        assertTrue(friend.moveLiveJamTrack("room", "a", 1).isFailure)
+        assertEquals(listOf("a", "b"), store.queuedIds())
+        store.fields["allow_reorder"] = true
+        friend.moveLiveJamTrack("room", "a", 1).getOrThrow()
+        assertEquals(listOf("b", "a"), store.queuedIds())
+        store.fields["allow_reorder"] = false
+        assertTrue(friend.moveLiveJamTrack("room", "a", -1).isFailure)
+        host.moveLiveJamTrack("room", "a", -1).getOrThrow()
+        assertEquals(listOf("a", "b"), store.queuedIds())
+    }
+
+    @Test
     fun hostHeartbeatExpiresAtSixtySeconds() {
         val room = LiveJamRoom(roomId = "room", hostId = "host", hostLastSeenMs = 10_000L)
         assertFalse(room.isHostDisconnected(69_999L))

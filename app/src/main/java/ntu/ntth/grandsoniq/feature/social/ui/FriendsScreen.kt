@@ -276,10 +276,16 @@ internal fun FriendsScreen(
     BackHandler(enabled = page != FriendsPage.Overview, onBack = back)
 
     var songIndex by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
-    val searchJamSongs: suspend (String) -> List<Song> = { query ->
-        val index = songIndex ?: viewModel.loadSongSearchIndex().getOrThrow().also { songIndex = it }
+    var jamSuggestions by remember { mutableStateOf<List<Song>?>(null) }
+    val searchJamSongs: suspend (String) -> List<Song> = search@{ query ->
         val key = searchKey(query)
-        val ids = index.filter { searchKey(it.second).contains(key) }.take(15).map { it.first }
+        if (key.isEmpty()) {
+            return@search jamSuggestions ?: viewModel.loadSuggestedJamSongs().getOrThrow().also {
+                jamSuggestions = it
+            }
+        }
+        val index = songIndex ?: viewModel.loadSongSearchIndex().getOrThrow().also { songIndex = it }
+        val ids = index.asSequence().filter { searchKey(it.second).contains(key) }.take(15).map { it.first }.toList()
         if (ids.isEmpty()) emptyList() else onResolveSongsByIds(ids)
     }
 
@@ -1324,21 +1330,19 @@ private fun CreateRoomDialog(
     var remoteSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var loadingSongs by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        loadingSongs = true
-        runCatching { onSearchSongs("") }
-            .onSuccess { remoteSongs = it }
-        loadingSongs = false
-    }
-
     LaunchedEffect(songQuery) {
         val clean = songQuery.trim()
-        if (clean.isEmpty()) return@LaunchedEffect
-        kotlinx.coroutines.delay(240L)
         loadingSongs = true
-        runCatching { onSearchSongs(clean) }
-            .onSuccess { remoteSongs = it }
-        loadingSongs = false
+        try {
+            if (clean.isNotEmpty()) kotlinx.coroutines.delay(240L)
+            remoteSongs = onSearchSongs(clean)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            remoteSongs = emptyList()
+        } finally {
+            loadingSongs = false
+        }
     }
 
     val availableSongs = remember(suggestedSongs, remoteSongs, songQuery) {

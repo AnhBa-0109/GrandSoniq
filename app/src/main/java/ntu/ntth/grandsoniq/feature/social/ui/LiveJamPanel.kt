@@ -1137,29 +1137,8 @@ internal fun MinimizedLiveJamBanner(
     onReturnAndSync: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isHostDisconnected = status == LiveJamDockStatus.DISCONNECTED
-    val isSoloListening = status == LiveJamDockStatus.SOLO
-    val canReturn = !isHost && (isSoloListening || status == LiveJamDockStatus.LOCALLY_PAUSED)
-    val coverTint = rememberCoverColor(coverUrl, Color(0xFF3E4A59))
-    val animatedCoverTint by animateColorAsState(
-        targetValue = coverTint,
-        animationSpec = tween(400),
-        label = "minimized_jam_cover_tint"
-    )
-    val bgLeft = remember(animatedCoverTint, isHostDisconnected, isSoloListening) {
-        when {
-            isHostDisconnected -> Color(0xFF381C20)
-            isSoloListening -> lerp(animatedCoverTint, Color(0xFF2A2116), 0.65f)
-            else -> lerp(animatedCoverTint, Color(0xFF161A20), 0.54f)
-        }
-    }
-    val bgRight = remember(animatedCoverTint, isHostDisconnected, isSoloListening) {
-        when {
-            isHostDisconnected -> Color(0xFF1E1215)
-            isSoloListening -> lerp(animatedCoverTint, Color(0xFF141210), 0.82f)
-            else -> lerp(animatedCoverTint, Color(0xFF0E1116), 0.78f)
-        }
-    }
+    val canReturn = !isHost && status == LiveJamDockStatus.SOLO
+    val bannerShape = RoundedCornerShape(18.dp)
     val statusColor by animateColorAsState(
         targetValue = when (status) {
             LiveJamDockStatus.LISTENING -> Color(0xFFD3FF52)
@@ -1172,38 +1151,39 @@ internal fun MinimizedLiveJamBanner(
     )
     val chipLabel = when (status) {
         LiveJamDockStatus.DISCONNECTED -> "Mất kết nối"
-        LiveJamDockStatus.SOLO -> "Đang nghe riêng"
+        LiveJamDockStatus.SOLO -> "Nghe riêng"
         LiveJamDockStatus.LOCALLY_PAUSED, LiveJamDockStatus.HOST_PAUSED -> "Tạm dừng"
         LiveJamDockStatus.SYNCING -> "Đang đồng bộ"
-        LiveJamDockStatus.LISTENING -> "Đang nghe cùng"
+        LiveJamDockStatus.LISTENING -> "Nghe cùng"
     }
     val subtitleText = when (status) {
-        LiveJamDockStatus.DISCONNECTED -> "Chủ phòng đang mất kết nối · $memberCount người trong phòng"
+        LiveJamDockStatus.DISCONNECTED -> if (isHost) "Đang mất kết nối" else "Chờ chủ phòng kết nối lại"
         LiveJamDockStatus.SOLO -> {
             val playingText = trackTitle.ifBlank { "Chưa phát nhạc" }
-            "Bạn đang nghe riêng · Phòng: $playingText"
+            "Phòng: $playingText"
         }
-        LiveJamDockStatus.LOCALLY_PAUSED -> "Đã tạm dừng · bấm phát để nghe tiếp cùng phòng"
-        LiveJamDockStatus.HOST_PAUSED -> "Chủ phòng đang tạm dừng · $memberCount người trong phòng"
+        LiveJamDockStatus.LOCALLY_PAUSED -> "Bấm phát để về lại phòng"
+        LiveJamDockStatus.HOST_PAUSED -> if (isHost) "Đang tạm dừng · $memberCount người trong phòng"
+            else "Chủ phòng đang tạm dừng · $memberCount người trong phòng"
         LiveJamDockStatus.SYNCING -> "$memberCount người trong phòng"
-        LiveJamDockStatus.LISTENING -> if (isHost) "Bạn là chủ phòng · $memberCount người trong phòng" else "$memberCount người trong phòng"
+        LiveJamDockStatus.LISTENING -> if (isHost) "Bạn là chủ phòng · $memberCount người" else "$memberCount người trong phòng"
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
-            .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(bgLeft, bgRight)))
-            .border(1.dp, statusColor.copy(alpha = 0.34f), RoundedCornerShape(16.dp))
+            .height(56.dp)
+            .clip(bannerShape)
+            .background(Color(0xFF1C1B24))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), bannerShape)
             .semantics {
-                contentDescription = if (isHost) "$roomTitle, Chủ phòng" else roomTitle
+                contentDescription = if (isHost && status != LiveJamDockStatus.LISTENING) "$roomTitle, Chủ phòng" else roomTitle
                 stateDescription = "$chipLabel. $subtitleText"
                 liveRegion = LiveRegionMode.Polite
             }
             .clickable(role = Role.Button, onClick = onOpenRoom)
-            .padding(start = 10.dp, end = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1238,20 +1218,15 @@ internal fun MinimizedLiveJamBanner(
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (isHost) Text(
-                    text = "Chủ phòng",
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 9.sp,
-                    modifier = Modifier.widthIn(max = 57.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Text(
                     text = chipLabel,
-                    color = statusColor,
-                    fontSize = 9.5.sp,
+                    color = if (status == LiveJamDockStatus.LOCALLY_PAUSED || status == LiveJamDockStatus.HOST_PAUSED) {
+                        Color(0xFFC8C8DA)
+                    } else statusColor,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1285,14 +1260,14 @@ internal fun MinimizedLiveJamBanner(
         ) {
             Text(
                 text = actionLabel,
-                color = if (canReturn) Color(0xFF0B0D0C) else Color.White,
+                color = if (canReturn) Color(0xFF0B0D0C) else JamAccent,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 118.dp).clip(CircleShape)
-                    .background(if (canReturn) JamAccent else statusColor.copy(alpha = 0.16f))
-                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                    .background(if (canReturn) JamAccent else JamAccent.copy(alpha = 0.16f))
+                    .padding(horizontal = 13.dp, vertical = 9.dp)
             )
         }
     }
