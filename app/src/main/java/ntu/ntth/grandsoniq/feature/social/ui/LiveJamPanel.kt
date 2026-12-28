@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -142,7 +144,8 @@ internal fun LiveJamPanel(
     onTransferHost: ((String) -> Unit)? = null,
     onResync: () -> Unit = {},
     onKickMember: ((String) -> Unit)? = null,
-    isQueueDragging: Boolean = false
+    isQueueDragging: Boolean = false,
+    isBackdropBlurred: Boolean = false
 ) {
     var confirmExit by rememberSaveable { mutableStateOf(false) }
     var memberToKick by remember { mutableStateOf<LiveJamMember?>(null) }
@@ -154,11 +157,17 @@ internal fun LiveJamPanel(
     val topAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF101216), 0.58f) }
     val midAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF0B0C0F), 0.76f) }
     val glowCore = remember(coverTint) { lerp(coverTint, Color.White, 0.14f) }
+    val contentScrollState = rememberScrollState()
+    val backdropBlurRadius by animateDpAsState(
+        targetValue = if (isBackdropBlurred) 12.dp else 0.dp,
+        animationSpec = tween(220),
+        label = "live_jam_backdrop_blur"
+    )
 
     ModalBottomSheet(
         onDismissRequest = onMinimize,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetGesturesEnabled = !isQueueDragging,
+        sheetGesturesEnabled = !isQueueDragging && contentScrollState.value == 0,
         containerColor = Color.Transparent,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = null,
@@ -184,6 +193,7 @@ internal fun LiveJamPanel(
                         1.00f to Color(0xFF07080A)
                     )
                 )
+                .then(if (backdropBlurRadius > 0.dp) Modifier.blur(backdropBlurRadius) else Modifier)
                 .drawWithCache {
                     val coverGlow = Brush.radialGradient(
                         colors = listOf(
@@ -210,7 +220,7 @@ internal fun LiveJamPanel(
                     .fillMaxWidth()
                     .fillMaxHeight()
                     .statusBarsPadding()
-                    .verticalScroll(rememberScrollState(), enabled = !isQueueDragging)
+                    .verticalScroll(contentScrollState, enabled = !isQueueDragging)
                     .padding(horizontal = 18.dp)
                     .padding(top = 8.dp, bottom = 24.dp)
                     .navigationBarsPadding()

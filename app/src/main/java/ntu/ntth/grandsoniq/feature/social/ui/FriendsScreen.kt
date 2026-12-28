@@ -345,7 +345,7 @@ internal fun FriendsScreen(
                         onOpenPrivacy = {
                             if (page == FriendsPage.Overview) page = FriendsPage.Privacy
                         },
-                        onCreateLiveJam = { name, selectedSongs, invitedFriendIds ->
+                        onCreateLiveJam = { name, selectedSongs, invitedFriendIds, onCreated ->
                             minimizedRoomId = null
                             showSampleJam = false
                             val leadSong = selectedSongs.firstOrNull() ?: currentPlaybackSong
@@ -358,7 +358,8 @@ internal fun FriendsScreen(
                                 initialIsPlaying = leadSong != null,
                                 initialPositionMs = if (sameAsPlaying) playbackPositionMs else 0L,
                                 initialQueueSongs = if (selectedSongs.size > 1) selectedSongs.drop(1) else emptyList(),
-                                invitedFriendIds = invitedFriendIds
+                                invitedFriendIds = invitedFriendIds,
+                                onCreated = onCreated
                             )
                         },
                         suggestedSongs = (listOfNotNull(currentPlaybackSong) + playbackQueue).distinctBy { it.id },
@@ -540,6 +541,7 @@ internal fun FriendsScreen(
 
     val pendingSwitch by viewModel.pendingRoomSwitch.collectAsStateWithLifecycle()
     var isDraggingJamQueue by remember { mutableStateOf(false) }
+    var isAddSongSheetOpen by remember { mutableStateOf(false) }
     var resolvedActiveTrack by remember { mutableStateOf<Song?>(null) }
     var jamQueueCoverCache by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
@@ -611,6 +613,7 @@ internal fun FriendsScreen(
                 viewModel.kickLiveJamMember(memberUid, context)
             },
             isQueueDragging = isDraggingJamQueue,
+            isBackdropBlurred = isAddSongSheetOpen,
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
             onTogglePlay = {
@@ -640,6 +643,7 @@ internal fun FriendsScreen(
                     cachedCovers = jamQueueCoverCache,
                     onCacheCovers = { newCovers -> jamQueueCoverCache = jamQueueCoverCache + newCovers },
                     onResolveSongs = onResolveSongsByIds,
+                    onPickerVisibleChange = { isAddSongSheetOpen = it },
                     onDraggingChange = { isDraggingJamQueue = it }
                 )
             },
@@ -767,7 +771,7 @@ private fun FriendsOverview(
     onProfile: (String) -> Unit,
     onToggleFollow: (String) -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
-    onCreateLiveJam: (String, List<Song>, List<String>) -> Unit = { _, _, _ -> },
+    onCreateLiveJam: (String, List<Song>, List<String>, () -> Unit) -> Unit = { _, _, _, _ -> },
     suggestedSongs: List<Song> = emptyList(),
     onSearchSongs: suspend (String) -> List<Song> = { emptyList() },
     onFindLiveJam: suspend () -> Result<LiveJamRoom?> = { Result.success(null) },
@@ -834,7 +838,7 @@ private fun FriendsOverview(
             suggestedSongs = suggestedSongs,
             onSearchSongs = onSearchSongs,
             onCreate = { name, selectedSongs, invitedIds ->
-                onCreateLiveJam(name, selectedSongs, invitedIds)
+                onCreateLiveJam(name, selectedSongs, invitedIds) { showCreateRoom = false }
             },
             onDismiss = { showCreateRoom = false }
         )

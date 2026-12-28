@@ -524,7 +524,8 @@ internal class SocialViewModel private constructor(
         initialIsPlaying: Boolean = true,
         initialPositionMs: Long = 0L,
         initialQueueSongs: List<Song> = emptyList(),
-        invitedFriendIds: List<String> = emptyList()
+        invitedFriendIds: List<String> = emptyList(),
+        onCreated: () -> Unit = {}
     ) {
         if (createLiveJamJob?.isActive == true) return
         artistCollabRestrictionMessage(AppPermission.CREATE_LIVE_JAM)?.let { blocked ->
@@ -548,6 +549,7 @@ internal class SocialViewModel private constructor(
                     initialQueue = initialQueueSongs.map { LiveJamTrack(it.id, it.title, it.artistName, it.duration) }
                 )
                     .onSuccess { room ->
+                        onCreated()
                         observeRoom(room.roomId)
                         val invitees = invitedFriendIds
                             .distinct()

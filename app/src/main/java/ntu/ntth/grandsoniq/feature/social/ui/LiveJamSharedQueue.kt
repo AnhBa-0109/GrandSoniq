@@ -9,21 +9,29 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,11 +96,16 @@ internal fun LiveJamSharedQueue(
     cachedCovers: Map<String, String> = emptyMap(),
     onCacheCovers: (Map<String, String>) -> Unit = {},
     onResolveSongs: suspend (List<String>) -> List<Song> = { emptyList() },
+    onPickerVisibleChange: (Boolean) -> Unit = {},
     onDraggingChange: (Boolean) -> Unit = {}
 ) {
     val isHost = room.hostId == myUid
     val canReorder = (isHost || room.allowReorder) && room.queue.size > 1
     var picking by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(picking) {
+        onPickerVisibleChange(picking)
+    }
 
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showPermissions by rememberSaveable { mutableStateOf(false) }
@@ -423,6 +438,7 @@ private fun JamSixDotDragHandle(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SongSearchDialog(
     excludedIds: Set<String>,
@@ -432,9 +448,21 @@ private fun SongSearchDialog(
     onDismiss: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var defaultSuggestions by remember { mutableStateOf<List<Song>>(emptyList()) }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var addedCount by remember { mutableIntStateOf(0) }
+    val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+
+    LaunchedEffect(Unit) {
+        if (suggestions.isEmpty()) {
+            searching = true
+            runCatching { onSearch("") }
+                .onSuccess { defaultSuggestions = it }
+            searching = false
+        }
+    }
 
     LaunchedEffect(query) {
         failed = false
@@ -456,53 +484,247 @@ private fun SongSearchDialog(
         searching = false
     }
 
-    SocialDialog("Thêm bài vào hàng chờ", onDismiss) {
-        val inputStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
-        BasicTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            textStyle = inputStyle,
-            cursorBrush = SolidColor(QueueAccent),
-            decorationBox = { field ->
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null,
+        containerColor = Color.Transparent,
+        scrimColor = Color.Black.copy(alpha = 0.16f),
+        contentColor = Color.White,
+        shape = sheetShape
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 380.dp, max = 590.dp)
+                .clip(sheetShape)
+                .background(Color(0xFF2C3038).copy(alpha = 0.50f))
+                .background(Color.White.copy(alpha = 0.08f))
+                .border(1.dp, Color.White.copy(alpha = 0.28f), sheetShape)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+            ) {
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0F0F15))
-                        .padding(14.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (query.isEmpty()) Text("Tìm tên bài hát hoặc nghệ sĩ", color = QueueMuted, style = inputStyle, maxLines = 1)
-                    field()
-                }
-            }
-        )
-        val shown = (if (query.isBlank()) suggestions else results)
-            .filter { it.id.isNotBlank() && it.id !in excludedIds }
-            .distinctBy { it.id }
-            .let { if (query.isBlank()) it.take(15) else it }
-        val status = when {
-            searching -> "Đang tìm…"
-            failed -> "Không tìm được, vui lòng thử lại."
-            query.isNotBlank() && shown.isEmpty() -> "Không có bài phù hợp."
-            query.isBlank() && shown.isEmpty() -> "Nhập tên bài để tìm."
-            query.isBlank() -> "Gợi ý từ trình phát của bạn"
-            else -> null
-        }
-        status?.let { Text(it, color = QueueMuted, fontSize = 12.sp) }
-        LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(shown, key = { it.id }) { song ->
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.28f))
+                )
+
+                // Header
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(QueueRow)
-                        .padding(start = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            song.title, color = Color.White, fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                            text = "Thêm bài vào hàng chờ",
+                            color = Color.White,
+                            fontSize = 18.5.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
-                        Text(song.artistName, color = QueueMuted, fontSize = 11.sp, maxLines = 1)
+                        Text(
+                            text = "Chọn bài hát để phát tiếp theo trong phòng",
+                            color = QueueMuted,
+                            fontSize = 12.sp
+                        )
                     }
-                    QueueAction("Thêm") { onAdd(song) }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.09f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .clickable(role = Role.Button, onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = "Đóng",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // Ô tìm kiếm kính mờ
+                val inputStyle = LocalTextStyle.current.copy(color = Color.White, fontSize = 13.5.sp, lineHeight = 19.sp)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = inputStyle,
+                    cursorBrush = SolidColor(QueueAccent),
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    decorationBox = { field ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(15.dp))
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Search,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.52f),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = "Tìm tên bài hát hoặc nghệ sĩ...",
+                                        color = Color.White.copy(alpha = 0.45f),
+                                        style = inputStyle,
+                                        maxLines = 1
+                                    )
+                                }
+                                field()
+                            }
+                            if (query.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .clickable(role = Role.Button) { query = "" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.Close,
+                                        contentDescription = "Xóa tìm kiếm",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+
+                val basePool = remember(suggestions, defaultSuggestions) {
+                    (suggestions + defaultSuggestions).distinctBy { it.id }
+                }
+                val shown = (if (query.isBlank()) basePool else results)
+                    .filter { it.id.isNotBlank() && it.id !in excludedIds }
+                    .distinctBy { it.id }
+                    .let { if (query.isBlank()) it.take(15) else it }
+
+                val status = when {
+                    searching -> "Đang tìm bài hát…"
+                    failed -> "Không tìm được, vui lòng thử lại."
+                    query.isNotBlank() && shown.isEmpty() -> "Không tìm thấy bài hát phù hợp."
+                    query.isBlank() && shown.isEmpty() -> "Nhập tên bài để tìm."
+                    query.isBlank() -> "Bài hát gợi ý"
+                    else -> "Kết quả tìm kiếm"
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = status,
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (addedCount > 0) {
+                        Text(
+                            text = "Đã thêm $addedCount",
+                            color = QueueAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(QueueAccent.copy(alpha = 0.16f))
+                                .border(1.dp, QueueAccent.copy(alpha = 0.34f), CircleShape)
+                                .padding(horizontal = 9.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(shown, key = { it.id }) { song ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
+                                .clickable(role = Role.Button) {
+                                    addedCount += 1
+                                    onAdd(song)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            GrandSoniqArtwork(
+                                url = song.coverUrl,
+                                modifier = Modifier.size(44.dp),
+                                shape = RoundedCornerShape(11.dp),
+                                fallbackIcon = GrandSoniqIcons.MusicNote
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    song.title,
+                                    color = Color.White,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    song.artistName,
+                                    color = QueueMuted,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = GrandSoniqIcons.Add,
+                                    contentDescription = "Thêm bài",
+                                    tint = QueueAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
