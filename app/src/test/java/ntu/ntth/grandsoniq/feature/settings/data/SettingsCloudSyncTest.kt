@@ -174,7 +174,14 @@ class SettingsCloudSyncTest {
         val deviceDoc = stubDocument(firestore, "user_devices", "android_test")
         val repository = mock(SettingsRepository::class.java)
 
-        FcmTokenManager(context, signedInAuth(), firestore, preferences, repository)
+        FcmTokenManager(
+            context,
+            signedInAuth(),
+            firestore,
+            preferences,
+            repository,
+            ntu.ntth.grandsoniq.core.auth.DeviceIdentityStore(context)
+        )
             .syncTokenForCurrentUser(explicitToken = "test-token")
 
         val payload = deviceDoc.writes.single()

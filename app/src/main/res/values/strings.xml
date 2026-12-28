@@ -1384,6 +1384,43 @@
     <string name="dna_chorus_preview_pause">Tạm dừng nghe thử</string>
     <string name="dna_chorus_preview_replay">Phát lại đoạn điệp khúc</string>
 
+    <!-- Quản lý thiết bị đăng nhập -->
+    <string name="settings_security_section">Bảo mật &amp; thiết bị</string>
+    <string name="devices_title">Thiết bị đăng nhập</string>
+    <string name="devices_settings_subtitle">Xem thiết bị đang hoạt động và đăng xuất từ xa</string>
+    <string name="devices_summary_title">%1$d thiết bị đang đăng nhập</string>
+    <string name="devices_summary_with_others">Có %1$d thiết bị khác đang truy cập tài khoản của bạn.</string>
+    <string name="devices_summary_only_current">Chỉ có thiết bị này đang đăng nhập vào tài khoản.</string>
+    <string name="devices_section_current">Thiết bị này</string>
+    <string name="devices_section_others">Thiết bị khác (%1$d)</string>
+    <string name="devices_badge_current">Thiết bị này</string>
+    <string name="devices_platform_android">Thiết bị Android</string>
+    <string name="devices_platform_ios">Thiết bị iOS</string>
+    <string name="devices_platform_web">Trình duyệt Web</string>
+    <string name="devices_last_active">Hoạt động gần nhất: %1$s</string>
+    <string name="devices_signed_in_at">Đăng nhập: %1$s</string>
+    <string name="devices_no_other_devices">Không có thiết bị nào khác đang đăng nhập.</string>
+    <string name="devices_revoke_all_cta">Đăng xuất khỏi tất cả thiết bị khác</string>
+    <string name="devices_revoke_single_dialog_title">Đăng xuất thiết bị?</string>
+    <string name="devices_revoke_single_dialog_body">Thiết bị \"%1$s\" sẽ bị đăng xuất khỏi tài khoản của bạn và ngừng nhận thông báo đẩy.</string>
+    <string name="devices_revoke_confirm_cta">Đăng xuất</string>
+    <string name="devices_revoke_all_dialog_title">Đăng xuất tất cả thiết bị khác?</string>
+    <string name="devices_revoke_all_dialog_body">Toàn bộ %1$d thiết bị khác sẽ bị đăng xuất khỏi tài khoản. Thiết bị hiện tại vẫn giữ đăng nhập.</string>
+    <string name="devices_revoke_all_confirm_cta">Đăng xuất tất cả</string>
+    <string name="devices_revoked_single_success">Đã đăng xuất khỏi %1$s</string>
+    <string name="devices_revoked_all_success">Đã đăng xuất khỏi %1$d thiết bị khác</string>
+    <string name="devices_revoke_failed">Không thể đăng xuất thiết bị. Vui lòng thử lại.</string>
+    <string name="devices_load_failed">Không tải được danh sách thiết bị</string>
+    <string name="devices_remote_note">Khi đăng xuất từ xa, thiết bị đang trực tuyến sẽ bị đăng xuất ngay lập tức; thiết bị đang ngoại tuyến sẽ tự đăng xuất khi kết nối lại mạng và không còn nhận thông báo đẩy.</string>
+    <string name="devices_guest_title">Đăng nhập để quản lý thiết bị</string>
+    <string name="devices_guest_subtitle">Xem các thiết bị đang truy cập tài khoản GrandSoniq của bạn và đăng xuất từ xa khi cần.</string>
+    <string name="devices_sign_in_cta">Đăng nhập</string>
+    <string name="devices_remote_signed_out_notice">Tài khoản đã được đăng xuất từ xa từ một thiết bị khác.</string>
+    <string name="devices_remote_signed_out_by_notice">Tài khoản đã được đăng xuất từ xa bởi %1$s.</string>
+    <string name="devices_err_invalid">Không xác định được thiết bị cần đăng xuất</string>
+    <string name="devices_err_cannot_revoke_current">Hãy dùng nút Đăng xuất ở màn hình Cài đặt để thoát khỏi thiết bị hiện tại.</string>
+    <string name="devices_err_not_owner">Bạn không có quyền quản lý thiết bị này.</string>
+
     <!-- Nhận diện bài hát & Giọng nói & Lời bài hát -->
     <string name="rec_mic_permission_err">Chưa được cấp quyền ghi âm microphone</string>
     <string name="rec_mic_init_err">Không thể khởi tạo micro để thu âm</string>
