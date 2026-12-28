@@ -36,7 +36,7 @@ internal class MusicDnaViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch {
-            runCatching { musicDnaRepository.loadWeeklyMusicDna() }
+            runCatching { musicDnaRepository.loadWeeklyMusicDna(forceRefreshArtists = true) }
                 .onSuccess { dna ->
                     _uiState.update { it.copy(isLoading = false, dna = dna, errorMessage = null) }
                 }

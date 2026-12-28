@@ -2,13 +2,17 @@ package ntu.ntth.grandsoniq.feature.discover.ui
 
 import android.content.ClipData
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -45,8 +49,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,10 +62,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -71,7 +80,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.model.Song
@@ -298,17 +312,25 @@ internal fun MusicDnaStoryScreen(
 
     val currentSlide = slides.getOrElse(pagerState.currentPage) { WrappedStorySlide.OVERVIEW }
     val currentTheme = remember(currentSlide) { currentSlide.theme() }
+    val hasTopArtistChorusPreview = remember(dna.topArtist) {
+        dna.topArtist?.topSong?.let { resolveSongPreviewUrl(it).isNotBlank() } == true
+    }
 
-    LaunchedEffect(pagerState.currentPage, slides.size, isHoldingStory, isSharingImage) {
+    LaunchedEffect(pagerState.currentPage, slides.size, isHoldingStory, isSharingImage, hasTopArtistChorusPreview) {
         if (!dna.hasData || slides.size <= 1) {
             slideProgress.snapTo(1f)
             return@LaunchedEffect
         }
         if (isHoldingStory || isSharingImage) return@LaunchedEffect
+        val slideDurationMs = if (currentSlide == WrappedStorySlide.TOP_ARTISTS && hasTopArtistChorusPreview) {
+            CHORUS_PREVIEW_DURATION_MS.toInt()
+        } else {
+            6_500
+        }
         slideProgress.snapTo(0f)
         slideProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 6_500, easing = LinearEasing)
+            animationSpec = tween(durationMillis = slideDurationMs, easing = LinearEasing)
         )
         if (!isHoldingStory && !isSharingImage && pagerState.currentPage < slides.lastIndex) {
             pagerState.animateScrollToPage(pagerState.currentPage + 1)
@@ -474,12 +496,15 @@ internal fun MusicDnaStoryScreen(
                             WrappedStorySlide.OVERVIEW -> OverviewStorySlide(
                                 dna = dna,
                                 theme = slideTheme,
+                                isActive = isVisible,
                                 onExploreMusic = onExploreMusic
                             )
                             WrappedStorySlide.TOP_ARTISTS -> TopArtistsStorySlide(
                                 dna = dna,
                                 theme = slideTheme,
-                                onOpenArtist = onOpenArtist
+                                isActive = isVisible,
+                                onOpenArtist = onOpenArtist,
+                                onPlaySong = onPlaySong
                             )
                             WrappedStorySlide.TOP_SONGS -> TopSongsStorySlide(
                                 dna = dna,
@@ -587,6 +612,7 @@ private fun VibrantAuroraBackdrop(theme: SlideColorTheme) {
 private fun OverviewStorySlide(
     dna: WeeklyMusicDna,
     theme: SlideColorTheme,
+    isActive: Boolean = true,
     onExploreMusic: () -> Unit
 ) {
     Column(
@@ -601,16 +627,16 @@ private fun OverviewStorySlide(
             },
             color = theme.primary,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.3.sp
         )
 
         if (!dna.hasData) {
-            Text(
-                text = stringResource(R.string.dna_empty_title),
-                color = GrandSoniqTextPrimary,
-                fontSize = 28.sp,
-                lineHeight = 34.sp,
-                fontWeight = FontWeight.Bold
+            DnaOverviewMotionHero(
+                theme = theme,
+                bigValueText = "0",
+                unitLabel = stringResource(R.string.dna_empty_title),
+                compact = true
             )
             Text(
                 text = stringResource(R.string.dna_empty_desc),
@@ -621,7 +647,7 @@ private fun OverviewStorySlide(
             if (dna.selectedFavoriteArtistsCount > 0 || dna.favoriteSongsCount > 0) {
                 Surface(
                     color = Color.White.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -669,27 +695,69 @@ private fun OverviewStorySlide(
                 Text(stringResource(R.string.dna_explore_now), fontWeight = FontWeight.Bold)
             }
         } else {
-            val timeHero = when {
-                dna.totalMinutes > 0L -> stringResource(
-                    R.string.dna_hero_minutes,
-                    formatCount(dna.totalMinutes)
-                )
-                dna.totalSeconds > 0L -> stringResource(R.string.dna_hero_seconds, dna.totalSeconds)
-                else -> stringResource(R.string.dna_hero_plays, dna.totalPlays)
+            val heroTarget = when {
+                dna.totalMinutes > 0L -> dna.totalMinutes
+                dna.totalSeconds > 0L -> dna.totalSeconds
+                else -> dna.totalPlays.toLong()
             }
+            val heroProgress = remember { Animatable(0f) }
+            val heroBounce = remember { Animatable(0.92f) }
+            LaunchedEffect(isActive, heroTarget) {
+                if (isActive) {
+                    heroProgress.snapTo(0f)
+                    heroBounce.snapTo(0.92f)
+                    launch {
+                        heroProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 1_450, easing = FastOutSlowInEasing)
+                        )
+                    }
+                    heroBounce.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessLow
+                        )
+                    )
+                }
+            }
+            val animatedHeroNumber = (heroTarget * heroProgress.value).toLong()
+            val formattedHero = formatCount(animatedHeroNumber)
+            val heroText = when {
+                dna.totalMinutes > 0L -> stringResource(R.string.dna_hero_minutes, formattedHero)
+                dna.totalSeconds > 0L -> stringResource(R.string.dna_hero_seconds, animatedHeroNumber)
+                else -> stringResource(R.string.dna_hero_plays, animatedHeroNumber)
+            }
+            val animatedPlays = (dna.totalPlays * heroProgress.value).toInt()
+            val animatedSongs = (dna.uniqueSongsCount * heroProgress.value).toInt()
+            val animatedArtists = (dna.uniqueArtistsCount * heroProgress.value).toInt()
+            val animatedFavorites = (dna.favoriteSongsCount * heroProgress.value).toInt()
+
             Text(
                 text = stringResource(R.string.dna_immersed_title),
                 color = GrandSoniqTextPrimary,
-                fontSize = 27.sp,
-                lineHeight = 33.sp,
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
                 fontWeight = FontWeight.ExtraBold
             )
-            Text(
-                text = timeHero,
-                color = theme.primary,
-                fontSize = 48.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = heroBounce.value
+                        scaleY = heroBounce.value
+                    }
+            ) {
+                DnaOverviewMotionHero(
+                    theme = theme,
+                    bigValueText = heroText,
+                    unitLabel = dna.weekRangeLabel.takeIf { it.isNotBlank() }
+                        ?.let { stringResource(R.string.dna_week_label, it) }
+                        .orEmpty()
+                )
+            }
+
             val peakHourLabel = when (dna.peakHourBucketType) {
                 DnaPeakHourBucket.MORNING -> stringResource(R.string.dna_hour_morning)
                 DnaPeakHourBucket.AFTERNOON -> stringResource(R.string.dna_hour_afternoon)
@@ -697,38 +765,53 @@ private fun OverviewStorySlide(
                 DnaPeakHourBucket.NIGHT -> stringResource(R.string.dna_hour_night)
                 DnaPeakHourBucket.NONE -> dna.peakHourBucket
             }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DnaStatCard(
-                    icon = GrandSoniqIcons.Headphones,
-                    accent = theme.primary,
-                    label = stringResource(R.string.dna_stat_total_plays),
-                    value = stringResource(
-                        R.string.dna_stat_plays_songs,
-                        dna.totalPlays,
-                        dna.uniqueSongsCount
+
+            // Lưới thống kê chữ + số động thuần túy (không dùng icon)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DnaNumericStatTile(
+                        accent = theme.primary,
+                        bigNumber = formatCount(animatedPlays.toLong()),
+                        label = stringResource(R.string.dna_stat_total_plays),
+                        caption = stringResource(
+                            R.string.dna_stat_plays_songs,
+                            animatedPlays,
+                            animatedSongs
+                        ),
+                        modifier = Modifier.weight(1f)
                     )
-                )
-                DnaStatCard(
-                    icon = GrandSoniqIcons.Person,
-                    accent = theme.secondary,
-                    label = stringResource(R.string.dna_stat_diversity),
-                    value = stringResource(R.string.dna_stat_unique_artists, dna.uniqueArtistsCount)
-                )
-                if (peakHourLabel.isNotBlank()) {
-                    DnaStatCard(
-                        icon = GrandSoniqIcons.Schedule,
-                        accent = theme.tertiary,
-                        label = stringResource(R.string.dna_stat_peak_hour),
-                        value = peakHourLabel
+                    DnaNumericStatTile(
+                        accent = theme.secondary,
+                        bigNumber = formatCount(animatedArtists.toLong()),
+                        label = stringResource(R.string.dna_stat_diversity),
+                        caption = stringResource(R.string.dna_stat_unique_artists, animatedArtists),
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                if (dna.favoriteSongsCount > 0) {
-                    DnaStatCard(
-                        icon = GrandSoniqIcons.FavoriteFilled,
-                        accent = Color(0xFFFF4D9D),
-                        label = stringResource(R.string.dna_stat_fav_songs),
-                        value = stringResource(R.string.dna_stat_songs_value, dna.favoriteSongsCount)
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (peakHourLabel.isNotBlank()) {
+                        DnaTextHighlightTile(
+                            accent = theme.tertiary,
+                            label = stringResource(R.string.dna_stat_peak_hour),
+                            value = peakHourLabel,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (dna.favoriteSongsCount > 0) {
+                        DnaNumericStatTile(
+                            accent = Color(0xFFFF4D9D),
+                            bigNumber = formatCount(animatedFavorites.toLong()),
+                            label = stringResource(R.string.dna_stat_fav_songs),
+                            caption = stringResource(R.string.dna_stat_songs_value, animatedFavorites),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -736,12 +819,289 @@ private fun OverviewStorySlide(
 }
 
 @Composable
+private fun DnaOverviewMotionHero(
+    theme: SlideColorTheme,
+    bigValueText: String,
+    unitLabel: String,
+    compact: Boolean = false
+) {
+    val infinite = rememberInfiniteTransition(label = "dna_overview_motion")
+    val spinAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "spin_angle"
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2_400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
+
+    val cardHeight = if (compact) 170.dp else 218.dp
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(cardHeight)
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        theme.primary.copy(alpha = 0.14f),
+                        Color(0xFF0E1816).copy(alpha = 0.85f),
+                        theme.tertiary.copy(alpha = 0.12f)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        theme.primary.copy(alpha = 0.45f),
+                        theme.secondary.copy(alpha = 0.25f),
+                        theme.tertiary.copy(alpha = 0.45f)
+                    )
+                ),
+                shape = RoundedCornerShape(28.dp)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val baseR = (minOf(size.width, size.height) * 0.42f) * pulse
+
+            // Quầng sáng nhịp thở trung tâm
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        theme.primary.copy(alpha = 0.26f),
+                        theme.secondary.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = baseR * 1.45f
+                ),
+                radius = baseR * 1.45f,
+                center = center
+            )
+
+            // Các cung quỹ đạo xoay ngược chiều tạo hiệu ứng động sống động
+            val arcR1 = minOf(size.width, size.height) * 0.38f
+            drawArc(
+                color = theme.primary.copy(alpha = 0.55f),
+                startAngle = spinAngle,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(center.x - arcR1, center.y - arcR1),
+                size = Size(arcR1 * 2f, arcR1 * 2f),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = theme.secondary.copy(alpha = 0.45f),
+                startAngle = spinAngle + 180f,
+                sweepAngle = 95f,
+                useCenter = false,
+                topLeft = Offset(center.x - arcR1, center.y - arcR1),
+                size = Size(arcR1 * 2f, arcR1 * 2f),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+            val arcR2 = minOf(size.width, size.height) * 0.46f
+            drawArc(
+                color = theme.tertiary.copy(alpha = 0.38f),
+                startAngle = -spinAngle * 0.7f,
+                sweepAngle = 70f,
+                useCenter = false,
+                topLeft = Offset(center.x - arcR2, center.y - arcR2),
+                size = Size(arcR2 * 2f, arcR2 * 2f),
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Các hạt ánh sáng bay vòng quanh
+            val orbColors = listOf(theme.primary, theme.secondary, theme.tertiary, Color(0xFFFF4D9D))
+            for (i in 0 until 6) {
+                val angle = Math.toRadians((spinAngle * 0.9f + i * 60f).toDouble())
+                val orbitR = if (i % 2 == 0) arcR2 * 1.08f else arcR1 * 1.18f
+                val ox = center.x + (cos(angle) * orbitR).toFloat()
+                val oy = center.y + (sin(angle) * orbitR * 0.78f).toFloat()
+                val dotR = (3.5f + (sin(wavePhase + i) * 1.5f)).dp.toPx()
+                drawCircle(
+                    color = orbColors[i % orbColors.size].copy(alpha = 0.85f),
+                    radius = dotR,
+                    center = Offset(ox, oy)
+                )
+            }
+
+            // Sóng nhịp điệu ở cạnh dưới card
+            val barCount = 15
+            val totalBarsW = size.width * 0.56f
+            val startX = (size.width - totalBarsW) / 2f
+            val gap = totalBarsW / (barCount - 1).coerceAtLeast(1)
+            val baseBottom = size.height - 16.dp.toPx()
+            for (i in 0 until barCount) {
+                val amp = (0.35f + 0.65f * ((sin(wavePhase + i * 0.65f) + 1f) * 0.5f))
+                val barH = (6.dp.toPx() + 14.dp.toPx() * amp)
+                val x = startX + i * gap
+                drawLine(
+                    color = theme.primary.copy(alpha = 0.35f + 0.45f * amp),
+                    start = Offset(x, baseBottom),
+                    end = Offset(x, baseBottom - barH),
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 24.dp)
+        ) {
+            Text(
+                text = bigValueText,
+                color = theme.primary,
+                fontSize = if (compact) 24.sp else 40.sp,
+                lineHeight = if (compact) 30.sp else 44.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center
+            )
+            if (unitLabel.isNotBlank()) {
+                Text(
+                    text = unitLabel,
+                    color = GrandSoniqTextPrimary.copy(alpha = 0.82f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DnaNumericStatTile(
+    accent: Color,
+    bigNumber: String,
+    label: String,
+    caption: String,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        accent.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.32f), shape)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = bigNumber,
+            color = accent,
+            fontSize = 30.sp,
+            lineHeight = 32.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            color = GrandSoniqTextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = caption,
+            color = GrandSoniqTextMuted,
+            fontSize = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DnaTextHighlightTile(
+    accent: Color,
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        accent.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.32f), shape)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            color = GrandSoniqTextMuted,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            color = accent,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun TopArtistsStorySlide(
     dna: WeeklyMusicDna,
     theme: SlideColorTheme,
-    onOpenArtist: (String) -> Unit
+    isActive: Boolean = false,
+    onOpenArtist: (String) -> Unit,
+    onPlaySong: (Song, List<Song>) -> Unit = { _, _ -> }
 ) {
     val lead = dna.topArtist ?: return
+    val topSong = remember(lead, dna.topSongs) {
+        lead.topSong ?: dna.topSongs.firstOrNull { entry ->
+            val song = entry.song
+            (lead.artistId.isNotBlank() && (song.artistId == lead.artistId || lead.artistId in song.resolvedArtistIds())) ||
+                (lead.artistName.isNotBlank() && song.artistName.contains(lead.artistName, ignoreCase = true))
+        }?.song
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -790,6 +1150,15 @@ private fun TopArtistsStorySlide(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
+
+            if (topSong != null && resolveSongPreviewUrl(topSong).isNotBlank()) {
+                ArtistChorusPreviewPill(
+                    song = topSong,
+                    accent = theme.primary,
+                    isSlideActive = isActive,
+                    onOpenFullSong = { onPlaySong(topSong, listOf(topSong)) }
+                )
+            }
         }
 
         if (dna.topArtists.size > 1) {
@@ -1096,7 +1465,7 @@ private fun SummaryStorySlide(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Thẻ xem trước liền mạch giống ảnh chia sẻ Spotify Wrapped (không bị vệt đen ngăn cách)
+        // Thẻ xem trước Spotify Wrapped: giữ nguyên vòng màu đồng tâm, hòa đen mờ chuyển mượt đều
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1107,7 +1476,7 @@ private fun SummaryStorySlide(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(290.dp)
+                    .height(312.dp)
                     .align(Alignment.TopCenter)
             ) {
                 val w = size.width
@@ -1140,13 +1509,18 @@ private fun SummaryStorySlide(
                         style = Stroke(width = 11.dp.toPx())
                     )
                 }
-                // Pha alpha từ chính màu nền cardBg (0f -> 1f) để hòa mượt, không tạo vệt đen
+                // Phủ lớp đen mờ nhẹ đều toàn bộ vùng vòng màu để không bị loang lổ/chói lệch
+                drawRect(color = Color.Black.copy(alpha = 0.18f))
+                // Chuyển sắc mượt nhiều mốc về đúng nền cardBg (không có nếp gãy hay vệt đen không đều)
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0.0f to cardBg.copy(alpha = 0f),
-                        0.42f to cardBg.copy(alpha = 0f),
-                        0.76f to cardBg.copy(alpha = 0.68f),
-                        1.0f to cardBg,
+                        0.00f to cardBg.copy(alpha = 0.00f),
+                        0.28f to cardBg.copy(alpha = 0.06f),
+                        0.48f to cardBg.copy(alpha = 0.20f),
+                        0.64f to cardBg.copy(alpha = 0.44f),
+                        0.78f to cardBg.copy(alpha = 0.72f),
+                        0.90f to cardBg.copy(alpha = 0.92f),
+                        1.00f to cardBg,
                         startY = 0f,
                         endY = h
                     )
@@ -1353,114 +1727,334 @@ private fun SummaryStorySlide(
         }
     }
 }
+private const val CHORUS_PREVIEW_DURATION_MS = 18_000L
+private val LRC_LINE_REGEX = Regex("""\[(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?]\s*(.+)""")
+
+private fun resolveSongPreviewUrl(song: Song): String =
+    song.audioUrls.high
+        .ifBlank { song.audioUrls.normal }
+        .ifBlank { song.audioUrls.lossless }
+        .ifBlank { song.audioUrl }
+        .trim()
+
+/**
+ * Ước lượng điểm bắt đầu điệp khúc: ưu tiên dòng lời LRC lặp lại sớm nhất sau giây 15;
+ * nếu bài hát chưa có lời đồng bộ, lấy mốc ~30% thời lượng (đảm bảo còn đủ 18s để phát).
+ */
+private fun detectChorusStartMs(song: Song): Long {
+    val lyrics = song.lyrics
+    if (lyrics.isNotBlank()) {
+        val seenTimestamps = mutableMapOf<String, Long>()
+        var earliestRepeatedMs: Long? = null
+        lyrics.lineSequence().forEach { rawLine ->
+            val match = LRC_LINE_REGEX.find(rawLine.trim()) ?: return@forEach
+            val min = match.groupValues[1].toLongOrNull() ?: return@forEach
+            val sec = match.groupValues[2].toLongOrNull() ?: return@forEach
+            val fracRaw = match.groupValues[3]
+            val millis = when (fracRaw.length) {
+                0 -> 0L
+                1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                else -> fracRaw.take(3).toLongOrNull() ?: 0L
+            }
+            val ts = min * 60_000L + sec * 1_000L + millis
+            val normalizedText = match.groupValues[4]
+                .trim()
+                .lowercase()
+                .replace(Regex("[^\\p{L}\\p{N}\\s]+"), "")
+                .trim()
+            if (normalizedText.length < 8) return@forEach
+            val firstTs = seenTimestamps[normalizedText]
+            if (firstTs == null) {
+                seenTimestamps[normalizedText] = ts
+            } else if (ts >= 15_000L && (earliestRepeatedMs == null || ts < earliestRepeatedMs!!)) {
+                earliestRepeatedMs = ts
+            }
+        }
+        earliestRepeatedMs?.let { return it }
+    }
+    val duration = song.duration.coerceAtLeast(0L)
+    return when {
+        duration >= 60_000L -> {
+            val maxStart = (duration - CHORUS_PREVIEW_DURATION_MS - 3_000L).coerceAtLeast(0L)
+            (duration * 0.30f).toLong().coerceIn(30_000L.coerceAtMost(maxStart), maxStart)
+        }
+        duration >= 25_000L -> (duration * 0.25f).toLong()
+        else -> 0L
+    }
+}
+
 @Composable
-private fun DnaStatCard(
-    icon: ImageVector,
+private fun ArtistChorusPreviewPill(
+    song: Song,
     accent: Color,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    onClick: (() -> Unit)? = null
+    isSlideActive: Boolean,
+    onOpenFullSong: () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(18.dp)
-    val badgeShape = RoundedCornerShape(12.dp)
+    val previewUrl = remember(song.id, song.audioUrl, song.audioUrls) { resolveSongPreviewUrl(song) }
+    val chorusStartMs = remember(song.id, song.lyrics, song.duration) { detectChorusStartMs(song) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val cardBackground = Brush.horizontalGradient(
-        colors = listOf(
-            accent.copy(alpha = 0.12f),
-            Color.White.copy(alpha = 0.06f)
-        )
-    )
+    var userPaused by remember(song.id) { mutableStateOf(false) }
+    var replayNonce by remember(song.id) { mutableIntStateOf(0) }
+    var isPlaying by remember(song.id) { mutableStateOf(false) }
+    var isPrepared by remember(song.id) { mutableStateOf(false) }
+    var isEnded by remember(song.id) { mutableStateOf(false) }
+    var isFailed by remember(song.id) { mutableStateOf(false) }
+    var progress by remember(song.id) { mutableFloatStateOf(0f) }
 
-    val cardBorder = Brush.horizontalGradient(
-        colors = listOf(
-            accent.copy(alpha = 0.40f),
-            Color.White.copy(alpha = 0.10f)
-        )
-    )
+    val activePlayerRef = remember { mutableStateOf<MediaPlayer?>(null) }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(cardBackground)
-            .border(width = 1.dp, brush = cardBorder, shape = cardShape)
-            .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Icon container nổi khối
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(badgeShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.28f),
-                            accent.copy(alpha = 0.12f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    color = accent.copy(alpha = 0.35f),
-                    shape = badgeShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = accent,
-                modifier = Modifier.size(20.dp)
-            )
+    DisposableEffect(previewUrl, isSlideActive, replayNonce) {
+        if (!isSlideActive || previewUrl.isBlank()) {
+            runCatching {
+                activePlayerRef.value?.stop()
+                activePlayerRef.value?.release()
+            }
+            activePlayerRef.value = null
+            isPlaying = false
+            isPrepared = false
+            return@DisposableEffect onDispose {}
         }
 
-        // Nội dung chính
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                color = GrandSoniqTextMuted,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.2.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        isFailed = false
+        isEnded = false
+        isPrepared = false
+        progress = 0f
+
+        val player = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                color = GrandSoniqTextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            setOnPreparedListener { mp ->
+                isPrepared = true
+                val seekTarget = chorusStartMs
+                    .coerceAtMost((mp.duration - 2_000).coerceAtLeast(0).toLong())
+                if (seekTarget > 0L) {
+                    runCatching { mp.seekTo(seekTarget.toInt()) }
+                }
+                if (!userPaused) {
+                    mp.setVolume(0.05f, 0.05f)
+                    runCatching { mp.start() }
+                    isPlaying = true
+                }
+            }
+            setOnCompletionListener {
+                isPlaying = false
+                isEnded = true
+                progress = 1f
+            }
+            setOnErrorListener { _, _, _ ->
+                isPlaying = false
+                isFailed = true
+                true
+            }
+        }
+        activePlayerRef.value = player
+
+        val started = runCatching {
+            player.setDataSource(previewUrl)
+            player.prepareAsync()
+        }.isSuccess
+        if (!started) {
+            isFailed = true
+        }
+
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    runCatching {
+                        if (player.isPlaying) {
+                            player.pause()
+                            isPlaying = false
+                        }
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (isSlideActive && isPrepared && !userPaused && !isEnded && !isFailed) {
+                        runCatching {
+                            player.start()
+                            isPlaying = true
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching {
+                player.stop()
+                player.release()
+            }
+            if (activePlayerRef.value === player) activePlayerRef.value = null
+            isPlaying = false
+            isPrepared = false
+        }
+    }
+
+    LaunchedEffect(isPlaying, isPrepared, chorusStartMs) {
+        val mp = activePlayerRef.value ?: return@LaunchedEffect
+        if (!isPlaying || !isPrepared) return@LaunchedEffect
+        var elapsed = 0L
+        while (isActive && isPlaying) {
+            val currentPos = runCatching { mp.currentPosition.toLong() }.getOrDefault(chorusStartMs)
+            elapsed = (currentPos - chorusStartMs).coerceAtLeast(0L)
+            val frac = (elapsed.toFloat() / CHORUS_PREVIEW_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+            progress = frac
+
+            // Fade-in 0.8s đầu và fade-out 1.2s cuối để đoạn điệp khúc nghe mượt
+            val vol = when {
+                elapsed < 800L -> (elapsed / 800f).coerceIn(0.05f, 1f)
+                elapsed > CHORUS_PREVIEW_DURATION_MS - 1_200L ->
+                    ((CHORUS_PREVIEW_DURATION_MS - elapsed) / 1_200f).coerceIn(0f, 1f)
+                else -> 1f
+            }
+            runCatching { mp.setVolume(vol, vol) }
+
+            if (elapsed >= CHORUS_PREVIEW_DURATION_MS) {
+                runCatching { mp.pause() }
+                isPlaying = false
+                isEnded = true
+                progress = 1f
+                break
+            }
+            delay(100L)
+        }
+    }
+
+    if (isFailed) return
+
+    val eqTransition = rememberInfiniteTransition(label = "chorus_eq")
+    val eqBeat by eqTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "eq_beat"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.34f))
+            .border(1.dp, accent.copy(alpha = 0.32f), RoundedCornerShape(16.dp))
+            .clickable { onOpenFullSong() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            GrandSoniqArtwork(
+                url = song.coverUrl,
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(8.dp),
+                fallbackIcon = GrandSoniqIcons.MusicNote
             )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    color = accent.copy(alpha = 0.9f),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+                    text = stringResource(R.string.dna_chorus_preview_label),
+                    color = accent,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = song.title,
+                    color = GrandSoniqTextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (isPlaying) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.height(14.dp)
+                ) {
+                    val heights = listOf(eqBeat, (1.25f - eqBeat).coerceIn(0.25f, 1f), (eqBeat * 0.85f).coerceIn(0.3f, 1f))
+                    heights.forEach { frac ->
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .fillMaxHeight(frac)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(accent)
+                        )
+                    }
+                }
+            }
+            IconButton(
+                onClick = {
+                    if (isEnded) {
+                        userPaused = false
+                        isEnded = false
+                        replayNonce += 1
+                    } else if (isPlaying) {
+                        userPaused = true
+                        runCatching { activePlayerRef.value?.pause() }
+                        isPlaying = false
+                    } else {
+                        userPaused = false
+                        if (isPrepared) {
+                            runCatching {
+                                activePlayerRef.value?.start()
+                                isPlaying = true
+                            }
+                        } else {
+                            replayNonce += 1
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.2f))
+            ) {
+                Icon(
+                    imageVector = when {
+                        isEnded -> GrandSoniqIcons.Refresh
+                        isPlaying -> GrandSoniqIcons.Pause
+                        else -> GrandSoniqIcons.Play
+                    },
+                    contentDescription = stringResource(
+                        when {
+                            isEnded -> R.string.dna_chorus_preview_replay
+                            isPlaying -> R.string.dna_chorus_preview_pause
+                            else -> R.string.dna_chorus_preview_play
+                        }
+                    ),
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
-
-        // Mũi tên chỉ hiển thị khi card có thể bấm vào
-        if (onClick != null) {
-            Icon(
-                imageVector = GrandSoniqIcons.ChevronRight,
-                contentDescription = null,
-                tint = GrandSoniqTextMuted.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.16f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(accent)
             )
         }
     }

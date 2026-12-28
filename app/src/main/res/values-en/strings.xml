@@ -1372,6 +1372,10 @@
     <string name="dna_stats_plays_only">%1$d plays</string>
     <string name="dna_stats_plays_minutes">%1$d plays · %2$d min</string>
     <string name="dna_stats_added_fav">Added to Liked Songs</string>
+    <string name="dna_chorus_preview_label">Top chorus snippet</string>
+    <string name="dna_chorus_preview_play">Play chorus preview</string>
+    <string name="dna_chorus_preview_pause">Pause chorus preview</string>
+    <string name="dna_chorus_preview_replay">Replay chorus preview</string>
 
     <!-- Song Recognition, Voice & Lyrics -->
     <string name="rec_mic_permission_err">Microphone recording permission not granted</string>
