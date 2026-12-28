@@ -47,6 +47,7 @@ import ntu.ntth.grandsoniq.core.notifications.PushNotificationParser
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqSplashOverlay
 import ntu.ntth.grandsoniq.feature.auth.data.PaymentRepository
 import ntu.ntth.grandsoniq.feature.auth.data.isVnPayAppReturn
+import ntu.ntth.grandsoniq.feature.settings.data.DeviceSessionRepository
 import ntu.ntth.grandsoniq.feature.auth.ui.AccountGate
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
@@ -87,6 +88,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var fcmTokenManager: FcmTokenManager
+
+    @Inject
+    lateinit var deviceSessionRepository: DeviceSessionRepository
 
     @Inject
     lateinit var notificationManager: GrandSoniqNotificationManager
@@ -173,6 +177,7 @@ class MainActivity : ComponentActivity() {
                                         shareDeepLinkRequest = shareDeepLinkRequest,
                                         pushNavigationRequest = pushNavigationRequest,
                                         fcmTokenManager = fcmTokenManager,
+                                        deviceSessionRepository = deviceSessionRepository,
                                         notificationManager = notificationManager,
                                         paymentReturnRequest = paymentReturnRequest,
                                         restorePendingPayment = restorePendingPayment,

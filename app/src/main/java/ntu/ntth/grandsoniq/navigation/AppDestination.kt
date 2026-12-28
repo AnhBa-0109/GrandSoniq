@@ -50,6 +50,7 @@ sealed class AppDestination(val route: String) {
             "follow-lists/${encodeRouteSegment(uid)}/$followers?name=${encodeRouteSegment(name)}"
     }
     data object Settings : AppDestination("settings")
+    data object DeviceSessions : AppDestination("device_sessions")
     data object Widgets : AppDestination("widgets")
     data object Governance : AppDestination("governance")
     data object PersonalData : AppDestination("personal_data")

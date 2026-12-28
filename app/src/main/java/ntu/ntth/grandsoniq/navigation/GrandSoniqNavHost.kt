@@ -147,6 +147,8 @@ import ntu.ntth.grandsoniq.feature.player.ui.SongMenuSheet
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerUiEvent
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.privacy.ui.PersonalDataRoute
+import ntu.ntth.grandsoniq.feature.settings.data.DeviceSessionRepository
+import ntu.ntth.grandsoniq.feature.settings.ui.DeviceSessionsRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.SettingsRoute
 import ntu.ntth.grandsoniq.feature.settings.ui.WidgetManagerRoute
 import ntu.ntth.grandsoniq.feature.social.ui.FriendsScreen
@@ -238,6 +240,7 @@ internal fun GrandSoniqNavHost(
     shareDeepLinkRequest: ShareDeepLinkRequest? = null,
     pushNavigationRequest: PushNavigationRequest? = null,
     fcmTokenManager: FcmTokenManager? = null,
+    deviceSessionRepository: DeviceSessionRepository? = null,
     notificationManager: GrandSoniqNotificationManager? = null,
     paymentReturnRequest: Long? = null,
     restorePendingPayment: Boolean = false,
@@ -752,6 +755,23 @@ internal fun GrandSoniqNavHost(
     LaunchedEffect(accountUid, fcmTokenManager) {
         if (accountUid != null) {
             fcmTokenManager?.syncTokenForCurrentUser()
+        }
+    }
+
+    LaunchedEffect(accountUid, deviceSessionRepository) {
+        val uid = accountUid ?: return@LaunchedEffect
+        val repo = deviceSessionRepository ?: return@LaunchedEffect
+        repo.registerOrTouchCurrentDevice(uid)
+        repo.observeCurrentDeviceRevocation(uid).collect { event ->
+            val msg = if (event.revokedByDeviceName.isNotBlank()) {
+                resources.getString(R.string.devices_remote_signed_out_by_notice, event.revokedByDeviceName)
+            } else {
+                resources.getString(R.string.devices_remote_signed_out_notice)
+            }
+            AppSessionStateStore.clearSession(context, uid)
+            playbackController.stopPlayback()
+            authViewModel.signOut()
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1648,6 +1668,22 @@ internal fun GrandSoniqNavHost(
                             } else {
                                 navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
                             }
+                        },
+                        onOpenDevices = {
+                            if (accountUid == null) {
+                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                            } else {
+                                navController.navigate(AppDestination.DeviceSessions.route) { launchSingleTop = true }
+                            }
+                        }
+                    )
+                }
+
+                composable(AppDestination.DeviceSessions.route) {
+                    DeviceSessionsRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenAuth = {
+                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
                         }
                     )
                 }

@@ -9,6 +9,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.Comment
+import ntu.ntth.grandsoniq.core.model.DeviceSession
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ListeningRoom
@@ -137,6 +138,31 @@ fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubs
 fun DocumentSnapshot.toPaymentOrderSafe(): PaymentOrderRecord? = mapSafely(::mapToPaymentOrder)
 fun DocumentSnapshot.toHomeBannerSafe(): HomeBanner? = mapSafely(::mapToHomeBanner)
 fun DocumentSnapshot.toAuditLogSafe(): AuditLogEntry? = mapSafely(::mapToAuditLog)
+fun DocumentSnapshot.toDeviceSessionSafe(): DeviceSession? = mapSafely(::mapToDeviceSession)
+
+internal fun mapToDeviceSession(docId: String, data: Map<String, Any?>): DeviceSession {
+    val updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
+    val signedInAt = data.schemaValue("signed_in_at", "signedInAt").toEpochMillis(default = updatedAt)
+    val lastActiveAt = data.schemaValue("last_active_at", "lastActiveAt").toEpochMillis(default = updatedAt)
+    val revokedAt = data.schemaValue("revoked_at", "revokedAt").toEpochMillis()
+    return DeviceSession(
+        deviceId = data.str("device_id", docId).ifBlank { docId },
+        userId = data.schemaStr("user_id", "userId"),
+        sessionToken = data.str("session_token"),
+        deviceName = data.str("device_name"),
+        manufacturer = data.str("manufacturer"),
+        model = data.str("model"),
+        osVersion = data.str("os_version"),
+        appVersion = data.str("app_version"),
+        platform = data.str("platform", DeviceSession.PLATFORM_ANDROID).ifBlank { DeviceSession.PLATFORM_ANDROID },
+        sessionStatus = data.str("session_status", DeviceSession.STATUS_ACTIVE).ifBlank { DeviceSession.STATUS_ACTIVE },
+        signedInAt = signedInAt,
+        lastActiveAt = lastActiveAt,
+        revokedAt = revokedAt,
+        revokedByDeviceId = data.str("revoked_by_device_id"),
+        revokedByDeviceName = data.str("revoked_by_device_name")
+    )
+}
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")

@@ -93,6 +93,7 @@ fun SettingsRoute(
     onOpenAuth: () -> Unit,
     onOpenPersonalInfo: () -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
+    onOpenDevices: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -166,6 +167,7 @@ fun SettingsRoute(
             onOpenAuth = onOpenAuth,
             onOpenPersonalInfo = onOpenPersonalInfo,
             onOpenPersonalData = onOpenPersonalData,
+            onOpenDevices = onOpenDevices,
             onSignOut = viewModel::signOut
         )
 
@@ -211,6 +213,7 @@ fun SettingsScreen(
     onToggleSystemNotif: (Boolean) -> Unit = {},
     onOpenPersonalInfo: () -> Unit = {},
     onOpenPersonalData: () -> Unit = {},
+    onOpenDevices: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
@@ -243,6 +246,20 @@ fun SettingsScreen(
                     },
                     onOpenPersonalData = onOpenPersonalData
                 )
+            }
+
+            if (state.isSignedIn) {
+                item {
+                    SettingsSection(title = stringResource(R.string.settings_security_section)) {
+                        SettingsActionRow(
+                            icon = GrandSoniqIcons.Phone,
+                            iconTint = Color(0xFF93C5FD),
+                            title = stringResource(R.string.devices_title),
+                            subtitle = stringResource(R.string.devices_settings_subtitle),
+                            onClick = onOpenDevices
+                        )
+                    }
+                }
             }
 
             item {

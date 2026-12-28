@@ -93,6 +93,26 @@ object FirestoreSchema {
         const val UPDATED_AT = "updated_at"
     }
 
+    object UserDeviceFields {
+        const val DEVICE_ID = "device_id"
+        const val USER_ID = "user_id"
+        const val FCM_TOKEN = "fcm_token"
+        const val SESSION_TOKEN = "session_token"
+        const val DEVICE_NAME = "device_name"
+        const val MANUFACTURER = "manufacturer"
+        const val MODEL = "model"
+        const val OS_VERSION = "os_version"
+        const val APP_VERSION = "app_version"
+        const val PLATFORM = "platform"
+        const val SESSION_STATUS = "session_status"
+        const val SIGNED_IN_AT = "signed_in_at"
+        const val LAST_ACTIVE_AT = "last_active_at"
+        const val REVOKED_AT = "revoked_at"
+        const val REVOKED_BY_DEVICE_ID = "revoked_by_device_id"
+        const val REVOKED_BY_DEVICE_NAME = "revoked_by_device_name"
+        const val UPDATED_AT = "updated_at"
+    }
+
     object UserNotificationFields {
         const val ID = "id"
         const val USER_ID = "user_id"

@@ -14,6 +14,7 @@ import ntu.ntth.grandsoniq.core.model.User
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.settings.data.DeviceSessionRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -45,6 +46,7 @@ class PersonalInfoViewModelPasswordTest {
             }
             val viewModel = PersonalInfoViewModel(
                 auth,
+                mock(DeviceSessionRepository::class.java),
                 mock(CloudinaryImageUploader::class.java),
                 mock(NetworkMonitor::class.java),
                 locale

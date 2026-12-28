@@ -23,13 +23,17 @@ import ntu.ntth.grandsoniq.core.network.AvatarScope
 import ntu.ntth.grandsoniq.core.network.CloudinaryImageUploader
 import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
+import ntu.ntth.grandsoniq.feature.settings.data.DeviceSessionRepository
 
 data class PersonalInfoUiState(
     val user: User? = null,
     val hasPasswordProvider: Boolean = false,
     val isSaving: Boolean = false,
     val isChangingPassword: Boolean = false,
-    val passwordError: String? = null
+    val passwordError: String? = null,
+    val showLogoutDevicesDialog: Boolean = false,
+    val otherActiveDevicesCount: Int? = null,
+    val isRevokingOtherDevices: Boolean = false
 )
 
 sealed interface PersonalInfoUiEvent {
@@ -40,6 +44,7 @@ sealed interface PersonalInfoUiEvent {
 @HiltViewModel
 class PersonalInfoViewModel @Inject constructor(
     private val authRepository: AuthRepository,
+    private val deviceSessionRepository: DeviceSessionRepository,
     private val cloudinaryImageUploader: CloudinaryImageUploader,
     private val networkMonitor: NetworkMonitor,
     private val appLocaleManager: AppLocaleManager
@@ -161,18 +166,95 @@ class PersonalInfoViewModel @Inject constructor(
         viewModelScope.launch {
             val result = authRepository.changePassword(currentPassword, newPassword)
             if (result.isSuccess) {
-                _uiState.update { it.copy(isChangingPassword = false) }
+                val uid = authRepository.currentUserUid.orEmpty()
+                val otherCountResult = if (uid.isNotBlank()) {
+                    deviceSessionRepository.countOtherActiveDevices(uid)
+                } else {
+                    Result.success(0)
+                }
+                val otherCount = otherCountResult.getOrNull()
                 _events.emit(PersonalInfoUiEvent.PasswordChanged)
-                _events.emit(
-                    PersonalInfoUiEvent.ShowMessage(
-                        appLocaleManager.getString(R.string.personal_info_password_updated_msg)
+                // Hiện pop-up khi có thiết bị khác đang đăng nhập (hoặc khi không lấy được số lượng chính xác).
+                if (otherCount == null || otherCount > 0) {
+                    _uiState.update {
+                        it.copy(
+                            isChangingPassword = false,
+                            showLogoutDevicesDialog = true,
+                            otherActiveDevicesCount = otherCount
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(isChangingPassword = false) }
+                    _events.emit(
+                        PersonalInfoUiEvent.ShowMessage(
+                            appLocaleManager.getString(R.string.personal_info_password_updated_msg)
+                        )
                     )
-                )
+                }
             } else {
                 val message = result.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
                     ?: appLocaleManager.getString(R.string.personal_info_password_failed_msg)
                 _uiState.update { it.copy(isChangingPassword = false, passwordError = message) }
             }
+        }
+    }
+
+    fun keepOtherDevicesSignedIn() {
+        if (_uiState.value.isRevokingOtherDevices) return
+        _uiState.update {
+            it.copy(
+                showLogoutDevicesDialog = false,
+                otherActiveDevicesCount = null
+            )
+        }
+        viewModelScope.launch {
+            _events.emit(
+                PersonalInfoUiEvent.ShowMessage(
+                    appLocaleManager.getString(R.string.personal_info_password_updated_msg)
+                )
+            )
+        }
+    }
+
+    fun signOutOtherDevicesAfterPasswordChange() {
+        val uid = authRepository.currentUserUid.orEmpty()
+        if (_uiState.value.isRevokingOtherDevices) return
+        if (uid.isBlank()) {
+            keepOtherDevicesSignedIn()
+            return
+        }
+        _uiState.update { it.copy(isRevokingOtherDevices = true) }
+        viewModelScope.launch {
+            deviceSessionRepository.revokeAllOtherSessions(uid)
+                .onSuccess { count ->
+                    _uiState.update {
+                        it.copy(
+                            isRevokingOtherDevices = false,
+                            showLogoutDevicesDialog = false,
+                            otherActiveDevicesCount = null
+                        )
+                    }
+                    val message = if (count > 0) {
+                        appLocaleManager.getString(R.string.personal_info_password_updated_revoked_msg, count)
+                    } else {
+                        appLocaleManager.getString(R.string.personal_info_password_updated_msg)
+                    }
+                    _events.emit(PersonalInfoUiEvent.ShowMessage(message))
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isRevokingOtherDevices = false,
+                            showLogoutDevicesDialog = false,
+                            otherActiveDevicesCount = null
+                        )
+                    }
+                    _events.emit(
+                        PersonalInfoUiEvent.ShowMessage(
+                            appLocaleManager.getString(R.string.personal_info_password_updated_revoke_failed_msg)
+                        )
+                    )
+                }
         }
     }
 }
