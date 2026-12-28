@@ -178,10 +178,7 @@ fun ProfileRoute(
     }
 
     val accessSummary = remember(state.user) { PermissionChecker.summarize(state.user) }
-    val isArtistOwner = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN &&
-        accessSummary.workspaceMode != AppWorkspaceMode.EDITOR &&
-        accessSummary.workspaceMode != AppWorkspaceMode.PUBLISHER &&
-        AdminRole.ARTIST in accessSummary.adminRoles &&
+    val isArtistOwner = accessSummary.workspaceMode == AppWorkspaceMode.ARTIST &&
         state.linkedArtists.isNotEmpty()
     var showArtistEditDialog by remember { mutableStateOf(false) }
 
@@ -327,7 +324,7 @@ internal fun ProfileScreenContent(
     val isAdminOrEditor = accessSummary.workspaceMode == AppWorkspaceMode.ADMIN ||
         accessSummary.workspaceMode == AppWorkspaceMode.EDITOR
     val isPublisherMode = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
-    val isArtistMode = !isAdminOrEditor && !isPublisherMode && AdminRole.ARTIST in accessSummary.adminRoles
+    val isArtistMode = accessSummary.workspaceMode == AppWorkspaceMode.ARTIST
     val isStrictGovernance = accessSummary.isStrictGovernanceWorkspace
     val primaryPublisher = user?.primaryPublisher
         ?: ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(

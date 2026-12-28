@@ -123,8 +123,7 @@ internal fun UserSideDrawerSheet(
                         size = 52.dp,
                         modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
                     )
-                    AdminRole.ARTIST in summary.adminRoles &&
-                        summary.workspaceMode == ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> ArtistInitialAvatar(
+                    summary.workspaceMode == ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ARTIST -> ArtistInitialAvatar(
                         name = displayName,
                         avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
                         size = 52.dp,
@@ -199,6 +198,7 @@ internal fun UserSideDrawerSheet(
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ADMIN -> R.string.drawer_governance_admin_title
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.EDITOR -> R.string.drawer_governance_editor_title
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.PUBLISHER -> R.string.drawer_governance_publisher_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ARTIST -> R.string.drawer_governance_artist_title
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> R.string.drawer_governance_artist_title
                     }
                 }

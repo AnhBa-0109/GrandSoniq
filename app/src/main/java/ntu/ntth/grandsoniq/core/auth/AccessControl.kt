@@ -12,6 +12,7 @@ import ntu.ntth.grandsoniq.core.model.User
 
 enum class AppWorkspaceMode {
     LISTENER,
+    ARTIST,
     PUBLISHER,
     EDITOR,
     ADMIN
@@ -319,13 +320,14 @@ data class AccountAccessSummary(
         get() = hasElevatedRoles
     val requiresPremiumUpgrade: Boolean get() = !isGuest && !isLocked && !isPremiumRoleExempt && !hasEffectivePremium
 
-    /** Không gian làm việc chính theo role (Artist vẫn giữ trải nghiệm Listener + Studio Nghệ sĩ). */
+    /** Không gian làm việc chính theo role (mỗi vai trò có workspace riêng; Artist vẫn giữ đầy đủ quyền nghe nhạc hiện tại). */
     val workspaceMode: AppWorkspaceMode
         get() = when {
             isLocked -> AppWorkspaceMode.LISTENER
             AdminRole.ADMIN in adminRoles -> AppWorkspaceMode.ADMIN
             AdminRole.EDITOR in adminRoles -> AppWorkspaceMode.EDITOR
             AdminRole.PUBLISHER in adminRoles -> AppWorkspaceMode.PUBLISHER
+            AdminRole.ARTIST in adminRoles -> AppWorkspaceMode.ARTIST
             else -> AppWorkspaceMode.LISTENER
         }
 
