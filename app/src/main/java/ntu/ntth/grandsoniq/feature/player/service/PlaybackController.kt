@@ -203,6 +203,7 @@ class PlaybackController internal constructor(
         preserveQueueOrigins: Boolean,
         requestedIndex: Int? = null
     ) {
+        if (onLiveJamSongSelection?.invoke(song.id) == false) return
         val effectiveQueue = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
         val index = requestedIndex
             ?.takeIf { it in effectiveQueue.indices && effectiveQueue[it].id == song.id }
@@ -760,14 +761,15 @@ class PlaybackController internal constructor(
     }
 
     fun skipNext() = skipNext(fromSongEnd = false)
+    internal fun skipNextForLiveJamGuest() = skipNext(fromSongEnd = false, explicitSolo = true)
 
-    private fun skipNext(fromSongEnd: Boolean) {
+    private fun skipNext(fromSongEnd: Boolean, explicitSolo: Boolean = false) {
         if (_snapshot.value.isDemoAdPlaying) return
         val current = _snapshot.value
         val q = current.queue
         if (q.isEmpty()) return
         val atEnd = current.currentIndex == q.lastIndex
-        if (!fromSongEnd && atEnd && (!current.autoplayEnabled || autoplayResolver == null || !isNetworkOnline())) return
+        if (!fromSongEnd && atEnd && ((!current.autoplayEnabled && !explicitSolo) || autoplayResolver == null || !isNetworkOnline())) return
         if (!fromSongEnd && atEnd && autoplayJob?.isActive == true && autoplayAction != AutoplayAction.PREPARE) return
         val skipGate = skipPermissionGate?.invoke()
         if (skipGate is PermissionCheckResult.Denied) {
@@ -781,7 +783,7 @@ class PlaybackController internal constructor(
         queuePreparationJob?.cancel()
         queuePreparationId++
         if (!fromSongEnd && atEnd) {
-            triggerAutoplayFromQueueEnd(current, AutoplayAction.SKIP)
+            triggerAutoplayFromQueueEnd(current, AutoplayAction.SKIP, explicitSolo)
             return
         }
         val immediateUserQueuedNext = (current.currentIndex + 1)
@@ -1040,6 +1042,7 @@ class PlaybackController internal constructor(
     }
 
     internal var onLiveJamTrackEnded: ((String) -> Boolean)? = null
+    internal var onLiveJamSongSelection: ((String) -> Boolean)? = null
     private var liveJamSongId: String? = null
 
     internal fun loadLiveJamSong(song: Song, title: String, positionMs: Long, play: Boolean) {
@@ -1055,6 +1058,12 @@ class PlaybackController internal constructor(
         if (liveJamSongId == null) return
         liveJamSongId = null
         mediaBridge.setRepeatMode(_snapshot.value.repeatMode)
+    }
+
+    internal fun cancelLiveJamLoad(songId: String) {
+        if (liveJamSongId != songId || _snapshot.value.currentSong?.id != songId) return
+        trackLoadJob?.cancel()
+        pause()
     }
 
     override fun onTrackEnded() {
@@ -1113,7 +1122,8 @@ class PlaybackController internal constructor(
 
     private fun triggerAutoplayFromQueueEnd(
         snapshotAtEnd: PlaybackUiSnapshot,
-        action: AutoplayAction = AutoplayAction.COMPLETED
+        action: AutoplayAction = AutoplayAction.COMPLETED,
+        explicitSolo: Boolean = false
     ) {
         val resolver = autoplayResolver ?: return
         val seedSong = snapshotAtEnd.currentSong ?: return
@@ -1129,7 +1139,7 @@ class PlaybackController internal constructor(
             if (requestId != trackRequestId) return@launch
 
             val latestSnapshot = _snapshot.value
-            if (!latestSnapshot.autoplayEnabled || latestSnapshot.currentSong?.id != seedSong.id) return@launch
+            if ((!latestSnapshot.autoplayEnabled && !explicitSolo) || latestSnapshot.currentSong?.id != seedSong.id) return@launch
             val queuedIds = latestSnapshot.queue.map { it.id }.toSet()
             val playableCandidates = rawCandidates.distinctBy { it.id }.filter { candidate ->
                 candidate.id.isNotBlank() &&

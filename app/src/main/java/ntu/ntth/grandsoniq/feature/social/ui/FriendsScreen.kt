@@ -276,10 +276,16 @@ internal fun FriendsScreen(
     BackHandler(enabled = page != FriendsPage.Overview, onBack = back)
 
     var songIndex by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
-    val searchJamSongs: suspend (String) -> List<Song> = { query ->
-        val index = songIndex ?: viewModel.loadSongSearchIndex().getOrThrow().also { songIndex = it }
+    var jamSuggestions by remember { mutableStateOf<List<Song>?>(null) }
+    val searchJamSongs: suspend (String) -> List<Song> = search@{ query ->
         val key = searchKey(query)
-        val ids = index.filter { searchKey(it.second).contains(key) }.take(15).map { it.first }
+        if (key.isEmpty()) {
+            return@search jamSuggestions ?: viewModel.loadSuggestedJamSongs().getOrThrow().also {
+                jamSuggestions = it
+            }
+        }
+        val index = songIndex ?: viewModel.loadSongSearchIndex().getOrThrow().also { songIndex = it }
+        val ids = index.asSequence().filter { searchKey(it.second).contains(key) }.take(15).map { it.first }.toList()
         if (ids.isEmpty()) emptyList() else onResolveSongsByIds(ids)
     }
 
@@ -345,7 +351,7 @@ internal fun FriendsScreen(
                         onOpenPrivacy = {
                             if (page == FriendsPage.Overview) page = FriendsPage.Privacy
                         },
-                        onCreateLiveJam = { name, selectedSongs, invitedFriendIds ->
+                        onCreateLiveJam = { name, selectedSongs, invitedFriendIds, onCreated ->
                             minimizedRoomId = null
                             showSampleJam = false
                             val leadSong = selectedSongs.firstOrNull() ?: currentPlaybackSong
@@ -358,7 +364,8 @@ internal fun FriendsScreen(
                                 initialIsPlaying = leadSong != null,
                                 initialPositionMs = if (sameAsPlaying) playbackPositionMs else 0L,
                                 initialQueueSongs = if (selectedSongs.size > 1) selectedSongs.drop(1) else emptyList(),
-                                invitedFriendIds = invitedFriendIds
+                                invitedFriendIds = invitedFriendIds,
+                                onCreated = onCreated
                             )
                         },
                         suggestedSongs = (listOfNotNull(currentPlaybackSong) + playbackQueue).distinctBy { it.id },
@@ -539,6 +546,10 @@ internal fun FriendsScreen(
     }
 
     val pendingSwitch by viewModel.pendingRoomSwitch.collectAsStateWithLifecycle()
+    var isDraggingJamQueue by remember { mutableStateOf(false) }
+    var isAddSongSheetOpen by remember { mutableStateOf(false) }
+    var resolvedActiveTrack by remember { mutableStateOf<Song?>(null) }
+    var jamQueueCoverCache by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     // Hiển thị phòng Live Jam khi đang ở trong phòng
     val activeRoom = liveJamRoom?.takeIf { it.roomId != minimizedRoomId }
@@ -553,6 +564,15 @@ internal fun FriendsScreen(
         )
         val matchedSong = currentPlaybackSong?.takeIf { it.id == room.trackId }
             ?: playbackQueue.firstOrNull { it.id == room.trackId }
+            ?: resolvedActiveTrack?.takeIf { it.id == room.trackId }
+        LaunchedEffect(room.trackId, matchedSong?.coverUrl) {
+            if (room.trackId.isNotBlank() && baseSession.coverUrl.isBlank() && matchedSong?.coverUrl.isNullOrBlank()) {
+                val fetched = runCatching { onResolveSongsByIds(listOf(room.trackId)) }
+                    .getOrDefault(emptyList())
+                    .firstOrNull { it.id == room.trackId }
+                if (fetched != null) resolvedActiveTrack = fetched
+            }
+        }
         val durationSec = when {
             currentPlaybackSong?.id == room.trackId && playbackDurationMs > 0L -> (playbackDurationMs / 1_000L).toInt()
             matchedSong != null && matchedSong.duration > 0L -> (matchedSong.duration / 1_000L).toInt()
@@ -564,6 +584,7 @@ internal fun FriendsScreen(
             } else room.isPlaying && !viewModel.isLiveJamLocallyPaused && isPlaybackPlaying,
             extrapolatePosition = false,
             hostDisconnected = hostDisconnected,
+            pendingInviteCount = viewModel.liveJamPendingInviteCount.takeIf { isHost } ?: 0,
             durationSeconds = durationSec,
             coverUrl = baseSession.coverUrl.ifBlank { matchedSong?.coverUrl.orEmpty() },
             positionSeconds = if (isHost && currentPlaybackSong?.id == room.trackId) {
@@ -595,6 +616,11 @@ internal fun FriendsScreen(
                 val targetName = friendList.firstOrNull { it.id == personId }?.name.orEmpty()
                 viewModel.inviteFriendToLiveJam(personId, targetName, context)
             },
+            onKickMember = { memberUid ->
+                viewModel.kickLiveJamMember(memberUid, context)
+            },
+            isQueueDragging = isDraggingJamQueue,
+            isBackdropBlurred = isAddSongSheetOpen,
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
             onTogglePlay = {
@@ -620,7 +646,12 @@ internal fun FriendsScreen(
                     onRemove = viewModel::removeLiveJamTrack,
                     onPlay = { viewModel.playNextInLiveJam(room.trackId, it) },
                     onSkip = { viewModel.playNextInLiveJam(room.trackId) },
-                    onPermission = viewModel::setLiveJamPermission
+                    onPermission = viewModel::setLiveJamPermission,
+                    cachedCovers = jamQueueCoverCache,
+                    onCacheCovers = { newCovers -> jamQueueCoverCache = jamQueueCoverCache + newCovers },
+                    onResolveSongs = onResolveSongsByIds,
+                    onPickerVisibleChange = { isAddSongSheetOpen = it },
+                    onDraggingChange = { isDraggingJamQueue = it }
                 )
             },
             canTogglePlay = !hostDisconnected && if (isHost) {
@@ -747,7 +778,7 @@ private fun FriendsOverview(
     onProfile: (String) -> Unit,
     onToggleFollow: (String) -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
-    onCreateLiveJam: (String, List<Song>, List<String>) -> Unit = { _, _, _ -> },
+    onCreateLiveJam: (String, List<Song>, List<String>, () -> Unit) -> Unit = { _, _, _, _ -> },
     suggestedSongs: List<Song> = emptyList(),
     onSearchSongs: suspend (String) -> List<Song> = { emptyList() },
     onFindLiveJam: suspend () -> Result<LiveJamRoom?> = { Result.success(null) },
@@ -814,7 +845,7 @@ private fun FriendsOverview(
             suggestedSongs = suggestedSongs,
             onSearchSongs = onSearchSongs,
             onCreate = { name, selectedSongs, invitedIds ->
-                onCreateLiveJam(name, selectedSongs, invitedIds)
+                onCreateLiveJam(name, selectedSongs, invitedIds) { showCreateRoom = false }
             },
             onDismiss = { showCreateRoom = false }
         )
@@ -1299,21 +1330,19 @@ private fun CreateRoomDialog(
     var remoteSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var loadingSongs by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        loadingSongs = true
-        runCatching { onSearchSongs("") }
-            .onSuccess { remoteSongs = it }
-        loadingSongs = false
-    }
-
     LaunchedEffect(songQuery) {
         val clean = songQuery.trim()
-        if (clean.isEmpty()) return@LaunchedEffect
-        kotlinx.coroutines.delay(240L)
         loadingSongs = true
-        runCatching { onSearchSongs(clean) }
-            .onSuccess { remoteSongs = it }
-        loadingSongs = false
+        try {
+            if (clean.isNotEmpty()) kotlinx.coroutines.delay(240L)
+            remoteSongs = onSearchSongs(clean)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            remoteSongs = emptyList()
+        } finally {
+            loadingSongs = false
+        }
     }
 
     val availableSongs = remember(suggestedSongs, remoteSongs, songQuery) {

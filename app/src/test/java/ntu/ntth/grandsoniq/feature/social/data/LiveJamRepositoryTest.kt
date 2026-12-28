@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
+import ntu.ntth.grandsoniq.feature.social.ui.LiveJamDockStatus
+import ntu.ntth.grandsoniq.feature.social.ui.dockStatus
+import ntu.ntth.grandsoniq.navigation.cacheLiveJamCover
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.ArgumentMatchers
@@ -21,6 +24,51 @@ import org.mockito.Mockito
 import org.mockito.Mockito.`when` as whenever
 
 class LiveJamRepositoryTest {
+    @Test
+    fun repeatedResyncIsCoalescedAndErrorKeepsPreviousListeningMode() {
+        val store = LiveJamSessionStore().apply { listeningSolo = true }
+        assertTrue(store.requestGuestResync())
+        assertFalse(store.requestGuestResync())
+        assertEquals(1, store.resyncTick)
+        store.finishGuestResync(false)
+        assertTrue(store.listeningSolo)
+        assertTrue(store.requestGuestResync())
+        store.finishGuestResync(true)
+        assertFalse(store.listeningSolo)
+    }
+
+    @Test
+    fun coverFallsBackOnceAndUsesPlayerCoverWhenAvailable() = runBlocking {
+        val cache = mutableMapOf<String, String>()
+        val requests = mutableListOf<String>()
+        val fetch: suspend (String) -> String = { id ->
+            requests += id
+            if (id == "a") "repository-cover" else ""
+        }
+        repeat(2) { cacheLiveJamCover("a", null, cache, fetch) }
+        repeat(2) { cacheLiveJamCover("b", null, cache, fetch) }
+        assertEquals(listOf("a", "b"), requests)
+        assertEquals("repository-cover", cache["a"])
+        cacheLiveJamCover("b", "player-cover", cache, fetch)
+        assertEquals("player-cover", cache["b"])
+    }
+
+    @Test
+    fun dockStatusKeepsRoleSeparateFromPlaybackAndSoloIntent() {
+        val playing = LiveJamRoom(roomId = "jam", hostId = "host", trackId = "a", isPlaying = true)
+        assertEquals(LiveJamDockStatus.LISTENING, playing.dockStatus(true, false, false, false, "a", true, false))
+        assertEquals(LiveJamDockStatus.LISTENING, playing.dockStatus(false, false, false, false, "a", true, false))
+        assertEquals(LiveJamDockStatus.LOCALLY_PAUSED, playing.dockStatus(false, false, true, false, "a", false, false))
+        assertEquals(LiveJamDockStatus.SOLO, playing.dockStatus(false, false, false, true, "b", true, false))
+        assertEquals(LiveJamDockStatus.SYNCING, playing.dockStatus(false, false, false, false, "b", true, false))
+        assertEquals(LiveJamDockStatus.SYNCING, playing.dockStatus(false, false, false, false, "a", true, true))
+        assertEquals(LiveJamDockStatus.SYNCING, playing.copy(isPlaying = false, playRequested = true)
+            .dockStatus(true, false, false, false, "a", false, false))
+        assertEquals(LiveJamDockStatus.HOST_PAUSED, playing.copy(isPlaying = false)
+            .dockStatus(false, false, true, false, "a", false, false))
+        assertEquals(LiveJamDockStatus.DISCONNECTED, playing.dockStatus(false, true, false, true, "b", true, false))
+    }
+
     @Test
     fun titleValidation() {
         for (title in listOf("", "  \t\n  ", "a".repeat(41), "🎵".repeat(21))) {
@@ -66,6 +114,25 @@ class LiveJamRepositoryTest {
         next2.await()
         assertEquals("b", store.fields["track_id"])
         assertEquals(listOf("c", "d"), store.queuedIds())
+    }
+
+    @Test
+    fun guestReorderRequiresCurrentRoomPermission() = runBlocking {
+        val store = RoomTransaction()
+        val host = store.repository("host")
+        host.createLiveJamRoom(title = "Jam", initialQueue = listOf(track("a"), track("b"))).getOrThrow()
+        store.fields["member_ids"] = listOf("host", "friend")
+        val friend = store.repository("friend")
+
+        assertTrue(friend.moveLiveJamTrack("room", "a", 1).isFailure)
+        assertEquals(listOf("a", "b"), store.queuedIds())
+        store.fields["allow_reorder"] = true
+        friend.moveLiveJamTrack("room", "a", 1).getOrThrow()
+        assertEquals(listOf("b", "a"), store.queuedIds())
+        store.fields["allow_reorder"] = false
+        assertTrue(friend.moveLiveJamTrack("room", "a", -1).isFailure)
+        host.moveLiveJamTrack("room", "a", -1).getOrThrow()
+        assertEquals(listOf("a", "b"), store.queuedIds())
     }
 
     @Test

@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.social.data
 
+import ntu.ntth.grandsoniq.core.network.toSongSafe
+import ntu.ntth.grandsoniq.core.model.Song
+
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -388,9 +391,14 @@ internal class SocialCollabRepository(
         }.onFailure { android.util.Log.w("SocialCollabRepo", "Clock sync failed", it) }
     }
 
+    suspend fun loadSuggestedJamSongs(): Result<List<Song>> = runCatching {
+        db.collection("songs").whereEqualTo("moderation_status", "approved").limit(30).get().await()
+            .documents.mapNotNull { it.toSongSafe()?.takeIf { song -> song.isPubliclyApproved } }
+    }
+
     /** Mã bài kèm chữ để tìm (tên bài, nghệ sĩ). Đọc tối đa 500 bài. */
     suspend fun loadSongSearchIndex(): Result<List<Pair<String, String>>> = runCatching {
-        db.collection("songs").limit(500).get().await().documents.map { doc ->
+        db.collection("songs").whereEqualTo("moderation_status", "approved").limit(500).get().await().documents.map { doc ->
             doc.id to listOf("title", "artist_name", "artistName", "artist")
                 .mapNotNull { doc.get(it) as? String }
                 .joinToString(" ")
@@ -463,7 +471,8 @@ internal class SocialCollabRepository(
         editQueue(roomId) { queue, _, _, allowed ->
             val from = queue.indexOfFirst { it.id == trackId }
             val to = from + delta
-            if (!allowed("allow_reorder") || from < 0 || to !in queue.indices) null
+            check(allowed("allow_reorder"))
+            if (from < 0 || to !in queue.indices) null
             else queue.toMutableList().apply { add(to, removeAt(from)) }
         }
 
@@ -509,7 +518,7 @@ internal class SocialCollabRepository(
         Unit
     }
 
-    fun observeLiveJamRoom(roomId: String): Flow<LiveJamRoom?> = callbackFlow {
+    fun observeLiveJamRoom(roomId: String, requireServerSnapshot: Boolean = false): Flow<LiveJamRoom?> = callbackFlow {
         val reg = db.collection("listening_rooms").document(roomId)
             .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, error ->
                 if (error != null) {
@@ -518,6 +527,7 @@ internal class SocialCollabRepository(
                     return@addSnapshotListener
                 }
                 if (snap == null || snap.metadata.hasPendingWrites()) return@addSnapshotListener
+                if (requireServerSnapshot && snap.metadata.isFromCache) return@addSnapshotListener
                 if (!snap.exists()) {
                     // Bộ nhớ đệm chưa có tài liệu không có nghĩa là phòng đã đóng
                     if (!snap.metadata.isFromCache) trySend(null)

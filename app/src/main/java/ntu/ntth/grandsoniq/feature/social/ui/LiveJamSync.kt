@@ -11,9 +11,34 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
+
+internal enum class LiveJamDockStatus {
+    LISTENING, LOCALLY_PAUSED, SOLO, HOST_PAUSED, DISCONNECTED, SYNCING
+}
+
+internal fun LiveJamRoom.dockStatus(
+    isHost: Boolean,
+    disconnected: Boolean,
+    locallyPaused: Boolean,
+    solo: Boolean,
+    songId: String?,
+    playing: Boolean,
+    buffering: Boolean
+): LiveJamDockStatus = when {
+    disconnected -> LiveJamDockStatus.DISCONNECTED
+    !isHost && solo && (songId != trackId || !playing || buffering) -> LiveJamDockStatus.SOLO
+    playRequested -> LiveJamDockStatus.SYNCING
+    !isPlaying -> LiveJamDockStatus.HOST_PAUSED
+    !isHost && locallyPaused -> LiveJamDockStatus.LOCALLY_PAUSED
+    trackId.isNotBlank() && songId == trackId && playing && !buffering -> LiveJamDockStatus.LISTENING
+    else -> LiveJamDockStatus.SYNCING
+}
 
 /** Apply room commands once, and publish actual host playback after the player responds. */
 @Composable
@@ -51,15 +76,27 @@ internal fun LiveJamSync(
         }
     }
     LaunchedEffect(disconnected, active?.roomId) {
+        viewModel.liveJamHostDisconnected = disconnected
         if (!disconnected || active == null) return@LaunchedEffect
         localHold = true
-        if (controller.snapshot.value.currentSong?.id == track) controller.pause()
+        viewModel.finishLiveJamResync(false)
+        if ((isHost || !viewModel.isLiveJamListeningSolo) && controller.snapshot.value.currentSong?.id == track) {
+            controller.pause()
+        }
     }
 
     DisposableEffect(controller, isHost, active?.roomId, track) {
+        controller.onLiveJamSongSelection = { id ->
+            val current = lastRoom
+            if (current != null && id != current.trackId) {
+                if (isHost) viewModel.showLiveJamNotice("Hãy chọn bài từ hàng chờ Live Jam")
+                else viewModel.listenToLiveJamSolo()
+                !isHost
+            } else true
+        }
         controller.onLiveJamTrackEnded = { id ->
             val current = lastRoom
-            if (current == null || current.trackId != id) {
+            if (current == null || current.trackId != id || !isHost && viewModel.isLiveJamListeningSolo) {
                 false
             } else {
                 if (isHost && current.queue.isNotEmpty()) {
@@ -69,12 +106,18 @@ internal fun LiveJamSync(
                 true
             }
         }
-        onDispose { controller.onLiveJamTrackEnded = null }
+        onDispose {
+            controller.onLiveJamTrackEnded = null
+            controller.onLiveJamSongSelection = null
+        }
     }
 
-    LaunchedEffect(active?.roomId, track, isHost, active?.playRequested, active?.isPlaying, viewModel.liveJamResyncTick) {
+    LaunchedEffect(active?.roomId, track, isHost, active?.playRequested, active?.isPlaying,
+        disconnected, viewModel.isLiveJamListeningSolo, viewModel.isLiveJamResyncing, viewModel.liveJamResyncTick) {
         if (active == null) {
-            if (controller.snapshot.value.currentSong?.id == previousRoomTrack && previousRoomTrack != null) {
+            if (controller.snapshot.value.currentSong?.id == previousRoomTrack && previousRoomTrack != null &&
+                !viewModel.isLiveJamListeningSolo
+            ) {
                 controller.pause()
             }
             previousRoomTrack = null
@@ -95,7 +138,11 @@ internal fun LiveJamSync(
         val current = controller.snapshot.value
         val shouldPlay = if (isHost) active.playRequested || active.isPlaying else active.isPlaying
         if (!shouldPlay) {
-            if (!isHost || localHold || hostChanged) {
+            if (viewModel.isLiveJamResyncing && !active.playRequested) {
+                viewModel.finishLiveJamResync(false)
+                viewModel.showLiveJamNotice("Chủ phòng đang tạm dừng")
+            }
+            if (isHost && (localHold || hostChanged) || !isHost && !viewModel.isLiveJamListeningSolo) {
                 if (current.currentSong?.id == track || current.currentSong?.id == previousTrack && previousTrack != null) {
                     controller.pause()
                 }
@@ -103,14 +150,44 @@ internal fun LiveJamSync(
             localHold = false
             return@LaunchedEffect
         }
+        if (localHold && !active.playRequested) {
+            if (viewModel.isLiveJamResyncing) {
+                viewModel.finishLiveJamResync(false)
+                viewModel.showLiveJamNotice("Chủ phòng đang tạm dừng")
+            }
+            return@LaunchedEffect
+        }
+        if (!isHost && viewModel.isLiveJamResyncing) {
+            var loadStarted = false
+            var success = false
+            try {
+                success = withTimeoutOrNull(15_000L) {
+                    loadStarted = playerViewModel.loadLiveJamSong(track, active.title) { active.expectedPositionMs() }
+                    loadStarted && controller.snapshot.first {
+                        it.currentSong?.id == track && !it.isBuffering &&
+                            (it.isPlaying || it.errorMessage != null || it.downloadPlaybackBlock != null)
+                    }.isPlaying
+                } == true
+            } finally {
+                if (loadStarted && !success) controller.cancelLiveJamLoad(track)
+            }
+            if (success) {
+                val latest = lastRoom
+                if (latest?.trackId == track && latest.needsResync(controller.snapshot.value.currentPositionMs)) {
+                    controller.seekTo(latest.expectedPositionMs())
+                }
+            }
+            viewModel.finishLiveJamResync(success)
+            if (!success) viewModel.reportLiveJamPlaybackError()
+            return@LaunchedEffect
+        }
         // A host's is_playing update acknowledges the player. Only a request starts it again.
         if (isHost && !active.playRequested && !enteringRoom && !hostChanged) return@LaunchedEffect
-        if (!isHost && viewModel.isLiveJamLocallyPaused) return@LaunchedEffect
-        if (localHold && !active.playRequested) return@LaunchedEffect
+        if (!isHost && (viewModel.isLiveJamLocallyPaused || viewModel.isLiveJamListeningSolo)) return@LaunchedEffect
         localHold = false
         if (current.currentSong?.id != track || enteringRoom || changedTrack) {
             if (changedTrack && current.currentSong != null) controller.pause()
-            if (!playerViewModel.loadLiveJamSong(track, active.title, active.expectedPositionMs(), true)) {
+            if (!playerViewModel.loadLiveJamSong(track, active.title) { active.expectedPositionMs() }) {
                 viewModel.reportLiveJamPlaybackError()
                 if (isHost) viewModel.publishLiveJamPlayback(active, false, active.positionMs)
             }
@@ -136,7 +213,9 @@ internal fun LiveJamSync(
     }
 
     LaunchedEffect(active?.roomId, track, active?.updatedAtMs, isHost, disconnected, player.isPlaying) {
-        if (isHost || active?.isPlaying != true || disconnected) {
+        if (isHost || active?.isPlaying != true || disconnected || viewModel.isLiveJamListeningSolo ||
+            viewModel.isLiveJamResyncing
+        ) {
             guestWasPlaying = false
             return@LaunchedEffect
         }
@@ -148,7 +227,6 @@ internal fun LiveJamSync(
             return@LaunchedEffect
         }
         guestWasPlaying = true
-        if (viewModel.isLiveJamLocallyPaused) viewModel.setLiveJamLocalPaused(false)
         if (active.needsResync(current.currentPositionMs)) {
             controller.seekTo(active.expectedPositionMs())
         }
