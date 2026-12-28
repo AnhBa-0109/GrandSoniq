@@ -32,6 +32,7 @@ interface DeviceSessionRepository {
     fun observeCurrentDeviceRevocation(uid: String): Flow<RemoteSignOutEvent>
     suspend fun revokeDeviceSession(uid: String, targetDeviceId: String): Result<Unit>
     suspend fun revokeAllOtherSessions(uid: String): Result<Int>
+    suspend fun countOtherActiveDevices(uid: String): Result<Int>
 }
 
 @Singleton
@@ -220,6 +221,27 @@ class DeviceSessionRepositoryImpl @Inject constructor(
                     }.await()
                 }
                 docs.size
+            }
+        }
+
+    override suspend fun countOtherActiveDevices(uid: String): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cleanUid = uid.trim()
+                if (cleanUid.isBlank() || firebaseAuth.currentUser?.uid != cleanUid) return@runCatching 0
+                val myDeviceId = deviceIdentityStore.getOrCreateDeviceId()
+                val query = firestore.collection(Collections.USER_DEVICES)
+                    .whereEqualTo(UserDeviceFields.USER_ID, cleanUid)
+                val docs = runCatching {
+                    query.get(com.google.firebase.firestore.Source.SERVER).await().documents
+                }.getOrElse {
+                    query.get().await().documents
+                }
+                docs.count { doc ->
+                    val docDeviceId = doc.getString(UserDeviceFields.DEVICE_ID)?.ifBlank { doc.id } ?: doc.id
+                    val status = doc.getString(UserDeviceFields.SESSION_STATUS).orEmpty()
+                    docDeviceId != myDeviceId && !status.equals(DeviceSession.STATUS_REVOKED, ignoreCase = true)
+                }
             }
         }
 

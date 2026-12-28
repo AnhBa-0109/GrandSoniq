@@ -1413,6 +1413,13 @@
     <string name="devices_err_invalid">Unable to identify the selected device</string>
     <string name="devices_err_cannot_revoke_current">Use the Sign out button in Settings to leave this device.</string>
     <string name="devices_err_not_owner">You do not have permission to manage this device.</string>
+    <string name="personal_info_logout_devices_title">Sign out other devices?</string>
+    <string name="personal_info_logout_devices_body_count">Your password has been updated. %1$d other device(s) are currently signed in to your account. Would you like to sign them out for security?</string>
+    <string name="personal_info_logout_devices_body_generic">Your password has been updated. Would you like to sign out of other logged-in devices for security?</string>
+    <string name="personal_info_keep_devices_cta">Keep signed in</string>
+    <string name="personal_info_sign_out_other_devices_cta">Sign out other devices</string>
+    <string name="personal_info_password_updated_revoked_msg">Password updated and signed out of %1$d other device(s).</string>
+    <string name="personal_info_password_updated_revoke_failed_msg">Password updated, but could not sign out other devices. You can retry in Logged-in devices.</string>
 
     <!-- Song Recognition, Voice & Lyrics -->
     <string name="rec_mic_permission_err">Microphone recording permission not granted</string>

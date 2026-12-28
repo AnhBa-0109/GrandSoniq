@@ -1413,6 +1413,13 @@
     <string name="devices_err_invalid">Không xác định được thiết bị cần đăng xuất</string>
     <string name="devices_err_cannot_revoke_current">Hãy dùng nút Đăng xuất ở màn hình Cài đặt để thoát khỏi thiết bị hiện tại.</string>
     <string name="devices_err_not_owner">Bạn không có quyền quản lý thiết bị này.</string>
+    <string name="personal_info_logout_devices_title">Đăng xuất khỏi thiết bị khác?</string>
+    <string name="personal_info_logout_devices_body_count">Mật khẩu đã được cập nhật thành công. Hiện có %1$d thiết bị khác đang đăng nhập tài khoản của bạn. Bạn có muốn đăng xuất các thiết bị đó để bảo mật không?</string>
+    <string name="personal_info_logout_devices_body_generic">Mật khẩu đã được cập nhật thành công. Bạn có muốn đăng xuất khỏi các thiết bị khác đang đăng nhập để bảo mật không?</string>
+    <string name="personal_info_keep_devices_cta">Giữ đăng nhập</string>
+    <string name="personal_info_sign_out_other_devices_cta">Đăng xuất thiết bị khác</string>
+    <string name="personal_info_password_updated_revoked_msg">Đã cập nhật mật khẩu và đăng xuất khỏi %1$d thiết bị khác.</string>
+    <string name="personal_info_password_updated_revoke_failed_msg">Đã cập nhật mật khẩu, nhưng chưa thể đăng xuất các thiết bị khác. Bạn có thể thử lại trong Thiết bị đăng nhập.</string>
 
     <!-- Nhận diện bài hát & Giọng nói & Lời bài hát -->
     <string name="rec_mic_permission_err">Chưa được cấp quyền ghi âm microphone</string>
