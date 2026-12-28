@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -857,9 +858,11 @@ private fun DiscoverSongRow(
                 else -> Triple("—", Muted, R.string.chart_same)
             }
             val description = stringResource(label)
-            Column(Modifier.width(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val rankFontSize = 22.sp
+            val rankWidth = with(LocalDensity.current) { rankFontSize.toDp() * 2 }
+            Column(Modifier.width(rankWidth), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(current.toString(), color = if (current <= 3) Accent else Foreground,
-                    fontSize = 22.sp, lineHeight = 27.sp,
+                    fontSize = rankFontSize, lineHeight = 27.sp, maxLines = 1, softWrap = false,
                     fontWeight = FontWeight.Black)
                 Text(symbol, Modifier.semantics { contentDescription = description }, color = tint,
                     fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
