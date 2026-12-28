@@ -270,26 +270,39 @@ class CatalogHydrator @Inject constructor(
             }
     }
 
-    suspend fun fetchArtistsByIds(ids: List<String>): Map<String, Artist> = coroutineScope {
+    suspend fun fetchArtistsByIds(
+        ids: List<String>,
+        forceRefresh: Boolean = false
+    ): Map<String, Artist> = coroutineScope {
         expireStaleCachesIfNeeded()
         val cleanIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (cleanIds.isEmpty()) return@coroutineScope emptyMap()
 
-        val missing = cleanIds.filterNot { artistCache.containsKey(it) }
+        val missing = if (forceRefresh) {
+            cleanIds
+        } else {
+            cleanIds.filterNot { artistCache.containsKey(it) }
+        }
         if (missing.isNotEmpty()) {
             missing.chunked(WHERE_IN_LIMIT).map { chunk ->
                 async {
-                    runCatching {
-                        firestore.collection(Collections.ARTISTS)
-                            .whereIn(FieldPath.documentId(), chunk)
-                            .get()
-                            .await()
-                            .documents
-                            .mapNotNull { it.toArtistSafe() }
-                    }.getOrDefault(emptyList())
+                    val col = firestore.collection(Collections.ARTISTS)
+                        .whereIn(FieldPath.documentId(), chunk)
+                    val docs = if (forceRefresh) {
+                        runCatching { col.get(com.google.firebase.firestore.Source.SERVER).await().documents }
+                            .getOrElse {
+                                runCatching { col.get().await().documents }.getOrDefault(emptyList())
+                            }
+                    } else {
+                        runCatching { col.get().await().documents }.getOrDefault(emptyList())
+                    }
+                    docs.mapNotNull { it.toArtistSafe() }
                 }
             }.awaitAll().flatten().forEach { artist ->
-                if (artist.id.isNotBlank()) artistCache[artist.id] = artist
+                if (artist.id.isNotBlank()) {
+                    val cleanAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(artist.avatarUrl)
+                    artistCache[artist.id] = artist.copy(avatarUrl = cleanAvatar)
+                }
             }
         }
         cleanIds.mapNotNull { id -> artistCache[id]?.let { id to it } }.toMap()

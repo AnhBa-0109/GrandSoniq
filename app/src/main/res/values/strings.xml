@@ -1379,6 +1379,10 @@
     <string name="dna_stats_plays_only">%1$d lượt nghe</string>
     <string name="dna_stats_plays_minutes">%1$d lượt nghe · %2$d phút</string>
     <string name="dna_stats_added_fav">Đã thêm vào yêu thích</string>
+    <string name="dna_chorus_preview_label">Đoạn điệp khúc nghe nhiều nhất</string>
+    <string name="dna_chorus_preview_play">Nghe thử đoạn điệp khúc</string>
+    <string name="dna_chorus_preview_pause">Tạm dừng nghe thử</string>
+    <string name="dna_chorus_preview_replay">Phát lại đoạn điệp khúc</string>
 
     <!-- Nhận diện bài hát & Giọng nói & Lời bài hát -->
     <string name="rec_mic_permission_err">Chưa được cấp quyền ghi âm microphone</string>

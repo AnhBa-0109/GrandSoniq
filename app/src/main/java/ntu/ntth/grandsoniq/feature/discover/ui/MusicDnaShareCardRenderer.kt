@@ -167,24 +167,36 @@ internal object MusicDnaShareCardRenderer {
             canvas.drawCircle(w * 0.5f, headerHeight * 0.46f, 290f + index * 92f, wavePaint)
         }
 
-        // Chuyển mượt phần đáy header vào nền #1B1B1B (dùng alpha 0 của đúng màu matteDark để tránh vệt đen)
-        val clearMatte = Color.argb(0, Color.red(matteDark), Color.green(matteDark), Color.blue(matteDark))
+        // Phủ lớp đen mờ nhẹ đều toàn bộ phần trên để vòng màu dịu và đồng nhất
+        val uniformScrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(46, 0, 0, 0)
+        }
+        canvas.drawRect(0f, 0f, w, headerHeight, uniformScrim)
+
+        // Chuyển sắc mượt nhiều mốc từ trên xuống nền #1B1B1B (không tạo vệt đen không đều)
+        val r = Color.red(matteDark)
+        val g = Color.green(matteDark)
+        val b = Color.blue(matteDark)
         val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f,
-                headerHeight * 0.45f,
+                0f,
                 0f,
                 headerHeight,
                 intArrayOf(
-                    clearMatte,
-                    Color.argb(190, Color.red(matteDark), Color.green(matteDark), Color.blue(matteDark)),
+                    Color.argb(0, r, g, b),
+                    Color.argb(15, r, g, b),
+                    Color.argb(51, r, g, b),
+                    Color.argb(112, r, g, b),
+                    Color.argb(184, r, g, b),
+                    Color.argb(235, r, g, b),
                     matteDark
                 ),
-                floatArrayOf(0f, 0.72f, 1f),
+                floatArrayOf(0f, 0.28f, 0.48f, 0.64f, 0.78f, 0.90f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(0f, headerHeight * 0.45f, w, headerHeight, fadePaint)
+        canvas.drawRect(0f, 0f, w, headerHeight, fadePaint)
 
         // 3. Ảnh vuông trung tâm (#1 Artist hoặc #1 Song)
         val artSize = 576f
