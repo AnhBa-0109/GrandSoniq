@@ -623,10 +623,14 @@ class PlayerViewModel private constructor(
         }
     }
 
-    internal suspend fun loadLiveJamSong(id: String, title: String, positionMs: Long, play: Boolean): Boolean {
-        val song = playerRepository.getSongById(id).getOrNull() ?: return false
+    internal suspend fun getLiveJamCover(id: String): String =
+        playerRepository.getSongById(id).getOrNull()?.coverUrl.orEmpty()
+
+    internal suspend fun loadLiveJamSong(id: String, title: String, position: () -> Long): Boolean {
+        val song = playerRepository.getSongById(id).getOrNull()
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        playbackController.loadLiveJamSong(song, title, positionMs, play)
+        if (song == null) return false
+        playbackController.loadLiveJamSong(song, title, position(), play = true)
         return true
     }
 

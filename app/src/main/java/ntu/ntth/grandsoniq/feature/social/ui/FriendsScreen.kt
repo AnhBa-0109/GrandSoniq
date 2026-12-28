@@ -578,6 +578,7 @@ internal fun FriendsScreen(
             } else room.isPlaying && !viewModel.isLiveJamLocallyPaused && isPlaybackPlaying,
             extrapolatePosition = false,
             hostDisconnected = hostDisconnected,
+            pendingInviteCount = viewModel.liveJamPendingInviteCount.takeIf { isHost } ?: 0,
             durationSeconds = durationSec,
             coverUrl = baseSession.coverUrl.ifBlank { matchedSong?.coverUrl.orEmpty() },
             positionSeconds = if (isHost && currentPlaybackSong?.id == room.trackId) {

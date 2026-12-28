@@ -365,16 +365,43 @@ internal class SocialViewModel private constructor(
         set(value) { liveJamStore.minimizedRoomId = value }
     val liveJamResyncTick: Int get() = liveJamStore.resyncTick
     val isLiveJamLocallyPaused: Boolean get() = liveJamStore.localPaused
+    val isLiveJamListeningSolo: Boolean get() = liveJamStore.listeningSolo
+    val isLiveJamResyncing: Boolean get() = liveJamStore.resyncing
+    val liveJamPendingInviteCount: Int get() = liveJamStore.pendingInviteIds.size
+    var liveJamHostDisconnected: Boolean
+        get() = liveJamStore.hostDisconnected
+        set(value) { liveJamStore.hostDisconnected = value }
 
     fun setLiveJamLocalPaused(paused: Boolean) {
-        liveJamStore.localPaused = paused
-        if (!paused) resyncLiveJam()
+        if (paused) {
+            liveJamStore.resyncing = false
+            liveJamStore.localPaused = true
+        } else resyncLiveJam()
     }
 
-    fun resyncLiveJam() {
+    fun listenToLiveJamSolo() {
+        liveJamStore.resyncing = false
         liveJamStore.localPaused = false
-        liveJamStore.resyncTick++
+        liveJamStore.listeningSolo = true
     }
+
+    fun finishLiveJamResync(success: Boolean) = liveJamStore.finishGuestResync(success)
+
+    fun resyncLiveJam() {
+        val room = activeLiveJamRoom.value ?: return
+        if (room.hostId == myUid || liveJamStore.resyncing) return
+        if (room.isHostDisconnected()) {
+            _messages.tryEmit("Chủ phòng đang mất kết nối")
+            return
+        }
+        if (!room.isPlaying || room.trackId.isBlank()) {
+            _messages.tryEmit("Chủ phòng đang tạm dừng")
+            return
+        }
+        liveJamStore.requestGuestResync()
+    }
+
+    fun showLiveJamNotice(message: String) { _messages.tryEmit(message) }
 
     /** Hành động đang chờ người dùng xác nhận rời phòng hiện tại. */
     private val _pendingRoomSwitch = MutableStateFlow<(() -> Unit)?>(null)
@@ -556,7 +583,9 @@ internal class SocialViewModel private constructor(
                             .filter { it.isNotBlank() && it != myUid }
                             .take(5)
                         val failed = invitees.filter { targetUid ->
-                            collabRepository.inviteFriendToLiveJam(roomId = room.roomId, targetUid = targetUid).isFailure
+                            collabRepository.inviteFriendToLiveJam(roomId = room.roomId, targetUid = targetUid)
+                                .onSuccess { liveJamStore.recordSentInvite(room.roomId, targetUid) }
+                                .isFailure
                         }
                         if (invitees.isNotEmpty()) {
                             val sent = invitees.size - failed.size
@@ -799,6 +828,7 @@ internal class SocialViewModel private constructor(
         viewModelScope.launch {
             collabRepository.inviteFriendToLiveJam(roomId = roomId, targetUid = personId)
                 .onSuccess {
+                    liveJamStore.recordSentInvite(roomId, personId)
                     val label = personName.ifBlank { personId }
                     val msg = appLocaleManager?.getString(R.string.social_msg_live_jam_invited, label)
                         ?: context?.getString(R.string.social_msg_live_jam_invited, label)

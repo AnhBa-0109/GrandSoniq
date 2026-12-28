@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -83,6 +84,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.semantics
 import ntu.ntth.grandsoniq.core.common.GrandSoniqQrCode
 import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
@@ -114,6 +119,7 @@ internal data class LiveJamSession(
     val isPlaying: Boolean = true,
     val extrapolatePosition: Boolean = true,
     val hostDisconnected: Boolean = false,
+    val pendingInviteCount: Int = 0,
     val capacity: Int = 6,
     val members: List<LiveJamMember> = emptyList(),
     val inviteLink: String = "",
@@ -1118,6 +1124,180 @@ private fun formatJamTime(totalSeconds: Int): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
+@Composable
+internal fun MinimizedLiveJamBanner(
+    roomTitle: String,
+    memberCount: Int,
+    trackTitle: String,
+    coverUrl: String,
+    isHost: Boolean,
+    status: LiveJamDockStatus,
+    resyncing: Boolean,
+    onOpenRoom: () -> Unit,
+    onReturnAndSync: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isHostDisconnected = status == LiveJamDockStatus.DISCONNECTED
+    val isSoloListening = status == LiveJamDockStatus.SOLO
+    val canReturn = !isHost && (isSoloListening || status == LiveJamDockStatus.LOCALLY_PAUSED)
+    val coverTint = rememberCoverColor(coverUrl, Color(0xFF3E4A59))
+    val animatedCoverTint by animateColorAsState(
+        targetValue = coverTint,
+        animationSpec = tween(400),
+        label = "minimized_jam_cover_tint"
+    )
+    val bgLeft = remember(animatedCoverTint, isHostDisconnected, isSoloListening) {
+        when {
+            isHostDisconnected -> Color(0xFF381C20)
+            isSoloListening -> lerp(animatedCoverTint, Color(0xFF2A2116), 0.65f)
+            else -> lerp(animatedCoverTint, Color(0xFF161A20), 0.54f)
+        }
+    }
+    val bgRight = remember(animatedCoverTint, isHostDisconnected, isSoloListening) {
+        when {
+            isHostDisconnected -> Color(0xFF1E1215)
+            isSoloListening -> lerp(animatedCoverTint, Color(0xFF141210), 0.82f)
+            else -> lerp(animatedCoverTint, Color(0xFF0E1116), 0.78f)
+        }
+    }
+    val statusColor by animateColorAsState(
+        targetValue = when (status) {
+            LiveJamDockStatus.LISTENING -> Color(0xFFD3FF52)
+            LiveJamDockStatus.SOLO -> Color(0xFFFBBF24)
+            LiveJamDockStatus.DISCONNECTED -> Color(0xFFFF6B6B)
+            else -> Color(0xFF8E8C99)
+        },
+        animationSpec = tween(180),
+        label = "live_jam_status"
+    )
+    val chipLabel = when (status) {
+        LiveJamDockStatus.DISCONNECTED -> "Mất kết nối"
+        LiveJamDockStatus.SOLO -> "Đang nghe riêng"
+        LiveJamDockStatus.LOCALLY_PAUSED, LiveJamDockStatus.HOST_PAUSED -> "Tạm dừng"
+        LiveJamDockStatus.SYNCING -> "Đang đồng bộ"
+        LiveJamDockStatus.LISTENING -> "Đang nghe cùng"
+    }
+    val subtitleText = when (status) {
+        LiveJamDockStatus.DISCONNECTED -> "Chủ phòng đang mất kết nối · $memberCount người trong phòng"
+        LiveJamDockStatus.SOLO -> {
+            val playingText = trackTitle.ifBlank { "Chưa phát nhạc" }
+            "Bạn đang nghe riêng · Phòng: $playingText"
+        }
+        LiveJamDockStatus.LOCALLY_PAUSED -> "Đã tạm dừng · bấm phát để nghe tiếp cùng phòng"
+        LiveJamDockStatus.HOST_PAUSED -> "Chủ phòng đang tạm dừng · $memberCount người trong phòng"
+        LiveJamDockStatus.SYNCING -> "$memberCount người trong phòng"
+        LiveJamDockStatus.LISTENING -> if (isHost) "Bạn là chủ phòng · $memberCount người trong phòng" else "$memberCount người trong phòng"
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(bgLeft, bgRight)))
+            .border(1.dp, statusColor.copy(alpha = 0.34f), RoundedCornerShape(16.dp))
+            .semantics {
+                contentDescription = if (isHost) "$roomTitle, Chủ phòng" else roomTitle
+                stateDescription = "$chipLabel. $subtitleText"
+                liveRegion = LiveRegionMode.Polite
+            }
+            .clickable(role = Role.Button, onClick = onOpenRoom)
+            .padding(start = 10.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(modifier = Modifier.size(36.dp)) {
+            GrandSoniqArtwork(
+                url = coverUrl,
+                modifier = Modifier
+                    .size(36.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                shape = RoundedCornerShape(10.dp),
+                fallbackIcon = GrandSoniqIcons.MusicNote
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+                    .border(1.5.dp, Color(0xFF141816), CircleShape)
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = roomTitle,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isHost) Text(
+                    text = "Chủ phòng",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 9.sp,
+                    modifier = Modifier.widthIn(max = 57.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = chipLabel,
+                    color = statusColor,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 88.dp)
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+            Text(
+                text = subtitleText,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        val actionLabel = if (canReturn) "Quay lại phòng" else "Mở lại"
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = !canReturn || !resyncing,
+                    role = Role.Button,
+                    onClick = if (canReturn) onReturnAndSync else onOpenRoom
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = actionLabel,
+                color = if (canReturn) Color(0xFF0B0D0C) else Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 118.dp).clip(CircleShape)
+                    .background(if (canReturn) JamAccent else statusColor.copy(alpha = 0.16f))
+                    .padding(horizontal = 9.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
 /** Map model phòng từ Firestore sang dữ liệu hiển thị của màn Live Jam. */
 internal fun LiveJamRoom.toSession(
     myUid: String?,
@@ -1278,6 +1458,13 @@ private fun TicketCard(session: LiveJamSession, onCopyCode: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 color = InviteLilac, fontSize = 12.sp, textAlign = TextAlign.Center
             )
+            if (session.pendingInviteCount > 0) {
+                Text(
+                    "${session.pendingInviteCount} lời mời đang chờ",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = InviteLilac, fontSize = 12.sp, textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }

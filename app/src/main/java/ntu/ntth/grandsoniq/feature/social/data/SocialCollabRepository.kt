@@ -509,7 +509,7 @@ internal class SocialCollabRepository(
         Unit
     }
 
-    fun observeLiveJamRoom(roomId: String): Flow<LiveJamRoom?> = callbackFlow {
+    fun observeLiveJamRoom(roomId: String, requireServerSnapshot: Boolean = false): Flow<LiveJamRoom?> = callbackFlow {
         val reg = db.collection("listening_rooms").document(roomId)
             .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, error ->
                 if (error != null) {
@@ -518,6 +518,7 @@ internal class SocialCollabRepository(
                     return@addSnapshotListener
                 }
                 if (snap == null || snap.metadata.hasPendingWrites()) return@addSnapshotListener
+                if (requireServerSnapshot && snap.metadata.isFromCache) return@addSnapshotListener
                 if (!snap.exists()) {
                     // Bộ nhớ đệm chưa có tài liệu không có nghĩa là phòng đã đóng
                     if (!snap.metadata.isFromCache) trySend(null)

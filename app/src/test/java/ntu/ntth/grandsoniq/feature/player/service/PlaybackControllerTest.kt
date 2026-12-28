@@ -144,6 +144,21 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `guest next can choose a personal suggestion with autoplay disabled`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val (controller, _, _) = newController(scope = scope)
+        controller.setAutoplayEnabled(false)
+        controller.autoplayResolver = { _, _ -> listOf(song("solo")) }
+        controller.loadLiveJamSong(song("room"), "Phòng", 0L, play = true)
+
+        controller.skipNextForLiveJamGuest()
+
+        assertEquals("solo", controller.snapshot.value.currentSong?.id)
+        assertFalse(controller.snapshot.value.autoplayEnabled)
+        scope.cancel()
+    }
+
+    @Test
     fun `previous plays the last reordered history entry even after seeking`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val (controller, bridge, _) = newController(scope = scope)

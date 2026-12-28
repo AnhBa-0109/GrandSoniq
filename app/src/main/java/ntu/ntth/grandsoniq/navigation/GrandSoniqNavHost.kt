@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.navigation
 
+import kotlinx.coroutines.ensureActive
+
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -109,6 +111,9 @@ import ntu.ntth.grandsoniq.feature.auth.ui.HiddenListNotice
 import ntu.ntth.grandsoniq.feature.auth.ui.followListTitle
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.feature.social.ui.LiveJamSync
+import ntu.ntth.grandsoniq.feature.social.ui.MinimizedLiveJamBanner
+import ntu.ntth.grandsoniq.feature.social.ui.LiveJamDockStatus
+import ntu.ntth.grandsoniq.feature.social.ui.dockStatus
 import ntu.ntth.grandsoniq.feature.auth.ui.SubscriptionScreen
 import ntu.ntth.grandsoniq.feature.auth.ui.premiumManagementBackdrop
 import ntu.ntth.grandsoniq.feature.auth.ui.profileSheetBackdrop
@@ -246,8 +251,17 @@ internal fun GrandSoniqNavHost(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val playbackSnapshot by playbackController.snapshot.collectAsStateWithLifecycle()
-    if (accountUid != null) {
-        LiveJamSync(hiltViewModel<SocialViewModel>(), playbackController, playerViewModel)
+    val liveJamViewModel: SocialViewModel? = if (accountUid != null) hiltViewModel() else null
+    if (liveJamViewModel != null) {
+        LiveJamSync(liveJamViewModel, playbackController, playerViewModel)
+    }
+    val activeLiveJamRoom = liveJamViewModel?.activeLiveJamRoom?.collectAsStateWithLifecycle()?.value
+    val liveJamCoverCache = remember(activeLiveJamRoom?.roomId) { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    val roomTrackId = activeLiveJamRoom?.trackId.orEmpty()
+    val snapshotJamCover = (listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue)
+        .firstOrNull { it.id == roomTrackId && it.coverUrl.isNotBlank() }?.coverUrl
+    LaunchedEffect(activeLiveJamRoom?.roomId, roomTrackId, snapshotJamCover) {
+        cacheLiveJamCover(roomTrackId, snapshotJamCover, liveJamCoverCache, playerViewModel::getLiveJamCover)
     }
     val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val inspectedCredits by playerViewModel.inspectedCredits.collectAsStateWithLifecycle()
@@ -1792,6 +1806,55 @@ internal fun GrandSoniqNavHost(
             lastMiniPlayerSong = null
         }
 
+        val showMinimizedLiveJamBanner = activeLiveJamRoom != null &&
+            !isAdminWorkspace &&
+            !isFullScreenPlayerRoute &&
+            currentRoute != AppDestination.Premium.route &&
+            (activeLiveJamRoom.roomId == liveJamViewModel.minimizedLiveJamId ||
+                currentRoute != AppDestination.Friends.route)
+
+        val isJamHost = activeLiveJamRoom != null && activeLiveJamRoom.hostId == accountUid
+        val jamStatus = activeLiveJamRoom?.dockStatus(
+            isHost = isJamHost,
+            disconnected = liveJamViewModel?.liveJamHostDisconnected == true,
+            locallyPaused = liveJamViewModel?.isLiveJamLocallyPaused == true,
+            solo = liveJamViewModel?.isLiveJamListeningSolo == true,
+            songId = playbackSnapshot.currentSong?.id,
+            playing = playbackSnapshot.isPlaying,
+            buffering = playbackSnapshot.isBuffering
+        )
+
+        AnimatedVisibility(
+            visible = showMinimizedLiveJamBanner,
+            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+        ) {
+            val jamRoom = activeLiveJamRoom ?: return@AnimatedVisibility
+            val jamVm = liveJamViewModel ?: return@AnimatedVisibility
+            val roomCoverUrl = snapshotJamCover ?: liveJamCoverCache[jamRoom.trackId].orEmpty()
+            val openRoom = {
+                jamVm.minimizedLiveJamId = null
+                if (currentRoute != AppDestination.Friends.route) {
+                    navigateToMainTab(navController, AppDestination.Friends.route)
+                }
+            }
+
+            MinimizedLiveJamBanner(
+                roomTitle = jamRoom.title.ifBlank { "Live Jam" },
+                memberCount = jamRoom.memberIds.size,
+                trackTitle = jamRoom.trackTitle,
+                coverUrl = roomCoverUrl,
+                isHost = isJamHost,
+                status = jamStatus ?: return@AnimatedVisibility,
+                resyncing = jamVm.isLiveJamResyncing,
+                onOpenRoom = openRoom,
+                onReturnAndSync = {
+                    jamVm.resyncLiveJam()
+                    openRoom()
+                }
+            )
+        }
+
         AnimatedVisibility(
             visible = !isAdminWorkspace &&
                 !isFullScreenPlayerRoute &&
@@ -1810,12 +1873,44 @@ internal fun GrandSoniqNavHost(
                     progress = playbackSnapshot.progress,
                     isFavorite = activeSong.id in playerUiState.favoriteSongIds,
                     onToggleFavorite = { playerViewModel.toggleFavorite(activeSong) },
-                    isDownloadLocked = downloadBlock != null,
+                    isDownloadLocked = downloadBlock != null && (activeLiveJamRoom == null || isJamHost),
+                    liveJamBadge = activeLiveJamRoom != null &&
+                        activeSong.id == activeLiveJamRoom.trackId &&
+                        (jamStatus == LiveJamDockStatus.LISTENING || jamStatus == LiveJamDockStatus.LOCALLY_PAUSED),
                     onTogglePlayPause = {
-                        if (downloadBlock != null) lockedSongNotice = downloadBlock
-                        else playbackController.togglePlayPause()
+                        val room = activeLiveJamRoom
+                        val jamVm = liveJamViewModel
+                        when {
+                            room == null || jamVm.isLiveJamListeningSolo && !isJamHost -> {
+                                if (downloadBlock != null) lockedSongNotice = downloadBlock
+                                else playbackController.togglePlayPause()
+                            }
+                            isJamHost -> {
+                                if (playbackSnapshot.isPlaying) playbackController.pause()
+                                else if (!room.playRequested && !jamVm.liveJamHostDisconnected) {
+                                    jamVm.toggleLiveJamPlayPause(activeSong, playbackSnapshot.currentPositionMs)
+                                }
+                            }
+                            playbackSnapshot.isPlaying || playbackSnapshot.isBuffering -> {
+                                jamVm.setLiveJamLocalPaused(true)
+                                playbackController.pause()
+                            }
+                            else -> jamVm.resyncLiveJam()
+                        }
                     },
-                    onNext = playbackController::skipNext,
+                    onNext = {
+                        val room = activeLiveJamRoom
+                        val jamVm = liveJamViewModel
+                        when {
+                            room == null -> playbackController.skipNext()
+                            isJamHost && room.queue.isEmpty() -> jamVm.showLiveJamNotice("Hàng chờ Live Jam đang trống")
+                            isJamHost -> jamVm.playNextInLiveJam(room.trackId)
+                            else -> {
+                                jamVm.listenToLiveJamSolo()
+                                playbackController.skipNextForLiveJamGuest()
+                            }
+                        }
+                    },
                     onPrevious = playbackController::skipPrevious,
                     onDismiss = playbackController::stopPlayback,
                     sharedTransitionScope = this@SharedTransitionLayout,
@@ -2076,6 +2171,22 @@ internal fun GrandSoniqNavHost(
             },
             onOpenPremium = openPremium
         )
+    }
+}
+
+internal suspend fun cacheLiveJamCover(
+    trackId: String,
+    snapshotCover: String?,
+    cache: MutableMap<String, String>,
+    fetchCover: suspend (String) -> String
+) {
+    if (trackId.isBlank()) return
+    if (snapshotCover != null) {
+        cache[trackId] = snapshotCover
+    } else if (trackId !in cache) {
+        val cover = fetchCover(trackId)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        cache[trackId] = cover
     }
 }
 

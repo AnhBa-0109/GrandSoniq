@@ -109,6 +109,7 @@ fun MiniPlayerBar(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     isDownloadLocked: Boolean = false,
+    liveJamBadge: Boolean = false,
 ) {
     val cover = rememberCoverColor(song, HomeDesign.PlayerDefault)
     val playerColor = remember(cover) {
@@ -366,28 +367,48 @@ fun MiniPlayerBar(
                             fallbackIcon = GrandSoniqIcons.MusicNote
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeSong.title,
-                                color = HomeDesign.Text,
-                                fontSize = 15.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .sharedPlayerTitle(
-                                        songId = activeSong.id,
-                                        sharedTransitionScope = sharedTransitionScope,
-                                        animatedVisibilityScope = animatedVisibilityScope
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = activeSong.title,
+                                    color = HomeDesign.Text,
+                                    fontSize = 15.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .sharedPlayerTitle(
+                                            songId = activeSong.id,
+                                            sharedTransitionScope = sharedTransitionScope,
+                                            animatedVisibilityScope = animatedVisibilityScope
+                                        )
+                                        .basicMarquee(
+                                            iterations = Int.MAX_VALUE,
+                                            repeatDelayMillis = 1_500,
+                                            initialDelayMillis = 1_200,
+                                            velocity = 36.dp
+                                        )
+                                )
+                                if (liveJamBadge) {
+                                    Text(
+                                        text = "LIVE JAM",
+                                        color = HomeDesign.Lime,
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.4.sp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(HomeDesign.Lime.copy(alpha = 0.18f))
+                                            .border(1.dp, HomeDesign.Lime.copy(alpha = 0.36f), RoundedCornerShape(5.dp))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
-                                    .basicMarquee(
-                                        iterations = Int.MAX_VALUE,
-                                        repeatDelayMillis = 1_500,
-                                        initialDelayMillis = 1_200,
-                                        velocity = 36.dp
-                                    )
-                            )
+                                }
+                            }
                             val artistDisplay = activeSong.artistName
                                 .ifBlank { activeSong.resolvedArtistNames().joinToString(", ") }
                             if (artistDisplay.isNotBlank()) {
