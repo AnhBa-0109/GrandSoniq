@@ -140,20 +140,25 @@ internal fun LiveJamPanel(
     onCloseRoom: () -> Unit,
     queueContent: (@Composable () -> Unit)? = null,
     onTransferHost: ((String) -> Unit)? = null,
-    onResync: () -> Unit = {}
+    onResync: () -> Unit = {},
+    onKickMember: ((String) -> Unit)? = null,
+    isQueueDragging: Boolean = false
 ) {
     var confirmExit by rememberSaveable { mutableStateOf(false) }
+    var memberToKick by remember { mutableStateOf<LiveJamMember?>(null) }
     val isHost = session.members.any { it.isMe && it.isHost }
     var showInvite by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showInvite) { showInvite = false }
 
     val coverTint = rememberCoverColor(session.coverUrl, Color(0xFFD89B4C))
-    val topAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF101216), 0.78f) }
-    val midAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF0B0C0F), 0.88f) }
+    val topAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF101216), 0.58f) }
+    val midAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF0B0C0F), 0.76f) }
+    val glowCore = remember(coverTint) { lerp(coverTint, Color.White, 0.14f) }
 
     ModalBottomSheet(
         onDismissRequest = onMinimize,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetGesturesEnabled = !isQueueDragging,
         containerColor = Color.Transparent,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = null,
@@ -174,25 +179,25 @@ internal fun LiveJamPanel(
                 .background(
                     Brush.verticalGradient(
                         0.00f to topAmbient,
-                        0.28f to midAmbient,
-                        0.58f to Color(0xFF090A0D),
+                        0.36f to midAmbient,
+                        0.66f to Color(0xFF090A0D),
                         1.00f to Color(0xFF07080A)
                     )
                 )
                 .drawWithCache {
                     val coverGlow = Brush.radialGradient(
                         colors = listOf(
-                            coverTint.copy(alpha = 0.34f),
-                            coverTint.copy(alpha = 0.11f),
+                            glowCore.copy(alpha = 0.44f),
+                            coverTint.copy(alpha = 0.20f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.42f, size.height * 0.21f),
-                        radius = size.width * 0.82f
+                        center = Offset(size.width * 0.44f, size.height * 0.23f),
+                        radius = size.width * 1.05f
                     )
                     val limeGlow = Brush.radialGradient(
-                        colors = listOf(JamAccent.copy(alpha = 0.06f), Color.Transparent),
+                        colors = listOf(JamAccent.copy(alpha = 0.08f), Color.Transparent),
                         center = Offset(size.width * 0.85f, size.height * 0.07f),
-                        radius = size.width * 0.50f
+                        radius = size.width * 0.55f
                     )
                     onDrawBehind {
                         drawRect(coverGlow)
@@ -205,7 +210,7 @@ internal fun LiveJamPanel(
                     .fillMaxWidth()
                     .fillMaxHeight()
                     .statusBarsPadding()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState(), enabled = !isQueueDragging)
                     .padding(horizontal = 18.dp)
                     .padding(top = 8.dp, bottom = 24.dp)
                     .navigationBarsPadding()
@@ -235,10 +240,44 @@ internal fun LiveJamPanel(
                         queueSongs = queueSongs,
                         currentPlaybackSong = currentPlaybackSong,
                         onSelectQueueSong = onSelectQueueSong,
+                        onKickMember = if (isHost && !isSampleMode && onKickMember != null) { member ->
+                            memberToKick = member
+                        } else null,
                         onExit = {
                             if (isSampleMode) onLeave() else confirmExit = true
                         }
                     )
+                }
+            }
+        }
+
+        memberToKick?.let { target ->
+            SocialDialog(
+                title = "Mời thành viên ra khỏi phòng?",
+                onDismiss = { memberToKick = null }
+            ) {
+                Text(
+                    "${target.name} sẽ bị đưa ra khỏi phòng Live Jam này.",
+                    color = JamMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JamButton("Hủy", Modifier.weight(1f), onClick = { memberToKick = null })
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFEF4444))
+                            .clickable(role = Role.Button) {
+                                memberToKick = null
+                                onKickMember?.invoke(target.id)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Mời ra", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -359,6 +398,7 @@ private fun JamPage(
     queueSongs: List<Song>,
     currentPlaybackSong: Song?,
     onSelectQueueSong: (Song) -> Unit,
+    onKickMember: ((LiveJamMember) -> Unit)? = null,
     onExit: () -> Unit
 ) {
     var showMembers by rememberSaveable { mutableStateOf(false) }
@@ -837,7 +877,15 @@ private fun JamPage(
         if (showMembers) {
             session.members.chunked(3).forEach { rowItems ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rowItems.forEach { member -> MemberCard(member, Modifier.weight(1f)) }
+                    rowItems.forEach { member ->
+                        MemberCard(
+                            member = member,
+                            onKick = onKickMember?.takeIf { !member.isMe && !member.isHost }?.let { kick ->
+                                { kick(member) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -985,31 +1033,63 @@ private fun FloatingReactionBubble(
 }
 
 @Composable
-private fun MemberCard(member: LiveJamMember, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(JamPanel)
-            .padding(vertical = 16.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+private fun MemberCard(
+    member: LiveJamMember,
+    onKick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = modifier
+            .clip(cardShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), cardShape)
     ) {
-        FriendAvatar(member.avatarUrl, 44.dp, name = member.name)
-        Text(
-            if (member.isMe) "Bạn" else member.name,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            if (member.isHost) "Chủ phòng" else "Đang nghe",
-            color = JamMuted,
-            fontSize = 11.sp,
-            maxLines = 1
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FriendAvatar(member.avatarUrl, 44.dp, name = member.name)
+            Text(
+                if (member.isMe) "Bạn" else member.name,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                if (member.isHost) "Chủ phòng" else "Đang nghe",
+                color = if (member.isHost) JamAccent else JamMuted,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+
+        if (onKick != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFEF4444).copy(alpha = 0.18f))
+                    .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.40f), CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Mời ${member.name} ra khỏi phòng", onClick = onKick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.Close,
+                    contentDescription = "Mời ${member.name} ra khỏi phòng",
+                    tint = Color(0xFFFCA5A5),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
     }
 }
 

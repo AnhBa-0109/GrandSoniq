@@ -1,9 +1,11 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,25 +27,40 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.core.ui.stepVerticalDragSwap
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 
@@ -65,13 +82,77 @@ internal fun LiveJamSharedQueue(
     onRemove: (String) -> Unit,
     onPlay: (String) -> Unit,
     onSkip: () -> Unit,
-    onPermission: (String, Boolean) -> Unit
+    onPermission: (String, Boolean) -> Unit,
+    cachedCovers: Map<String, String> = emptyMap(),
+    onCacheCovers: (Map<String, String>) -> Unit = {},
+    onResolveSongs: suspend (List<String>) -> List<Song> = { emptyList() },
+    onDraggingChange: (Boolean) -> Unit = {}
 ) {
     val isHost = room.hostId == myUid
+    val canReorder = (isHost || room.allowReorder) && room.queue.size > 1
     var picking by rememberSaveable { mutableStateOf(false) }
 
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showPermissions by rememberSaveable { mutableStateOf(false) }
+
+    var displayQueue by remember { mutableStateOf(room.queue) }
+    var localCovers by remember { mutableStateOf(cachedCovers) }
+    var draggedId by remember { mutableStateOf<String?>(null) }
+    var dragStartIndex by remember { mutableIntStateOf(-1) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableFloatStateOf(160f) }
+    val rowSpacingPx = with(LocalDensity.current) { 9.dp.toPx() }
+    val haptic = LocalHapticFeedback.current
+    val currentOnMove by rememberUpdatedState(onMove)
+    val currentOnDraggingChange by rememberUpdatedState(onDraggingChange)
+    val currentOnCacheCovers by rememberUpdatedState(onCacheCovers)
+
+    val playerCoverMap = remember(playerSongs) {
+        playerSongs.associate { it.id to it.coverUrl }.filterValues { it.isNotBlank() }
+    }
+
+    LaunchedEffect(cachedCovers) {
+        if (cachedCovers.isNotEmpty()) {
+            localCovers = cachedCovers + localCovers
+        }
+    }
+
+    LaunchedEffect(room.queue, playerCoverMap, localCovers) {
+        if (draggedId == null) {
+            displayQueue = room.queue
+        }
+        val missingIds = room.queue
+            .map { it.id }
+            .distinct()
+            .filter { it.isNotBlank() && it !in playerCoverMap && it !in localCovers }
+        if (missingIds.isNotEmpty()) {
+            val fetched = runCatching { onResolveSongs(missingIds) }.getOrDefault(emptyList())
+            if (fetched.isNotEmpty()) {
+                val added = fetched
+                    .filter { it.coverUrl.isNotBlank() }
+                    .associate { it.id to it.coverUrl }
+                if (added.isNotEmpty()) {
+                    localCovers = localCovers + added
+                    currentOnCacheCovers(added)
+                }
+            }
+        }
+    }
+
+    val finishDrag: (Boolean) -> Unit = { commit ->
+        val id = draggedId
+        val start = dragStartIndex
+        val end = if (id != null) displayQueue.indexOfFirst { it.id == id } else -1
+        draggedId = null
+        dragStartIndex = -1
+        dragOffsetY = 0f
+        currentOnDraggingChange(false)
+        if (commit && id != null && start >= 0 && end >= 0 && start != end) {
+            currentOnMove(id, end - start)
+        } else if (!commit) {
+            displayQueue = room.queue
+        }
+    }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -126,41 +207,49 @@ internal fun LiveJamSharedQueue(
         )
     }
 
-    // Mỗi dòng chỉ có tên bài và nút phiếu; chạm vào dòng để hiện thao tác khác
-    room.queue.forEachIndexed { index, track ->
+    // Mỗi dòng chỉ có tên bài, nút phiếu và tay kéo 6 chấm; chạm vào dòng để hiện thao tác khác
+    displayQueue.forEachIndexed { index, track ->
+        key(track.id) {
         val canManage = isHost || room.allowReorder || track.addedBy == myUid
         val isVoted = myUid in track.voters
+        val isDragging = track.id == draggedId
+        val rowShape = RoundedCornerShape(16.dp)
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(QueueRow)
-                .border(1.dp, QueueRowBorder, RoundedCornerShape(16.dp))
+                .zIndex(if (isDragging) 1f else 0f)
+                .graphicsLayer {
+                    if (isDragging) {
+                        translationY = dragOffsetY
+                        scaleX = 1.02f
+                        scaleY = 1.02f
+                    }
+                }
+                .onSizeChanged { size -> if (size.height > 0) rowHeightPx = size.height.toFloat() }
+                .shadow(if (isDragging) 12.dp else 0.dp, rowShape)
+                .clip(rowShape)
+                .background(if (isDragging) Color.White.copy(alpha = 0.14f) else QueueRow)
+                .border(
+                    1.dp,
+                    if (isDragging) QueueAccent.copy(alpha = 0.45f) else QueueRowBorder,
+                    rowShape
+                )
         ) {
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable(enabled = canManage) {
+                    .clickable(enabled = canManage && draggedId == null) {
                         expandedId = if (expandedId == track.id) null else track.id
                     }
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                    .padding(start = 11.dp, end = if (canReorder) 4.dp else 11.dp, top = 9.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "${index + 1}",
-                        color = if (index == 0) QueueAccent else QueueMuted,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
+                GrandSoniqArtwork(
+                    url = playerCoverMap[track.id] ?: localCovers[track.id].orEmpty(),
+                    modifier = Modifier.size(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    fallbackIcon = GrandSoniqIcons.MusicNote
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         track.title, color = Color.White, fontSize = 13.5.sp,
@@ -195,6 +284,52 @@ internal fun LiveJamSharedQueue(
                         fontWeight = FontWeight.Bold
                     )
                 }
+                if (canReorder) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .pointerInput(track.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        val startIdx = displayQueue.indexOfFirst { it.id == track.id }
+                                        if (startIdx >= 0) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            expandedId = null
+                                            draggedId = track.id
+                                            dragStartIndex = startIdx
+                                            dragOffsetY = 0f
+                                            currentOnDraggingChange(true)
+                                        }
+                                    },
+                                    onDragEnd = { finishDrag(true) },
+                                    onDragCancel = { finishDrag(false) },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val activeIdx = displayQueue.indexOfFirst { it.id == track.id }
+                                        if (activeIdx >= 0 && displayQueue.size > 1) {
+                                            val step = stepVerticalDragSwap(
+                                                currentIndex = activeIdx,
+                                                itemCount = displayQueue.size,
+                                                dragOffsetY = dragOffsetY + dragAmount.y,
+                                                rowHeightPx = rowHeightPx + rowSpacingPx,
+                                                onSwap = { from, to ->
+                                                    displayQueue = displayQueue.toMutableList().apply {
+                                                        add(to, removeAt(from))
+                                                    }
+                                                }
+                                            )
+                                            dragOffsetY = step.remainingOffsetY
+                                        }
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        JamSixDotDragHandle(
+                            tint = if (isDragging) QueueAccent else Color.White.copy(alpha = 0.45f)
+                        )
+                    }
+                }
             }
             if (canManage && expandedId == track.id) {
                 Row(
@@ -206,11 +341,12 @@ internal fun LiveJamSharedQueue(
                     if (isHost) QueueAction("▶ Phát") { onPlay(track.id) }
                     if (isHost || room.allowReorder) {
                         if (index > 0) QueueAction("↑ Lên") { onMove(track.id, -1) }
-                        if (index < room.queue.lastIndex) QueueAction("↓ Xuống") { onMove(track.id, 1) }
+                        if (index < displayQueue.lastIndex) QueueAction("↓ Xuống") { onMove(track.id, 1) }
                     }
                     if (isHost || track.addedBy == myUid) QueueAction("Xóa") { onRemove(track.id) }
                 }
             }
+        }
         }
     }
 
@@ -265,6 +401,23 @@ internal fun LiveJamSharedQueue(
                     PermissionRow("Đổi thứ tự", room.allowReorder) { onPermission("allow_reorder", it) }
                     PermissionRow("Bỏ qua bài", room.allowSkip) { onPermission("allow_skip", it) }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JamSixDotDragHandle(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(16.dp)) {
+        val radius = 1.6.dp.toPx()
+        val colOffsets = listOf(size.width * 0.34f, size.width * 0.66f)
+        val rowOffsets = listOf(size.height * 0.22f, size.height * 0.50f, size.height * 0.78f)
+        rowOffsets.forEach { y ->
+            colOffsets.forEach { x ->
+                drawCircle(color = tint, radius = radius, center = Offset(x, y))
             }
         }
     }

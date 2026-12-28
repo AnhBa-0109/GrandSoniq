@@ -539,6 +539,9 @@ internal fun FriendsScreen(
     }
 
     val pendingSwitch by viewModel.pendingRoomSwitch.collectAsStateWithLifecycle()
+    var isDraggingJamQueue by remember { mutableStateOf(false) }
+    var resolvedActiveTrack by remember { mutableStateOf<Song?>(null) }
+    var jamQueueCoverCache by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     // Hiển thị phòng Live Jam khi đang ở trong phòng
     val activeRoom = liveJamRoom?.takeIf { it.roomId != minimizedRoomId }
@@ -553,6 +556,15 @@ internal fun FriendsScreen(
         )
         val matchedSong = currentPlaybackSong?.takeIf { it.id == room.trackId }
             ?: playbackQueue.firstOrNull { it.id == room.trackId }
+            ?: resolvedActiveTrack?.takeIf { it.id == room.trackId }
+        LaunchedEffect(room.trackId, matchedSong?.coverUrl) {
+            if (room.trackId.isNotBlank() && baseSession.coverUrl.isBlank() && matchedSong?.coverUrl.isNullOrBlank()) {
+                val fetched = runCatching { onResolveSongsByIds(listOf(room.trackId)) }
+                    .getOrDefault(emptyList())
+                    .firstOrNull { it.id == room.trackId }
+                if (fetched != null) resolvedActiveTrack = fetched
+            }
+        }
         val durationSec = when {
             currentPlaybackSong?.id == room.trackId && playbackDurationMs > 0L -> (playbackDurationMs / 1_000L).toInt()
             matchedSong != null && matchedSong.duration > 0L -> (matchedSong.duration / 1_000L).toInt()
@@ -595,6 +607,10 @@ internal fun FriendsScreen(
                 val targetName = friendList.firstOrNull { it.id == personId }?.name.orEmpty()
                 viewModel.inviteFriendToLiveJam(personId, targetName, context)
             },
+            onKickMember = { memberUid ->
+                viewModel.kickLiveJamMember(memberUid, context)
+            },
+            isQueueDragging = isDraggingJamQueue,
             onShare = { share() },
             onSendEmoji = viewModel::sendLiveJamEmoji,
             onTogglePlay = {
@@ -620,7 +636,11 @@ internal fun FriendsScreen(
                     onRemove = viewModel::removeLiveJamTrack,
                     onPlay = { viewModel.playNextInLiveJam(room.trackId, it) },
                     onSkip = { viewModel.playNextInLiveJam(room.trackId) },
-                    onPermission = viewModel::setLiveJamPermission
+                    onPermission = viewModel::setLiveJamPermission,
+                    cachedCovers = jamQueueCoverCache,
+                    onCacheCovers = { newCovers -> jamQueueCoverCache = jamQueueCoverCache + newCovers },
+                    onResolveSongs = onResolveSongsByIds,
+                    onDraggingChange = { isDraggingJamQueue = it }
                 )
             },
             canTogglePlay = !hostDisconnected && if (isHost) {
