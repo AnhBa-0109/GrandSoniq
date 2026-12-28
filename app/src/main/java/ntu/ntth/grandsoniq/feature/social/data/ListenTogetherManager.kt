@@ -23,13 +23,6 @@ import kotlinx.coroutines.launch
 
 // Quản lý phiên nghe chung (listeningRooms) đồng bộ trạng thái phát và bù độ trễ mạng theo thời gian thực.
 
-/** Trạng thái đồng bộ trình phát, giữ lại khi màn hình Bạn bè bị huỷ. */
-internal class LiveJamPlaybackMemory {
-    var lastPlayerSongId: String? = null
-    var hostTrackId: String? = null
-    var followedTrackId: String? = null
-}
-
 /**
  * Giữ phòng Live Jam đang tham gia theo vòng đời ứng dụng (không theo màn hình),
  * và nhớ mã phòng để vào lại khi hệ thống tắt tiến trình.
@@ -50,10 +43,10 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
     val room: StateFlow<LiveJamRoom?> = _room.asStateFlow()
 
     var minimizedRoomId by mutableStateOf<String?>(null)
-    val playback = LiveJamPlaybackMemory()
 
     /** Tăng lên khi người dùng bấm "Đồng bộ lại". */
     var resyncTick by mutableIntStateOf(0)
+    var localPaused by mutableStateOf(false)
     private var heartbeatJob: Job? = null
 
     /** Mã phòng đang theo dõi, có giá trị ngay cả khi snapshot đầu tiên chưa về. */
@@ -68,9 +61,8 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
         observeJob?.cancel()
         heartbeatJob?.cancel()
         if (roomId != newRoomId) {
+            localPaused = false
             _room.value = null
-            playback.lastPlayerSongId = null
-            playback.hostTrackId = null
         }
         roomId = newRoomId
         ownerUid = uid

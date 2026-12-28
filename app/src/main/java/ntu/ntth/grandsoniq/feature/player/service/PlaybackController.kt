@@ -708,7 +708,7 @@ class PlaybackController internal constructor(
             RepeatMode.ONE -> RepeatMode.OFF
         }
         _snapshot.update { it.copy(repeatMode = nextMode) }
-        mediaBridge.setRepeatMode(nextMode)
+        mediaBridge.setRepeatMode(if (liveJamSongId != null) RepeatMode.OFF else nextMode)
         if (nextMode == RepeatMode.ONE) {
             preloadNextJob?.cancel()
             preparedNextSource = null
@@ -1039,6 +1039,24 @@ class PlaybackController internal constructor(
         }
     }
 
+    internal var onLiveJamTrackEnded: ((String) -> Boolean)? = null
+    private var liveJamSongId: String? = null
+
+    internal fun loadLiveJamSong(song: Song, title: String, positionMs: Long, play: Boolean) {
+        autoplayJob?.cancel()
+        queuePreparationJob?.cancel()
+        pendingSeekTargetMs = null
+        liveJamSongId = song.id
+        mediaBridge.setRepeatMode(RepeatMode.OFF)
+        loadResolvedTrack(song, listOf(song), 0, title, positionMs, play)
+    }
+
+    internal fun endLiveJamPlayback() {
+        if (liveJamSongId == null) return
+        liveJamSongId = null
+        mediaBridge.setRepeatMode(_snapshot.value.repeatMode)
+    }
+
     override fun onTrackEnded() {
         if (finishDemoAd()) return
         pendingSeekTargetMs = null
@@ -1046,6 +1064,11 @@ class PlaybackController internal constructor(
         val wasStoppedBySleepTimer = sleepTimerManager.state.value.stopAfterCurrentSong
         sleepTimerManager.onSongEnded()
         if (wasStoppedBySleepTimer) {
+            _snapshot.update { it.copy(isPlaying = false, isBuffering = false) }
+            return
+        }
+        val endedSongId = _snapshot.value.currentSong?.id
+        if (endedSongId != null && onLiveJamTrackEnded?.invoke(endedSongId) == true) {
             _snapshot.update { it.copy(isPlaying = false, isBuffering = false) }
             return
         }
@@ -1411,6 +1434,7 @@ class PlaybackController internal constructor(
         startPositionMs: Long,
         playWhenReady: Boolean
     ) {
+        if (liveJamSongId != song.id) endLiveJamPlayback()
         if (_snapshot.value.isDemoAdPlaying) {
             advanceAfterDemoAd = null
             mediaBridge.stop()
@@ -1515,7 +1539,7 @@ class PlaybackController internal constructor(
                 }
                 schedulePreloadNextTrack(requestId = requestId, snapshot = _snapshot.value)
                 val playing = _snapshot.value
-                if (playing.queue.size == 1 && playing.autoplayEnabled && isNetworkOnline()) {
+                if (liveJamSongId != song.id && playing.queue.size == 1 && playing.autoplayEnabled && isNetworkOnline()) {
                     triggerAutoplayFromQueueEnd(playing, AutoplayAction.PREPARE)
                 }
             } else {

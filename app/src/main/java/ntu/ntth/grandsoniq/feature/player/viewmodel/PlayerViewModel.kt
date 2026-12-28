@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
+import kotlinx.coroutines.ensureActive
+
 import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import android.content.Context
 import android.view.SurfaceView
@@ -619,6 +621,13 @@ class PlayerViewModel private constructor(
                     )
                 }
         }
+    }
+
+    internal suspend fun loadLiveJamSong(id: String, title: String, positionMs: Long, play: Boolean): Boolean {
+        val song = playerRepository.getSongById(id).getOrNull() ?: return false
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        playbackController.loadLiveJamSong(song, title, positionMs, play)
+        return true
     }
 
     fun playSongIds(
