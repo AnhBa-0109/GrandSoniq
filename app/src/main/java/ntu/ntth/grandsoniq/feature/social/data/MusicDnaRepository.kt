@@ -43,7 +43,7 @@ internal class MusicDnaRepository(
         val userRef = db.collection("users").document(myUid)
         val userSnap = if (knownPrivateListening == null) userRef.get().await() else null
         val isPrivate = knownPrivateListening
-            ?: (userSnap?.getBoolean("is_private_listening") ?: (userSnap?.getBoolean("isPrivateListening") == true))
+            ?: (userSnap?.getBoolean("is_private_listening") ?: false)
         if (isPrivate) {
             return@runCatching false
         }
@@ -66,12 +66,12 @@ internal class MusicDnaRepository(
             batch.set(
                 weeklyRef,
                 mapOf(
-                    "weekKey" to weekKey,
-                    "totalValidPlays" to FieldValue.increment(1),
-                    "totalListeningMs" to FieldValue.increment(actualPlayedMs),
-                    "artistCounts" to mapOf(artistName to FieldValue.increment(1)),
-                    "genreCounts" to mapOf(genre to FieldValue.increment(1)),
-                    "hourCounts" to mapOf(hour to FieldValue.increment(1))
+                    "week_key" to weekKey,
+                    "total_valid_plays" to FieldValue.increment(1),
+                    "total_listening_ms" to FieldValue.increment(actualPlayedMs),
+                    "artist_counts" to mapOf(artistName to FieldValue.increment(1)),
+                    "genre_counts" to mapOf(genre to FieldValue.increment(1)),
+                    "hour_counts" to mapOf(hour to FieldValue.increment(1))
                 ),
                 SetOptions.merge()
             )
@@ -93,18 +93,18 @@ internal class MusicDnaRepository(
             return@runCatching WeeklyMusicDna(weekKey = weekKey)
         }
 
-        val plays = (snap.getLong("totalValidPlays") ?: 0L).toInt()
-        val totalMin = ((snap.getLong("totalListeningMs") ?: 0L) / 60_000L).toInt()
+        val plays = (snap.getLong("total_valid_plays") ?: 0L).toInt()
+        val totalMin = ((snap.getLong("total_listening_ms") ?: 0L) / 60_000L).toInt()
 
-        val artistMap = (snap.get("artistCounts") as? Map<*, *>)
+        val artistMap = (snap.get("artist_counts") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
             ?.sortedByDescending { it.second }.orEmpty()
 
-        val genreMap = (snap.get("genreCounts") as? Map<*, *>)
+        val genreMap = (snap.get("genre_counts") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
             ?.sortedByDescending { it.second }.orEmpty()
 
-        val peakHour = (snap.get("hourCounts") as? Map<*, *>)
+        val peakHour = (snap.get("hour_counts") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
             ?.maxByOrNull { it.second }?.first?.toIntOrNull() ?: 21
 
