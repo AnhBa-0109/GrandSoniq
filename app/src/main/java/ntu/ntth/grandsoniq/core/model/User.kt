@@ -64,20 +64,17 @@ data class User(
     val primaryPublisher: Publisher?
         get() = resolvePrimaryPublisher(representedPublishers, displayName)
 
-    /** Avatar/logo thật hiệu lực của tài khoản (ưu tiên ảnh thật thay vì ảnh mặc định `/logo.svg`). */
+    /** Avatar/logo thật hiệu lực của tài khoản (chỉ dùng ảnh riêng; NPH thuần mới kế thừa logo của NPH chính). */
     val effectiveAvatarUrl: String
-        get() = if (representedPublishers.isNotEmpty() && AdminRole.PUBLISHER in adminRoles) {
-            pickRealAvatarUrl(
-                primaryPublisher?.logoUrl,
-                representedPublishers.firstOrNull { !isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl,
-                avatarUrl
-            )
-        } else {
-            pickRealAvatarUrl(
-                avatarUrl,
-                primaryPublisher?.logoUrl,
-                representedPublishers.firstOrNull { !isPlaceholderAvatarUrl(it.logoUrl) }?.logoUrl
-            )
+        get() {
+            val isPurePublisher = AdminRole.PUBLISHER in adminRoles &&
+                AdminRole.ADMIN !in adminRoles &&
+                AdminRole.EDITOR !in adminRoles
+            return if (isPurePublisher) {
+                pickRealAvatarUrl(primaryPublisher?.logoUrl, avatarUrl)
+            } else {
+                pickRealAvatarUrl(avatarUrl)
+            }
         }
 }
 
@@ -110,6 +107,8 @@ fun isPlaceholderAvatarUrl(url: String?): Boolean {
         path == "logo.svg" ||
         path.endsWith("/logo.png") ||
         path == "logo.png" ||
+        path.endsWith("/member-avatar.png") ||
+        path.contains("member-avatar") ||
         path.contains("default_avatar") ||
         path.contains("avatar_default")
 }

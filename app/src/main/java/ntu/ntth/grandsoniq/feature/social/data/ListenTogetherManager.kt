@@ -23,13 +23,6 @@ import kotlinx.coroutines.launch
 
 // Quản lý phiên nghe chung (listeningRooms) đồng bộ trạng thái phát và bù độ trễ mạng theo thời gian thực.
 
-/** Trạng thái đồng bộ trình phát, giữ lại khi màn hình Bạn bè bị huỷ. */
-internal class LiveJamPlaybackMemory {
-    var lastPlayerSongId: String? = null
-    var hostTrackId: String? = null
-    var followedTrackId: String? = null
-}
-
 /**
  * Giữ phòng Live Jam đang tham gia theo vòng đời ứng dụng (không theo màn hình),
  * và nhớ mã phòng để vào lại khi hệ thống tắt tiến trình.
@@ -50,10 +43,37 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
     val room: StateFlow<LiveJamRoom?> = _room.asStateFlow()
 
     var minimizedRoomId by mutableStateOf<String?>(null)
-    val playback = LiveJamPlaybackMemory()
 
     /** Tăng lên khi người dùng bấm "Đồng bộ lại". */
     var resyncTick by mutableIntStateOf(0)
+    var localPaused by mutableStateOf(false)
+    var listeningSolo by mutableStateOf(false)
+    var resyncing by mutableStateOf(false)
+    var hostDisconnected by mutableStateOf(false)
+    var pendingInviteIds by mutableStateOf(emptySet<String>())
+        private set
+
+    fun recordSentInvite(roomId: String, uid: String) {
+        if (this.roomId == roomId && uid !in _room.value?.memberIds.orEmpty()) {
+            pendingInviteIds = pendingInviteIds + uid
+        }
+    }
+    fun requestGuestResync(): Boolean {
+        if (resyncing) return false
+        resyncing = true
+        resyncTick++
+        return true
+    }
+
+    fun finishGuestResync(success: Boolean) {
+        if (!resyncing) return
+        resyncing = false
+        if (success) {
+            localPaused = false
+            listeningSolo = false
+        }
+    }
+
     private var heartbeatJob: Job? = null
 
     /** Mã phòng đang theo dõi, có giá trị ngay cả khi snapshot đầu tiên chưa về. */
@@ -68,9 +88,12 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
         observeJob?.cancel()
         heartbeatJob?.cancel()
         if (roomId != newRoomId) {
+            localPaused = false
+            listeningSolo = false
+            resyncing = false
+            hostDisconnected = false
+            pendingInviteIds = emptySet()
             _room.value = null
-            playback.lastPlayerSongId = null
-            playback.hostTrackId = null
         }
         roomId = newRoomId
         ownerUid = uid
@@ -87,16 +110,13 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
 
         observeJob = scope.launch {
             repository.syncServerClock()
-            var wasMember = false
-            repository.observeLiveJamRoom(newRoomId)
+            repository.observeLiveJamRoom(newRoomId, requireServerSnapshot = true)
                 .catch { android.util.Log.e("LiveJamStore", "Room listener stopped", it) }
                 .collect { snapshot ->
-                    val isMember = snapshot != null && uid in snapshot.memberIds
-                    // null chỉ được phát khi máy chủ xác nhận phòng đã bị xoá
-                    if (snapshot == null || (wasMember && !isMember)) {
+                    if (snapshot == null || uid !in snapshot.memberIds) {
                         forget()
                     } else {
-                        wasMember = wasMember || isMember
+                        pendingInviteIds = pendingInviteIds - snapshot.memberIds.toSet()
                         _room.value = snapshot
                     }
                 }
@@ -129,6 +149,11 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
         heartbeatJob = null
         roomId = null
         ownerUid = null
+        localPaused = false
+        listeningSolo = false
+        resyncing = false
+        hostDisconnected = false
+        pendingInviteIds = emptySet()
         _room.value = null
         prefs?.edit()?.clear()?.apply()
         job?.cancel()

@@ -143,6 +143,7 @@ internal fun HomeScreen(
     onBannerClick: ((HomeBanner) -> Unit)? = null,
     onDismissNewsBanner: () -> Unit = {},
     userAvatarUrl: String = "",
+    userName: String = "",
     onAvatarClick: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
     onNotificationsClick: (() -> Unit)? = null,
@@ -219,6 +220,7 @@ internal fun HomeScreen(
             header = {
                 HomeHeader(
                     avatarUrl = userAvatarUrl,
+                    userName = userName,
                     onAvatarClick = onAvatarClick,
                     unreadNotificationCount = unreadNotificationCount,
                     onNotificationsClick = onNotificationsClick
@@ -528,6 +530,7 @@ private fun WeeklyMusicDnaBanner(
 @Composable
 private fun HomeHeader(
     avatarUrl: String,
+    userName: String = "",
     onAvatarClick: (() -> Unit)?,
     unreadNotificationCount: Int = 0,
     onNotificationsClick: (() -> Unit)? = null
@@ -546,6 +549,7 @@ private fun HomeHeader(
             else -> R.string.home_greeting_evening
         }),
         avatarUrl = avatarUrl,
+        userName = userName,
         onAvatarClick = onAvatarClick,
         unreadNotificationCount = unreadNotificationCount,
         onNotificationsClick = onNotificationsClick

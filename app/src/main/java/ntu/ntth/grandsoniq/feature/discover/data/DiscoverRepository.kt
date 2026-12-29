@@ -483,17 +483,22 @@ internal class DiscoverRepository @Inject constructor(
 
     private val chartMutex = Mutex()
 
-    private suspend fun refreshChartPublishers(songs: List<Song>): Pair<List<Song>, Boolean> {
+    private suspend fun refreshChartPublishers(
+        songs: List<Song>,
+        forceRefresh: Boolean = true
+    ): Pair<List<Song>, Boolean> {
         if (songs.isEmpty()) return songs to false
-        val pubIds = songs.mapNotNull { it.publisherId.trim().takeIf(String::isNotBlank) }.distinct()
+        val pubIds = songs.mapNotNull {
+            it.publisherId.trim().ifBlank { it.publisher?.id?.trim().orEmpty() }.takeIf(String::isNotBlank)
+        }.distinct()
         val publishersById = if (pubIds.isNotEmpty()) {
-            runCatching { catalogHydrator.fetchPublishersByIds(pubIds) }.getOrDefault(emptyMap())
+            runCatching { catalogHydrator.fetchPublishersByIds(pubIds, forceRefresh = forceRefresh) }.getOrDefault(emptyMap())
         } else {
             emptyMap()
         }
         var changed = false
         val updated = songs.map { song ->
-            val targetPubId = song.publisherId.trim()
+            val targetPubId = song.publisherId.trim().ifBlank { song.publisher?.id?.trim().orEmpty() }
             val nextPublisher = if (targetPubId.isBlank()) {
                 null
             } else {
@@ -520,7 +525,7 @@ internal class DiscoverRepository @Inject constructor(
             val (cached, checkedAt) = cacheStore.readSongsWithTimestamp(key) ?: (emptyList<Song>() to null)
             val publishedAt = cached.firstOrNull()?.weeklyRank?.publishedAt
             if (!forceRefresh && !expanded && canReuseChartPreview(checkedAt, publishedAt, now)) {
-                val (refreshed, changed) = refreshChartPublishers(cached)
+                val (refreshed, changed) = refreshChartPublishers(cached, forceRefresh = true)
                 if (changed && checkedAt != null) {
                     cacheStore.saveSongs(key, refreshed, checkedAt)
                 }
@@ -532,7 +537,7 @@ internal class DiscoverRepository @Inject constructor(
             if (!forceRefresh && updatedAt != null && updatedAt == publishedAt) {
                 val full = cacheStore.readTimestamp(fullKey) == checkedAt
                 if (!expanded || full) {
-                    val (refreshed, _) = refreshChartPublishers(cached)
+                    val (refreshed, _) = refreshChartPublishers(cached, forceRefresh = true)
                     cacheStore.saveSongs(key, refreshed, now)
                     if (full) cacheStore.saveSongs(fullKey, emptyList(), now)
                     return@withLock refreshed
@@ -553,8 +558,9 @@ internal class DiscoverRepository @Inject constructor(
                 val id = row["id"] as? String ?: return@mapIndexedNotNull null
                 id to WeeklyRank(index + 1, (row["previous"] as? Number)?.toInt(), date, updatedAt)
             }.toMap()
-            val songs = catalogHydrator.fetchApprovedSongsByIds(ranks.keys.toList())
+            val rawChartSongs = catalogHydrator.fetchApprovedSongsByIds(ranks.keys.toList())
                 .filterPlayableOrEmpty().map { it.copy(weeklyRank = ranks[it.id]) }
+            val songs = refreshChartPublishers(rawChartSongs, forceRefresh = true).first
             check(ranks.isEmpty() || songs.isNotEmpty()) { "Chart songs unavailable" }
             val stamp = now
             cacheStore.saveSongs(key, songs, stamp)

@@ -16,7 +16,9 @@ import ntu.ntth.grandsoniq.core.database.entity.ListeningEventEntity
 import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.model.User
+import ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl
 import ntu.ntth.grandsoniq.core.network.CatalogHydrator
+import ntu.ntth.grandsoniq.core.network.toArtistSafe
 import ntu.ntth.grandsoniq.core.network.toSongSafe
 import ntu.ntth.grandsoniq.core.network.toUserSafe
 import ntu.ntth.grandsoniq.feature.auth.data.AuthRepository
@@ -35,7 +37,8 @@ data class DnaRankedArtist(
     val artistName: String,
     val avatarUrl: String,
     val playCount: Int,
-    val listenedMs: Long
+    val listenedMs: Long,
+    val topSong: Song? = null
 ) {
     val listenedMinutes: Long get() = listenedMs / 60_000L
 }
@@ -125,6 +128,7 @@ class MusicDnaRepository @Inject constructor(
     private val negativeSongIds = ConcurrentHashMap.newKeySet<String>()
     private val negativeArtistIds = ConcurrentHashMap.newKeySet<String>()
     private val lookupCacheUpdatedMs = AtomicLong(0L)
+    private val didForceRefreshArtistsOnOpen = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun activeUserKey(): String = auth.currentUser?.uid ?: GUEST_KEY
 
@@ -140,31 +144,35 @@ class MusicDnaRepository @Inject constructor(
         }
     }
 
-    suspend fun recordTrackStart(song: Song): Long = withContext(Dispatchers.IO) {
-        val cleanId = song.id.trim()
-        if (cleanId.isBlank()) return@withContext -1L
-        val entity = ListeningEventEntity(
-            userId = activeUserKey(),
-            songId = cleanId,
-            songTitle = song.title.trim(),
-            artistId = song.resolvedArtistIds().firstOrNull().orEmpty(),
-            artistIdsCsv = song.resolvedArtistIds().joinToString(","),
-            artistName = song.artistName.trim().ifBlank { song.resolvedArtistNames().joinToString(", ") },
-            albumId = song.albumId.trim(),
-            genre = song.genre.trim(),
-            coverUrl = song.coverUrl.trim(),
-            durationMs = song.duration.coerceAtLeast(0L),
-            listenedMs = 0L,
-            playedAt = System.currentTimeMillis()
-        )
-        runCatching { listeningEventDao.insert(entity) }.getOrDefault(-1L)
+    suspend fun recordTrackStart(song: Song): Long {
+        val uid = auth.currentUser?.uid ?: return -1L
+        return withContext(Dispatchers.IO) {
+            if (auth.currentUser?.uid != uid) return@withContext -1L
+            val cleanId = song.id.trim()
+            if (cleanId.isBlank()) return@withContext -1L
+            val entity = ListeningEventEntity(
+                userId = uid,
+                songId = cleanId,
+                songTitle = song.title.trim(),
+                artistId = song.resolvedArtistIds().firstOrNull().orEmpty(),
+                artistIdsCsv = song.resolvedArtistIds().joinToString(","),
+                artistName = song.artistName.trim().ifBlank { song.resolvedArtistNames().joinToString(", ") },
+                albumId = song.albumId.trim(),
+                genre = song.genre.trim(),
+                coverUrl = song.coverUrl.trim(),
+                durationMs = song.duration.coerceAtLeast(0L),
+                listenedMs = 0L,
+                playedAt = System.currentTimeMillis()
+            )
+            runCatching { listeningEventDao.insert(entity) }.getOrDefault(-1L)
+        }
     }
 
     suspend fun addListeningDuration(sessionRowId: Long, deltaMs: Long) {
         if (sessionRowId <= 0L || deltaMs <= 0L) return
         withContext(Dispatchers.IO) {
             runCatching {
-                listeningEventDao.addListeningMs(sessionRowId, deltaMs.coerceAtMost(MAX_TICK_DELTA_MS))
+                listeningEventDao.addListeningMs(auth.currentUser?.uid ?: return@withContext, sessionRowId, deltaMs.coerceAtMost(MAX_TICK_DELTA_MS))
             }
         }
     }
@@ -225,10 +233,12 @@ class MusicDnaRepository @Inject constructor(
                         toEventBucketKey(userKey, oldEvents) == toEventBucketKey(userKey, newEvents)
                     }
                     .map { events ->
+                        val refreshArtists = didForceRefreshArtistsOnOpen.compareAndSet(false, true)
                         buildWeeklyDna(
                             user = user,
                             events = events,
-                            nowMs = System.currentTimeMillis()
+                            nowMs = System.currentTimeMillis(),
+                            forceRefreshArtists = refreshArtists
                         )
                     }
             }
@@ -248,7 +258,10 @@ class MusicDnaRepository @Inject constructor(
         )
     }
 
-    suspend fun loadWeeklyMusicDna(nowMs: Long = System.currentTimeMillis()): WeeklyMusicDna =
+    suspend fun loadWeeklyMusicDna(
+        nowMs: Long = System.currentTimeMillis(),
+        forceRefreshArtists: Boolean = false
+    ): WeeklyMusicDna =
         withContext(Dispatchers.IO) {
             val uid = auth.currentUser?.uid
             val user = uid?.let { fetchUserProfile(it) }
@@ -256,30 +269,71 @@ class MusicDnaRepository @Inject constructor(
             val events = runCatching {
                 listeningEventDao.getSince(userKey, nowMs - WEEK_WINDOW_MS)
             }.getOrDefault(emptyList())
-            buildWeeklyDna(user = user, events = events, nowMs = nowMs)
+            buildWeeklyDna(
+                user = user,
+                events = events,
+                nowMs = nowMs,
+                forceRefreshArtists = forceRefreshArtists
+            )
         }
 
     private suspend fun buildWeeklyDna(
         user: User?,
         events: List<ListeningEventEntity>,
-        nowMs: Long
+        nowMs: Long,
+        forceRefreshArtists: Boolean = false
     ): WeeklyMusicDna = withContext(Dispatchers.IO) {
-        val artistIdsNeeded = (events.flatMap { parseArtistIds(it) } + user?.preferredArtistIds.orEmpty())
-            .filter { it.isNotBlank() }
-            .distinct()
-        val artistsById = fetchArtistsByIds(artistIdsNeeded)
-
+        // 1. Tải bài hát trước để lấy đúng danh sách artist_id đã hydrate (kèm song_artists & audio_tiers)
         val referencedSongIds = (events.map { it.songId } + user?.favoriteSongIds.orEmpty() + user?.recentSongIds.orEmpty())
             .filter { it.isNotBlank() && !it.startsWith("local_") }
             .distinct()
             .take(30)
         val songsById = fetchSongsByIds(referencedSongIds)
 
+        // 2. Gom toàn bộ artist_id từ sự kiện nghe, bài hát đã hydrate và nghệ sĩ yêu thích
+        val artistIdsNeeded = (
+            events.flatMap { parseArtistIds(it) } +
+                songsById.values.flatMap { it.resolvedArtistIds() } +
+                songsById.values.map { it.artistId } +
+                user?.preferredArtistIds.orEmpty()
+            )
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val artistsById = fetchArtistsByIds(artistIdsNeeded, forceRefresh = forceRefreshArtists).toMutableMap()
+
+        // 3. Bổ sung tra cứu theo name_lowercase cho các bản ghi lịch sử cũ thiếu artist_id
+        val unresolvedNames = (
+            events.flatMap { ev ->
+                val catalogSong = songsById[ev.songId]
+                val ids = catalogSong?.resolvedArtistIds()?.ifEmpty { parseArtistIds(ev) } ?: parseArtistIds(ev)
+                val names = catalogSong?.resolvedArtistNames()
+                    ?.ifEmpty { ev.artistName.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+                    ?: ev.artistName.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                names.mapIndexedNotNull { idx, name ->
+                    val id = ids.getOrNull(idx).orEmpty()
+                    val hasArtist = id.isNotBlank() && artistsById.containsKey(id)
+                    if (!hasArtist && name.isNotBlank()) name.trim().lowercase() else null
+                }
+            }
+            ).distinct().take(10)
+        val artistsByLowerName = if (unresolvedNames.isNotEmpty()) {
+            fetchArtistsByLowerNames(unresolvedNames)
+        } else {
+            emptyMap()
+        }
+        artistsByLowerName.values.forEach { artist ->
+            if (artist.id.isNotBlank() && artist.id !in artistsById) {
+                artistsById[artist.id] = artist
+            }
+        }
+
         aggregateWeeklyMusicDna(
             user = user,
             events = events,
             songsById = songsById,
             artistsById = artistsById,
+            artistsByLowerName = artistsByLowerName,
             nowMs = nowMs
         )
     }
@@ -333,19 +387,44 @@ class MusicDnaRepository @Inject constructor(
         return cachedApproved
     }
 
-    private suspend fun fetchArtistsByIds(ids: List<String>): Map<String, Artist> {
+    private suspend fun fetchArtistsByIds(
+        ids: List<String>,
+        forceRefresh: Boolean = false
+    ): Map<String, Artist> {
         expireLookupCachesIfNeeded()
         val queryableIds = ids.map { it.trim() }
-            .filter { it.isNotBlank() && it !in negativeArtistIds }
+            .filter { it.isNotBlank() && (forceRefresh || it !in negativeArtistIds) }
             .distinct()
         if (queryableIds.isEmpty()) return emptyMap()
 
-        val resolved = runCatching { catalogHydrator.fetchArtistsByIds(queryableIds) }
-            .getOrDefault(emptyMap())
+        val resolved = runCatching {
+            catalogHydrator.fetchArtistsByIds(queryableIds, forceRefresh = forceRefresh)
+        }.getOrDefault(emptyMap())
         queryableIds.forEach { id ->
-            if (id !in resolved) negativeArtistIds.add(id)
+            if (id !in resolved) negativeArtistIds.add(id) else negativeArtistIds.remove(id)
         }
         return resolved
+    }
+
+    private suspend fun fetchArtistsByLowerNames(lowerNames: List<String>): Map<String, Artist> {
+        val cleanNames = lowerNames.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
+        if (cleanNames.isEmpty()) return emptyMap()
+        val result = mutableMapOf<String, Artist>()
+        cleanNames.chunked(10).forEach { chunk ->
+            runCatching {
+                firestore.collection("artists")
+                    .whereIn("name_lowercase", chunk)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { it.toArtistSafe() }
+                    .forEach { artist ->
+                        val key = artist.nameLowercase.ifBlank { artist.name.lowercase() }.trim()
+                        if (key.isNotBlank()) result[key] = artist
+                    }
+            }
+        }
+        return result
     }
 
     companion object {
@@ -372,6 +451,7 @@ class MusicDnaRepository @Inject constructor(
             events: List<ListeningEventEntity>,
             songsById: Map<String, Song>,
             artistsById: Map<String, Artist>,
+            artistsByLowerName: Map<String, Artist> = emptyMap(),
             nowMs: Long = System.currentTimeMillis()
         ): WeeklyMusicDna {
             val favoriteSet = user?.favoriteSongIds?.toSet().orEmpty()
@@ -451,17 +531,20 @@ class MusicDnaRepository @Inject constructor(
 
                 val count = maxOf(ids.size, names.size)
                 for (i in 0 until count) {
-                    val artistId = ids.getOrNull(i).orEmpty()
-                    val artistObj = artistsById[artistId]
-                    val displayName = artistObj?.name?.takeIf { it.isNotBlank() }
-                        ?: names.getOrNull(i).orEmpty()
-                    val key = artistId.ifBlank { displayName.lowercase() }
+                    val rawArtistId = ids.getOrNull(i).orEmpty().trim()
+                    val rawName = names.getOrNull(i).orEmpty().trim()
+                    val artistObj = artistsById[rawArtistId]
+                        ?: rawName.lowercase().takeIf { it.isNotBlank() }?.let { artistsByLowerName[it] }
+                    val resolvedArtistId = artistObj?.id?.takeIf { it.isNotBlank() } ?: rawArtistId
+                    val displayName = artistObj?.name?.takeIf { it.isNotBlank() } ?: rawName
+                    val key = resolvedArtistId.ifBlank { displayName.lowercase() }
                     if (key.isBlank()) continue
-                    val avatar = artistObj?.avatarUrl?.ifBlank { artistObj.coverUrl }.orEmpty()
+                    // Chỉ dùng đúng avatar_url từ DB (không lấy coverUrl hay ảnh mặc định thay thế)
+                    val avatar = pickRealAvatarUrl(artistObj?.avatarUrl)
                     val cur = artistAggMap[key]
                     if (cur == null) {
                         artistAggMap[key] = ArtistAgg(
-                            id = artistId,
+                            id = resolvedArtistId,
                             name = displayName.ifBlank { "Nghệ sĩ" },
                             avatarUrl = avatar,
                             plays = 1,
@@ -480,7 +563,7 @@ class MusicDnaRepository @Inject constructor(
                     artistAggMap[artistId] = ArtistAgg(
                         id = artistObj.id,
                         name = artistObj.name,
-                        avatarUrl = artistObj.avatarUrl.ifBlank { artistObj.coverUrl },
+                        avatarUrl = pickRealAvatarUrl(artistObj.avatarUrl),
                         plays = 0,
                         listenedMs = 0L
                     )
@@ -495,12 +578,30 @@ class MusicDnaRepository @Inject constructor(
                 )
                 .take(5)
                 .map { agg ->
+                    val aggLowerName = agg.name.trim().lowercase()
+                    val artistTopSong = songAggMap.values
+                        .filter { songAgg ->
+                            val s = songAgg.song
+                            (agg.id.isNotBlank() && (s.artistId == agg.id || agg.id in s.resolvedArtistIds())) ||
+                                (aggLowerName.isNotBlank() && (
+                                    s.artistName.lowercase().contains(aggLowerName) ||
+                                        s.resolvedArtistNames().any { it.trim().lowercase() == aggLowerName }
+                                    ))
+                        }
+                        .sortedWith(
+                            compareByDescending<SongAgg> { it.listenedMs }
+                                .thenByDescending { it.plays }
+                                .thenByDescending { it.song.audioUrl.isNotBlank() || it.song.audioUrls.high.isNotBlank() || it.song.audioUrls.normal.isNotBlank() || it.song.audioUrls.lossless.isNotBlank() }
+                        )
+                        .firstOrNull()
+                        ?.song
                     DnaRankedArtist(
                         artistId = agg.id,
                         artistName = agg.name,
                         avatarUrl = agg.avatarUrl,
                         playCount = agg.plays,
-                        listenedMs = agg.listenedMs
+                        listenedMs = agg.listenedMs,
+                        topSong = artistTopSong
                     )
                 }
 

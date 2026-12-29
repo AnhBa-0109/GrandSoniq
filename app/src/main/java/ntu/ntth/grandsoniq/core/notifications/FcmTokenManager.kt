@@ -12,9 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import ntu.ntth.grandsoniq.core.auth.DeviceIdentityStore
 import ntu.ntth.grandsoniq.core.database.UserPreferences
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,17 +28,12 @@ class FcmTokenManager @Inject constructor(
     private val firebaseAuth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val userPreferences: UserPreferences,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val deviceIdentityStore: DeviceIdentityStore
 ) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun resolveDeviceId(): String {
-        val existing = prefs.getString(KEY_DEVICE_ID, null)?.trim().orEmpty()
-        if (existing.isNotBlank()) return existing
-        val created = "android_${UUID.randomUUID()}"
-        prefs.edit { putString(KEY_DEVICE_ID, created) }
-        return created
-    }
+    private fun resolveDeviceId(): String = deviceIdentityStore.getOrCreateDeviceId()
 
     suspend fun onNewToken(token: String) {
         val clean = token.trim()
@@ -86,7 +81,7 @@ class FcmTokenManager @Inject constructor(
     }
 
     fun queueTokenRemovalOnSignOut(uid: String) {
-        val deviceId = prefs.getString(KEY_DEVICE_ID, null)?.trim().orEmpty()
+        val deviceId = deviceIdentityStore.getCurrentDeviceIdOrEmpty()
         if (uid.isNotBlank() && deviceId.isNotBlank()) {
             runCatching {
                 firestore.collection(COLLECTION_USER_DEVICES)
@@ -94,6 +89,7 @@ class FcmTokenManager @Inject constructor(
                     .delete()
             }
         }
+        deviceIdentityStore.clearSession()
         prefs.edit {
             remove(KEY_SYNCED_UID)
             remove(KEY_SYNCED_TOKEN)
@@ -102,7 +98,7 @@ class FcmTokenManager @Inject constructor(
 
     suspend fun unregisterCurrentTokenForSignOut(uid: String) {
         withContext(Dispatchers.IO) {
-            val deviceId = prefs.getString(KEY_DEVICE_ID, null)?.trim().orEmpty()
+            val deviceId = deviceIdentityStore.getCurrentDeviceIdOrEmpty()
             if (uid.isNotBlank() && deviceId.isNotBlank()) {
                 runCatching {
                     firestore.collection(COLLECTION_USER_DEVICES)
@@ -111,6 +107,7 @@ class FcmTokenManager @Inject constructor(
                         .await()
                 }
             }
+            deviceIdentityStore.clearSession()
             prefs.edit {
                 remove(KEY_SYNCED_UID)
                 remove(KEY_SYNCED_TOKEN)
@@ -121,7 +118,6 @@ class FcmTokenManager @Inject constructor(
     private companion object {
         const val COLLECTION_USER_DEVICES = "user_devices"
         const val PREFS_NAME = "grandsoniq_fcm_sync"
-        const val KEY_DEVICE_ID = "device_id"
         const val KEY_CACHED_TOKEN = "cached_fcm_token"
         const val KEY_SYNCED_UID = "synced_uid"
         const val KEY_SYNCED_TOKEN = "synced_fcm_token"

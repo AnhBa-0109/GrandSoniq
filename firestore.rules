@@ -374,6 +374,27 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Only the four visibility flags may be read by visitors, never the full settings.
+    match /profile_visibility/{uid} {
+      function flags(settings) {
+        return {
+          'show_playlists': settings.get('show_playlists', true) == true,
+          'show_recent_artists': settings.get('show_recent_artists', true) == true,
+          'show_recent_songs': settings.get('show_recent_songs', true) == true,
+          'show_follow_lists': settings.get('show_follow_lists', true) == true
+        };
+      }
+      function currentFlags() {
+        let path = /databases/$(database)/documents/user_settings/$(uid);
+        return exists(path) ? flags(get(path).data) : flags({});
+      }
+      // Older clients may only update user_settings. Never expose a stale projection.
+      allow get: if isActiveAccount() && (request.auth.uid == uid ||
+        (resource == null ? currentFlags() == flags({}) : resource.data == currentFlags()));
+      allow create, update: if isActiveAccount() && request.auth.uid == uid &&
+        request.resource.data == flags(getAfter(/databases/$(database)/documents/user_settings/$(uid)).data);
+    }
+
     match /user_devices/{deviceId} {
       allow read: if isSignedIn() &&
         (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
@@ -706,145 +727,112 @@ service cloud.firestore {
     }
 
     // 8. Playlist & Thư viện cá nhân (Nhóm C)
-    match /playlists/{playlistId} {
-      function isPlaylistOwner() {
-        return isSignedIn() &&
-          (resource.data.get('owner_id', resource.data.get('ownerId', '')) == request.auth.uid);
-      }
+    function ownsList(p) {
+      return isSignedIn() && p.get('owner_id', p.get('ownerId', '')) == request.auth.uid;
+    }
 
-      function playlistMemberRole() {
-        let legacyMap = resource.data.get('member_roles', resource.data.get('memberRoles', {}));
-        let collabMap = resource.data.get('members', {});
-        return (legacyMap is map && request.auth.uid in legacyMap)
-          ? legacyMap[request.auth.uid]
-          : ((collabMap is map && request.auth.uid in collabMap) ? collabMap[request.auth.uid] : '');
-      }
+    function listRole(pid, p) {
+      let uid = request.auth.uid;
+      let path = /databases/$(database)/documents/playlist_members/$(pid + '__' + uid);
+      let link = get(path);
+      let legacy = p.get('member_roles', p.get('memberRoles', {}));
+      let users = p.get('members', {});
+      let ids = p.get('collaborator_ids', p.get('collaboratorIds', []));
+      // After migration a removed member must never regain access through old embedded fields.
+      return link != null && link.data.get('user_id', '') == uid && link.data.get('playlist_id', '') == pid
+        ? link.data.get('member_role', '')
+        : p.get('access_version', 0) > 0 ? ''
+        : legacy is map && uid in legacy ? legacy[uid]
+        : users is map && uid in users ? users[uid]
+        : ids is list && uid in ids ? 'editor' : '';
+    }
 
-      function playlistMemberDocPath() {
-        return /databases/$(database)/documents/playlist_members/$(playlistId + '__' + request.auth.uid);
-      }
+    function mutualPlaylistFriend(owner) {
+      let viewer = request.auth.uid;
+      return owner is string && owner != '' && !owner.matches('.*~.*') && !viewer.matches('.*~.*') &&
+        exists(/databases/$(database)/documents/user_following_users/$(owner + '~' + viewer)) &&
+        exists(/databases/$(database)/documents/user_following_users/$(viewer + '~' + owner));
+    }
 
-      function playlistMemberDocRole() {
-        return exists(playlistMemberDocPath())
-          ? get(playlistMemberDocPath()).data.get('member_role', '')
-          : '';
-      }
-
-      function isPlaylistCollaboratorEditor() {
-        let docRole = playlistMemberDocRole();
-        let inlineRole = playlistMemberRole();
-        let collabs = resource.data.get('collaborator_ids', resource.data.get('collaboratorIds', []));
-        return isSignedIn() && (
-          docRole in ['owner', 'editor'] ||
-          inlineRole in ['owner', 'editor', 'EDITOR'] ||
-          (docRole == '' && inlineRole == '' && collabs is list && request.auth.uid in collabs)
-        );
-      }
-
-      function isPlaylistMember() {
-        let legacyMap = resource.data.get('member_roles', resource.data.get('memberRoles', {}));
-        let collabMap = resource.data.get('members', {});
-        let collabs = resource.data.get('collaborator_ids', resource.data.get('collaboratorIds', []));
-        return isSignedIn() && (
-          isPlaylistOwner() ||
-          exists(playlistMemberDocPath()) ||
-          (legacyMap is map && request.auth.uid in legacyMap) ||
-          (collabMap is map && request.auth.uid in collabMap) ||
-          (collabs is list && request.auth.uid in collabs)
-        );
-      }
-
-      allow read: if resource.data.get('is_public', resource.data.get('isPublic', true)) == true ||
-        isPlaylistMember() ||
+    function mayReadList(pid, p) {
+      return p.get('is_public', p.get('isPublic', true)) == true || ownsList(p) ||
+        (isSignedIn() && (p.get('friends_only', false) == true
+          ? mutualPlaylistFriend(p.get('owner_id', ''))
+          : listRole(pid, p) in ['listener', 'viewer', 'editor', 'EDITOR'])) ||
         isEditor();
+    }
+
+    function mayEditTracks(pid, p) {
+      return ownsList(p) || (p.get('friends_only', false) != true && listRole(pid, p) in ['editor', 'EDITOR']) || isEditorRaw();
+    }
+
+    match /playlists/{playlistId} {
+      allow read: if mayReadList(playlistId, resource.data);
 
       allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
         request.resource.data.get('owner_id', '') == request.auth.uid &&
         (request.resource.data.get('category', 'user') == 'user' || isEditor());
 
       allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        (ownsList(resource.data) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_id', 'ownerId', 'created_at', 'createdAt'])) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'song_ids', 'version', 'updated_at', 'last_edited_by'
+        ]) && resource.data.get('friends_only', false) != true && listRole(playlistId, resource.data) in ['editor', 'EDITOR']) ||
         isAdmin() ||
         (isEditor() && (
           resource.data.get('category', 'user') != 'user' ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'moderation_status', 'is_public', 'isPublic', 'review_note', 'reviewed_by', 'reviewed_at'
           ])
-        )) ||
-        (isPlaylistOwner() &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_id', 'ownerId', 'created_at', 'createdAt'])) ||
-        (isPlaylistCollaboratorEditor() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-           'song_ids', 'songIds', 'cover_url', 'coverUrl', 'version', 'updated_at', 'updatedAt', 'last_edited_by', 'lastEditedBy'
-         ])) ||
-        (resource.data.get('is_public', resource.data.get('isPublic', true)) == true &&
-         resource.data.get('is_collaborative', resource.data.get('isCollaborative', false)) == true &&
-         !isPlaylistOwner() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-           'updated_at', 'updatedAt', 'last_edited_by', 'lastEditedBy'
-         ]))
+        ))
       );
 
       allow delete: if isActiveAccount() && (
-        isPlaylistOwner() ||
+        ownsList(resource.data) ||
         isAdmin() ||
         (resource.data.get('category', 'user') != 'user' && isEditor())
       );
     }
 
+    function listPath(pid) {
+      return /databases/$(database)/documents/playlists/$(pid);
+    }
+
     match /playlist_songs/{docId} {
-      allow read: if true;
-      allow write: if isActiveAccount();
+      function canWriteTrack(d) {
+        return isActiveAccount() && mayEditTracks(d.playlist_id, getAfter(listPath(d.playlist_id)).data);
+      }
+      allow read: if mayReadList(resource.data.playlist_id, get(listPath(resource.data.playlist_id)).data);
+      allow create: if canWriteTrack(request.resource.data) &&
+        docId == request.resource.data.playlist_id + '__' + request.resource.data.song_id;
+      allow update: if canWriteTrack(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['playlist_id', 'song_id']);
+      allow delete: if isActiveAccount() &&
+        mayEditTracks(resource.data.playlist_id, get(listPath(resource.data.playlist_id)).data);
     }
 
     match /playlist_members/{docId} {
-      function memberPlaylistId() {
-        return resource != null
-          ? resource.data.get('playlist_id', resource.data.get('playlistId', ''))
-          : request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''));
+      function managesList(pid) {
+        return ownsList(getAfter(listPath(pid)).data) || isEditorRaw();
       }
-
-      function playlistDocAfter(pid) {
-        return getAfter(/databases/$(database)/documents/playlists/$(pid));
+      function validGrant(d) {
+        let pid = d.playlist_id;
+        return d.user_id is string && d.user_id != '' && docId == pid + '__' + d.user_id &&
+          managesList(pid) && (d.member_role in ['listener', 'editor'] ||
+            (d.member_role == 'owner' && getAfter(listPath(pid)).data.owner_id == d.user_id));
       }
-
-      function playlistDocCurrent(pid) {
-        return get(/databases/$(database)/documents/playlists/$(pid));
-      }
-
-      allow read: if isSignedIn();
-      allow create, update: if isActiveAccount() && (
-        isEditor() ||
-        (
-          request.resource.data.get('playlist_id', request.resource.data.get('playlistId', '')) != '' &&
-          existsAfter(/databases/$(database)/documents/playlists/$(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', '')))) &&
-          (
-            playlistDocAfter(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''))).data.get(
-              'owner_id',
-              playlistDocAfter(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''))).data.get('ownerId', '')
-            ) == request.auth.uid ||
-            (
-              request.resource.data.get('user_id', request.resource.data.get('userId', '')) == request.auth.uid &&
-              request.resource.data.get('member_role', '') == 'editor' &&
-              playlistDocAfter(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''))).data.get(
-                'is_public',
-                playlistDocAfter(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''))).data.get('isPublic', true)
-              ) == true &&
-              playlistDocAfter(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''))).data.get(
-                'is_collaborative',
-                playlistDocAfter(request.resource.data.get('playlist_id', request.resource.data.get('playlistId', ''))).data.get('isCollaborative', false)
-              ) == true
-            )
-          )
-        )
+      allow read: if isSignedIn() && (
+        resource.data.user_id == request.auth.uid ||
+        ownsList(get(listPath(resource.data.playlist_id)).data) || isEditor()
       );
+      allow create: if isActiveAccount() && validGrant(request.resource.data);
+      allow update: if isActiveAccount() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['playlist_id', 'user_id']) &&
+        validGrant(request.resource.data);
       allow delete: if isActiveAccount() && (
-        isEditor() ||
-        resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid ||
-        !exists(/databases/$(database)/documents/playlists/$(memberPlaylistId())) ||
-        playlistDocCurrent(memberPlaylistId()).data.get(
-          'owner_id',
-          playlistDocCurrent(memberPlaylistId()).data.get('ownerId', '')
-        ) == request.auth.uid
+        resource.data.user_id == request.auth.uid ||
+        ownsList(get(listPath(resource.data.playlist_id)).data) || isEditorRaw()
       );
     }
 
@@ -963,10 +951,6 @@ service cloud.firestore {
     }
 
     match /listening_rooms/{roomId} {
-      function freeCanCreateLiveJam() {
-        return exists(/databases/$(database)/documents/tier_policies/free) &&
-          get(/databases/$(database)/documents/tier_policies/free).data.get('can_create_live_jam', false) == true;
-      }
       function me() { return request.auth.uid; }
       function isMember() { return me() in resource.data.get('member_ids', []); }
       function isHost() { return resource.data.get('host_id', '') == me(); }
@@ -991,10 +975,19 @@ service cloud.firestore {
         return !changed().hasAny(['last_reaction_from']) ||
           request.resource.data.last_reaction_from == me();
       }
+      function canChangeQueue() {
+        return !changed().hasAny(['queue']) ||
+          resource.data.get('allow_reorder', false) == true ||
+          request.resource.data.get('queue', []).toSet() != resource.data.get('queue', []).toSet();
+      }
 
       allow read: if isSignedIn();
 
       allow create: if isSignedIn() && noCamelCaseOnCreate() &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() <= 160 &&
+        request.resource.data.title.matches('(?s).*[^\\s\\p{Z}].*') &&
+        request.resource.data.is_playing == false &&
         request.resource.data.host_id == request.auth.uid &&
         request.resource.data.member_ids == [request.auth.uid] &&
         request.resource.data.max_members == 6 &&
@@ -1017,21 +1010,29 @@ service cloud.firestore {
           changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) &&
           added().size() == 0 && removed().size() == 1 && removed()[0] != me()) ||
         // Thành viên: tín hiệu kết nối, reaction, hàng chờ
-        (isMember() && ownSeenOnly() && ownReaction() &&
+        (isMember() && ownSeenOnly() && ownReaction() && canChangeQueue() &&
           changed().hasOnly(['last_seen', 'active_at_ms', 'queue', 'reaction_counts',
             'last_reaction_emoji', 'last_reaction_from', 'reaction_at_ms'])) ||
         // Thành viên được phép bỏ qua bài
         (isMember() && resource.data.get('allow_skip', false) == true &&
+          changed().hasAny(['track_id']) &&
           changed().hasOnly(['queue', 'track_id', 'track_title', 'track_artist', 'is_playing',
-            'position_ms', 'updated_at_ms', 'updated_at_server'])) ||
-        // Tự rời, hoặc loại một người đã mất kết nối
+            'position_ms', 'updated_at_ms', 'updated_at_server', 'play_requested']) &&
+          request.resource.data.is_playing == false &&
+          request.resource.data.play_requested == true) ||
+        // Chủ phòng chủ động chuyển quyền và tạm dừng
+        (isHost() && added().size() == 0 && removed() == [me()] &&
+          changed().hasOnly(['member_ids', 'host_id', 'is_playing', 'play_requested']) &&
+          request.resource.data.host_id in request.resource.data.member_ids &&
+          request.resource.data.is_playing == false && request.resource.data.play_requested == false) ||
+        // Thành viên tự rời hoặc dọn một thành viên mất kết nối
         (isMember() && ownSeenOnly() &&
           changed().hasOnly(['member_ids', 'host_id', 'last_seen', 'active_at_ms']) &&
           added().size() == 0 && removed().size() == 1 &&
           (removed()[0] == me() || isStale(removed()[0])) &&
+          removed()[0] != resource.data.host_id &&
           request.resource.data.host_id in request.resource.data.member_ids &&
-          (resource.data.host_id == removed()[0] ||
-            request.resource.data.host_id == resource.data.host_id))
+          request.resource.data.host_id == resource.data.host_id)
       );
 
       allow delete: if isActiveAccount() && (

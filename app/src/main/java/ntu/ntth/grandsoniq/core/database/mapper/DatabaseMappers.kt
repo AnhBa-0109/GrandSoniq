@@ -11,21 +11,11 @@ import ntu.ntth.grandsoniq.core.model.PlaybackCache
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
 import ntu.ntth.grandsoniq.core.model.RecognitionRecord
 
-fun DownloadedSongEntity.toDomain(): DownloadedSong = DownloadedSong(
+fun DownloadedSongEntity.toDomain(playableUri: String): DownloadedSong = DownloadedSong(
     songId = songId,
     title = title,
     artistName = artistName,
-    localAudioPath = localAudioPath,
-    localCoverPath = localCoverPath,
-    fileSizeBytes = fileSizeBytes,
-    downloadedAt = downloadedAt
-)
-
-fun DownloadedSong.toEntity(): DownloadedSongEntity = DownloadedSongEntity(
-    songId = songId,
-    title = title,
-    artistName = artistName,
-    localAudioPath = localAudioPath,
+    localAudioPath = playableUri,
     localCoverPath = localCoverPath,
     fileSizeBytes = fileSizeBytes,
     downloadedAt = downloadedAt

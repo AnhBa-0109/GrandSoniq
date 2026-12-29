@@ -166,6 +166,10 @@ class WidgetSyncManager @Inject constructor(
                     )
                 }
                 .collect { (snap, favoriteIds) ->
+                    // Ignore a queued emission from the previous account.
+                    if (snap !== playbackController.snapshot.value || quickAccessUid != libraryRepository.currentUid()) {
+                        return@collect
+                    }
                     val song = snap.currentSong
                     val isFav = song != null && song.id in favoriteIds
                     val (curLyric, nextLyric) = resolveLyricPair(song, snap.currentPositionMs)

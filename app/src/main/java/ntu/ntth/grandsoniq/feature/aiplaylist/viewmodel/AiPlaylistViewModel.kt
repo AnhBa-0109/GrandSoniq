@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.aiplaylist.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -112,8 +113,12 @@ class AiPlaylistViewModel @Inject constructor(
         _uiState.update { it.copy(playlistTitleInput = title.take(MAX_TITLE_CHARS)) }
     }
 
-    fun onTogglePublicPlaylist(isPublic: Boolean) {
-        _uiState.update { it.copy(isPublicPlaylist = isPublic) }
+    fun onDescriptionChanged(description: String) {
+        _uiState.update { it.copy(playlistDescription = description) }
+    }
+
+    fun onAccessSelected(accessChoice: PlaylistAccessChange) {
+        _uiState.update { it.copy(accessChoice = accessChoice) }
     }
 
     fun onTogglePlayableOnly(enabled: Boolean) {
@@ -154,6 +159,8 @@ class AiPlaylistViewModel @Inject constructor(
                         state.copy(
                             isGenerating = false,
                             lastGeneratedPrompt = res.prompt,
+                            accessChoice = null,
+                            playlistDescription = "",
                             activeFilter = res.filter,
                             matchedSongs = res.matches,
                             removedSongIds = emptySet(),
@@ -227,14 +234,15 @@ class AiPlaylistViewModel @Inject constructor(
     fun savePlaylist() {
         val current = _uiState.value
         val songs = current.visibleSongs.map { it.song }
-        if (current.isSaving || songs.isEmpty()) return
+        if (current.accessChoice == null || current.isSaving || songs.isEmpty()) return
 
         val normalizedTitle = current.playlistTitleInput.trim().ifBlank {
             appLocaleManager.getString(R.string.ai_playlist_default_name)
         }
         val signature = SavedPlaylistSignature(
             title = normalizedTitle,
-            isPublic = current.isPublicPlaylist,
+            description = current.playlistDescription.trim(),
+            accessChoice = current.accessChoice,
             songIds = songs.map { it.id }
         )
         val cached = savedSnapshot?.takeUnless { playlistSyncCoordinator.isDeleted(it.playlist.id) }
@@ -249,9 +257,9 @@ class AiPlaylistViewModel @Inject constructor(
             _uiState.update { it.copy(isSaving = true) }
             val result = aiPlaylistRepository.savePlaylist(
                 name = current.playlistTitleInput,
-                prompt = current.lastGeneratedPrompt.ifBlank { current.promptInput },
+                description = signature.description,
                 songs = songs,
-                isPublic = current.isPublicPlaylist
+                accessChoice = current.accessChoice
             )
             _uiState.update { it.copy(isSaving = false) }
             result.onSuccess { playlist ->
@@ -260,7 +268,7 @@ class AiPlaylistViewModel @Inject constructor(
             }.onFailure { err ->
                 _events.send(
                     AiPlaylistUiEvent.ShowFeedback(
-                        err.localizedMessage ?: appLocaleManager.getString(R.string.ai_playlist_err_save)
+                        appLocaleManager.getString(R.string.ai_playlist_err_save)
                     )
                 )
             }
@@ -327,8 +335,9 @@ class AiPlaylistViewModel @Inject constructor(
     }
 
     private data class SavedPlaylistSignature(
+        val description: String,
         val title: String,
-        val isPublic: Boolean,
+        val accessChoice: PlaylistAccessChange,
         val songIds: List<String>
     )
 

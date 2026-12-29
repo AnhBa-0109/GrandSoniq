@@ -256,7 +256,7 @@
     <string name="common_view">Xem</string>
 
     <!-- Core UI & Thông báo & Mạng -->
-    <string name="drawer_guest_name">Khách (Chưa đăng nhập)</string>
+    <string name="drawer_guest_name">Khách</string>
     <string name="drawer_account_locked">Tài khoản bị khóa</string>
     <string name="drawer_role_exempt_tier">Đặc quyền vai trò</string>
     <string name="drawer_premium_expired_tier">Premium (Hết hạn → Miễn phí)</string>
@@ -425,7 +425,7 @@
     <string name="profile_privacy_title">Quyền riêng tư</string>
     <string name="profile_privacy_description">Chọn nội dung người khác được xem trên hồ sơ của bạn.</string>
     <string name="profile_privacy_playlists">Danh sách phát</string>
-    <string name="profile_privacy_playlists_desc">Cho phép người khác xem các danh sách phát công khai của bạn</string>
+    <string name="profile_privacy_playlists_desc">Hiện playlist công khai trên hồ sơ và playlist Bạn bè cho người theo dõi hai chiều. Tắt mục này không đổi quyền nghe.</string>
     <string name="profile_privacy_artists">Nghệ sĩ nghe gần đây</string>
     <string name="profile_privacy_artists_desc">Cho phép người khác xem những nghệ sĩ bạn nghe gần đây</string>
     <string name="profile_privacy_songs">Bài hát nghe gần đây</string>
@@ -1379,6 +1379,54 @@
     <string name="dna_stats_plays_only">%1$d lượt nghe</string>
     <string name="dna_stats_plays_minutes">%1$d lượt nghe · %2$d phút</string>
     <string name="dna_stats_added_fav">Đã thêm vào yêu thích</string>
+    <string name="dna_chorus_preview_label">Đoạn điệp khúc nghe nhiều nhất</string>
+    <string name="dna_chorus_preview_play">Nghe thử đoạn điệp khúc</string>
+    <string name="dna_chorus_preview_pause">Tạm dừng nghe thử</string>
+    <string name="dna_chorus_preview_replay">Phát lại đoạn điệp khúc</string>
+
+    <!-- Quản lý thiết bị đăng nhập -->
+    <string name="settings_security_section">Bảo mật &amp; thiết bị</string>
+    <string name="devices_title">Thiết bị đăng nhập</string>
+    <string name="devices_settings_subtitle">Xem thiết bị đang hoạt động và đăng xuất từ xa</string>
+    <string name="devices_summary_title">%1$d thiết bị đang đăng nhập</string>
+    <string name="devices_summary_with_others">Có %1$d thiết bị khác đang truy cập tài khoản của bạn.</string>
+    <string name="devices_summary_only_current">Chỉ có thiết bị này đang đăng nhập vào tài khoản.</string>
+    <string name="devices_section_current">Thiết bị này</string>
+    <string name="devices_section_others">Thiết bị khác (%1$d)</string>
+    <string name="devices_badge_current">Thiết bị này</string>
+    <string name="devices_platform_android">Thiết bị Android</string>
+    <string name="devices_platform_ios">Thiết bị iOS</string>
+    <string name="devices_platform_web">Trình duyệt Web</string>
+    <string name="devices_last_active">Hoạt động gần nhất: %1$s</string>
+    <string name="devices_signed_in_at">Đăng nhập: %1$s</string>
+    <string name="devices_no_other_devices">Không có thiết bị nào khác đang đăng nhập.</string>
+    <string name="devices_revoke_all_cta">Đăng xuất khỏi tất cả thiết bị khác</string>
+    <string name="devices_revoke_single_dialog_title">Đăng xuất thiết bị?</string>
+    <string name="devices_revoke_single_dialog_body">Thiết bị \"%1$s\" sẽ bị đăng xuất khỏi tài khoản của bạn và ngừng nhận thông báo đẩy.</string>
+    <string name="devices_revoke_confirm_cta">Đăng xuất</string>
+    <string name="devices_revoke_all_dialog_title">Đăng xuất tất cả thiết bị khác?</string>
+    <string name="devices_revoke_all_dialog_body">Toàn bộ %1$d thiết bị khác sẽ bị đăng xuất khỏi tài khoản. Thiết bị hiện tại vẫn giữ đăng nhập.</string>
+    <string name="devices_revoke_all_confirm_cta">Đăng xuất tất cả</string>
+    <string name="devices_revoked_single_success">Đã đăng xuất khỏi %1$s</string>
+    <string name="devices_revoked_all_success">Đã đăng xuất khỏi %1$d thiết bị khác</string>
+    <string name="devices_revoke_failed">Không thể đăng xuất thiết bị. Vui lòng thử lại.</string>
+    <string name="devices_load_failed">Không tải được danh sách thiết bị</string>
+    <string name="devices_remote_note">Khi đăng xuất từ xa, thiết bị đang trực tuyến sẽ bị đăng xuất ngay lập tức; thiết bị đang ngoại tuyến sẽ tự đăng xuất khi kết nối lại mạng và không còn nhận thông báo đẩy.</string>
+    <string name="devices_guest_title">Đăng nhập để quản lý thiết bị</string>
+    <string name="devices_guest_subtitle">Xem các thiết bị đang truy cập tài khoản GrandSoniq của bạn và đăng xuất từ xa khi cần.</string>
+    <string name="devices_sign_in_cta">Đăng nhập</string>
+    <string name="devices_remote_signed_out_notice">Tài khoản đã được đăng xuất từ xa từ một thiết bị khác.</string>
+    <string name="devices_remote_signed_out_by_notice">Tài khoản đã được đăng xuất từ xa bởi %1$s.</string>
+    <string name="devices_err_invalid">Không xác định được thiết bị cần đăng xuất</string>
+    <string name="devices_err_cannot_revoke_current">Hãy dùng nút Đăng xuất ở màn hình Cài đặt để thoát khỏi thiết bị hiện tại.</string>
+    <string name="devices_err_not_owner">Bạn không có quyền quản lý thiết bị này.</string>
+    <string name="personal_info_logout_devices_title">Đăng xuất khỏi thiết bị khác?</string>
+    <string name="personal_info_logout_devices_body_count">Mật khẩu đã được cập nhật thành công. Hiện có %1$d thiết bị khác đang đăng nhập tài khoản của bạn. Bạn có muốn đăng xuất các thiết bị đó để bảo mật không?</string>
+    <string name="personal_info_logout_devices_body_generic">Mật khẩu đã được cập nhật thành công. Bạn có muốn đăng xuất khỏi các thiết bị khác đang đăng nhập để bảo mật không?</string>
+    <string name="personal_info_keep_devices_cta">Giữ đăng nhập</string>
+    <string name="personal_info_sign_out_other_devices_cta">Đăng xuất thiết bị khác</string>
+    <string name="personal_info_password_updated_revoked_msg">Đã cập nhật mật khẩu và đăng xuất khỏi %1$d thiết bị khác.</string>
+    <string name="personal_info_password_updated_revoke_failed_msg">Đã cập nhật mật khẩu, nhưng chưa thể đăng xuất các thiết bị khác. Bạn có thể thử lại trong Thiết bị đăng nhập.</string>
 
     <!-- Nhận diện bài hát & Giọng nói & Lời bài hát -->
     <string name="rec_mic_permission_err">Chưa được cấp quyền ghi âm microphone</string>
@@ -2126,6 +2174,15 @@
     <string name="widget_manager_pin_unsupported">Trình khởi chạy hiện tại không hỗ trợ ghim tự động. Hãy giữ màn hình chính để thêm widget GrandSoniq.</string>
     <string name="widget_manager_active_count">Đang ghim %1$d trên màn hình chính</string>
     <string name="widget_manager_not_placed">Chưa đặt ngoài màn hình chính</string>
+    <string name="widget_bg_permission_title">Cho phép phát nhạc dưới nền</string>
+    <string name="widget_bg_permission_ready">Đã bật quyền chạy nền và thông báo cho Widget</string>
+    <string name="widget_bg_permission_desc">Cấp quyền chạy nền không giới hạn pin và thông báo để điều khiển phát/chuyển bài mượt mà trực tiếp từ Widget ngay cả khi đã thoát ứng dụng.</string>
+    <string name="widget_bg_permission_grant_btn">Cho phép chạy nền</string>
+    <string name="widget_bg_permission_dialog_title">Bật quyền phát dưới nền cho Widget?</string>
+    <string name="widget_bg_permission_dialog_body">Để nhấn Phát/Tạm dừng hoặc chuyển bài trên Widget khi ứng dụng chạy ngầm không bị hệ thống chặn, hãy cho phép GrandSoniq chạy dưới nền và hiển thị thông báo phát nhạc.</string>
+    <string name="widget_bg_permission_dialog_allow">Cho phép ngay</string>
+    <string name="widget_bg_permission_dialog_later">Để sau</string>
+    <string name="widget_bg_permission_settings_failed">Không thể mở cài đặt pin. Hãy vào Cài đặt > Ứng dụng > GrandSoniq > Pin > Không hạn chế.</string>
     <string name="widget_manager_preview_label">XEM TRƯỚC TRỰC TIẾP</string>
     <string name="widget_manager_enabled_title">Bật widget này</string>
     <string name="widget_manager_enabled_subtitle">Hiển thị đầy đủ nội dung khi đặt ngoài màn hình chính</string>
@@ -2696,6 +2753,35 @@
     <string name="home_banner_cta_play">Phát ngay</string>
     <string name="home_banner_cta_explore">Khám phá</string>
     <string name="home_banner_cta_detail">Xem chi tiết</string>
+    <string name="playlist_role_listener">Chỉ nghe</string>
+    <string name="playlist_access">Quyền truy cập</string>
+    <string name="playlist_access_question">Ai có thể nghe playlist này?</string>
+    <string name="playlist_limited">Chia sẻ giới hạn</string>
+    <string name="playlist_only_me">Chỉ mình bạn</string>
+    <string name="playlist_everyone">Mọi người có thể xem và nghe</string>
+    <string name="playlist_people">Chọn người được truy cập</string>
+    <string name="playlist_people_search">Tìm theo tên hoặc mã bạn bè</string>
+    <string name="playlist_no_people">Chưa có người phù hợp trong danh sách đang theo dõi.</string>
+    <string name="playlist_revoke">%1$d người sẽ mất quyền truy cập. Bạn có muốn tiếp tục?</string>
+    <string name="playlist_access_error">Không thể lưu quyền truy cập. Hãy kiểm tra kết nối và thử lại.</string>
+    <string name="playlist_access_changed">Quyền đã thay đổi. Hãy mở lại để kiểm tra.</string>
+    <string name="playlist_people_error">Chưa tải được danh sách bạn bè.</string>
+    <string name="playlist_access_saved">Đã lưu quyền truy cập.</string>
+    <string name="playlist_access_denied">Bạn không còn quyền truy cập hoặc playlist không còn tồn tại.</string>
+    <string name="playlist_access_invite">Đã chia sẻ playlist</string>
+    <string name="playlist_access_body">%1$s đã chia sẻ playlist %2$s với bạn.</string>
+    <string name="playlist_friends">Bạn bè</string>
+    <string name="playlist_friends_hint">Chỉ những người theo dõi bạn và được bạn theo dõi lại mới có thể nghe.</string>
+    <string name="playlist_limited_hint">Chỉ những người bạn chọn mới có thể nghe.</string>
+    <string name="playlist_selected_count">Đã chọn %1$d người</string>
+    <string name="playlist_choose_people">Chọn người nghe</string>
+    <string name="playlist_editor_hint">Cộng tác viên có thể thêm, xóa và sắp xếp bài hát.</string>
+    <string name="playlist_remove_roles">Xóa quyền đã cấp riêng cho %1$d người? Họ vẫn có thể nghe nếu thuộc nhóm được chọn.</string>
+    <string name="playlist_narrow">Liên kết cũ sẽ không còn cho phép mọi người nghe playlist này.</string>
+    <string name="playlist_public_invite">Mọi người vẫn nghe được. Chọn người có thể cùng chỉnh sửa.</string>
+    <string name="playlist_no_match">Không tìm thấy người phù hợp.</string>
+    <string name="playlist_choose_role">Vai trò của %1$s</string>
+    <string name="playlist_no_public_link">%1$s · Không thể chia sẻ liên kết công khai</string>
     <string name="home_banner_cta_upgrade">Nâng cấp ngay</string>
     <string name="home_banner_premium_chip_no_ads">Không quảng cáo</string>
     <string name="home_banner_premium_chip_offline">Tải nhạc offline</string>
@@ -2711,4 +2797,7 @@
     <string name="gov_media_video_preview_tap_hint">Video demo đang phát · Nhấn để phóng to</string>
     <string name="gov_media_image_preview_title">Ảnh demo đã tải lên</string>
     <string name="gov_media_clear_image_btn">Gỡ ảnh</string>
+    <string name="offline_space_freed">Đã giải phóng %1$s</string>
+    <string name="offline_read_failed">Không đọc được bản tải. Hãy thử lại hoặc tải lại bài hát.</string>
+    <string name="download_account_loading">Đang cập nhật quyền tài khoản. Vui lòng thử lại.</string>
 </resources>

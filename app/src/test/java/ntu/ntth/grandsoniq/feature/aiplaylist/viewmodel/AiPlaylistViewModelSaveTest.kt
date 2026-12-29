@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.aiplaylist.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccess
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -83,7 +85,7 @@ class AiPlaylistViewModelSaveTest {
                 )
             )
         )
-        `when`(aiRepo.savePlaylist("Nhạc chia tay buồn", "nhạc buồn", listOf(song), false))
+        `when`(aiRepo.savePlaylist("Nhạc chia tay buồn", "", listOf(song), PlaylistAccessChange(PlaylistAccess.PRIVATE)))
             .thenReturn(Result.success(savedPlaylist), Result.success(reSavedPlaylist))
 
         val coordinator = PlaylistSyncCoordinator()
@@ -95,6 +97,11 @@ class AiPlaylistViewModelSaveTest {
         advanceUntilIdle()
 
         val firstEvent = async { viewModel.events.first() }
+        // No default visibility and no AI prompt copied to a shared description.
+        viewModel.savePlaylist()
+        advanceUntilIdle()
+        verify(aiRepo, times(0)).savePlaylist("Nhạc chia tay buồn", "", listOf(song), PlaylistAccessChange(PlaylistAccess.PRIVATE))
+        viewModel.onAccessSelected(PlaylistAccessChange(PlaylistAccess.PRIVATE))
         viewModel.savePlaylist()
         advanceUntilIdle()
         assertEquals(AiPlaylistUiEvent.PlaylistSaved("pl_1", "Nhạc chia tay buồn"), firstEvent.await())
@@ -104,7 +111,7 @@ class AiPlaylistViewModelSaveTest {
         viewModel.savePlaylist()
         advanceUntilIdle()
         assertEquals(AiPlaylistUiEvent.PlaylistSaved("pl_1", "Nhạc chia tay buồn"), secondEvent.await())
-        verify(aiRepo, times(1)).savePlaylist("Nhạc chia tay buồn", "nhạc buồn", listOf(song), false)
+        verify(aiRepo, times(1)).savePlaylist("Nhạc chia tay buồn", "", listOf(song), PlaylistAccessChange(PlaylistAccess.PRIVATE))
 
         // If user deleted pl_1 and returns, saving again creates pl_2 cleanly.
         coordinator.notifyPlaylistDeleted("pl_1")
@@ -112,7 +119,7 @@ class AiPlaylistViewModelSaveTest {
         viewModel.savePlaylist()
         advanceUntilIdle()
         assertEquals(AiPlaylistUiEvent.PlaylistSaved("pl_2", "Nhạc chia tay buồn"), thirdEvent.await())
-        verify(aiRepo, times(2)).savePlaylist("Nhạc chia tay buồn", "nhạc buồn", listOf(song), false)
+        verify(aiRepo, times(2)).savePlaylist("Nhạc chia tay buồn", "", listOf(song), PlaylistAccessChange(PlaylistAccess.PRIVATE))
     }
 
     private fun createViewModel(

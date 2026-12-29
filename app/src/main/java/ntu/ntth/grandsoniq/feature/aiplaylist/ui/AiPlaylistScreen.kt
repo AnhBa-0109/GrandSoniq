@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.aiplaylist.ui
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -133,7 +134,8 @@ fun AiPlaylistRoute(
             onEditPrompt = viewModel::startEditingPrompt,
             onCancelEditPrompt = viewModel::cancelEditingPrompt,
             onPlaylistTitleChanged = viewModel::onPlaylistTitleChanged,
-            onTogglePublicPlaylist = viewModel::onTogglePublicPlaylist,
+            onDescriptionChanged = viewModel::onDescriptionChanged,
+            onAccessSelected = viewModel::onAccessSelected,
             onTogglePlayableOnly = viewModel::onTogglePlayableOnly,
             onRemoveIncludeGenre = viewModel::removeIncludeGenre,
             onRemoveIncludeMood = viewModel::removeIncludeMood,
@@ -181,7 +183,8 @@ internal fun AiPlaylistScreen(
     onEditPrompt: () -> Unit,
     onCancelEditPrompt: () -> Unit,
     onPlaylistTitleChanged: (String) -> Unit,
-    onTogglePublicPlaylist: (Boolean) -> Unit,
+    onDescriptionChanged: (String) -> Unit,
+    onAccessSelected: (PlaylistAccessChange) -> Unit,
     onTogglePlayableOnly: (Boolean) -> Unit,
     onRemoveIncludeGenre: (String) -> Unit,
     onRemoveIncludeMood: (String) -> Unit,
@@ -224,7 +227,8 @@ internal fun AiPlaylistScreen(
                 state = state,
                 onEditPrompt = onEditPrompt,
                 onPlaylistTitleChanged = onPlaylistTitleChanged,
-                onTogglePublicPlaylist = onTogglePublicPlaylist,
+                onDescriptionChanged = onDescriptionChanged,
+                onAccessSelected = onAccessSelected,
                 onTogglePlayableOnly = onTogglePlayableOnly,
                 onRemoveIncludeGenre = onRemoveIncludeGenre,
                 onRemoveIncludeMood = onRemoveIncludeMood,
@@ -358,7 +362,8 @@ private fun AiPlaylistResultContent(
     state: AiPlaylistUiState,
     onEditPrompt: () -> Unit,
     onPlaylistTitleChanged: (String) -> Unit,
-    onTogglePublicPlaylist: (Boolean) -> Unit,
+    onDescriptionChanged: (String) -> Unit,
+    onAccessSelected: (PlaylistAccessChange) -> Unit,
     onTogglePlayableOnly: (Boolean) -> Unit,
     onRemoveIncludeGenre: (String) -> Unit,
     onRemoveIncludeMood: (String) -> Unit,
@@ -407,10 +412,16 @@ private fun AiPlaylistResultContent(
                 )
             }
 
+            item(key = "description") {
+                androidx.compose.material3.OutlinedTextField(
+                    value = state.playlistDescription, onValueChange = onDescriptionChanged,
+                    enabled = !state.isSaving, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.queue_playlist_desc_label)) }
+                )
+            }
             item(key = "public_toggle") {
-                PublicPlaylistToggleSection(
-                    isPublic = state.isPublicPlaylist,
-                    onToggle = onTogglePublicPlaylist
+                ntu.ntth.grandsoniq.core.ui.PlaylistVisibilityChoice(
+                    state.accessChoice, !state.isSaving, onAccessSelected
                 )
             }
 
@@ -450,7 +461,8 @@ private fun AiPlaylistResultContent(
             hasSongs = state.visibleSongs.isNotEmpty(),
             isSaving = state.isSaving,
             onPlayAll = onPlayAll,
-            onSavePlaylist = onSavePlaylist
+            onSavePlaylist = onSavePlaylist,
+            hasVisibility = state.accessChoice != null
         )
     }
 }
@@ -1202,43 +1214,8 @@ private fun EditorialFilterChip(
 }
 
 @Composable
-private fun PublicPlaylistToggleSection(
-    isPublic: Boolean,
-    onToggle: (Boolean) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(color = HomeDesign.Outline)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.ai_playlist_public_on_save),
-                color = HomeDesign.Text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Switch(
-                checked = isPublic,
-                onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = HomeDesign.OnLime,
-                    checkedTrackColor = HomeDesign.Lime,
-                    uncheckedThumbColor = HomeDesign.Muted,
-                    uncheckedTrackColor = BrowseDesign.Surface2,
-                    uncheckedBorderColor = HomeDesign.Outline
-                )
-            )
-        }
-        HorizontalDivider(color = HomeDesign.Outline)
-    }
-}
-
-@Composable
 private fun AiResultBottomActionBar(
+    hasVisibility: Boolean,
     hasSongs: Boolean,
     isSaving: Boolean,
     onPlayAll: () -> Unit,
@@ -1287,11 +1264,11 @@ private fun AiResultBottomActionBar(
                 modifier = Modifier
                     .weight(1f)
                     .height(52.dp)
-                    .alpha(if (hasSongs && !isSaving) 1f else 0.55f)
+                    .alpha(if (hasVisibility && hasSongs && !isSaving) 1f else 0.55f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(BrowseDesign.Surface1)
                     .border(1.dp, HomeDesign.Outline, RoundedCornerShape(14.dp))
-                    .clickable(enabled = hasSongs && !isSaving, onClick = onSavePlaylist),
+                    .clickable(enabled = hasVisibility && hasSongs && !isSaving, onClick = onSavePlaylist),
                 contentAlignment = Alignment.Center
             ) {
                 if (isSaving) {
@@ -1473,7 +1450,8 @@ private fun AiPlaylistEditorialInputPreview() {
             onEditPrompt = {},
             onCancelEditPrompt = {},
             onPlaylistTitleChanged = {},
-            onTogglePublicPlaylist = {},
+            onDescriptionChanged = {},
+            onAccessSelected = {},
             onTogglePlayableOnly = {},
             onRemoveIncludeGenre = {},
             onRemoveIncludeMood = {},
@@ -1555,7 +1533,8 @@ private fun AiPlaylistResultsPreview() {
             onEditPrompt = {},
             onCancelEditPrompt = {},
             onPlaylistTitleChanged = {},
-            onTogglePublicPlaylist = {},
+            onDescriptionChanged = {},
+            onAccessSelected = {},
             onTogglePlayableOnly = {},
             onRemoveIncludeGenre = {},
             onRemoveIncludeMood = {},

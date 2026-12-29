@@ -1,6 +1,9 @@
 package ntu.ntth.grandsoniq.feature.library.ui
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,31 +67,25 @@ fun CreatePlaylistDialog(
     initialName: String = "",
     isSubmitting: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (name: String) -> Unit
+    onConfirm: (name: String, accessChoice: PlaylistAccessChange) -> Unit
 ) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    var localSubmitted by remember(initialName) { mutableStateOf(false) }
+    var visibility by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<PlaylistAccessChange?>(null) }
+    var name by androidx.compose.runtime.saveable.rememberSaveable(initialName) { mutableStateOf(initialName) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(isSubmitting) {
-        if (!isSubmitting) {
-            localSubmitted = false
-        }
-    }
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
         keyboardController?.show()
     }
 
-    val isLocked = isSubmitting || localSubmitted
-    val canCreate = name.isNotBlank() && !isLocked
+    val isLocked = isSubmitting
+    val canCreate = name.isNotBlank() && visibility != null && !isLocked
 
     fun submitIfValid() {
         val clean = name.trim()
-        if (!isLocked && clean.isNotEmpty()) {
-            localSubmitted = true
-            onConfirm(clean)
+        if (canCreate) {
+            onConfirm(clean, visibility ?: return)
         }
     }
 
@@ -105,6 +102,8 @@ fun CreatePlaylistDialog(
             name = name,
             onNameChange = { name = it },
             canCreate = canCreate,
+            visibility = visibility,
+            onVisibility = { visibility = it },
             isLocked = isLocked,
             focusRequester = focusRequester,
             onDismiss = onDismiss,
@@ -117,6 +116,8 @@ fun CreatePlaylistDialog(
 private fun CreatePlaylistOverlayContent(
     name: String,
     onNameChange: (String) -> Unit,
+    visibility: PlaylistAccessChange? = null,
+    onVisibility: (PlaylistAccessChange) -> Unit = {},
     canCreate: Boolean,
     isLocked: Boolean,
     focusRequester: FocusRequester,
@@ -133,6 +134,7 @@ private fun CreatePlaylistOverlayContent(
             )
             .systemBarsPadding()
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -200,7 +202,9 @@ private fun CreatePlaylistOverlayContent(
             )
         }
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(12.dp))
+        ntu.ntth.grandsoniq.core.ui.PlaylistVisibilityChoice(visibility, !isLocked, onVisibility)
+        Spacer(Modifier.height(16.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),

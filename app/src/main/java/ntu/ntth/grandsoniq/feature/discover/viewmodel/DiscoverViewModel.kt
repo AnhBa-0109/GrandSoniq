@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.PlaylistSyncCoordinator
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
 import ntu.ntth.grandsoniq.core.model.Song
 import ntu.ntth.grandsoniq.core.network.NetworkErrorMapper
@@ -41,7 +42,8 @@ internal class DiscoverViewModel @Inject constructor(
     private val playerRepository: PlayerRepository,
     private val networkMonitor: NetworkMonitor,
     private val offlineRepository: OfflineRepository,
-    private val appLocaleManager: AppLocaleManager
+    private val appLocaleManager: AppLocaleManager,
+    private val playlistSyncCoordinator: PlaylistSyncCoordinator
 ) : ViewModel() {
     private var genreLoad: Job? = null
     private var chartJob: Job? = null
@@ -80,6 +82,12 @@ internal class DiscoverViewModel @Inject constructor(
         observeDownloads()
         observeFavorites()
         observeNetworkChanges()
+        viewModelScope.launch {
+            playlistSyncCoordinator.libraryRefreshEvents.collect {
+                loadChart(forceRefresh = true)
+                loadReleases(forceRefresh = true)
+            }
+        }
         loadAll(forceRefresh = false)
     }
 

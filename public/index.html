@@ -164,11 +164,20 @@
             /* hero: the record is the one memorable thing */
             .hero {
                 display: grid;
-                grid-template-columns: minmax(0, 1fr);
-                gap: 8px;
+                grid-template-columns: minmax(0, 1fr) auto;
+                column-gap: 16px;
+                row-gap: 8px;
+                align-items: end;
                 overflow-wrap: anywhere;
             }
+            .hero > * {
+                grid-column: 1 / -1;
+            }
             @media (max-width: 360px) {
+                .wrap {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                }
                 .brand {
                     font-size: 15px;
                     gap: 6px;
@@ -179,22 +188,33 @@
                 .theme {
                     width: 38px;
                 }
+                .hero {
+                    column-gap: 12px;
+                }
                 h1 {
                     font-size: 30px;
                 }
             }
             .stage {
-                height: 250px;
-                position: relative;
-                margin: 12px -24px 0;
-                overflow: hidden;
+                grid-column: 2;
+                grid-row: 1;
+                justify-self: end;
+                height: auto;
+                margin: 8px 0 4px;
+                display: flex;
+                align-items: flex-start;
+                justify-content: flex-end; /* Đẩy trọn đĩa sang góc trên bên phải */
+                overflow: visible;
             }
+
             .record {
-                --r: 290px;
-                position: absolute;
-                right: -96px;
-                top: -8px;
+                --r: clamp(132px, 42vw, 196px); /* Đĩa luôn trọn vẹn, cân đối trên mọi màn hình di động */
+                position: relative;
+                right: auto;
+                top: auto;
                 width: var(--r);
+                height: var(--r);
+                flex: 0 0 auto;
                 aspect-ratio: 1;
                 border-radius: 50%;
                 background: repeating-radial-gradient(
@@ -205,8 +225,11 @@
                 box-shadow:
                     0 0 0 1px #2c2c35,
                     0 18px 40px -18px rgba(0, 0, 0, 0.35);
+                transform-origin: center center;
                 animation: spin 18s linear infinite;
+                will-change: transform;
             }
+
             .record::before {
                 content: "";
                 position: absolute;
@@ -241,7 +264,10 @@
             }
 
             .kicker {
-                margin: 0;
+                grid-column: 1;
+                grid-row: 1;
+                align-self: end;
+                margin: 0 0 8px;
                 color: var(--mute);
                 font-size: 14px;
             }
@@ -480,9 +506,15 @@
                     position: relative;
                     right: auto;
                     top: auto;
+                    height: auto;
                 }
                 .hero > :not(.stage) {
                     grid-column: 1;
+                }
+                .kicker {
+                    grid-row: auto;
+                    align-self: auto;
+                    margin: 0;
                 }
                 h1 {
                     font-size: 56px;
@@ -605,7 +637,7 @@
 
         <script>
             const APK_DOWNLOAD_URL =
-                "https://github.com/hgun-nugye/GrandSoniq/releases/download/v1.1.0/grandsoniq_v1.1.0.apk";
+                "https://github.com/hgun-nugye/GrandSoniq/releases/download/v1.2.0/grandsoniq-v1.2.0.apk";
 
             const I18N = {
                 vi: {

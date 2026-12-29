@@ -1,5 +1,8 @@
 package ntu.ntth.grandsoniq.feature.player.viewmodel
 
+import kotlinx.coroutines.ensureActive
+
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import android.content.Context
 import android.view.SurfaceView
 import androidx.lifecycle.ViewModel
@@ -56,7 +59,6 @@ import ntu.ntth.grandsoniq.core.network.NetworkMonitor
 import ntu.ntth.grandsoniq.feature.media.data.LyricLine
 import ntu.ntth.grandsoniq.feature.media.data.LyricsRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
-import ntu.ntth.grandsoniq.feature.library.data.OfflineMusicRepository
 import ntu.ntth.grandsoniq.feature.auth.data.BillingRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
@@ -73,7 +75,6 @@ class PlayerViewModel private constructor(
     private val lyricsRepository: LyricsRepository,
     private val sleepTimerManager: SleepTimerManager,
     private val offlineRepository: OfflineRepository,
-    private val offlineMusicRepository: OfflineMusicRepository,
     private val billingRepository: BillingRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
@@ -92,7 +93,6 @@ class PlayerViewModel private constructor(
         lyricsRepository: LyricsRepository,
         sleepTimerManager: SleepTimerManager,
         offlineRepository: OfflineRepository,
-        offlineMusicRepository: OfflineMusicRepository,
         billingRepository: BillingRepository,
         settingsRepository: SettingsRepository,
         networkMonitor: NetworkMonitor,
@@ -107,7 +107,6 @@ class PlayerViewModel private constructor(
         lyricsRepository = lyricsRepository,
         sleepTimerManager = sleepTimerManager,
         offlineRepository = offlineRepository,
-        offlineMusicRepository = offlineMusicRepository,
         billingRepository = billingRepository,
         settingsRepository = settingsRepository,
         networkMonitor = networkMonitor,
@@ -125,7 +124,6 @@ class PlayerViewModel private constructor(
         lyricsRepository: LyricsRepository,
         sleepTimerManager: SleepTimerManager,
         offlineRepository: OfflineRepository,
-        offlineMusicRepository: OfflineMusicRepository,
         billingRepository: BillingRepository,
         settingsRepository: SettingsRepository,
         networkMonitor: NetworkMonitor,
@@ -139,7 +137,6 @@ class PlayerViewModel private constructor(
         lyricsRepository = lyricsRepository,
         sleepTimerManager = sleepTimerManager,
         offlineRepository = offlineRepository,
-        offlineMusicRepository = offlineMusicRepository,
         billingRepository = billingRepository,
         settingsRepository = settingsRepository,
         networkMonitor = networkMonitor,
@@ -221,7 +218,8 @@ class PlayerViewModel private constructor(
     private var loadArtistsJob: Job? = null
     private var loadInspectedCreditsJob: Job? = null
     private var loadInspectedSongInfoJob: Job? = null
-    private var isSavingQueuePlaylist = false
+    private val savingQueue = MutableStateFlow(false)
+    val isSavingQueuePlaylist = savingQueue.asStateFlow()
 
     private val _events = MutableSharedFlow<PlayerUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PlayerUiEvent> = _events.asSharedFlow()
@@ -305,10 +303,7 @@ class PlayerViewModel private constructor(
             combine(
                 userPlaylistsState,
                 isLoadingPlaylistsState,
-                combine(
-                    offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
-                    offlineMusicRepository.downloadedSongIds
-                ) { roomIds, legacyIds -> roomIds + legacyIds },
+                offlineRepository.observeDownloadedSongIds().catch { emit(emptySet()) },
                 offlineRepository.downloadingSongIds,
                 networkMonitor.status.map { it.isOnline }.distinctUntilChanged()
             ) { playlists, loading, downloadedIds, downloadingIds, isOnline ->
@@ -413,7 +408,7 @@ class PlayerViewModel private constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = PlayerUiState()
     )
 
@@ -424,7 +419,7 @@ class PlayerViewModel private constructor(
         state.copy(offlinePlaybackAccess = access)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = PlayerUiState()
     )
 
@@ -628,6 +623,17 @@ class PlayerViewModel private constructor(
         }
     }
 
+    internal suspend fun getLiveJamCover(id: String): String =
+        playerRepository.getSongById(id).getOrNull()?.coverUrl.orEmpty()
+
+    internal suspend fun loadLiveJamSong(id: String, title: String, position: () -> Long): Boolean {
+        val song = playerRepository.getSongById(id).getOrNull()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (song == null) return false
+        playbackController.loadLiveJamSong(song, title, position(), play = true)
+        return true
+    }
+
     fun playSongIds(
         songIds: List<String>,
         sourceTitle: String = ""
@@ -646,7 +652,7 @@ class PlayerViewModel private constructor(
         name: String,
         description: String,
         songIds: List<String>,
-        isPublic: Boolean = false
+        accessChoice: PlaylistAccessChange
     ) {
         val cleanIds = songIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (cleanIds.isEmpty()) {
@@ -659,7 +665,7 @@ class PlayerViewModel private constructor(
             playerRepository.createPlaylistFromQueue(
                 name = name.ifBlank { "Blend Playlist" },
                 description = description,
-                isPublic = isPublic,
+                accessChoice = accessChoice,
                 songIds = cleanIds,
                 fallbackCoverUrl = fallbackCover
             ).onSuccess { playlist ->
@@ -676,7 +682,7 @@ class PlayerViewModel private constructor(
             }.onFailure { err ->
                 _events.tryEmit(
                     PlayerUiEvent.ShowMessage(
-                        err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
+                        appLocaleManager.getString(R.string.player_queue_save_err)
                     )
                 )
             }
@@ -890,7 +896,7 @@ class PlayerViewModel private constructor(
 
     fun loadArtistsForSong(song: Song, forceRefresh: Boolean = false) {
         val currentCache = songArtistsState.value
-        if (!forceRefresh && currentCache.songId == song.id && (currentCache.isLoading || currentCache.isLoaded)) {
+        if (!forceRefresh && currentCache.songId == song.id && (currentCache.isLoading || (currentCache.isLoaded && currentCache.artistCredits.isNotEmpty()))) {
             return
         }
         val fallbackArtists = if (currentCache.songId == song.id && currentCache.artists.isNotEmpty()) {
@@ -913,7 +919,7 @@ class PlayerViewModel private constructor(
         )
         loadArtistsJob?.cancel()
         loadArtistsJob = viewModelScope.launch {
-            playerRepository.getCreditsForSong(song)
+            playerRepository.getCreditsForSong(song, forceRefresh = forceRefresh)
                 .onSuccess { credits ->
                     if (songArtistsState.value.songId == song.id) {
                         songArtistsState.value = SongArtistsCache(
@@ -930,7 +936,7 @@ class PlayerViewModel private constructor(
                     if (songArtistsState.value.songId == song.id) {
                         songArtistsState.value = songArtistsState.value.copy(
                             isLoading = false,
-                            isLoaded = true
+                            isLoaded = false
                         )
                     }
                 }
@@ -1141,9 +1147,6 @@ class PlayerViewModel private constructor(
         viewModelScope.launch {
             runCatching {
                 offlineRepository.deleteDownloadedSong(song.id)
-                if (song.id in offlineMusicRepository.downloadedSongIds.value) {
-                    offlineMusicRepository.toggle(listOf(song))
-                }
             }
                 .onSuccess {
                     _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_song_download_deleted, song.title)))
@@ -1186,8 +1189,8 @@ class PlayerViewModel private constructor(
         )
     }
 
-    fun saveQueueAsPlaylist(name: String, description: String, isPublic: Boolean) {
-        if (isSavingQueuePlaylist) return
+    fun saveQueueAsPlaylist(name: String, description: String, accessChoice: PlaylistAccessChange, onSaved: () -> Unit) {
+        if (savingQueue.value) return
         val currentQueue = uiState.value.queue.filter { it.id !in uiState.value.autoplaySongIds }
         if (currentQueue.isEmpty()) {
             _events.tryEmit(PlayerUiEvent.ShowMessage(appLocaleManager.getString(R.string.player_queue_empty_msg)))
@@ -1195,16 +1198,17 @@ class PlayerViewModel private constructor(
         }
         val coverUrl = uiState.value.currentSong?.coverUrl?.takeIf { it.isNotBlank() }
             ?: currentQueue.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
-        isSavingQueuePlaylist = true
+        savingQueue.value = true
         viewModelScope.launch {
             try {
                 playerRepository.createPlaylistFromQueue(
                     name = name,
                     description = description,
-                    isPublic = isPublic,
+                    accessChoice = accessChoice,
                     songIds = currentQueue.map { it.id },
                     fallbackCoverUrl = coverUrl
                 ).onSuccess { playlist ->
+                    onSaved()
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
                             appLocaleManager.getString(
@@ -1218,12 +1222,12 @@ class PlayerViewModel private constructor(
                 }.onFailure { err ->
                     _events.tryEmit(
                         PlayerUiEvent.ShowMessage(
-                            err.localizedMessage ?: appLocaleManager.getString(R.string.player_queue_save_err)
+                            appLocaleManager.getString(R.string.player_queue_save_err)
                         )
                     )
                 }
             } finally {
-                isSavingQueuePlaylist = false
+                savingQueue.value = false
             }
         }
     }

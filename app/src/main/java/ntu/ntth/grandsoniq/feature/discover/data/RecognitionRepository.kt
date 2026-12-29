@@ -1,6 +1,11 @@
 package ntu.ntth.grandsoniq.feature.discover.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
+import ntu.ntth.grandsoniq.core.auth.AccountSessions
+import ntu.ntth.grandsoniq.core.auth.AccountSession
 import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +55,7 @@ class RecognitionRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val catalogHydrator: CatalogHydrator,
     private val catalogCacheStore: CatalogCacheStore,
+    val sessions: AccountSessions,
     private val historyDao: RecognitionHistoryDao,
     private val playerRepository: PlayerRepository,
     private val widgetPlaybackCache: WidgetPlaybackCache,
@@ -59,14 +65,22 @@ class RecognitionRepository @Inject constructor(
 ) {
     val liveAmplitude: StateFlow<Float> = recognizer.amplitude
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun observeHistory(limit: Int = 50): Flow<List<RecognitionRecord>> =
-        historyDao.observeRecent(limit).map { rows -> rows.map { it.toDomain() } }
+        sessions.changes.flatMapLatest { session ->
+            val uid = session.uid ?: return@flatMapLatest flowOf(emptyList())
+            historyDao.observeRecent(uid, limit).map { rows ->
+                if (sessions.active(session)) rows.map { it.toDomain() } else emptyList()
+            }.onStart { emit(emptyList()) }
+        }
 
     fun cancelCapture() = recognizer.cancel()
 
     fun stopListeningEarly() = recognizer.requestStopEarly()
 
     suspend fun recognizeFromMicrophone(durationMs: Long = 5_000L): RecognitionOutcome {
+        val session = sessions.changes.value
+        sessions.requireUid(session)
         if (recognizer.configuredAuddToken().isBlank()) {
             return RecognitionOutcome.Error(appLocaleManager.getString(R.string.music_unavailable))
         }
@@ -94,7 +108,7 @@ class RecognitionRepository @Inject constructor(
             val catalog = loadCatalogPool()
             val catalogSong = RecognitionMatcher.matchAuddToCatalog(auddMatch, catalog)
             val fallbackArtist = appLocaleManager.getString(R.string.common_artist)
-            val record = persistMatch(
+            val record = persistMatch(session,
                 RecognitionRecord(
                     songId = catalogSong?.id.orEmpty(),
                     title = catalogSong?.title ?: auddMatch.title,
@@ -137,18 +151,20 @@ class RecognitionRepository @Inject constructor(
     }
 
     suspend fun deleteHistoryItem(id: Long) = withContext(Dispatchers.IO) {
-        historyDao.deleteById(id)
+        historyDao.deleteById(sessions.requireUid(sessions.changes.value), id)
     }
 
     suspend fun clearHistory() = withContext(Dispatchers.IO) {
-        historyDao.clearAll()
+        historyDao.clearAll(sessions.requireUid(sessions.changes.value))
     }
 
-    private suspend fun persistMatch(record: RecognitionRecord): RecognitionRecord =
+    private suspend fun persistMatch(session: AccountSession, record: RecognitionRecord): RecognitionRecord =
         withContext(Dispatchers.IO) {
-            val insertedId = historyDao.insert(record.toEntity())
+            val insertedId = historyDao.insert(record.toEntity().copy(userId = sessions.requireUid(session)))
+            sessions.requireUid(session)
             val saved = record.copy(id = insertedId)
             widgetPlaybackCache.saveLastRecognition(
+                owner = sessions.requireUid(session),
                 title = saved.title,
                 artistName = saved.artistName,
                 coverUrl = saved.coverUrl,

@@ -4,7 +4,7 @@ import ntu.ntth.grandsoniq.core.database.entity.PlaybackCacheEntity
 import ntu.ntth.grandsoniq.core.database.entity.PlayerPreferencesEntity
 import ntu.ntth.grandsoniq.core.database.mapper.toDomain
 import ntu.ntth.grandsoniq.core.database.mapper.toEntity
-import ntu.ntth.grandsoniq.core.model.DownloadedSong
+import ntu.ntth.grandsoniq.core.database.entity.DownloadedSongEntity
 import ntu.ntth.grandsoniq.core.model.LocalDeviceSong
 import ntu.ntth.grandsoniq.core.model.PlaybackCache
 import ntu.ntth.grandsoniq.core.model.PlayerPreferences
@@ -15,7 +15,7 @@ class DatabaseMappersTest {
 
     @Test
     fun `DownloadedSong maps cleanly between domain and entity`() {
-        val original = DownloadedSong(
+        val original = DownloadedSongEntity(version = "v1", keyId = "key", audioBytes = 10,
             songId = "song_gio_thi",
             title = "Giờ Thì",
             artistName = "buitruonglinh",
@@ -25,8 +25,9 @@ class DatabaseMappersTest {
             downloadedAt = 1_700_000_000_000L
         )
 
-        val mappedBack = original.toEntity().toDomain()
-        assertEquals(original, mappedBack)
+        val mapped = original.toDomain("gs-offline://token/song")
+        assertEquals("gs-offline://token/song", mapped.localAudioPath)
+        assertEquals(original.songId, mapped.songId)
     }
 
     @Test

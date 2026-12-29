@@ -37,20 +37,20 @@ private class FakePlayerPreferencesDao : PlayerPreferencesDao {
 private class FakePlaybackCacheDao : PlaybackCacheDao {
     private val row = MutableStateFlow<PlaybackCacheEntity?>(null)
 
-    override fun observeCache(): Flow<PlaybackCacheEntity?> = row
+    override fun observeCache(uid: String): Flow<PlaybackCacheEntity?> = row
 
-    override suspend fun getCache(): PlaybackCacheEntity? = row.value
+    override suspend fun getCache(uid: String): PlaybackCacheEntity? = row.value
 
     override suspend fun saveCache(cache: PlaybackCacheEntity) {
         row.value = cache
     }
 
-    override suspend fun updatePosition(positionMs: Long, updatedAt: Long) {
+    override suspend fun updatePosition(uid: String, positionMs: Long, updatedAt: Long) {
         val current = row.value ?: return
         row.value = current.copy(lastPositionMs = positionMs, updatedAt = updatedAt)
     }
 
-    override suspend fun clear() {
+    override suspend fun clear(uid: String) {
         row.value = null
     }
 }
@@ -85,22 +85,23 @@ class SettingsDaoContractTest {
     @Test
     fun `playback cache dao tracks cache presence updates position and clears`() = runBlocking {
         val dao = FakePlaybackCacheDao()
-        assertNull(dao.observeCache().first())
+        assertNull(dao.observeCache("A").first())
 
         dao.saveCache(
             PlaybackCacheEntity(
+                userId = "A",
                 lastSongId = "song_99",
                 lastPositionMs = 15_000L,
                 queueJson = "[\"song_99\"]",
                 updatedAt = 500L
             )
         )
-        assertEquals("song_99", dao.observeCache().first()?.lastSongId)
+        assertEquals("song_99", dao.observeCache("A").first()?.lastSongId)
 
-        dao.updatePosition(positionMs = 42_000L, updatedAt = 900L)
-        assertEquals(42_000L, dao.getCache()?.lastPositionMs)
+        dao.updatePosition("A", positionMs = 42_000L, updatedAt = 900L)
+        assertEquals(42_000L, dao.getCache("A")?.lastPositionMs)
 
-        dao.clear()
-        assertNull(dao.observeCache().first())
+        dao.clear("A")
+        assertNull(dao.observeCache("A").first())
     }
 }

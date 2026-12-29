@@ -9,6 +9,7 @@ import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.AudioUrls
 import ntu.ntth.grandsoniq.core.model.AuditLogEntry
 import ntu.ntth.grandsoniq.core.model.Comment
+import ntu.ntth.grandsoniq.core.model.DeviceSession
 import ntu.ntth.grandsoniq.core.model.FeedbackReport
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ListeningRoom
@@ -137,6 +138,31 @@ fun DocumentSnapshot.toSubscriptionSafe(): Subscription? = mapSafely(::mapToSubs
 fun DocumentSnapshot.toPaymentOrderSafe(): PaymentOrderRecord? = mapSafely(::mapToPaymentOrder)
 fun DocumentSnapshot.toHomeBannerSafe(): HomeBanner? = mapSafely(::mapToHomeBanner)
 fun DocumentSnapshot.toAuditLogSafe(): AuditLogEntry? = mapSafely(::mapToAuditLog)
+fun DocumentSnapshot.toDeviceSessionSafe(): DeviceSession? = mapSafely(::mapToDeviceSession)
+
+internal fun mapToDeviceSession(docId: String, data: Map<String, Any?>): DeviceSession {
+    val updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis()
+    val signedInAt = data.schemaValue("signed_in_at", "signedInAt").toEpochMillis(default = updatedAt)
+    val lastActiveAt = data.schemaValue("last_active_at", "lastActiveAt").toEpochMillis(default = updatedAt)
+    val revokedAt = data.schemaValue("revoked_at", "revokedAt").toEpochMillis()
+    return DeviceSession(
+        deviceId = data.str("device_id", docId).ifBlank { docId },
+        userId = data.schemaStr("user_id", "userId"),
+        sessionToken = data.str("session_token"),
+        deviceName = data.str("device_name"),
+        manufacturer = data.str("manufacturer"),
+        model = data.str("model"),
+        osVersion = data.str("os_version"),
+        appVersion = data.str("app_version"),
+        platform = data.str("platform", DeviceSession.PLATFORM_ANDROID).ifBlank { DeviceSession.PLATFORM_ANDROID },
+        sessionStatus = data.str("session_status", DeviceSession.STATUS_ACTIVE).ifBlank { DeviceSession.STATUS_ACTIVE },
+        signedInAt = signedInAt,
+        lastActiveAt = lastActiveAt,
+        revokedAt = revokedAt,
+        revokedByDeviceId = data.str("revoked_by_device_id"),
+        revokedByDeviceName = data.str("revoked_by_device_name")
+    )
+}
 
 internal fun mapToUser(docId: String, data: Map<String, Any?>): User {
     val rawSettings = data.subMap("settings")
@@ -279,6 +305,7 @@ internal fun mapToSong(docId: String, data: Map<String, Any?>): Song {
 internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist {
     val ownerId = data.schemaStr("owner_id", "ownerId")
     val isPublic = data.schemaBool("is_public", "isPublic", true)
+    val accessVersion = data.numLong("access_version", 0L)
     val rawCategory = data.str("category").trim()
     val isSystemOwner = ownerId.equals("demo_admin_01", ignoreCase = true) ||
         ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
@@ -300,8 +327,11 @@ internal fun mapToPlaylist(docId: String, data: Map<String, Any?>): Playlist {
         songIds = data.schemaStrList("song_ids", "songIds"),
         isPublic = isPublic,
         isCollaborative = data.schemaBool("is_collaborative", "isCollaborative", false),
-        collaboratorIds = data.schemaStrList("collaborator_ids", "collaboratorIds"),
-        memberRoles = data.schemaStrMap("member_roles", "memberRoles"),
+        accessVersion = accessVersion,
+        friendsOnly = !isPublic && data["friends_only"] == true,
+        collaboratorIds = if (accessVersion > 0) emptyList() else data.schemaStrList("collaborator_ids", "collaboratorIds"),
+        memberRoles = if (accessVersion > 0) emptyMap() else
+            data.schemaStrMap("members", "members") + data.schemaStrMap("member_roles", "memberRoles"),
         version = data.numLong("version", 0L),
         updatedAt = data.schemaValue("updated_at", "updatedAt").toEpochMillis(),
         lastEditedBy = data.schemaStr("last_edited_by", "lastEditedBy"),

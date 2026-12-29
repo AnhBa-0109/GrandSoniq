@@ -4,11 +4,11 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * Bản ghi đơn dòng lưu phiên phát gần nhất và hàng đợi trong bảng Room `playback_cache`.
+ * Bản ghi theo tài khoản lưu phiên phát gần nhất và hàng đợi trong bảng Room `playback_cache`.
  */
 @Entity(tableName = "playback_cache")
 data class PlaybackCacheEntity(
-    @PrimaryKey
+    @PrimaryKey val userId: String = "",
     val id: Int = SINGLETON_ROW_ID,
     val lastSongId: String,
     val lastPositionMs: Long,

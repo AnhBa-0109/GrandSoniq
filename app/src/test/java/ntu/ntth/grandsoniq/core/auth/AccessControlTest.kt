@@ -547,11 +547,12 @@ class AccessControlTest {
         val admin = User(uid = "u_admin", adminRoles = listOf(AdminRole.ADMIN))
 
         assertEquals(AppWorkspaceMode.LISTENER, PermissionChecker.summarize(listener, nowMs).workspaceMode)
-        assertEquals(AppWorkspaceMode.LISTENER, PermissionChecker.summarize(artistOnly, nowMs).workspaceMode)
+        assertEquals(AppWorkspaceMode.ARTIST, PermissionChecker.summarize(artistOnly, nowMs).workspaceMode)
         assertEquals(AppWorkspaceMode.PUBLISHER, PermissionChecker.summarize(publisher, nowMs).workspaceMode)
         assertEquals(AppWorkspaceMode.EDITOR, PermissionChecker.summarize(editor, nowMs).workspaceMode)
         assertEquals(AppWorkspaceMode.ADMIN, PermissionChecker.summarize(admin, nowMs).workspaceMode)
 
+        assertFalse(PermissionChecker.summarize(artistOnly, nowMs).isStrictGovernanceWorkspace)
         assertFalse(PermissionChecker.summarize(editor, nowMs).isStrictGovernanceWorkspace)
         assertTrue(PermissionChecker.summarize(publisher, nowMs).isStrictGovernanceWorkspace)
         assertTrue(PermissionChecker.summarize(admin, nowMs).isStrictGovernanceWorkspace)

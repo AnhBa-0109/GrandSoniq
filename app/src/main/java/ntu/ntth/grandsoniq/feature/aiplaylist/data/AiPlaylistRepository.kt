@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.aiplaylist.data
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.gson.JsonObject
@@ -60,9 +61,9 @@ interface AiPlaylistRepository {
 
     suspend fun savePlaylist(
         name: String,
-        prompt: String,
+        description: String,
         songs: List<Song>,
-        isPublic: Boolean = false
+        accessChoice: PlaylistAccessChange
     ): Result<Playlist>
 }
 
@@ -285,24 +286,18 @@ class AiPlaylistRepositoryImpl @Inject constructor(
 
     override suspend fun savePlaylist(
         name: String,
-        prompt: String,
+        description: String,
         songs: List<Song>,
-        isPublic: Boolean
+        accessChoice: PlaylistAccessChange
     ): Result<Playlist> {
         val cleanName = name.trim().ifBlank {
             appLocaleManager.getString(R.string.ai_playlist_default_name)
         }
-        val cleanPrompt = prompt.trim()
-        val desc = if (cleanPrompt.isNotBlank()) {
-            appLocaleManager.getString(R.string.ai_playlist_saved_description, cleanPrompt)
-        } else {
-            ""
-        }
         val fallbackCover = songs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
         return playerRepository.createPlaylistFromQueue(
             name = cleanName,
-            description = desc,
-            isPublic = isPublic,
+            description = description.trim(),
+            accessChoice = accessChoice,
             songIds = songs.map { it.id },
             fallbackCoverUrl = fallbackCover
         )

@@ -1,5 +1,9 @@
 package ntu.ntth.grandsoniq.feature.settings.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +30,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,8 +50,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -78,6 +86,7 @@ import ntu.ntth.grandsoniq.feature.settings.viewmodel.WidgetManagerUiState
 import ntu.ntth.grandsoniq.feature.settings.viewmodel.WidgetManagerViewModel
 import ntu.ntth.grandsoniq.integration.widget.GrandSoniqWidgetType
 import ntu.ntth.grandsoniq.integration.widget.WidgetAccentColor
+import ntu.ntth.grandsoniq.integration.widget.WidgetBackgroundPermissionHelper
 import ntu.ntth.grandsoniq.integration.widget.WidgetBlurMode
 import ntu.ntth.grandsoniq.integration.widget.WidgetCornerStyle
 import ntu.ntth.grandsoniq.integration.widget.WidgetCustomizationConfig
@@ -111,11 +120,44 @@ fun WidgetManagerRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     val pinRequestedMsg = stringResource(R.string.widget_manager_pin_requested)
     val pinUnsupportedMsg = stringResource(R.string.widget_manager_pin_unsupported)
+    val bgSettingsFailedMsg = stringResource(R.string.widget_bg_permission_settings_failed)
+
+    var isBackgroundReady by remember {
+        mutableStateOf(WidgetBackgroundPermissionHelper.isBackgroundWidgetPlaybackReady(context))
+    }
+    var pendingActionAfterBgPrompt by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        if (!WidgetBackgroundPermissionHelper.isIgnoringBatteryOptimizations(context)) {
+            val opened = WidgetBackgroundPermissionHelper.launchIgnoreBatteryOptimizationRequest(context)
+            if (!opened) {
+                coroutineScope.launch { snackbarHostState.showFeedback(bgSettingsFailedMsg) }
+            }
+        }
+        isBackgroundReady = WidgetBackgroundPermissionHelper.isBackgroundWidgetPlaybackReady(context)
+    }
+
+    val requestBackgroundPlaybackPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !WidgetBackgroundPermissionHelper.hasPostNotificationsPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!WidgetBackgroundPermissionHelper.isIgnoringBatteryOptimizations(context)) {
+            val opened = WidgetBackgroundPermissionHelper.launchIgnoreBatteryOptimizationRequest(context)
+            if (!opened) {
+                coroutineScope.launch { snackbarHostState.showFeedback(bgSettingsFailedMsg) }
+            }
+        }
+        isBackgroundReady = WidgetBackgroundPermissionHelper.isBackgroundWidgetPlaybackReady(context)
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPlacedCounts()
+                isBackgroundReady = WidgetBackgroundPermissionHelper.isBackgroundWidgetPlaybackReady(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -149,18 +191,87 @@ fun WidgetManagerRoute(
             onUpdateContentOption = viewModel::updateContentOption,
             onToggleHideFriendsLockScreen = viewModel::setHideFriendsOnLockScreen,
             onPinWidget = { type ->
-                viewModel.prepareForPin()
-                val chosenStyle = state.draftConfig.styleFor(type)
-                val msg = if (context.isPinWidgetSupported() && context.requestPinWidget(type, chosenStyle)) {
-                    pinRequestedMsg
-                } else {
-                    pinUnsupportedMsg
+                val doPin = {
+                    viewModel.prepareForPin()
+                    val chosenStyle = state.draftConfig.styleFor(type)
+                    val msg = if (context.isPinWidgetSupported() && context.requestPinWidget(type, chosenStyle)) {
+                        pinRequestedMsg
+                    } else {
+                        pinUnsupportedMsg
+                    }
+                    coroutineScope.launch { snackbarHostState.showFeedback(msg) }
+                    Unit
                 }
-                coroutineScope.launch { snackbarHostState.showFeedback(msg) }
+                if (!WidgetBackgroundPermissionHelper.isBackgroundWidgetPlaybackReady(context)) {
+                    pendingActionAfterBgPrompt = doPin
+                } else {
+                    doPin()
+                }
             },
-            onSave = viewModel::saveAndSync,
-            onReset = viewModel::resetDefaults
+            onSave = {
+                if (!WidgetBackgroundPermissionHelper.isBackgroundWidgetPlaybackReady(context)) {
+                    pendingActionAfterBgPrompt = { viewModel.saveAndSync() }
+                } else {
+                    viewModel.saveAndSync()
+                }
+            },
+            onReset = viewModel::resetDefaults,
+            isBackgroundPlaybackAllowed = isBackgroundReady,
+            onRequestBackgroundPlayback = requestBackgroundPlaybackPermission
         )
+
+        pendingActionAfterBgPrompt?.let { pending ->
+            AlertDialog(
+                onDismissRequest = { pendingActionAfterBgPrompt = null },
+                containerColor = GrandSoniqPanel,
+                title = {
+                    Text(
+                        text = stringResource(R.string.widget_bg_permission_dialog_title),
+                        color = GrandSoniqTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.widget_bg_permission_dialog_body),
+                        color = GrandSoniqTextMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingActionAfterBgPrompt = null
+                            requestBackgroundPlaybackPermission()
+                            pending()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GrandSoniqAccent,
+                            contentColor = GrandSoniqOnAccent
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.widget_bg_permission_dialog_allow),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            pendingActionAfterBgPrompt = null
+                            pending()
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.widget_bg_permission_dialog_later),
+                            color = GrandSoniqTextMuted
+                        )
+                    }
+                }
+            )
+        }
 
         GrandSoniqSnackbarHost(
             hostState = snackbarHostState,
@@ -188,7 +299,9 @@ fun WidgetManagerScreen(
     onPinWidget: (GrandSoniqWidgetType) -> Unit,
     onSave: () -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isBackgroundPlaybackAllowed: Boolean = true,
+    onRequestBackgroundPlayback: () -> Unit = {}
 ) {
     val selectedType = state.selectedWidget
     val config = state.draftConfig
@@ -297,6 +410,13 @@ fun WidgetManagerScreen(
                     placedCount = placedCount,
                     onSelectStyle = { style -> onSelectWidgetStyle(selectedType, style) },
                     onPinClick = { onPinWidget(selectedType) }
+                )
+            }
+
+            item {
+                WidgetBackgroundPermissionCard(
+                    isAllowed = isBackgroundPlaybackAllowed,
+                    onRequestPermission = onRequestBackgroundPlayback
                 )
             }
 
@@ -625,6 +745,72 @@ fun WidgetManagerScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetBackgroundPermissionCard(
+    isAllowed: Boolean,
+    onRequestPermission: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(GrandSoniqPanel)
+            .border(
+                1.dp,
+                if (isAllowed) GrandSoniqAccent.copy(alpha = 0.45f) else GrandSoniqDivider,
+                RoundedCornerShape(16.dp)
+            )
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = if (isAllowed) GrandSoniqIcons.CheckCircle else GrandSoniqIcons.Notifications,
+            contentDescription = null,
+            tint = GrandSoniqAccent,
+            modifier = Modifier.size(24.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.widget_bg_permission_title),
+                color = GrandSoniqTextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = stringResource(
+                    if (isAllowed) R.string.widget_bg_permission_ready
+                    else R.string.widget_bg_permission_desc
+                ),
+                color = if (isAllowed) GrandSoniqAccent else GrandSoniqTextMuted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+        }
+        if (!isAllowed) {
+            Button(
+                onClick = onRequestPermission,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GrandSoniqAccent,
+                    contentColor = GrandSoniqOnAccent
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.widget_bg_permission_grant_btn),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
             }
         }
     }

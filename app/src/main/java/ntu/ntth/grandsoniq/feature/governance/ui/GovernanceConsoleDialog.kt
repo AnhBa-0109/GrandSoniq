@@ -1,6 +1,5 @@
 package ntu.ntth.grandsoniq.feature.governance.ui
 
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -40,11 +39,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import kotlinx.coroutines.ensureActive
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import ntu.ntth.grandsoniq.feature.governance.viewmodel.GovernanceViewModel
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,9 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.firestore.DocumentSnapshot
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.auth.AdminRole
@@ -98,12 +93,6 @@ import ntu.ntth.grandsoniq.core.ui.GrandSoniqSnackbarHost
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
 import ntu.ntth.grandsoniq.core.ui.showFeedback
 import ntu.ntth.grandsoniq.feature.governance.data.AdminGovernanceService
-import ntu.ntth.grandsoniq.feature.governance.data.ArtistChartEntry
-import ntu.ntth.grandsoniq.feature.governance.data.computeArtistChartEntries
-import org.json.JSONObject
-import ntu.ntth.grandsoniq.feature.governance.data.BannerTargetStatus
-import ntu.ntth.grandsoniq.feature.governance.data.EditorModerationDirectory
-import ntu.ntth.grandsoniq.feature.governance.data.GovernanceCatalogOptions
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqAccent
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqBackground
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqDivider
@@ -114,54 +103,11 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextMuted
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTextPrimary
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
-private enum class GovernanceTab(@param:StringRes val labelRes: Int) {
+internal enum class GovernanceTab(@param:StringRes val labelRes: Int) {
     ARTIST(R.string.gov_tab_artist),
     PUBLISHER(R.string.gov_tab_publisher),
     EDITOR(R.string.gov_tab_editor),
     ADMIN(R.string.gov_tab_admin)
-}
-
-@Stable
-private class GovernanceScreenState(initialTab: GovernanceTab) {
-    var selectedTab by mutableStateOf(initialTab)
-    var adminSection by mutableStateOf(AdminSubSection.USERS)
-    var editorSection by mutableStateOf(EditorSubSection.MODERATION)
-    var publisherSection by mutableStateOf(PublisherSubSection.OVERVIEW)
-    var isBusy by mutableStateOf(false)
-    var statusMessage by mutableStateOf<Pair<Boolean, String>?>(null)
-
-    var catalogOptions by mutableStateOf(GovernanceCatalogOptions())
-    var artistSummaries by mutableStateOf<List<ArtistAnalyticsSummary>>(emptyList())
-    var artistSubmissions by mutableStateOf<List<CatalogSubmission>>(emptyList())
-    var artistChartEntriesByArtist by mutableStateOf<Map<String, List<ArtistChartEntry>>>(emptyMap())
-    var publisherSummaries by mutableStateOf<List<PublisherAnalyticsSummary>>(emptyList())
-    var publisherSubmissions by mutableStateOf<List<CatalogSubmission>>(emptyList())
-    var publisherArtistReports by mutableStateOf<List<FeedbackReport>>(emptyList())
-    var moderationQueue by mutableStateOf<List<CatalogSubmission>>(emptyList())
-    var editorModerationDirectory by mutableStateOf(EditorModerationDirectory())
-    var managedArtists by mutableStateOf<List<Artist>>(emptyList())
-    var editorCatalogSongs by mutableStateOf<List<Song>>(emptyList())
-    var editorCatalogAlbums by mutableStateOf<List<Album>>(emptyList())
-    var editorialPlaylists by mutableStateOf<List<Playlist>>(emptyList())
-    var homeBanners by mutableStateOf<List<HomeBanner>>(emptyList())
-    var bannerTargetStatuses by mutableStateOf<Map<String, BannerTargetStatus>>(emptyMap())
-    var feedbackReports by mutableStateOf<List<FeedbackReport>>(emptyList())
-    var managedUsers by mutableStateOf<List<User>>(emptyList())
-    var allPublishers by mutableStateOf<List<Publisher>>(emptyList())
-    var genresWithUsage by mutableStateOf<List<GenreItem>>(emptyList())
-    var chartSongs by mutableStateOf<List<Song>>(emptyList())
-    var openLiveJamRooms by mutableStateOf<List<OpenLiveJamSummary>>(emptyList())
-    var dataExportLogs by mutableStateOf<List<DataExportLogEntry>>(emptyList())
-    var subscriptions by mutableStateOf<List<Subscription>>(emptyList())
-    var paymentOrders by mutableStateOf<List<PaymentOrderRecord>>(emptyList())
-    var auditLogs by mutableStateOf<List<AuditLogEntry>>(emptyList())
-    var auditLogPageIndex by mutableIntStateOf(0)
-    var auditLogPages by mutableStateOf<Map<Int, List<AuditLogEntry>>>(emptyMap())
-    var auditLogCursors by mutableStateOf<Map<Int, DocumentSnapshot>>(emptyMap())
-    var auditLogHasMore by mutableStateOf(false)
-    var isAuditLogPageLoading by mutableStateOf(false)
-    var refreshNonce by mutableIntStateOf(0)
-    val catalogCache = mutableMapOf<Pair<GovernanceTab, EditorSubSection?>, Pair<Long, GovernanceCatalogOptions>>()
 }
 
 /**
@@ -185,10 +131,10 @@ fun GovernanceScreen(
     onOpenSettings: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onSignOut: () -> Unit = {},
-    unreadNotificationCount: Int = 0
+    unreadNotificationCount: Int = 0,
+    viewModel: GovernanceViewModel = hiltViewModel()
 ) {
     val resources by rememberUpdatedState(LocalResources.current)
-    val context = LocalContext.current
     val summary = remember(user) { PermissionChecker.summarize(user) }
     val availableTabs = remember(summary, isDedicatedWorkspace) {
         if (AdminRole.ADMIN in summary.adminRoles) {
@@ -227,9 +173,15 @@ fun GovernanceScreen(
             else -> availableTabs.first()
         }
     }
-    val state = remember(user?.uid, initialTab) { GovernanceScreenState(initialTab) }
-    LaunchedEffect(initialTab) {
-        state.selectedTab = initialTab
+    // Phiên Studio (tab, sub-section, dữ liệu đã tải, form đang nhập, vị trí cuộn) được giữ trong
+    // GovernanceViewModel gắn với NavBackStackEntry của Governance, nên khi mở PlayerScreen nghe thử
+    // rồi quay lại sẽ hiển thị ngay nội dung cũ mà không phải tải lại từ đầu.
+    val state = viewModel
+    val latestUser by rememberUpdatedState(user)
+    val effectiveTab = if (state.boundUid == user?.uid && state.selectedTab in availableTabs) {
+        state.selectedTab
+    } else {
+        initialTab
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -243,258 +195,31 @@ fun GovernanceScreen(
         state.statusMessage = null
     }
 
-    suspend fun loadAuditLogPage(pageIndex: Int, forceReload: Boolean = false) {
-        if (pageIndex < 0) return
-        val cachedPage = if (forceReload) null else state.auditLogPages[pageIndex]
-        if (cachedPage != null) {
-            state.auditLogPageIndex = pageIndex
-            state.auditLogs = cachedPage
-            state.auditLogHasMore = state.auditLogCursors.containsKey(pageIndex)
-            return
-        }
-        val cursor = if (pageIndex == 0) null else state.auditLogCursors[pageIndex - 1]
-        if (pageIndex > 0 && cursor == null) return
-        state.isAuditLogPageLoading = true
-        governanceService.loadAuditLogsPage(
-            pageSize = AdminGovernanceService.AUDIT_LOG_PAGE_SIZE,
-            cursor = cursor
-        ).onSuccess { page ->
-            state.auditLogPages = if (forceReload) {
-                mapOf(pageIndex to page.items)
-            } else {
-                state.auditLogPages + (pageIndex to page.items)
-            }
-            state.auditLogCursors = when {
-                forceReload -> page.nextCursor?.let { mapOf(pageIndex to it) }.orEmpty()
-                page.nextCursor != null -> state.auditLogCursors + (pageIndex to page.nextCursor)
-                else -> state.auditLogCursors - pageIndex
-            }
-            state.auditLogPageIndex = pageIndex
-            state.auditLogs = page.items
-            state.auditLogHasMore = page.hasMore
-        }.onFailure {
-            state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_err_operation_failed))
-        }
-        state.isAuditLogPageLoading = false
+    // Bind tài khoản và tải dữ liệu trong LaunchedEffect để tránh mutate Compose state trong composition.
+    // Các sub-tab của Nhà phát hành dùng chung một bộ dữ liệu nên chuyển qua lại không gọi lại Firestore.
+    LaunchedEffect(user?.uid, availableTabs, initialTab) {
+        state.bindAccount(latestUser, availableTabs, initialTab)
+        state.ensureLoaded(latestUser)
     }
-
-    suspend fun loadOptions() {
-        val key = state.selectedTab to state.editorSection.takeIf {
-            state.selectedTab == GovernanceTab.EDITOR && (it == EditorSubSection.CURATION || it == EditorSubSection.ARTISTS)
+    LaunchedEffect(state.selectedTab, state.adminSection, state.editorSection) {
+        if (state.boundUid == latestUser?.uid) {
+            state.ensureLoaded(latestUser)
         }
-        val now = android.os.SystemClock.elapsedRealtime()
-        val cached = state.catalogCache[key]
-        if (cached != null && now - cached.first < 300_000L) {
-            state.catalogOptions = cached.second
-            return
-        }
-        val result = governanceService.loadGovernanceCatalogOptions(
-            includeGenres = state.selectedTab != GovernanceTab.EDITOR,
-            includeAlbums = state.selectedTab == GovernanceTab.ARTIST || key.second == EditorSubSection.CURATION,
-            includePlaylists = state.selectedTab == GovernanceTab.ARTIST ||
-                state.selectedTab == GovernanceTab.PUBLISHER ||
-                key.second == EditorSubSection.CURATION,
-            includeAudio = state.selectedTab != GovernanceTab.ADMIN
-        )
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        result.onSuccess {
-            state.catalogOptions = it
-            state.catalogCache[key] = now to it
-        }
-    }
-
-    LaunchedEffect(
-        state.selectedTab,
-        user?.uid,
-        user?.representedPublishers,
-        state.refreshNonce,
-        state.adminSection,
-        state.editorSection,
-        state.publisherSection
-    ) {
-        state.isBusy = true
-        when (state.selectedTab) {
-            GovernanceTab.ARTIST -> {
-                if (PermissionChecker.check(user, AppPermission.VIEW_OWN_ARTIST_ANALYTICS).isAllowed) {
-                    loadOptions()
-                    var loadedSummaries: List<ArtistAnalyticsSummary> = emptyList()
-                    governanceService.loadMyArtistOverview()
-                        .onSuccess { (sums, subs) ->
-                            loadedSummaries = sums
-                            state.artistSummaries = sums
-                            state.artistSubmissions = subs
-                        }
-                        .onFailure {
-                            state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_artist_failed))
-                        }
-                    if (loadedSummaries.isNotEmpty()) {
-                        governanceService.loadTopCharts(limit = 50)
-                            .onSuccess { topSongs ->
-                                state.chartSongs = topSongs
-                                val prefs = context.getSharedPreferences(ARTIST_CHART_PREFS_NAME, Context.MODE_PRIVATE)
-                                val editor = prefs.edit()
-                                val targetUid = user?.uid.orEmpty()
-                                val entriesByArtist = mutableMapOf<String, List<ArtistChartEntry>>()
-                                loadedSummaries.forEach { summary ->
-                                    val artistId = summary.artistId.trim()
-                                    if (artistId.isEmpty()) return@forEach
-                                    val prefKey = "$ARTIST_CHART_KEY_PREFIX$artistId"
-                                    val previousRanks = readChartSnapshot(prefs.getString(prefKey, null))
-                                    val entries = computeArtistChartEntries(
-                                        topSongs = topSongs,
-                                        artistIds = setOf(artistId),
-                                        previousRanks = previousRanks
-                                    )
-                                    entriesByArtist[artistId] = entries
-                                    val movedEntries = entries.filter { it.previousRank != null && it.rankDelta != 0 }
-                                    if (movedEntries.isNotEmpty() && targetUid.isNotBlank()) {
-                                        governanceService.notifyArtistChartRankChanges(
-                                            targetUid = targetUid,
-                                            artistId = artistId,
-                                            changes = movedEntries
-                                        )
-                                    }
-                                    val currentRanks = entries.associate { it.song.id to it.rank }
-                                    editor.putString(prefKey, writeChartSnapshot(currentRanks))
-                                }
-                                editor.apply()
-                                state.artistChartEntriesByArtist = entriesByArtist
-                            }
-                    } else {
-                        state.artistChartEntriesByArtist = emptyMap()
-                    }
-                } else {
-                    state.artistSummaries = emptyList()
-                    state.artistSubmissions = emptyList()
-                    state.artistChartEntriesByArtist = emptyMap()
-                }
-            }
-
-            GovernanceTab.PUBLISHER -> {
-                if (PermissionChecker.check(user, AppPermission.VIEW_OWN_PUBLISHER_ANALYTICS).isAllowed) {
-                    loadOptions()
-                    governanceService.loadMyPublisherOverview()
-                        .onSuccess { (sums, subs) ->
-                            state.publisherSummaries = sums
-                            state.publisherSubmissions = subs
-                            governanceService.loadPublisherArtistReports(sums.map { it.publisherId })
-                                .onSuccess { reports -> state.publisherArtistReports = reports }
-                        }
-                        .onFailure {
-                            state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_load_publisher_failed))
-                        }
-                } else {
-                    state.publisherSummaries = emptyList()
-                    state.publisherSubmissions = emptyList()
-                    state.publisherArtistReports = emptyList()
-                }
-            }
-
-            GovernanceTab.EDITOR -> {
-                if (PermissionChecker.check(user, AppPermission.REVIEW_SUBMISSIONS).isAllowed) {
-                    when (state.editorSection) {
-                        EditorSubSection.MODERATION -> coroutineScope {
-                            val queueTask = async { governanceService.loadModerationQueue() }
-                            val songsTask = async { governanceService.loadCatalogSongsForEditor() }
-                            val albumsTask = async { governanceService.loadCatalogAlbumsForEditor() }
-                            val playlistsTask = async { governanceService.loadEditorialPlaylists() }
-                            val reportsTask = async { governanceService.loadFeedbackReports() }
-                            queueTask.await().onSuccess { state.moderationQueue = it }
-                            songsTask.await().onSuccess { state.editorCatalogSongs = it }
-                            albumsTask.await().onSuccess { state.editorCatalogAlbums = it }
-                            playlistsTask.await().onSuccess { state.editorialPlaylists = it }
-                            reportsTask.await().onSuccess { state.feedbackReports = it }
-                            governanceService.loadEditorModerationDirectory(
-                                songs = state.editorCatalogSongs,
-                                albums = state.editorCatalogAlbums,
-                                queue = state.moderationQueue
-                            ).onSuccess { state.editorModerationDirectory = it }
-                        }
-                        EditorSubSection.ARTISTS -> {
-                            loadOptions()
-                            governanceService.loadArtists().onSuccess { state.managedArtists = it }
-                            if (state.editorCatalogSongs.isEmpty()) {
-                                governanceService.loadCatalogSongsForEditor().onSuccess { state.editorCatalogSongs = it }
-                            }
-                        }
-                        EditorSubSection.CURATION -> {
-                            loadOptions()
-                            governanceService.loadEditorialPlaylists().onSuccess { state.editorialPlaylists = it }
-                            governanceService.loadHomeBanners().onSuccess { loadedBanners ->
-                                state.homeBanners = loadedBanners
-                                state.bannerTargetStatuses = governanceService.resolveBannerTargets(loadedBanners)
-                            }
-                        }
-                        EditorSubSection.OPERATIONS -> {
-                            governanceService.loadFeedbackReports().onSuccess { state.feedbackReports = it }
-                            governanceService.loadGenresWithUsageCount().onSuccess { state.genresWithUsage = it }
-                            governanceService.loadTopCharts().onSuccess { state.chartSongs = it }
-                        }
-                    }
-                } else {
-                    state.moderationQueue = emptyList()
-                    state.editorCatalogSongs = emptyList()
-                    state.editorCatalogAlbums = emptyList()
-                }
-            }
-
-            GovernanceTab.ADMIN -> {
-                if (PermissionChecker.check(user, AppPermission.MANAGE_USERS_AND_ROLES).isAllowed) {
-                    when (state.adminSection) {
-                        AdminSubSection.USERS -> {
-                            governanceService.loadManagedUsers().onSuccess { state.managedUsers = it }
-                            governanceService.loadAllPublishers().onSuccess { state.allPublishers = it }
-                        }
-                        AdminSubSection.GENRES -> {
-                            governanceService.loadGenresWithUsageCount().onSuccess { state.genresWithUsage = it }
-                        }
-                        AdminSubSection.ORDERS_FEEDBACK -> {
-                            governanceService.loadUserDirectory().onSuccess { state.managedUsers = it }
-                            governanceService.loadFeedbackReports().onSuccess { state.feedbackReports = it }
-                            governanceService.loadSubscriptionsAndOrders().onSuccess { (subs, orders) ->
-                                state.subscriptions = subs
-                                state.paymentOrders = orders
-                            }
-                        }
-                        AdminSubSection.MONITORING -> {
-                            governanceService.loadTopCharts().onSuccess { state.chartSongs = it }
-                            governanceService.loadOpenLiveJamRooms().onSuccess { state.openLiveJamRooms = it }
-                            governanceService.loadDataExportLogs().onSuccess { state.dataExportLogs = it }
-                        }
-                        AdminSubSection.AUDIT_LOGS -> loadAuditLogPage(pageIndex = 0, forceReload = true)
-                        AdminSubSection.TIER_POLICIES -> Unit
-                    }
-                } else {
-                    state.managedUsers = emptyList()
-                }
-            }
-        }
-        state.isBusy = false
     }
 
     fun markReportResolved(reportId: String, note: String) {
-        state.feedbackReports = state.feedbackReports.map { report ->
-            if (report.id != reportId) report else report.copy(
-                status = ReportStatus.RESOLVED,
-                resolutionNote = note.trim(),
-                handledBy = user?.uid.orEmpty(),
-                updatedAt = System.currentTimeMillis()
-            )
-        }
+        state.markReportResolved(reportId, note, user?.uid.orEmpty())
     }
 
     fun refreshCatalog() {
-        state.catalogCache.clear()
-        state.auditLogPages = emptyMap()
-        state.auditLogCursors = emptyMap()
-        state.refreshNonce++
+        state.invalidateAndRefresh(latestUser)
     }
 
     GovernanceScreenScaffold(
         modifier = modifier,
         user = user,
         availableTabs = availableTabs,
-        selectedTab = state.selectedTab,
+        selectedTab = effectiveTab,
         roles = summary.adminRoles.toList(),
         isBusy = state.isBusy,
         snackbarHostState = snackbarHostState,
@@ -502,9 +227,12 @@ fun GovernanceScreen(
         adminSection = state.adminSection,
         editorSection = state.editorSection,
         publisherSection = state.publisherSection,
-        onSelectAdminSection = { state.adminSection = it },
-        onSelectEditorSection = { state.editorSection = it },
-        onSelectPublisherSection = { state.publisherSection = it },
+        onSelectAdminSection = { state.selectAdminSection(it) },
+        onSelectEditorSection = { state.selectEditorSection(it) },
+        onSelectPublisherSection = { state.selectPublisherSection(it) },
+        scrollKey = state.currentScrollKey(),
+        readScrollPosition = state::readScrollPosition,
+        onSaveScrollPosition = state::saveScrollPosition,
         unreadNotificationCount = unreadNotificationCount,
         onOpenAccountDrawer = onOpenAccountDrawer,
         onOpenNotifications = onOpenNotifications,
@@ -519,10 +247,10 @@ fun GovernanceScreen(
         },
         onSelectTab = { tab ->
             state.statusMessage = null
-            state.selectedTab = tab
+            state.selectTab(tab)
         }
     ) {
-        when (state.selectedTab) {
+        when (effectiveTab) {
             GovernanceTab.ARTIST -> ArtistGovernanceSection(
                 user = user,
                 summaries = state.artistSummaries,
@@ -775,7 +503,7 @@ fun GovernanceScreen(
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         .also { state.isBusy = false }
                 },
-                onSelectSubSection = { next -> state.publisherSection = next },
+                onSelectSubSection = { next -> state.selectPublisherSection(next) },
                 onSubmitAlbum = { pubId, artistId, title, coverUrl, songIds ->
                     state.isBusy = true
                     governanceService.submitAlbumForReview(pubId, artistId, title, coverUrl, songIds)
@@ -846,12 +574,20 @@ fun GovernanceScreen(
                         }
                         .also { state.isBusy = false }
                 },
-                selectedSubSection = if (isDedicatedWorkspace) state.publisherSection else null
+                selectedSubSection = if (isDedicatedWorkspace) state.publisherSection else null,
+                externalState = state.publisherSummaries.firstOrNull()?.let { pub ->
+                    state.getOrCreatePublisherState(
+                        publisherId = pub.publisherId,
+                        publisherName = pub.publisherName,
+                        defaultGenreId = state.catalogOptions.genres.ifEmpty { DEFAULT_GENRES }.first().first,
+                        initialSongMode = true
+                    )
+                }
             )
 
             GovernanceTab.EDITOR -> EditorGovernanceSection(
                 initialSubSection = state.editorSection,
-                onSectionChanged = { state.editorSection = it },
+                onSectionChanged = { state.selectEditorSection(it) },
                 user = user,
                 tierConfig = tierConfig,
                 queue = state.moderationQueue,
@@ -998,7 +734,7 @@ fun GovernanceScreen(
                         )
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_banner_saved, title)
-                                state.refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
                         state.isBusy = false
@@ -1010,7 +746,7 @@ fun GovernanceScreen(
                         governanceService.deleteHomeBanner(id)
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_banner_deleted)
-                                state.refreshNonce++
+                                refreshCatalog()
                             }
                             .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
                         state.isBusy = false
@@ -1046,14 +782,15 @@ fun GovernanceScreen(
                 genres = state.genresWithUsage,
                 chartSongs = state.chartSongs,
                 selectedSubSection = if (isDedicatedWorkspace) state.editorSection else null,
-                onSelectSubSection = { state.editorSection = it },
+                onSelectSubSection = { state.selectEditorSection(it) },
                 showSectionTabs = !isDedicatedWorkspace,
-                onPlaySong = if (!isDedicatedWorkspace) onPlaySong else null
+                onPlaySong = if (!isDedicatedWorkspace) onPlaySong else null,
+                externalState = state.getOrCreateEditorState(user?.uid.orEmpty(), state.editorSection)
             )
 
             GovernanceTab.ADMIN -> AdminGovernanceSection(
                 initialSection = state.adminSection,
-                onSectionChanged = { state.adminSection = it },
+                onSectionChanged = { state.selectAdminSection(it) },
                 user = user,
                 tierConfig = tierConfig,
                 managedUsers = state.managedUsers,
@@ -1282,10 +1019,10 @@ fun GovernanceScreen(
                 auditHasNextPage = state.auditLogHasMore || state.auditLogPages.containsKey(state.auditLogPageIndex + 1),
                 isAuditLoading = state.isAuditLogPageLoading,
                 onAuditPageChange = { nextPage ->
-                    scope.launch { loadAuditLogPage(nextPage) }
+                    state.loadAuditLogPage(nextPage)
                 },
                 selectedSection = if (isDedicatedWorkspace) state.adminSection else null,
-                onSelectSection = { state.adminSection = it },
+                onSelectSection = { state.selectAdminSection(it) },
                 showSectionTabs = !isDedicatedWorkspace
             )
         }
@@ -1308,6 +1045,9 @@ private fun GovernanceScreenScaffold(
     onSelectAdminSection: (AdminSubSection) -> Unit = {},
     onSelectEditorSection: (EditorSubSection) -> Unit = {},
     onSelectPublisherSection: (PublisherSubSection) -> Unit = {},
+    scrollKey: String = "",
+    readScrollPosition: (String) -> Pair<Int, Int> = { 0 to 0 },
+    onSaveScrollPosition: (String, Int, Int) -> Unit = { _, _, _ -> },
     unreadNotificationCount: Int = 0,
     onOpenAccountDrawer: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
@@ -1323,9 +1063,29 @@ private fun GovernanceScreenScaffold(
 ) {
     val roleDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
-    val bodyListState = rememberLazyListState()
-    LaunchedEffect(selectedTab, adminSection, editorSection, publisherSection) {
-        bodyListState.scrollToItem(0)
+    val initialScroll = remember { readScrollPosition(scrollKey) }
+    val bodyListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScroll.first,
+        initialFirstVisibleItemScrollOffset = initialScroll.second
+    )
+    var lastScrollKey by remember { mutableStateOf(scrollKey) }
+    LaunchedEffect(scrollKey) {
+        if (scrollKey != lastScrollKey) {
+            lastScrollKey = scrollKey
+            val (index, offset) = readScrollPosition(scrollKey)
+            bodyListState.scrollToItem(index, offset)
+        }
+    }
+    // Lưu vị trí cuộn khi rời khỏi section hoặc khi Studio bị dispose (mở PlayerScreen),
+    // để quay lại đúng chỗ đang thao tác.
+    DisposableEffect(scrollKey) {
+        onDispose {
+            onSaveScrollPosition(
+                scrollKey,
+                bodyListState.firstVisibleItemIndex,
+                bodyListState.firstVisibleItemScrollOffset
+            )
+        }
     }
     val workspaceTitle = when (selectedTab) {
         GovernanceTab.ADMIN -> stringResource(R.string.gov_workspace_admin_title)
@@ -1640,11 +1400,10 @@ private fun RoleWorkspaceSidebarSheet(
                         logoUrl = user?.effectiveAvatarUrl.orEmpty(),
                         size = 44.dp
                     )
-                    else -> GrandSoniqArtwork(
-                        url = user?.effectiveAvatarUrl.orEmpty(),
-                        modifier = Modifier.size(44.dp),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.ManageAccounts
+                    else -> ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                        name = user?.displayName?.ifBlank { workspaceTitle }.orEmpty(),
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 44.dp
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1841,32 +1600,4 @@ fun GovernanceConsoleDialog(
         },
         confirmButton = {}
     )
-}
-
-private const val ARTIST_CHART_PREFS_NAME = "artist_chart_snapshots"
-private const val ARTIST_CHART_KEY_PREFIX = "artist_"
-
-private fun readChartSnapshot(rawJson: String?): Map<String, Int> {
-    if (rawJson.isNullOrBlank()) return emptyMap()
-    return runCatching {
-        val obj = JSONObject(rawJson)
-        val result = mutableMapOf<String, Int>()
-        val keys = obj.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val rank = obj.optInt(key, 0)
-            if (rank > 0) result[key] = rank
-        }
-        result
-    }.getOrDefault(emptyMap())
-}
-
-private fun writeChartSnapshot(ranks: Map<String, Int>): String {
-    val obj = JSONObject()
-    ranks.forEach { (songId, rank) ->
-        if (songId.isNotBlank() && rank > 0) {
-            obj.put(songId, rank)
-        }
-    }
-    return obj.toString()
 }

@@ -627,9 +627,15 @@ internal fun ParticipatingArtistsPicker(
     val activeCredits = remember(selectedCredits, selectedArtistIds, lockedPrimaryArtist?.id) {
         if (selectedCredits != null) {
             val map = linkedMapOf<String, SongArtistCredit>()
-            if (lockedPrimaryArtist != null && lockedPrimaryArtist.id.isNotBlank()) {
-                map[lockedPrimaryArtist.id] = SongArtistCredit(
-                    artistId = lockedPrimaryArtist.id,
+            val lockedId = lockedPrimaryArtist?.id?.trim().orEmpty()
+            val existingLocked = if (lockedId.isNotBlank()) {
+                selectedCredits.firstOrNull { it.artistId.trim() == lockedId }
+            } else {
+                null
+            }
+            if (lockedId.isNotBlank()) {
+                map[lockedId] = existingLocked?.copy(artistId = lockedId) ?: SongArtistCredit(
+                    artistId = lockedId,
                     role = SongArtistRole.MAIN,
                     position = 1
                 )
@@ -751,7 +757,7 @@ internal fun ParticipatingArtistsPicker(
                                 }
                             }
                         }
-                        if (onSelectedCreditsChange != null && !isLockedPrimary) {
+                        if (onSelectedCreditsChange != null) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -813,7 +819,8 @@ internal fun UploadedImageDemoCard(
     isWide: Boolean = false,
     onClear: (() -> Unit)? = null
 ) {
-    if (imageUrl.isBlank()) return
+    var dismissed by remember(imageUrl) { mutableStateOf(false) }
+    if (imageUrl.isBlank() || dismissed) return
     var showFullPreview by remember(imageUrl) { mutableStateOf(false) }
     Row(
         modifier = Modifier
@@ -888,15 +895,13 @@ internal fun UploadedImageDemoCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (onClear != null) {
-            IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    imageVector = GrandSoniqIcons.Close,
-                    contentDescription = stringResource(R.string.gov_media_clear_image_btn),
-                    tint = GrandSoniqTextMuted,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+        IconButton(onClick = { dismissed = true }, modifier = Modifier.size(28.dp)) {
+            Icon(
+                imageVector = GrandSoniqIcons.Close,
+                contentDescription = stringResource(R.string.common_close),
+                tint = GrandSoniqTextMuted,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
     if (showFullPreview) {

@@ -96,7 +96,6 @@ internal enum class AdminSubSection(@param:StringRes val labelRes: Int) {
     AUDIT_LOGS(R.string.gov_sub_audit_logs)
 }
 
-private const val SYSTEM_DEFAULT_AVATAR_URL = "${GrandSoniqShareLinks.BASE_HTTPS_URL}/logo.svg"
 private const val ADMIN_LIST_PAGE_SIZE = 10
 
 private enum class AdminTxTimeRange(@param:StringRes val labelRes: Int) {
@@ -607,24 +606,27 @@ private fun AdminCreateAccountCard(
                 "artist" -> R.string.gov_create_account_artist_display_label
                 else -> R.string.gov_create_account_name_label
             }
-            val effectivePreviewAvatar = newAccountAvatarUrl.ifBlank { SYSTEM_DEFAULT_AVATAR_URL }
             GovernanceItemCard {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (newAccountRoleType == "artist") {
-                        ArtistInitialAvatar(
+                    val previewDisplayName = newAccountName.trim().ifBlank { stringResource(nameLabelRes) }
+                    when (newAccountRoleType) {
+                        "artist" -> ArtistInitialAvatar(
                             name = newAccountName.trim().ifBlank { stringResource(R.string.gov_account_type_artist) },
                             avatarUrl = newAccountAvatarUrl,
                             size = 44.dp
                         )
-                    } else {
-                        GrandSoniqArtwork(
-                            url = effectivePreviewAvatar,
-                            modifier = Modifier.size(44.dp),
-                            shape = CircleShape,
-                            fallbackIcon = GrandSoniqIcons.Person
+                        "publisher" -> PublisherAvatar(
+                            name = previewDisplayName,
+                            logoUrl = newAccountAvatarUrl,
+                            size = 44.dp
+                        )
+                        else -> ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                            name = previewDisplayName,
+                            avatarUrl = newAccountAvatarUrl,
+                            size = 44.dp
                         )
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -760,10 +762,11 @@ private fun AdminUserItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val resolvedCardAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    linkedPub?.logoUrl,
-                    target.effectiveAvatarUrl
-                )
+                val resolvedCardAvatar = if (linkedPub != null) {
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(linkedPub.logoUrl)
+                } else {
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(target.avatarUrl)
+                }
                 if (linkedPub != null) {
                     PublisherAvatar(
                         name = resolvedTitle,
@@ -771,11 +774,10 @@ private fun AdminUserItemCard(
                         size = 40.dp
                     )
                 } else {
-                    GrandSoniqArtwork(
-                        url = resolvedCardAvatar.ifBlank { SYSTEM_DEFAULT_AVATAR_URL },
-                        modifier = Modifier.size(40.dp),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.Person
+                    ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                        name = resolvedTitle,
+                        avatarUrl = resolvedCardAvatar,
+                        size = 40.dp
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

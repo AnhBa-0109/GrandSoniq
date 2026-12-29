@@ -14,6 +14,8 @@ import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepositoryImpl
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepository
 import ntu.ntth.grandsoniq.feature.player.data.PlayerRepositoryImpl
+import ntu.ntth.grandsoniq.feature.settings.data.DeviceSessionRepository
+import ntu.ntth.grandsoniq.feature.settings.data.DeviceSessionRepositoryImpl
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepository
 import ntu.ntth.grandsoniq.feature.settings.data.SettingsRepositoryImpl
 import javax.inject.Singleton
@@ -39,6 +41,12 @@ abstract class RepositoryModule {
     abstract fun bindSettingsRepository(
         impl: SettingsRepositoryImpl
     ): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindDeviceSessionRepository(
+        impl: DeviceSessionRepositoryImpl
+    ): DeviceSessionRepository
 
     @Binds
     @Singleton

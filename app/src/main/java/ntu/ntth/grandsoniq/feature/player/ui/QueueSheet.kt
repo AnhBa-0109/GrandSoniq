@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.player.ui
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -991,27 +992,21 @@ internal fun SaveQueueAsPlaylistDialog(
     songCount: Int,
     defaultName: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, description: String, isPublic: Boolean) -> Unit,
+    onConfirm: (name: String, description: String, accessChoice: PlaylistAccessChange) -> Unit,
+    isSaving: Boolean,
     coverUrl: String = ""
 ) {
-    var localSubmitted by remember(defaultName) { mutableStateOf(false) }
 
     SavePlaylistFullScreenDialog(
         title = stringResource(R.string.queue_save_title, songCount),
         defaultName = defaultName,
         defaultDescription = "",
-        defaultPublic = true,
         coverUrl = coverUrl,
         songCount = songCount,
         confirmLabel = stringResource(R.string.queue_save_playlist_btn),
-        isSaving = localSubmitted,
+        isSaving = isSaving,
         onDismiss = onDismiss,
-        onConfirm = { name, description, isPublic ->
-            if (!localSubmitted && name.isNotBlank()) {
-                localSubmitted = true
-                onConfirm(name, description, isPublic)
-            }
-        }
+        onConfirm = onConfirm
     )
 }
 

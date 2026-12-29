@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -572,6 +574,67 @@ internal fun PersonalInfoRoute(
             onConfirm = viewModel::changePassword
         )
     }
+
+    if (state.showLogoutDevicesDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.isRevokingOtherDevices) {
+                    viewModel.keepOtherDevicesSignedIn()
+                }
+            },
+            containerColor = GrandSoniqPanel,
+            title = {
+                Text(
+                    text = stringResource(R.string.personal_info_logout_devices_title),
+                    color = GrandSoniqTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                val otherCount = state.otherActiveDevicesCount
+                Text(
+                    text = if (otherCount != null && otherCount > 0) {
+                        stringResource(R.string.personal_info_logout_devices_body_count, otherCount)
+                    } else {
+                        stringResource(R.string.personal_info_logout_devices_body_generic)
+                    },
+                    color = GrandSoniqTextMuted,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.isRevokingOtherDevices,
+                    onClick = viewModel::signOutOtherDevicesAfterPasswordChange
+                ) {
+                    if (state.isRevokingOtherDevices) {
+                        CircularProgressIndicator(
+                            color = GrandSoniqError,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.personal_info_sign_out_other_devices_cta),
+                            color = GrandSoniqError,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !state.isRevokingOtherDevices,
+                    onClick = viewModel::keepOtherDevicesSignedIn
+                ) {
+                    Text(
+                        text = stringResource(R.string.personal_info_keep_devices_cta),
+                        color = GrandSoniqTextPrimary
+                    )
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -655,15 +718,13 @@ private fun CenteredAvatarHeader(
                         .clickable(onClick = onPickAvatar)
                 )
             } else {
-                GrandSoniqArtwork(
-                    url = avatarUrl,
+                ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                    name = displayName,
+                    avatarUrl = avatarUrl,
+                    size = 96.dp,
                     modifier = Modifier
-                        .fillMaxSize()
                         .border(2.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-                        .clickable(onClick = onPickAvatar),
-                    shape = CircleShape,
-                    fallbackIcon = GrandSoniqIcons.Person,
-                    iconSizeFraction = 0.45f
+                        .clickable(onClick = onPickAvatar)
                 )
             }
             Box(

@@ -1,5 +1,7 @@
 package ntu.ntth.grandsoniq.feature.library.data
 
+import ntu.ntth.grandsoniq.core.network.notifyPlaylistInvites
+import ntu.ntth.grandsoniq.core.network.addPlaylistGrants
 import ntu.ntth.grandsoniq.core.network.traceFirestoreRead
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -49,6 +51,9 @@ import ntu.ntth.grandsoniq.core.model.ModerationStatus
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.PlaylistAction
 import ntu.ntth.grandsoniq.core.model.PlaylistConcurrentModificationException
+import ntu.ntth.grandsoniq.core.model.PlaylistAccess
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
+import ntu.ntth.grandsoniq.core.model.invitedRoles
 import ntu.ntth.grandsoniq.core.model.PlaylistMember
 import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
 import ntu.ntth.grandsoniq.core.model.PlaylistRole
@@ -366,7 +371,7 @@ class LibraryRepository @Inject constructor(
         }
         val uid = currentUid()
         val rawPlaylistDeferred = async {
-            firestore.collection(COL_PLAYLISTS).document(playlistId).get().await().toPlaylistSafe()
+            firestore.collection(COL_PLAYLISTS).document(playlistId).get(Source.SERVER).await().toPlaylistSafe()
         }
         val userDeferred = if (uid.isNotBlank()) {
             async { firestore.collection(COL_USERS).document(uid).get().await() }
@@ -402,26 +407,33 @@ class LibraryRepository @Inject constructor(
         var latestRawPlaylist: Playlist? = null
         var refreshJob: Job? = null
         var songIds: List<String>? = null
+        var songsFromCache = true
         // Guests can read public playlists, but cannot query playlist_members.
-        var roles: Map<String, String>? = if (currentUid().isBlank()) emptyMap() else null
+        val observerUid = currentUid()
+        var roles: Map<String, String>? = if (observerUid.isBlank()) emptyMap() else null
         var usedSongLinks = false
-        var usedMemberLinks = false
+        var membersReg: com.google.firebase.firestore.ListenerRegistration? = null
         var lastPlaylist: Playlist? = null
         var cachedCatalog: List<Song>? = null
         var cachedUserDoc: DocumentSnapshot? = null
         var cachedUserUid: String = ""
         var cachedSongs = emptyMap<String, Song>()
         var previousDetail: PlaylistDetailData? = null
+        // Never wait indefinitely for a server-confirmed grant on an offline device.
+        val initialAccessTimeout = launch {
+            kotlinx.coroutines.delay(15_000)
+            close(IllegalStateException(appLocaleManager.getString(R.string.playlist_err_load)))
+        }
 
         fun scheduleHydration() {
             val raw = latestRawPlaylist ?: return
             val ids = songIds ?: return
             val members = roles ?: return
+            if (songsFromCache && (observerUid.isBlank() || observerUid != raw.ownerId)) return
+            initialAccessTimeout.cancel()
             // Keep legacy embedded data only until normalized rows have been observed.
             val hydratedPlaylist = raw.copy(
-                songIds = if (usedSongLinks) ids else raw.songIds,
-                memberRoles = if (usedMemberLinks) emptyMap() else raw.memberRoles,
-                collaboratorIds = if (usedMemberLinks) emptyList() else raw.collaboratorIds
+                songIds = if (usedSongLinks) ids else raw.songIds
             ).withMergedMemberRoles(members)
             if (lastPlaylist == hydratedPlaylist) return
             lastPlaylist = hydratedPlaylist
@@ -473,44 +485,64 @@ class LibraryRepository @Inject constructor(
             }
         }
 
-        val playlistReg: ListenerRegistration = docRef.addSnapshotListener { snapshot, error ->
+        val playlistReg: ListenerRegistration = docRef.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 close(error)
                 return@addSnapshotListener
             }
+            if (snapshot != null && !snapshot.exists() && snapshot.metadata.isFromCache) return@addSnapshotListener
             if (snapshot == null || !snapshot.exists()) {
                 close(IllegalStateException(appLocaleManager.getString(R.string.playlist_err_no_longer_exists)))
                 return@addSnapshotListener
             }
-            latestRawPlaylist = snapshot.toPlaylistSafe() ?: return@addSnapshotListener
+            if (snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+            // A cached grant can belong to a different account or have been revoked.
+            val parsed = snapshot.toPlaylistSafe() ?: return@addSnapshotListener
+            if (snapshot.metadata.isFromCache && (observerUid.isBlank() || parsed.ownerId != observerUid)) {
+                return@addSnapshotListener
+            }
+            latestRawPlaylist = parsed
+            if (observerUid.isNotBlank() && membersReg == null) {
+                val query = if (observerUid == parsed.ownerId) membersQuery
+                    else membersQuery.whereEqualTo(FIELD_USER_ID, observerUid)
+                membersReg = query.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) members@{ result, failure ->
+                    if (failure != null) {
+                        close(failure)
+                        return@members
+                    }
+                    if (result == null || result.metadata.hasPendingWrites()) return@members
+                    // A newly invited listener can have an empty cached roster until the server responds.
+                    if (result.metadata.isFromCache && observerUid != parsed.ownerId) return@members
+                    roles = memberRolesByUid(result.documents)
+                    scheduleHydration()
+                }
+            }
             scheduleHydration()
         }
 
-        val songsReg = songsQuery.addSnapshotListener { snapshot, error ->
+        val songsReg = songsQuery.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 close(error)
                 return@addSnapshotListener
             }
-            val docs = snapshot?.documents ?: return@addSnapshotListener
+            if (snapshot == null || snapshot.metadata.hasPendingWrites()) {
+                return@addSnapshotListener
+            }
+            songsFromCache = snapshot.metadata.isFromCache
+            val docs = snapshot.documents
             traceFirestoreRead("playlist.songs.snapshot", snapshot)
             songIds = orderedSongIds(docs)
             if (docs.isNotEmpty()) usedSongLinks = true
             scheduleHydration()
         }
 
-        val membersReg = if (roles == null) membersQuery.addSnapshotListener { snapshot, error ->
-            if (error != null) {
-                close(error)
-                return@addSnapshotListener
-            }
-            val docs = snapshot?.documents ?: return@addSnapshotListener
-            traceFirestoreRead("playlist.members.snapshot", snapshot)
-            roles = memberRolesByUid(docs)
-            if (docs.isNotEmpty()) usedMemberLinks = true
-            scheduleHydration()
-        } else null
-
+        val session = FirebaseAuth.AuthStateListener {
+            if (currentUid() != observerUid) close(SecurityException())
+        }
+        auth.addAuthStateListener(session)
         awaitClose {
+            auth.removeAuthStateListener(session)
+            initialAccessTimeout.cancel()
             refreshJob?.cancel()
             playlistReg.remove()
             songsReg.remove()
@@ -528,7 +560,9 @@ class LibraryRepository @Inject constructor(
     ): PlaylistDetailData = coroutineScope {
         val platformUser = accessControlManager.currentUser.value
         val canPlatformModerate = PermissionChecker.check(platformUser, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        if (!canPlatformModerate) {
+        // Both detail entry points require a server-authorized parent for non-owners.
+        // Friends have listening access only and never receive a persistent member role.
+        if (!canPlatformModerate && !(playlist.friendsOnly && uid.isNotBlank())) {
             PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.VIEW_AND_LISTEN)
         }
 
@@ -621,9 +655,7 @@ class LibraryRepository @Inject constructor(
             val resolvedMemberName = if (isSystemPlaylistOwner) {
                 appName
             } else {
-                fetched?.displayName?.takeIf {
-                    it.isNotBlank() && !CatalogHydrator.isLegacyOrDemoPublisherName(it)
-                } ?: fallbackName
+                fetched?.displayName?.trim()?.takeIf { it.isNotBlank() } ?: fallbackName
             }
             val avatarUrl = if (isSystemPlaylistOwner) {
                 ""
@@ -646,7 +678,8 @@ class LibraryRepository @Inject constructor(
                     when (it.role) {
                         PlaylistRole.OWNER -> 0
                         PlaylistRole.EDITOR -> 1
-                        PlaylistRole.NONE -> 2
+                        PlaylistRole.LISTENER -> 2
+                        PlaylistRole.NONE -> 3
                     }
                 },
                 { it.displayName.lowercase() }
@@ -693,7 +726,20 @@ class LibraryRepository @Inject constructor(
                 .whereEqualTo(FIELD_OWNER_ID, uid)
                 .whereEqualTo(FIELD_IS_PUBLIC, true)
                 .get().await().documents
-            hydratePlaylists(documents.mapNotNull { it.toPlaylistSafe() }).sortedByDescending { it.createdAt }
+            val viewer = currentUid()
+            val friends = if (viewer.isBlank() || viewer == uid) emptyList() else try {
+                // Filter on the owner as well so Rules can verify both following documents.
+                firestore.collection(COL_PLAYLISTS)
+                    .whereEqualTo(FIELD_OWNER_ID, uid)
+                    .whereEqualTo("friends_only", true)
+                    .whereEqualTo(FIELD_IS_PUBLIC, false)
+                    .get(Source.SERVER).await().documents
+            } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+                if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+                emptyList()
+            }
+            hydratePlaylists((documents + friends).mapNotNull { it.toPlaylistSafe() }).sortedByDescending { it.createdAt }
         } else null
         val recentIds = if (visibility.recent) async {
             queryUserRelationIds(COL_USER_RECENT_PLAYS, FIELD_SONG_ID, uid, FIELD_PLAYED_AT)
@@ -730,30 +776,44 @@ class LibraryRepository @Inject constructor(
                 val fresh = group.first()
                 val realLogo = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                     fresh.logoUrl,
-                    baseUser.avatarUrl,
                     *group.drop(1).map { it.logoUrl }.toTypedArray()
                 )
                 fresh.copy(logoUrl = realLogo)
             }
+        val resolvedRoles = authUserOverlay?.adminRoles.orEmpty().ifEmpty { baseUser.adminRoles }
+        val isPurePublisher = AdminRole.PUBLISHER in resolvedRoles &&
+            AdminRole.ADMIN !in resolvedRoles &&
+            AdminRole.EDITOR !in resolvedRoles
         val primaryMergedPub = ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(mergedPublishers, baseUser.displayName)
         val baseUserWithPubs = if (authUserOverlay != null) {
             baseUser.copy(
-                avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                    primaryMergedPub?.logoUrl,
-                    baseUser.avatarUrl,
-                    authUserOverlay.effectiveAvatarUrl
-                ),
-                adminRoles = authUserOverlay.adminRoles.ifEmpty { baseUser.adminRoles },
+                avatarUrl = if (isPurePublisher) {
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        primaryMergedPub?.logoUrl,
+                        baseUser.avatarUrl,
+                        authUserOverlay.avatarUrl
+                    )
+                } else {
+                    ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                        baseUser.avatarUrl,
+                        authUserOverlay.avatarUrl
+                    )
+                },
+                adminRoles = resolvedRoles,
                 managedArtistIds = (baseUser.managedArtistIds + authUserOverlay.managedArtistIds).distinct(),
                 representedPublishers = mergedPublishers
             )
         } else {
             if (mergedPublishers.isNotEmpty()) {
                 baseUser.copy(
-                    avatarUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                        primaryMergedPub?.logoUrl,
-                        baseUser.avatarUrl
-                    ),
+                    avatarUrl = if (isPurePublisher) {
+                        ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                            primaryMergedPub?.logoUrl,
+                            baseUser.avatarUrl
+                        )
+                    } else {
+                        ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseUser.avatarUrl)
+                    },
                     representedPublishers = mergedPublishers
                 )
             } else {
@@ -1433,22 +1493,9 @@ class LibraryRepository @Inject constructor(
             val baseResolved = freshPub ?: throw IllegalStateException(
                 appLocaleManager.getString(R.string.publisher_err_not_found)
             )
-            val resolved = if (ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(baseResolved.logoUrl) &&
-                baseResolved.representativeUid.isNotBlank()
-            ) {
-                val repAvatar = runCatching {
-                    firestore.collection(COL_USERS)
-                        .document(baseResolved.representativeUid.trim())
-                        .get()
-                        .await()
-                        .let { doc -> doc.getString("avatar_url") ?: doc.getString("avatarUrl") }
-                }.getOrNull()
-                baseResolved.copy(
-                    logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl, repAvatar)
-                )
-            } else {
-                baseResolved
-            }
+            val resolved = baseResolved.copy(
+                logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(baseResolved.logoUrl)
+            )
             val count = maxOf(
                 resolved.followerCount,
                 runCatching {
@@ -1533,6 +1580,7 @@ class LibraryRepository @Inject constructor(
             runCatching {
                 firestore.collection(COL_PLAYLISTS)
                     .whereEqualTo(FIELD_OWNER_ID, artistId)
+                    .whereEqualTo(FIELD_IS_PUBLIC, true)
                     .limit(MAX_RELATED_PLAYLISTS.toLong())
                     .get()
                     .await()
@@ -1544,6 +1592,7 @@ class LibraryRepository @Inject constructor(
             runCatching {
                 firestore.collection(COL_PLAYLISTS)
                     .whereEqualTo("ownerId", artistId)
+                    .whereEqualTo(FIELD_IS_PUBLIC, true)
                     .limit(MAX_RELATED_PLAYLISTS.toLong())
                     .get()
                     .await()
@@ -1551,35 +1600,15 @@ class LibraryRepository @Inject constructor(
                     .mapNotNull { it.toPlaylistSafe() }
             }.getOrDefault(emptyList())
         }
-        val topSongIds = artistSongIds.take(MAX_ARTIST_SONG_PLAYLIST_PROBE)
-        val junctionPlaylistIdsDeferred = if (topSongIds.isEmpty()) {
-            null
-        } else {
-            async {
-                topSongIds.chunked(WHERE_IN_CHUNK).map { chunk ->
-                    async {
-                        runCatching {
-                            firestore.collection(COL_PLAYLIST_SONGS)
-                                .whereIn(FIELD_SONG_ID, chunk)
-                                .limit(20)
-                                .get()
-                                .await()
-                                .documents
-                                .mapNotNull { it.getString(FIELD_PLAYLIST_ID)?.trim() }
-                        }.getOrDefault(emptyList())
-                    }
-                }.awaitAll().flatten().filter { it.isNotBlank() }.distinct().take(MAX_RELATED_PLAYLISTS)
-            }
-        }
-        val directOwned = (ownerSnakeDeferred.await() + ownerLegacyDeferred.await()).associateBy { it.id }
-        val matchedIds = junctionPlaylistIdsDeferred?.await().orEmpty()
-            .filterNot { it in directOwned || playlistSyncCoordinator.isDeleted(it) }
-        val fetchedMatched = if (matchedIds.isNotEmpty()) {
-            fetchByDocumentIds(COL_PLAYLISTS, matchedIds) { it.toPlaylistSafe() }.values
-        } else {
-            emptyList()
-        }
-        val candidates = (directOwned.values + fetchedMatched)
+        // A song-only junction query could include private playlists. Read a bounded
+        // public set first, then hydrate tracks by authorized playlist IDs.
+        val publicCandidates = if (artistSongIds.isEmpty()) emptyList() else runCatching {
+            firestore.collection(COL_PLAYLISTS)
+                .whereEqualTo(FIELD_IS_PUBLIC, true)
+                .limit(MAX_RELATED_PLAYLISTS.toLong())
+                .get().await().documents.mapNotNull { it.toPlaylistSafe() }
+        }.getOrDefault(emptyList())
+        val candidates = (ownerSnakeDeferred.await() + ownerLegacyDeferred.await() + publicCandidates)
             .distinctBy { it.id }
             .filter { it.isPublic && !playlistSyncCoordinator.isDeleted(it.id) }
             .take(MAX_RELATED_PLAYLISTS)
@@ -1593,7 +1622,7 @@ class LibraryRepository @Inject constructor(
     suspend fun createPlaylist(
         name: String,
         description: String = "",
-        isPublic: Boolean = true,
+        accessChoice: PlaylistAccessChange,
         isCollaborative: Boolean = false
     ): Playlist {
         val user = accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
@@ -1614,13 +1643,18 @@ class LibraryRepository @Inject constructor(
             FIELD_OWNER_ID to uid,
             "cover_url" to "",
             "category" to "user",
-            FIELD_IS_PUBLIC to isPublic,
+            FIELD_IS_PUBLIC to accessChoice.isPublic,
+            "friends_only" to (accessChoice.mode == PlaylistAccess.FRIENDS),
+            "access_version" to 1L,
             "is_collaborative" to isCollaborative,
             "last_edited_by" to uid,
             FIELD_CREATED_AT to now,
             FIELD_UPDATED_AT to now
         )
-        docRef.set(payload).await()
+        val batch = firestore.batch()
+        batch.set(docRef, payload)
+        batch.addPlaylistGrants(docRef, uid, accessChoice, now)
+        batch.commit().await()
         invalidateOverviewCache()
         val created = Playlist(
             id = docRef.id,
@@ -1631,16 +1665,19 @@ class LibraryRepository @Inject constructor(
             coverUrl = "",
             category = "user",
             songIds = emptyList(),
-            isPublic = isPublic,
+            isPublic = accessChoice.isPublic,
+            friendsOnly = accessChoice.mode == PlaylistAccess.FRIENDS,
+            accessVersion = 1L,
             isCollaborative = isCollaborative,
             collaboratorIds = emptyList(),
-            memberRoles = emptyMap(),
+            memberRoles = accessChoice.grants.mapValues { it.value.firestoreValue },
             version = 1L,
             updatedAt = now.toDate().time,
             lastEditedBy = uid,
             createdAt = now.toDate().time
         )
         playlistSyncCoordinator.notifyPlaylistUpserted(created)
+        notifyPlaylistInvites(created, accessChoice.grants.keys, userNotificationRepository, appLocaleManager)
         return created
     }
 
@@ -1653,7 +1690,7 @@ class LibraryRepository @Inject constructor(
         songs: List<Song>,
         customName: String,
         description: String = sourcePlaylist.description,
-        isPublic: Boolean = false
+        accessChoice: PlaylistAccessChange
     ): Playlist {
         val user = accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid().takeIf { it.isNotBlank() }
@@ -1681,7 +1718,9 @@ class LibraryRepository @Inject constructor(
             FIELD_OWNER_ID to uid,
             "cover_url" to coverUrl,
             "category" to "user",
-            FIELD_IS_PUBLIC to isPublic,
+            FIELD_IS_PUBLIC to accessChoice.isPublic,
+            "friends_only" to (accessChoice.mode == PlaylistAccess.FRIENDS),
+            "access_version" to 1L,
             "is_collaborative" to false,
             "last_edited_by" to uid,
             FIELD_CREATED_AT to now,
@@ -1714,6 +1753,7 @@ class LibraryRepository @Inject constructor(
                 "joined_at" to now
             )
         )
+        batch.addPlaylistGrants(docRef, uid, accessChoice, now)
         batch.commit().await()
         invalidateOverviewCache()
 
@@ -1726,53 +1766,41 @@ class LibraryRepository @Inject constructor(
             coverUrl = coverUrl,
             category = "user",
             songIds = remoteSongIds,
-            isPublic = isPublic,
+            isPublic = accessChoice.isPublic,
+            friendsOnly = accessChoice.mode == PlaylistAccess.FRIENDS,
+            accessVersion = 1L,
             isCollaborative = false,
             collaboratorIds = emptyList(),
-            memberRoles = mapOf(uid to "owner"),
+            memberRoles = accessChoice.grants.mapValues { it.value.firestoreValue },
             version = 1L,
             updatedAt = now.toDate().time,
             lastEditedBy = uid,
             createdAt = now.toDate().time
         )
         playlistSyncCoordinator.notifyPlaylistUpserted(created)
+        notifyPlaylistInvites(created, accessChoice.grants.keys, userNotificationRepository, appLocaleManager)
         return created
     }
 
     suspend fun updatePlaylist(
         playlistId: String,
-        name: String,
-        description: String,
-        isPublic: Boolean,
-        isCollaborative: Boolean,
+        name: String?,
+        description: String?,
         coverUrl: String? = null
     ) {
-        val user = accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
+        accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val canPlatformModerate = PermissionChecker.check(user, AppPermission.EDIT_PLATFORM_CATALOG).isAllowed
-        val docRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
-        val now = Timestamp.now()
-
-        val memberRolesMap = loadMemberRolesMap(playlistId)
+        val ref = firestore.collection(COL_PLAYLISTS).document(playlistId)
         firestore.runTransaction { tx ->
-            val rawExisting = tx.get(docRef).toPlaylistSafe()
-                ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
-            val existing = rawExisting.withMergedMemberRoles(memberRolesMap)
-            if (!canPlatformModerate) {
-                PlaylistPermissionChecker.requireCanPerform(existing, uid, PlaylistAction.EDIT_METADATA)
-            }
+            val playlist = tx.get(ref).toPlaylistSafe() ?: error("Missing playlist")
+            PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.EDIT_METADATA)
             val updates = mutableMapOf<String, Any?>(
-                "name" to name.trim(),
-                "description" to description.trim().ifBlank { null },
-                FIELD_IS_PUBLIC to isPublic,
-                "is_collaborative" to isCollaborative,
-                FIELD_UPDATED_AT to now,
-                "last_edited_by" to uid
+                FIELD_UPDATED_AT to Timestamp.now(), "last_edited_by" to uid
             )
-            if (coverUrl != null) {
-                updates["cover_url"] = coverUrl.trim()
-            }
-            tx.update(docRef, updates)
+            if (name != null) updates["name"] = name.trim()
+            if (description != null) updates["description"] = description.trim().ifBlank { null }
+            if (coverUrl != null) updates["cover_url"] = coverUrl.trim()
+            tx.update(ref, updates)
         }.await()
         invalidateOverviewCache()
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
@@ -1800,33 +1828,23 @@ class LibraryRepository @Inject constructor(
             PlaylistPermissionChecker.requireCanPerform(playlist, uid, PlaylistAction.DELETE_PLAYLIST)
         }
 
-        // Xóa document gốc trên Firestore trước để tránh lỗi phân quyền dọn liên kết của người dùng khác làm hủy việc xóa playlist.
-        playlistRef.delete().await()
-
-        // Dọn cache & phát tín hiệu cập nhật ngay cho mọi màn hình (Khám phá, Tìm kiếm, Trang chủ, Thư viện).
+        // Child permissions depend on the parent. Read links before deleting it.
+        val relatedRefs = listOf(COL_PLAYLIST_SONGS, COL_PLAYLIST_MEMBERS).flatMap { collection ->
+            firestore.collection(collection).whereEqualTo(FIELD_PLAYLIST_ID, cleanId)
+                .get(Source.SERVER).await().documents.map { it.reference }
+        }
+        val chunks = relatedRefs.chunked(MAX_BATCH_SONG_WRITES).ifEmpty { listOf(emptyList()) }
+        chunks.forEachIndexed { index, refs ->
+            val batch = firestore.batch()
+            refs.forEach { batch.delete(it) }
+            if (index == chunks.lastIndex) batch.delete(playlistRef)
+            batch.commit().await()
+        }
         invalidateOverviewCache()
         runCatching { catalogCacheStore.removePlaylistFromCache(cleanId) }
         playlistSyncCoordinator.notifyPlaylistDeleted(cleanId)
-
-        // Dọn dẹp best-effort các bảng quan hệ liên kết.
-        val songLinks = runCatching {
-            firestore.collection(COL_PLAYLIST_SONGS).whereEqualTo(FIELD_PLAYLIST_ID, cleanId).get().await().documents
-        }.getOrDefault(emptyList())
-        val memberLinks = runCatching {
-            firestore.collection(COL_PLAYLIST_MEMBERS).whereEqualTo(FIELD_PLAYLIST_ID, cleanId).get().await().documents
-        }.getOrDefault(emptyList())
-
-        val ownSavedRef = firestore.collection(COL_USER_SAVED_PLAYLISTS).document(compositeId(uid, cleanId))
-        runCatching { ownSavedRef.delete().await() }
-
-        val relatedRefs = (songLinks + memberLinks).map { it.reference }
-        relatedRefs.chunked(400).forEach { chunk ->
-            runCatching {
-                val batch = firestore.batch()
-                chunk.forEach { batch.delete(it) }
-                batch.commit().await()
-            }
-        }
+        val saved = firestore.collection(COL_USER_SAVED_PLAYLISTS).document(compositeId(uid, cleanId))
+        runCatching { saved.delete().await() }
     }
 
     suspend fun loadSongPickerCatalog(): List<Song> = fetchApprovedCatalogSongs()
@@ -1840,6 +1858,7 @@ class LibraryRepository @Inject constructor(
             ?.let { return it }
 
         val rawSongs = firestore.collection(COL_SONGS)
+            .whereEqualTo("moderation_status", "approved")
             .limit(limit)
             .get()
             .await()
@@ -1920,7 +1939,7 @@ class LibraryRepository @Inject constructor(
                     FIELD_UPDATED_AT to now,
                     "last_edited_by" to uid
                 )
-                if (!coverUpdated) {
+                if (!coverUpdated && existing.ownerId == uid) {
                     val candidateCover = songsToAdd.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
                     if (candidateCover.isNotBlank()) {
                         playlistUpdates["cover_url"] = candidateCover
@@ -1978,7 +1997,6 @@ class LibraryRepository @Inject constructor(
             .documents
 
         val batch = firestore.batch()
-        batch.delete(firestore.collection(COL_PLAYLIST_SONGS).document(compositeId(playlistId, songId)))
         matchingDocs.forEach { batch.delete(it.reference) }
         batch.update(
             playlistRef,
@@ -2054,163 +2072,65 @@ class LibraryRepository @Inject constructor(
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
     }
 
-    suspend fun joinCollaborativePlaylistIfEligible(playlistId: String): Boolean {
+    suspend fun inviteCandidates(): List<PlaylistMember> {
         val uid = currentUid()
-        if (uid.isBlank() || playlistId.isBlank()) return false
-        accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
-        val memberRef = firestore.collection(COL_PLAYLIST_MEMBERS).document(compositeId(playlistId, uid))
-        val now = Timestamp.now()
-
-        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
-        val memberRolesMap = loadMemberRolesMap(playlistId)
-        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
-        if (!existing.isPublic || !existing.isCollaborative) return false
-        if (existing.ownerId == uid) return false
-        if (PlaylistPermissionChecker.resolveRole(existing, uid) != PlaylistRole.NONE) return false
-
-        val batch = firestore.batch()
-        batch.set(
-            memberRef,
-            mapOf(
-                FIELD_PLAYLIST_ID to playlistId,
-                FIELD_USER_ID to uid,
-                "member_role" to PlaylistRole.EDITOR.firestoreValue,
-                "joined_at" to now
-            )
-        )
-        batch.update(
-            playlistRef,
-            mapOf(
-                FIELD_UPDATED_AT to now,
-                "last_edited_by" to uid
-            )
-        )
-        batch.commit().await()
-        invalidateOverviewCache()
-        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
-        if (existing.ownerId.isNotBlank() && existing.ownerId != uid) {
-            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
-            val plName = existing.name.trim().ifBlank { "Playlist" }
-            AppNotificationTriggers.notifySafely(
-                userNotificationRepository = userNotificationRepository,
-                targetUid = existing.ownerId,
-                request = PushNavigationRequest(
-                    notificationId = "collab_joined_${playlistId}_$uid",
-                    category = PushNotificationCategory.SOCIAL,
-                    title = appLocaleManager.getString(R.string.notif_collab_added_title),
-                    body = appLocaleManager.getString(R.string.notif_collab_added_body, actorName, plName),
-                    playlistId = playlistId,
-                    actorUid = uid,
-                    targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId)
-                ),
-                source = FirestoreSchema.NotificationSources.SOCIAL
-            )
-        }
-        return true
+        if (uid.isBlank()) throw SecurityException("Sign in to choose playlist listeners")
+        val ids = firestore.collection("user_following_users")
+            .whereEqualTo("follower_uid", uid).get().await()
+            .documents.mapNotNull { it.getString("target_uid") }
+            .filter { it.isNotBlank() && it != uid }.distinct()
+        return fetchByDocumentIds(COL_USERS, ids) { it.toUserSafe() }
+            .map { (id, user) -> PlaylistMember(id, user.displayName.ifBlank { id }, avatarUrl = user.avatarUrl, role = PlaylistRole.LISTENER) }
+            .sortedBy { it.displayName }
     }
 
-    suspend fun updateMemberRole(
-        playlistId: String,
-        memberUid: String,
-        newRole: PlaylistRole
-    ) {
-        accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
-        require(newRole in PlaylistRole.assignableRoles) {
-            appLocaleManager.getString(
-                R.string.playlist_err_assign_role,
-                appLocaleManager.getString(newRole.displayNameRes)
-            )
-        }
-        val uid = currentUid()
-        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
-        val memberRef = firestore.collection(COL_PLAYLIST_MEMBERS).document(compositeId(playlistId, memberUid))
-        val now = Timestamp.now()
-
-        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
-        val memberRolesMap = loadMemberRolesMap(playlistId)
-        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
-        if (!PlaylistPermissionChecker.canChangeMemberRole(existing, uid, memberUid, newRole)) {
-            throw SecurityException(appLocaleManager.getString(R.string.playlist_err_owner_role))
-        }
-
-        val batch = firestore.batch()
-        batch.set(
-            memberRef,
-            mapOf(
-                FIELD_PLAYLIST_ID to playlistId,
-                FIELD_USER_ID to memberUid,
-                "member_role" to newRole.firestoreValue,
-                "joined_at" to now
-            ),
-            SetOptions.merge()
-        )
-        batch.update(
-            playlistRef,
-            mapOf(
-                FIELD_UPDATED_AT to now,
-                "last_edited_by" to uid
-            )
-        )
-        batch.commit().await()
-        invalidateOverviewCache()
-        playlistSyncCoordinator.notifyLibraryRefreshNeeded()
-        if (memberUid.isNotBlank() && memberUid != uid) {
-            val actorName = AppNotificationTriggers.resolveDisplayName(firestore, auth, uid, appLocaleManager)
-            val plName = existing.name.trim().ifBlank { "Playlist" }
-            AppNotificationTriggers.notifySafely(
-                userNotificationRepository = userNotificationRepository,
-                targetUid = memberUid,
-                request = PushNavigationRequest(
-                    notificationId = "collab_role_${playlistId}_$memberUid",
-                    category = PushNotificationCategory.SOCIAL,
-                    title = appLocaleManager.getString(R.string.notif_collab_added_title),
-                    body = appLocaleManager.getString(R.string.notif_collab_added_body, actorName, plName),
-                    playlistId = playlistId,
-                    actorUid = uid,
-                    targetRoute = AppDestination.PlaylistDetail.createRoute(playlistId, isCollabInvite = true)
-                ),
-                source = FirestoreSchema.NotificationSources.SOCIAL
-            )
-        }
-    }
-
-    suspend fun removeMember(playlistId: String, memberUid: String) {
+    suspend fun savePlaylistAccess(original: Playlist, change: PlaylistAccessChange) {
         accessControlManager.requireSessionFresh(AppPermission.MANAGE_PERSONAL_LIBRARY)
         val uid = currentUid()
-        val playlistRef = firestore.collection(COL_PLAYLISTS).document(playlistId)
+        require(uid.isNotBlank() && uid == original.ownerId && uid !in change.grants)
+        val id = original.id
+        val ref = firestore.collection(COL_PLAYLISTS).document(id)
+        val members = firestore.collection(COL_PLAYLIST_MEMBERS)
+        val links = members.whereEqualTo(FIELD_PLAYLIST_ID, id).get(Source.SERVER).await().documents
+        val before = original.invitedRoles()
+        val public = change.mode == PlaylistAccess.PUBLIC
         val now = Timestamp.now()
-
-        val rawPlaylist = playlistRef.get().await().toPlaylistSafe()
-            ?: throw IllegalStateException(appLocaleManager.getString(R.string.playlist_err_not_found))
-        val memberRolesMap = loadMemberRolesMap(playlistId)
-        val existing = rawPlaylist.withMergedMemberRoles(memberRolesMap)
-        if (!PlaylistPermissionChecker.canRemoveMember(existing, uid, memberUid)) {
-            throw SecurityException(appLocaleManager.getString(R.string.playlist_err_owner_remove_member))
-        }
-
-        val matchingDocs = firestore.collection(COL_PLAYLIST_MEMBERS)
-            .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
-            .whereEqualTo(FIELD_USER_ID, memberUid)
-            .get()
-            .await()
-            .documents
-
-        val batch = firestore.batch()
-        batch.delete(firestore.collection(COL_PLAYLIST_MEMBERS).document(compositeId(playlistId, memberUid)))
-        matchingDocs.forEach { batch.delete(it.reference) }
-        batch.update(
-            playlistRef,
-            mapOf(
-                FIELD_UPDATED_AT to now,
-                "last_edited_by" to uid
-            )
-        )
-        batch.commit().await()
+        firestore.runTransaction { tx ->
+            val current = tx.get(ref).toPlaylistSafe() ?: error("Missing playlist")
+            PlaylistPermissionChecker.requireCanPerform(current, uid, PlaylistAction.EDIT_METADATA)
+            val actual = current.withMergedMemberRoles(memberRolesByUid(links)).invitedRoles()
+            if (current.accessVersion != original.accessVersion || current.isPublic != original.isPublic ||
+                current.friendsOnly != original.friendsOnly || actual != before || current.isCollaborative != original.isCollaborative) {
+                throw PlaylistConcurrentModificationException()
+            }
+            // Move legacy inline grants to canonical member documents on the first confirmed change.
+            val canonical = links.associateBy { it.id }
+            for (link in links) {
+                val person = link.getString(FIELD_USER_ID) ?: throw PlaylistConcurrentModificationException()
+                if (person != uid && (person !in change.grants || link.id != compositeId(id, person))) {
+                    tx.delete(link.reference)
+                }
+            }
+            for ((person, role) in change.grants) {
+                val key = compositeId(id, person)
+                val old = canonical[key]
+                if (old?.getString("member_role") == role.firestoreValue) continue
+                tx.set(members.document(key), mapOf(
+                    FIELD_PLAYLIST_ID to id, FIELD_USER_ID to person,
+                    "member_role" to role.firestoreValue, "joined_at" to (old?.get("joined_at") ?: now)
+                ), SetOptions.merge())
+            }
+            tx.update(ref, mapOf(
+                FIELD_IS_PUBLIC to public, "friends_only" to (change.mode == PlaylistAccess.FRIENDS),
+                "is_collaborative" to false,
+                "access_version" to current.accessVersion + 1,
+                FIELD_UPDATED_AT to now, "last_edited_by" to uid
+            ))
+        }.await()
         invalidateOverviewCache()
+        runCatching { catalogCacheStore.removePlaylistFromCache(id) }
         playlistSyncCoordinator.notifyLibraryRefreshNeeded()
+        notifyPlaylistInvites(original, change.grants.keys - before.keys, userNotificationRepository, appLocaleManager)
     }
 
     suspend fun toggleSavePlaylist(playlistId: String, currentlySaved: Boolean): Boolean {
@@ -2555,7 +2475,7 @@ class LibraryRepository @Inject constructor(
         if (playlists.isEmpty()) return@coroutineScope emptyList()
         val playlistIds = playlists.map { it.id }.filter { it.isNotBlank() }.distinct()
         val ownerIds = playlists.mapNotNull { it.ownerId.takeIf(String::isNotBlank) }.distinct()
-        val chunks = playlistIds.chunked(WHERE_IN_CHUNK)
+        val chunks = playlistIds.chunked(if (playlists.any { it.friendsOnly }) 3 else 5)
 
         val ownersDeferred = async {
             if (ownerIds.isNotEmpty()) {
@@ -2582,14 +2502,16 @@ class LibraryRepository @Inject constructor(
                 }
         }
         val playlistMembersDeferred = async {
-            chunks.map { chunk ->
+            val uid = currentUid()
+            if (uid.isBlank()) return@async emptyMap<String, Map<String, String>>()
+            val owned = playlists.filter { it.ownerId == uid }.map { it.id }.toSet()
+            // Owners need the roster to distinguish private and limited. Others need their own grant only.
+            playlistIds.groupBy { it in owned }.flatMap { (_, ids) -> ids.chunked(5) }.map { chunk ->
                 async {
                     runCatching {
-                        firestore.collection(COL_PLAYLIST_MEMBERS)
-                            .whereIn(FIELD_PLAYLIST_ID, chunk)
-                            .get()
-                            .await()
-                            .documents
+                        val query = firestore.collection(COL_PLAYLIST_MEMBERS).whereIn(FIELD_PLAYLIST_ID, chunk)
+                        val scoped = if (chunk.first() in owned) query else query.whereEqualTo(FIELD_USER_ID, uid)
+                        scoped.get().await().documents
                     }.getOrDefault(emptyList())
                 }
             }.awaitAll().flatten()
@@ -2622,6 +2544,7 @@ class LibraryRepository @Inject constructor(
 
     private suspend fun loadMemberRolesMap(playlistId: String): Map<String, String> = runCatching {
         firestore.collection(COL_PLAYLIST_MEMBERS)
+            .whereEqualTo(FIELD_USER_ID, currentUid())
             .whereEqualTo(FIELD_PLAYLIST_ID, playlistId)
             .get()
             .await()
@@ -2636,7 +2559,7 @@ class LibraryRepository @Inject constructor(
 
     private fun Playlist.withMergedMemberRoles(extraRoles: Map<String, String>): Playlist {
         if (extraRoles.isEmpty()) return this
-        val mergedRoles = (memberRoles + extraRoles).filterKeys { it.isNotBlank() && it != ownerId }
+        val mergedRoles = (collaboratorIds.associateWith { "editor" } + memberRoles + extraRoles).filterKeys { it.isNotBlank() && it != ownerId }
         val mergedCollaborators = PlaylistPermissionChecker.normalizedCollaboratorIds(
             ownerId = ownerId,
             memberRoles = mergedRoles
@@ -2654,7 +2577,7 @@ class LibraryRepository @Inject constructor(
     ): Map<String, T> = coroutineScope {
         val distinct = ids.filter { it.isNotBlank() }.distinct()
         if (distinct.isEmpty()) return@coroutineScope emptyMap()
-        val docs = distinct.chunked(WHERE_IN_CHUNK).map { chunk ->
+        val docs = distinct.chunked(if (collection == COL_PLAYLISTS) 5 else WHERE_IN_CHUNK).map { chunk ->
             async {
                 runCatching {
                     firestore.collection(collection)
@@ -2662,7 +2585,22 @@ class LibraryRepository @Inject constructor(
                         .get()
                         .await()
                         .documents
-                }.getOrDefault(emptyList())
+                }.getOrElse { failure ->
+                    // A hidden song or a revoked bookmark can deny the entire ID query.
+                    if (failure is CancellationException) throw failure
+                    if ((collection != COL_PLAYLISTS && collection != COL_SONGS) ||
+                        (failure as? com.google.firebase.firestore.FirebaseFirestoreException)?.code !=
+                        com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    ) return@getOrElse emptyList()
+                    chunk.mapNotNull { id ->
+                        try {
+                            firestore.collection(collection).document(id).get(Source.SERVER).await().takeIf { it.exists() }
+                        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+                            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+                            null
+                        }
+                    }
+                }
             }
         }.awaitAll().flatten()
 
@@ -2785,7 +2723,6 @@ class LibraryRepository @Inject constructor(
         const val MAX_RECENT_SONGS_LIMIT = 30
         const val MAX_FOLLOW_LIST_LIMIT = 200L
         const val MAX_RELATED_PLAYLISTS = 15
-        const val MAX_ARTIST_SONG_PLAYLIST_PROBE = 20
         const val MAX_BATCH_SONG_WRITES = 400
 
         const val COL_USERS = "users"

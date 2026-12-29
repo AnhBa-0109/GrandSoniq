@@ -7,6 +7,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withTimeout
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacySection
@@ -44,6 +45,7 @@ import javax.inject.Singleton
 data class ProfilePrivacySnapshot(val privacy: ProfilePrivacy?, val confirmed: Boolean)
 
 interface SettingsRepository {
+    fun observeProfileVisibility(uid: String): Flow<ProfilePrivacy>
     fun observeOwnPrivacy(uid: String): Flow<ProfilePrivacySnapshot>
     suspend fun loadPrivacy(uid: String): ProfilePrivacy
     suspend fun setPrivacy(uid: String, field: ProfilePrivacySection, value: Boolean)
@@ -92,7 +94,9 @@ class SettingsRepositoryImpl @Inject constructor(
     private val firebaseAuth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val appLocaleManager: AppLocaleManager,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val widgets: ntu.ntth.grandsoniq.integration.widget.WidgetPlaybackCache,
+    private val sessions: ntu.ntth.grandsoniq.core.auth.AccountSessions
 ) : SettingsRepository {
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -103,6 +107,7 @@ class SettingsRepositoryImpl @Inject constructor(
     override val language: StateFlow<AppLanguage> = appLocaleManager.currentLanguage
 
     override fun observeOwnPrivacy(uid: String): Flow<ProfilePrivacySnapshot> = callbackFlow {
+        var lastChecked: ProfilePrivacy? = null
         val listener = firestore.collection(Collections.USER_SETTINGS).document(uid)
             .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                 if (error != null) {
@@ -111,13 +116,49 @@ class SettingsRepositoryImpl @Inject constructor(
                     val confirmed = !snapshot.metadata.isFromCache
                     val privacy = if (confirmed || snapshot.exists()) ProfilePrivacy.from(snapshot.data) else null
                     trySend(ProfilePrivacySnapshot(privacy, confirmed))
+                    // Repair older clients' settings only after an authoritative snapshot.
+                    if (confirmed && privacy != null && privacy != lastChecked) {
+                        lastChecked = privacy
+                        if (privacy != ProfilePrivacy() || snapshot.contains("show_playlists")) {
+                            launch {
+                                try {
+                                    syncExistingVisibility(uid, privacy)
+                                } catch (_: com.google.firebase.firestore.FirebaseFirestoreException) {
+                                    lastChecked = null // Do not block the owner's settings if offline.
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        awaitClose { listener.remove() }
+    }
+
+    private suspend fun syncExistingVisibility(uid: String, expected: ProfilePrivacy) {
+        if (firebaseAuth.currentUser?.uid != uid) return
+        val visible = firestore.collection(Collections.PROFILE_VISIBILITY).document(uid)
+        // Rules verify against the current private settings, so a stale repair cannot overwrite a newer choice.
+        if (visible.get(Source.SERVER).await().data != expected.publicFlags() && firebaseAuth.currentUser?.uid == uid) {
+            visible.set(expected.publicFlags()).await()
+        }
+    }
+
+    override fun observeProfileVisibility(uid: String): Flow<ProfilePrivacy> = callbackFlow {
+        val listener = firestore.collection(Collections.PROFILE_VISIBILITY).document(uid)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                } else if (snapshot != null && !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites()) {
+                    trySend(ProfilePrivacy.from(snapshot.data))
                 }
             }
         awaitClose { listener.remove() }
     }
 
     override suspend fun loadPrivacy(uid: String): ProfilePrivacy = withTimeout(10_000) {
-        val snapshot = firestore.collection(Collections.USER_SETTINGS).document(uid).get(Source.SERVER).await()
+        val collection = if (firebaseAuth.currentUser?.uid == uid) Collections.USER_SETTINGS
+            else Collections.PROFILE_VISIBILITY
+        val snapshot = firestore.collection(collection).document(uid).get(Source.SERVER).await()
         check(!snapshot.metadata.hasPendingWrites())
         ProfilePrivacy.from(snapshot.data)
     }
@@ -131,13 +172,14 @@ class SettingsRepositoryImpl @Inject constructor(
             firestore.runTransaction { transaction ->
                 check(firebaseAuth.currentUser?.uid == uid && networkMonitor.currentStatus().isOnline && System.nanoTime() < deadline)
                 // Bind the merge to the document version so an older, timed-out write can't overtake a newer one.
-                transaction.get(document)
+                val flags = ProfilePrivacy.from(transaction.get(document).data).with(field, value).publicFlags()
                 check(firebaseAuth.currentUser?.uid == uid && System.nanoTime() < deadline)
                 transaction.set(
                     document,
                     mapOf(field.field to value, UserSettingsFields.UPDATED_AT to FieldValue.serverTimestamp()),
                     SetOptions.merge()
                 )
+                transaction.set(firestore.collection(Collections.PROFILE_VISIBILITY).document(uid), flags)
                 Unit
             }.await()
         }
@@ -292,8 +334,14 @@ class SettingsRepositoryImpl @Inject constructor(
     override fun observePlayerPreferences(): Flow<PlayerPreferences> =
         playerPreferencesDao.observePreferences().map { it?.toDomain() ?: PlayerPreferences() }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeHasPlaybackCache(): Flow<Boolean> =
-        playbackCacheDao.observeCache().map { cache -> cache != null && cache.lastSongId.isNotBlank() }
+        sessions.changes.flatMapLatest { session ->
+            val uid = session.uid ?: return@flatMapLatest kotlinx.coroutines.flow.flowOf(false)
+            kotlinx.coroutines.flow.combine(playbackCacheDao.observeCache(uid), widgets.snapshots()) { row, state ->
+                sessions.active(session) && (!row?.lastSongId.isNullOrBlank() || state.song != null || state.queue.isNotEmpty())
+            }
+        }
 
     override suspend fun setAudioQuality(quality: AudioQuality) {
         userPreferences.updatePlaybackSettings(audioQuality = quality.key)
@@ -378,8 +426,10 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun clearPlaybackCache() {
+        val uid = firebaseAuth.currentUser?.uid ?: return
         withContext(Dispatchers.IO) {
-            playbackCacheDao.clear()
+            playbackCacheDao.clear(uid)
+            widgets.clearPlayback(uid)
         }
     }
 

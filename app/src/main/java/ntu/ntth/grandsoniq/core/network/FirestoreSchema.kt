@@ -16,6 +16,7 @@ object FirestoreSchema {
         const val USERS = "users"
         const val USER_ROLES = "user_roles"
         const val USER_SETTINGS = "user_settings"
+        const val PROFILE_VISIBILITY = "profile_visibility"
         const val USER_DEVICES = "user_devices"
         const val USER_NOTIFICATIONS = "user_notifications"
         const val EMAIL_VERIFICATIONS = "email_verifications"
@@ -89,6 +90,26 @@ object FirestoreSchema {
         const val NOTIF_NEW_RELEASES = "notif_new_releases"
         const val NOTIF_PREMIUM_UPDATES = "notif_premium_updates"
         const val NOTIF_SYSTEM_ANNOUNCEMENTS = "notif_system_announcements"
+        const val UPDATED_AT = "updated_at"
+    }
+
+    object UserDeviceFields {
+        const val DEVICE_ID = "device_id"
+        const val USER_ID = "user_id"
+        const val FCM_TOKEN = "fcm_token"
+        const val SESSION_TOKEN = "session_token"
+        const val DEVICE_NAME = "device_name"
+        const val MANUFACTURER = "manufacturer"
+        const val MODEL = "model"
+        const val OS_VERSION = "os_version"
+        const val APP_VERSION = "app_version"
+        const val PLATFORM = "platform"
+        const val SESSION_STATUS = "session_status"
+        const val SIGNED_IN_AT = "signed_in_at"
+        const val LAST_ACTIVE_AT = "last_active_at"
+        const val REVOKED_AT = "revoked_at"
+        const val REVOKED_BY_DEVICE_ID = "revoked_by_device_id"
+        const val REVOKED_BY_DEVICE_NAME = "revoked_by_device_name"
         const val UPDATED_AT = "updated_at"
     }
 

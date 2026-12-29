@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.aiplaylist.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import ntu.ntth.grandsoniq.core.auth.ListeningTier
 import ntu.ntth.grandsoniq.core.auth.PermissionCheckResult
 import ntu.ntth.grandsoniq.core.auth.QuotaStatus
@@ -12,7 +13,8 @@ data class AiPlaylistUiState(
     val promptInput: String = "",
     val playlistTitleInput: String = "",
     val lastGeneratedPrompt: String = "",
-    val isPublicPlaylist: Boolean = false,
+    val playlistDescription: String = "",
+    val accessChoice: PlaylistAccessChange? = null,
     val playableOnlyForFreeTier: Boolean = false,
     val isGenerating: Boolean = false,
     val isRefiltering: Boolean = false,

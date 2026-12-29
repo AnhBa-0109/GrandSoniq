@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.library.ui
 
+import ntu.ntth.grandsoniq.core.ui.icon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -60,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.Normalizer
 import java.util.regex.Pattern
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.model.access
 import ntu.ntth.grandsoniq.core.common.DateTimeUtils
 import ntu.ntth.grandsoniq.core.common.LocalAudioPermissionHelper
 import ntu.ntth.grandsoniq.core.model.Album
@@ -414,6 +416,7 @@ internal fun LibraryContent(
                 GrandSoniqHeader(
                     title = stringResource(R.string.nav_library),
                     avatarUrl = state.user.avatarUrl,
+                    userName = state.user.displayName,
                     onAvatarClick = onAvatarClick,
                     browseStyle = true,
                     trailingContent = {
@@ -1274,10 +1277,10 @@ private fun PlaylistRowItem(
                     )
                 }
                 val visibilityLabel = stringResource(
-                    if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                    playlist.access.label
                 )
                 Icon(
-                    imageVector = if (playlist.isPublic) GrandSoniqIcons.Public else GrandSoniqIcons.Lock,
+                    imageVector = playlist.access.icon,
                     contentDescription = visibilityLabel,
                     tint = GrandSoniqTextMuted,
                     modifier = Modifier.size(13.dp)

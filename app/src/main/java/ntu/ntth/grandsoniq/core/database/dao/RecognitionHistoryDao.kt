@@ -13,18 +13,18 @@ import ntu.ntth.grandsoniq.core.database.entity.RecognitionHistoryEntity
 @Dao
 interface RecognitionHistoryDao {
 
-    @Query("SELECT * FROM recognition_history ORDER BY recognizedAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 50): Flow<List<RecognitionHistoryEntity>>
+    @Query("SELECT * FROM recognition_history WHERE userId = :uid ORDER BY recognizedAt DESC LIMIT :limit")
+    fun observeRecent(uid: String, limit: Int = 50): Flow<List<RecognitionHistoryEntity>>
 
-    @Query("SELECT * FROM recognition_history ORDER BY recognizedAt DESC LIMIT :limit")
-    suspend fun getRecent(limit: Int = 50): List<RecognitionHistoryEntity>
+    @Query("SELECT * FROM recognition_history WHERE userId = :uid ORDER BY recognizedAt DESC LIMIT :limit")
+    suspend fun getRecent(uid: String, limit: Int = 50): List<RecognitionHistoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: RecognitionHistoryEntity): Long
 
-    @Query("DELETE FROM recognition_history WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    @Query("DELETE FROM recognition_history WHERE userId = :uid AND id = :id")
+    suspend fun deleteById(uid: String, id: Long)
 
-    @Query("DELETE FROM recognition_history")
-    suspend fun clearAll()
+    @Query("DELETE FROM recognition_history WHERE userId = :uid")
+    suspend fun clearAll(uid: String)
 }

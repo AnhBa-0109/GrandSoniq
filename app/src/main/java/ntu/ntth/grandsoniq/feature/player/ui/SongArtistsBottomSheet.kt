@@ -83,6 +83,8 @@ fun SongArtistsBottomSheet(
     followingPublisherIds: Set<String> = emptySet(),
     onSelectPublisherProfile: ((String) -> Unit)? = null,
     onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    ownArtistIds: Set<String> = emptySet(),
+    ownPublisherIds: Set<String> = emptySet(),
     artistCredits: List<SongArtistCredit> = emptyList()
 ) {
     var selectedPublisherForInfo by remember(song.id, publisher?.id) {
@@ -109,6 +111,8 @@ fun SongArtistsBottomSheet(
                 }
             },
             onToggleFollowPublisher = onToggleFollowPublisher,
+            ownArtistIds = ownArtistIds,
+            ownPublisherIds = ownPublisherIds,
             artistCredits = artistCredits
         )
     }
@@ -134,6 +138,8 @@ internal fun SongArtistsBottomSheetContent(
     onToggleFollow: ((Artist) -> Unit)? = null,
     onSelectPublisher: (Publisher) -> Unit = {},
     onToggleFollowPublisher: ((Publisher) -> Unit)? = null,
+    ownArtistIds: Set<String> = emptySet(),
+    ownPublisherIds: Set<String> = emptySet(),
     artistCredits: List<SongArtistCredit> = emptyList()
 ) {
     Column(Modifier.fillMaxWidth().testTag("song_artists_sheet")) {
@@ -145,7 +151,7 @@ internal fun SongArtistsBottomSheetContent(
             )
         }
         val creditsByArtistId = remember(song.id, song.artistCredits, artistCredits) {
-            artistCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId }
+            artistCredits.ifEmpty { song.resolvedArtistCredits() }.associateBy { it.artistId.trim() }
         }
         LazyColumn(
             contentPadding = PaddingValues(top = 8.dp),
@@ -169,12 +175,12 @@ internal fun SongArtistsBottomSheetContent(
                 ) { _, artist ->
                     val canNavigate = artist.id.isNotBlank()
                     val isFollowing = canNavigate && artist.id in followingArtistIds
-                    val artistRole = artist.id.takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }
+                    val artistRole = artist.id.trim().takeIf { it.isNotBlank() }?.let { creditsByArtistId[it]?.role }
                     SongArtistSheetRow(
                         artist = artist,
                         role = artistRole,
                         canNavigate = canNavigate,
-                        canFollow = canNavigate && onToggleFollow != null,
+                        canFollow = canNavigate && artist.id.trim() !in ownArtistIds && onToggleFollow != null,
                         isFollowing = isFollowing,
                         onClick = {
                             if (canNavigate) {
@@ -198,7 +204,9 @@ internal fun SongArtistsBottomSheetContent(
                 item(key = "publisher_row") {
                     SongPublisherSheetRow(
                         publisher = validPublisher,
-                        canFollow = validPublisher.id.isNotBlank() && onToggleFollowPublisher != null,
+                        canFollow = validPublisher.id.isNotBlank() &&
+                            validPublisher.id.trim() !in ownPublisherIds &&
+                            onToggleFollowPublisher != null,
                         isFollowing = validPublisher.id in followingPublisherIds,
                         onClick = { onSelectPublisher(validPublisher) },
                         onToggleFollow = { onToggleFollowPublisher?.invoke(validPublisher) }

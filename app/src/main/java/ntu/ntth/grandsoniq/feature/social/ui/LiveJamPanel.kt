@@ -1,6 +1,11 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,21 +45,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
 import ntu.ntth.grandsoniq.core.ui.icons.GrandSoniqIcons
+import ntu.ntth.grandsoniq.core.ui.rememberCoverColor
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoomCode
@@ -68,6 +84,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.semantics
 import ntu.ntth.grandsoniq.core.common.GrandSoniqQrCode
 import ntu.ntth.grandsoniq.core.ui.BrowseSearchField
@@ -97,6 +117,9 @@ internal data class LiveJamSession(
     val positionSeconds: Int = 0,
     val durationSeconds: Int = 0,
     val isPlaying: Boolean = true,
+    val extrapolatePosition: Boolean = true,
+    val hostDisconnected: Boolean = false,
+    val pendingInviteCount: Int = 0,
     val capacity: Int = 6,
     val members: List<LiveJamMember> = emptyList(),
     val inviteLink: String = "",
@@ -125,59 +148,153 @@ internal fun LiveJamPanel(
     onCloseRoom: () -> Unit,
     queueContent: (@Composable () -> Unit)? = null,
     onTransferHost: ((String) -> Unit)? = null,
-    onResync: () -> Unit = {}
+    onResync: () -> Unit = {},
+    onKickMember: ((String) -> Unit)? = null,
+    isQueueDragging: Boolean = false,
+    isBackdropBlurred: Boolean = false
 ) {
     var confirmExit by rememberSaveable { mutableStateOf(false) }
+    var memberToKick by remember { mutableStateOf<LiveJamMember?>(null) }
     val isHost = session.members.any { it.isMe && it.isHost }
     var showInvite by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showInvite) { showInvite = false }
 
+    val coverTint = rememberCoverColor(session.coverUrl, Color(0xFFD89B4C))
+    val topAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF101216), 0.58f) }
+    val midAmbient = remember(coverTint) { lerp(coverTint, Color(0xFF0B0C0F), 0.76f) }
+    val glowCore = remember(coverTint) { lerp(coverTint, Color.White, 0.14f) }
+    val contentScrollState = rememberScrollState()
+    val backdropBlurRadius by animateDpAsState(
+        targetValue = if (isBackdropBlurred) 12.dp else 0.dp,
+        animationSpec = tween(220),
+        label = "live_jam_backdrop_blur"
+    )
+
     ModalBottomSheet(
         onDismissRequest = onMinimize,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = JamBackground,
+        sheetGesturesEnabled = !isQueueDragging && contentScrollState.value == 0,
+        containerColor = Color.Transparent,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = null,
         shape = RoundedCornerShape(0.dp)
     ) {
-        Column(
-            Modifier
+        val dialogView = LocalView.current
+        LaunchedEffect(dialogView) {
+            val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+            WindowCompat.getInsetsController(window, dialogView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
+        Box(
+            modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = JamSide)
-                .padding(top = 8.dp, bottom = 24.dp)
-                .navigationBarsPadding()
-        ) {
-            if (showInvite) {
-                LiveJamInvitePage(
-                    session = session,
-                    friends = friends,
-                    onBack = { showInvite = false },
-                    onInviteFriend = onInviteFriend,
-                    onShare = onShare
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to topAmbient,
+                        0.36f to midAmbient,
+                        0.66f to Color(0xFF090A0D),
+                        1.00f to Color(0xFF07080A)
+                    )
                 )
-            } else {
-                JamPage(
-                    session = session,
-                    isHost = isHost,
-                    isSampleMode = isSampleMode,
-                    onMinimize = onMinimize,
-                    onInvite = { showInvite = true },
-                    onSendEmoji = onSendEmoji,
-                    onResync = onResync,
-                    queueContent = queueContent,
-                    onTogglePlay = onTogglePlay,
-                    onNextTrack = onNextTrack,
-                    canTogglePlay = canTogglePlay,
-                    canNextTrack = canNextTrack,
-                    queueSongs = queueSongs,
-                    currentPlaybackSong = currentPlaybackSong,
-                    onSelectQueueSong = onSelectQueueSong,
-                    onExit = {
-                        if (isSampleMode) onLeave() else confirmExit = true
+                .then(if (backdropBlurRadius > 0.dp) Modifier.blur(backdropBlurRadius) else Modifier)
+                .drawWithCache {
+                    val coverGlow = Brush.radialGradient(
+                        colors = listOf(
+                            glowCore.copy(alpha = 0.44f),
+                            coverTint.copy(alpha = 0.20f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.44f, size.height * 0.23f),
+                        radius = size.width * 1.05f
+                    )
+                    val limeGlow = Brush.radialGradient(
+                        colors = listOf(JamAccent.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.07f),
+                        radius = size.width * 0.55f
+                    )
+                    onDrawBehind {
+                        drawRect(coverGlow)
+                        drawRect(limeGlow)
                     }
+                }
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .statusBarsPadding()
+                    .verticalScroll(contentScrollState, enabled = !isQueueDragging)
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 8.dp, bottom = 24.dp)
+                    .navigationBarsPadding()
+            ) {
+                if (showInvite) {
+                    LiveJamInvitePage(
+                        session = session,
+                        friends = friends,
+                        onBack = { showInvite = false },
+                        onInviteFriend = onInviteFriend,
+                        onShare = onShare
+                    )
+                } else {
+                    JamPage(
+                        session = session,
+                        isHost = isHost,
+                        isSampleMode = isSampleMode,
+                        onMinimize = onMinimize,
+                        onInvite = { showInvite = true },
+                        onSendEmoji = onSendEmoji,
+                        onResync = onResync,
+                        queueContent = queueContent,
+                        onTogglePlay = onTogglePlay,
+                        onNextTrack = onNextTrack,
+                        canTogglePlay = canTogglePlay,
+                        canNextTrack = canNextTrack,
+                        queueSongs = queueSongs,
+                        currentPlaybackSong = currentPlaybackSong,
+                        onSelectQueueSong = onSelectQueueSong,
+                        onKickMember = if (isHost && !isSampleMode && onKickMember != null) { member ->
+                            memberToKick = member
+                        } else null,
+                        onExit = {
+                            if (isSampleMode) onLeave() else confirmExit = true
+                        }
+                    )
+                }
+            }
+        }
+
+        memberToKick?.let { target ->
+            SocialDialog(
+                title = "Mời thành viên ra khỏi phòng?",
+                onDismiss = { memberToKick = null }
+            ) {
+                Text(
+                    "${target.name} sẽ bị đưa ra khỏi phòng Live Jam này.",
+                    color = JamMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JamButton("Hủy", Modifier.weight(1f), onClick = { memberToKick = null })
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFEF4444))
+                            .clickable(role = Role.Button) {
+                                memberToKick = null
+                                onKickMember?.invoke(target.id)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Mời ra", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
@@ -297,17 +414,18 @@ private fun JamPage(
     queueSongs: List<Song>,
     currentPlaybackSong: Song?,
     onSelectQueueSong: (Song) -> Unit,
+    onKickMember: ((LiveJamMember) -> Unit)? = null,
     onExit: () -> Unit
 ) {
     var showMembers by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(26.dp)
     var displayPositionSec by remember(session.roomId, session.songTitle, session.positionSeconds) {
         mutableIntStateOf(session.positionSeconds.coerceAtLeast(0))
     }
     LaunchedEffect(session.roomId, session.songTitle, session.isPlaying, session.positionSeconds) {
         displayPositionSec = session.positionSeconds.coerceAtLeast(0)
-        while (session.isPlaying && session.songTitle.isNotBlank()) {
+        while (session.extrapolatePosition && session.isPlaying && session.songTitle.isNotBlank()) {
             delay(1_000L)
             val next = displayPositionSec + 1
             displayPositionSec = if (session.durationSeconds > 0) {
@@ -316,142 +434,496 @@ private fun JamPage(
         }
     }
 
-    // Thanh trên: thu nhỏ, tên phòng, sao chép mã
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        JamCircleButton("⌄", "Thu nhỏ phòng", onClick = onMinimize)
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                session.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "${if (isHost) "Chủ phòng" else "Thành viên"} · ${session.members.size}/${session.capacity} người",
-                color = JamMuted, fontSize = 12.sp
-            )
-        }
-        if (isSampleMode) {
-            Spacer(Modifier.size(44.dp))
-        } else {
-            JamCircleButton("⧉", "Sao chép mã phòng") {
-                copyTextToClipboard(context, "Live Jam Room ID", session.roomId)
-                android.widget.Toast.makeText(context, "Đã sao chép mã phòng", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    val floatingEmojis = remember { mutableStateListOf<Pair<Long, String>>() }
 
-    // Thẻ đang phát: ảnh nằm ngang với tên bài để hàng chờ không bị đẩy xuống
-    Column(
-        Modifier.padding(top = 16.dp).fillMaxWidth().clip(cardShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF2A1F47), JamPanel)))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(
-                Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF15111F)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (session.coverUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = session.coverUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(96.dp)
-                    )
-                } else {
-                    JamArtwork(Modifier.size(88.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    if (session.isPlaying) "● ĐANG PHÁT" else "TẠM DỪNG",
-                    color = JamAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
-                )
-                Text(
-                    session.songTitle.ifBlank { "Chưa phát bài nào" },
-                    color = Color.White, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
-                if (session.songArtist.isNotBlank()) {
-                    Text(session.songArtist, color = JamMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-
-        val fraction = if (session.durationSeconds > 0) {
-            (displayPositionSec.toFloat() / session.durationSeconds).coerceIn(0f, 1f)
-        } else 0f
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color(0xFF4A4358))) {
-                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(JamAccent))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatJamTime(displayPositionSec), color = JamMuted, fontSize = 11.sp)
-                Text(
-                    if (session.durationSeconds > 0) formatJamTime(session.durationSeconds) else "--:--",
-                    color = JamMuted, fontSize = 11.sp
-                )
-            }
-        }
-
-        if (isHost) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                JamButton(
-                    label = if (session.isPlaying) "⏸  Tạm dừng" else "▶  Phát nhạc",
-                    modifier = Modifier.weight(2f),
-                    primary = true,
-                    enabled = canTogglePlay,
-                    onClick = onTogglePlay
-                )
-                JamButton("Bài kế  ⏭", Modifier.weight(1f), enabled = canNextTrack, onClick = onNextTrack)
-            }
-        } else {
-            Text(
-                "Đang nghe theo chủ phòng",
-                modifier = Modifier.fillMaxWidth(),
-                color = JamMuted, fontSize = 12.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            JamButton("⟳  Đồng bộ lại", Modifier.fillMaxWidth(), onClick = onResync)
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("💚", "✨", "👏").forEach { emoji ->
-                JamButton(
-                    "$emoji  ${session.reactionCounts[emoji] ?: 0}",
-                    Modifier.weight(1f),
-                    onClick = { onSendEmoji(emoji) }
-                )
-            }
-        }
-        if (session.lastReaction.isNotBlank()) {
-            Text(session.lastReaction, color = JamMuted, fontSize = 12.sp)
-        }
-    }
-
-    // Tab dạng liền khối
+    // 1. Top Header: Thu nhỏ | Tên phòng | Đóng / Rời phòng
     Row(
-        Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(JamPanel).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        JamButton("Hàng chờ", Modifier.weight(1f), primary = !showMembers, onClick = { showMembers = false })
-        JamButton(
-            "Thành viên (${session.members.size})",
-            Modifier.weight(1f), primary = showMembers, onClick = { showMembers = true }
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Thu nhỏ phòng", onClick = onMinimize),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = GrandSoniqIcons.ChevronDown,
+                contentDescription = "Thu nhỏ phòng",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (session.hostDisconnected) Color(0xFFFF6B6B) else JamAccent)
+                )
+                Text(
+                    text = session.title,
+                    color = Color.White,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = if (isHost) "Phòng của bạn · Chủ phòng" else "Đang nghe cùng · Thành viên",
+                color = Color.White.copy(alpha = 0.62f),
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFEF4444).copy(alpha = 0.14f))
+                .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.34f), CircleShape)
+                .clickable(role = Role.Button, onClick = onExit)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = when {
+                    isSampleMode -> "Đóng"
+                    isHost -> "Đóng phòng"
+                    else -> "Rời phòng"
+                },
+                color = Color(0xFFFCA5A5),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+
+    // 2. Presence Bar: Quan sát thành viên ngay tầm mắt & nút Mời / Sao chép mã
+    Row(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.07f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(role = Role.Button) { showMembers = true },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val previewMembers = session.members.take(3)
+            Row(horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
+                previewMembers.forEach { member ->
+                    FriendAvatar(
+                        url = member.avatarUrl,
+                        size = 28.dp,
+                        modifier = Modifier.border(
+                            1.5.dp,
+                            if (member.isHost) JamAccent else Color(0xFF13161B),
+                            CircleShape
+                        ),
+                        name = member.name
+                    )
+                }
+                val emptySlots = (3 - previewMembers.size).coerceAtLeast(0)
+                repeat(emptySlots) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+", color = Color.White.copy(alpha = 0.45f), fontSize = 12.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = "${session.members.size}/${session.capacity} đang nghe",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!isSampleMode) {
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.09f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable(role = Role.Button) {
+                            copyTextToClipboard(context, "Live Jam Room ID", session.roomId)
+                            Toast.makeText(context, "Đã sao chép mã phòng", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = formatLiveJamRoomCode(session.roomId),
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(30.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.13f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onInvite)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.PersonAdd,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = "Mời bạn",
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+
+    // 3. Stage Đang phát kính mờ thoáng & cân đối
+    Box(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.04f))
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.18f), cardShape)
+                .padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                GrandSoniqArtwork(
+                    url = session.coverUrl,
+                    modifier = Modifier
+                        .size(82.dp)
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp)),
+                    shape = RoundedCornerShape(18.dp),
+                    fallbackIcon = GrandSoniqIcons.MusicNote
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = when {
+                            session.hostDisconnected -> "CHỦ PHÒNG MẤT KẾT NỐI"
+                            session.isPlaying -> "ĐANG PHÁT"
+                            else -> "TẠM DỪNG"
+                        },
+                        color = JamAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = session.songTitle.ifBlank { "Chưa phát bài nào" },
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (session.songArtist.isNotBlank()) {
+                        Text(
+                            text = session.songArtist,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            val fraction = if (session.durationSeconds > 0) {
+                (displayPositionSec.toFloat() / session.durationSeconds).coerceIn(0f, 1f)
+            } else 0f
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(JamAccent)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(formatJamTime(displayPositionSec), color = Color.White.copy(alpha = 0.56f), fontSize = 10.5.sp)
+                        Text(
+                            if (session.durationSeconds > 0) formatJamTime(session.durationSeconds) else "--:--",
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
+                if (isHost) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(if (canTogglePlay) JamAccent else JamAccent.copy(alpha = 0.45f))
+                                .clickable(enabled = canTogglePlay, role = Role.Button, onClick = onTogglePlay),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (session.isPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                                contentDescription = if (session.isPlaying) "Tạm dừng" else "Phát nhạc",
+                                tint = Color(0xFF090C08),
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = if (canNextTrack) 0.12f else 0.05f))
+                                .border(1.dp, Color.White.copy(alpha = if (canNextTrack) 0.18f else 0.08f), CircleShape)
+                                .clickable(enabled = canNextTrack, role = Role.Button, onClick = onNextTrack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.SkipNext,
+                                contentDescription = "Bài kế",
+                                tint = Color.White.copy(alpha = if (canNextTrack) 1f else 0.4f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .clickable(role = Role.Button, onClick = onResync)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Đồng bộ lại",
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        floatingEmojis.forEach { (id, emoji) ->
+            FloatingReactionBubble(
+                key = id,
+                emoji = emoji,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 26.dp, bottom = 12.dp),
+                onDone = { floatingEmojis.removeAll { it.first == id } }
+            )
+        }
+    }
+
+    // 4. Thanh Thả cảm xúc tách riêng gọn gàng
+    Row(
+        modifier = Modifier
+            .padding(top = 10.dp)
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.09f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = session.lastReaction.ifBlank { "Thả cảm xúc" },
+            color = Color.White.copy(alpha = 0.64f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 8.dp, end = 6.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("💚", "✨", "👏").forEach { emoji ->
+                Row(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .clickable(role = Role.Button) {
+                            floatingEmojis.add(System.nanoTime() to emoji)
+                            onSendEmoji(emoji)
+                        }
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(emoji, fontSize = 12.sp)
+                    Text(
+                        text = "${session.reactionCounts[emoji] ?: 0}",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    // 5. Segmented Tabs kính mờ: Hàng chờ | Thành viên
+    Row(
+        modifier = Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        JamSegmentTab(
+            label = "Hàng chờ",
+            selected = !showMembers,
+            onClick = { showMembers = false },
+            modifier = Modifier.weight(1f)
+        )
+        JamSegmentTab(
+            label = "Thành viên (${session.members.size}/${session.capacity})",
+            selected = showMembers,
+            onClick = { showMembers = true },
+            modifier = Modifier.weight(1f)
         )
     }
+
     Column(
-        Modifier.padding(top = 12.dp).fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         if (showMembers) {
             session.members.chunked(3).forEach { rowItems ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rowItems.forEach { member -> MemberCard(member, Modifier.weight(1f)) }
+                    rowItems.forEach { member ->
+                        MemberCard(
+                            member = member,
+                            onKick = onKickMember?.takeIf { !member.isMe && !member.isHost }?.let { kick ->
+                                { kick(member) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            JamButton("+  Mời bạn", Modifier.fillMaxWidth(), onClick = onInvite)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onInvite),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.PersonAdd,
+                    contentDescription = null,
+                    tint = JamAccent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text("Mời bạn bè", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
         } else if (queueContent != null) {
             queueContent()
         } else {
@@ -468,26 +940,33 @@ private fun JamPage(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF241E33))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(16.dp))
                             .clickable(enabled = isHost, role = Role.Button) { onSelectQueueSong(song) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        GrandSoniqArtwork(
+                            url = song.coverUrl,
+                            modifier = Modifier.size(42.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            fallbackIcon = GrandSoniqIcons.MusicNote
+                        )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 song.title,
                                 color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 song.artistName.ifBlank { "Nghệ sĩ" },
                                 color = JamMuted,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -511,58 +990,122 @@ private fun JamPage(
     if (isSampleMode) {
         Text("Phiên nghe thử cục bộ", modifier = Modifier.padding(top = 12.dp), color = JamMuted, fontSize = 11.sp)
     }
-    Text(
-        when {
-            isSampleMode -> "Đóng phiên thử"
-            isHost -> "Đóng phòng"
-            else -> "Rời phòng"
-        },
-        modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Color(0x1FFF6B6B))
-            .clickable(role = Role.Button, onClick = onExit)
-            .padding(vertical = 14.dp),
-        color = Color(0xFFFF9B9B), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-    )
 }
 
 @Composable
-private fun JamCircleButton(symbol: String, label: String, onClick: () -> Unit) {
+private fun JamSegmentTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(50)).background(JamPanel)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .then(
+                if (selected) Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                else Modifier
+            )
+            .clickable(role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(symbol, color = Color.White, fontSize = 20.sp)
+        Text(
+            text = label,
+            color = if (selected) Color.White else JamMuted,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun MemberCard(member: LiveJamMember, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(JamPanel)
-            .padding(vertical = 16.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+private fun FloatingReactionBubble(
+    key: Long,
+    emoji: String,
+    modifier: Modifier = Modifier,
+    onDone: () -> Unit
+) {
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(key) {
+        progress.animateTo(1f, animationSpec = tween(durationMillis = 850))
+        onDone()
+    }
+    Text(
+        text = emoji,
+        fontSize = 20.sp,
+        modifier = modifier
+            .graphicsLayer {
+                translationY = (-58.dp * progress.value).toPx()
+                alpha = 1f - progress.value
+                val scale = 0.9f + 0.35f * progress.value
+                scaleX = scale
+                scaleY = scale
+            }
+    )
+}
+
+@Composable
+private fun MemberCard(
+    member: LiveJamMember,
+    onKick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = modifier
+            .clip(cardShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), cardShape)
     ) {
-        FriendAvatar(member.avatarUrl, 44.dp)
-        Text(
-            if (member.isMe) "Bạn" else member.name,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            if (member.isHost) "Chủ phòng" else "Đang nghe",
-            color = JamMuted,
-            fontSize = 11.sp,
-            maxLines = 1
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FriendAvatar(member.avatarUrl, 44.dp, name = member.name)
+            Text(
+                if (member.isMe) "Bạn" else member.name,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                if (member.isHost) "Chủ phòng" else "Đang nghe",
+                color = if (member.isHost) JamAccent else JamMuted,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+
+        if (onKick != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFEF4444).copy(alpha = 0.18f))
+                    .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.40f), CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Mời ${member.name} ra khỏi phòng", onClick = onKick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = GrandSoniqIcons.Close,
+                    contentDescription = "Mời ${member.name} ra khỏi phòng",
+                    tint = Color(0xFFFCA5A5),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
     }
 }
 
@@ -579,6 +1122,155 @@ internal fun copyTextToClipboard(context: android.content.Context, label: String
 private fun formatJamTime(totalSeconds: Int): String {
     val s = totalSeconds.coerceAtLeast(0)
     return "%d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+internal fun MinimizedLiveJamBanner(
+    roomTitle: String,
+    memberCount: Int,
+    trackTitle: String,
+    coverUrl: String,
+    isHost: Boolean,
+    status: LiveJamDockStatus,
+    resyncing: Boolean,
+    onOpenRoom: () -> Unit,
+    onReturnAndSync: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val canReturn = !isHost && status == LiveJamDockStatus.SOLO
+    val bannerShape = RoundedCornerShape(18.dp)
+    val statusColor by animateColorAsState(
+        targetValue = when (status) {
+            LiveJamDockStatus.LISTENING -> Color(0xFFD3FF52)
+            LiveJamDockStatus.SOLO -> Color(0xFFFBBF24)
+            LiveJamDockStatus.DISCONNECTED -> Color(0xFFFF6B6B)
+            else -> Color(0xFF8E8C99)
+        },
+        animationSpec = tween(180),
+        label = "live_jam_status"
+    )
+    val chipLabel = when (status) {
+        LiveJamDockStatus.DISCONNECTED -> "Mất kết nối"
+        LiveJamDockStatus.SOLO -> "Nghe riêng"
+        LiveJamDockStatus.LOCALLY_PAUSED, LiveJamDockStatus.HOST_PAUSED -> "Tạm dừng"
+        LiveJamDockStatus.SYNCING -> "Đang đồng bộ"
+        LiveJamDockStatus.LISTENING -> "Nghe cùng"
+    }
+    val subtitleText = when (status) {
+        LiveJamDockStatus.DISCONNECTED -> if (isHost) "Đang mất kết nối" else "Chờ chủ phòng kết nối lại"
+        LiveJamDockStatus.SOLO -> {
+            val playingText = trackTitle.ifBlank { "Chưa phát nhạc" }
+            "Phòng: $playingText"
+        }
+        LiveJamDockStatus.LOCALLY_PAUSED -> "Bấm phát để về lại phòng"
+        LiveJamDockStatus.HOST_PAUSED -> if (isHost) "Đang tạm dừng · $memberCount người trong phòng"
+            else "Chủ phòng đang tạm dừng · $memberCount người trong phòng"
+        LiveJamDockStatus.SYNCING -> "$memberCount người trong phòng"
+        LiveJamDockStatus.LISTENING -> if (isHost) "Bạn là chủ phòng · $memberCount người" else "$memberCount người trong phòng"
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .height(56.dp)
+            .clip(bannerShape)
+            .background(Color(0xFF1C1B24))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), bannerShape)
+            .semantics {
+                contentDescription = if (isHost && status != LiveJamDockStatus.LISTENING) "$roomTitle, Chủ phòng" else roomTitle
+                stateDescription = "$chipLabel. $subtitleText"
+                liveRegion = LiveRegionMode.Polite
+            }
+            .clickable(role = Role.Button, onClick = onOpenRoom)
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(modifier = Modifier.size(36.dp)) {
+            GrandSoniqArtwork(
+                url = coverUrl,
+                modifier = Modifier
+                    .size(36.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                shape = RoundedCornerShape(10.dp),
+                fallbackIcon = GrandSoniqIcons.MusicNote
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+                    .border(1.5.dp, Color(0xFF141816), CircleShape)
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = roomTitle,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = chipLabel,
+                    color = if (status == LiveJamDockStatus.LOCALLY_PAUSED || status == LiveJamDockStatus.HOST_PAUSED) {
+                        Color(0xFFC8C8DA)
+                    } else statusColor,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 88.dp)
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+            Text(
+                text = subtitleText,
+                color = Color.White.copy(alpha = 0.68f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        val actionLabel = if (canReturn) "Quay lại phòng" else "Mở lại"
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = !canReturn || !resyncing,
+                    role = Role.Button,
+                    onClick = if (canReturn) onReturnAndSync else onOpenRoom
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = actionLabel,
+                color = if (canReturn) Color(0xFF0B0D0C) else JamAccent,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 118.dp).clip(CircleShape)
+                    .background(if (canReturn) JamAccent else JamAccent.copy(alpha = 0.16f))
+                    .padding(horizontal = 13.dp, vertical = 9.dp)
+            )
+        }
+    }
 }
 
 /** Map model phòng từ Firestore sang dữ liệu hiển thị của màn Live Jam. */
@@ -741,6 +1433,13 @@ private fun TicketCard(session: LiveJamSession, onCopyCode: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 color = InviteLilac, fontSize = 12.sp, textAlign = TextAlign.Center
             )
+            if (session.pendingInviteCount > 0) {
+                Text(
+                    "${session.pendingInviteCount} lời mời đang chờ",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = InviteLilac, fontSize = 12.sp, textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
@@ -787,7 +1486,8 @@ private fun Seat(member: LiveJamMember?) {
     if (member != null) {
         FriendAvatar(
             member.avatarUrl, 40.dp,
-            if (member.isHost) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier
+            if (member.isHost) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier,
+            name = member.name
         )
     } else {
         Box(
@@ -909,7 +1609,8 @@ private fun FriendList(
             ) {
                 FriendAvatar(
                     friend.avatarUrl, 46.dp,
-                    if (friend.isNowPlaying) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier
+                    if (friend.isNowPlaying) Modifier.border(2.dp, InviteAccent, CircleShape) else Modifier,
+                    name = friend.name
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(

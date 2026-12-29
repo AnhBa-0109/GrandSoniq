@@ -36,6 +36,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class OfflineViewModel @Inject constructor(
+    private val sessions: ntu.ntth.grandsoniq.core.auth.AccountSessions,
     private val offlineRepository: OfflineRepository,
     private val settingsRepository: SettingsRepository,
     private val storageManager: StorageManager,
@@ -99,7 +100,7 @@ class OfflineViewModel @Inject constructor(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
         initialValue = OfflineUiState(
             freeDeviceBytes = storageManager.availableDeviceBytes(),
             totalDeviceBytes = storageManager.totalDeviceBytes()
@@ -107,6 +108,12 @@ class OfflineViewModel @Inject constructor(
     )
 
     init {
+        viewModelScope.launch {
+            sessions.changes.collect {
+                showClearAllDialog.value = false
+                showQualityDialog.value = false
+            }
+        }
         viewModelScope.launch {
             networkMonitor.status.map { it.isOnline }.distinctUntilChanged().collect {
                 billingRepository.refreshOfflinePlaybackAccess()
@@ -136,7 +143,9 @@ class OfflineViewModel @Inject constructor(
     }
 
     fun playDownloadedSong(target: DownloadedSong) {
+        val session = sessions.changes.value
         val currentList = uiState.value.downloadedSongs
+        if (target !in currentList || !sessions.active(session)) return
         viewModelScope.launch {
             val streamSongs = if (networkMonitor.currentStatus().isOnline) {
                 runCatching { libraryRepository.loadSongsByIds(currentList.map { it.songId }) }
@@ -155,13 +164,12 @@ class OfflineViewModel @Inject constructor(
                         duration = remote.duration,
                         isPremium = remote.isPremium,
                         moderationStatus = remote.moderationStatus,
-                        audioUrl = remote.audioUrl,
-                        audioUrls = remote.audioUrls,
                         coverUrl = remote.coverUrl.ifBlank { local.coverUrl }
                     )
                 } ?: local
             }
             val targetSong = queue.firstOrNull { it.id == target.songId } ?: target.toOfflinePlayableSong()
+            sessions.requireUid(session)
             playbackController.playSong(
                 song = targetSong,
                 queue = queue.ifEmpty { listOf(targetSong) },
@@ -172,10 +180,11 @@ class OfflineViewModel @Inject constructor(
 
     fun deleteDownloadedSong(item: DownloadedSong) {
         viewModelScope.launch {
-            offlineRepository.deleteDownloadedSong(item.songId)
+            val freed = offlineRepository.deleteDownloadedSong(item.songId)
             _events.tryEmit(
                 OfflineUiEvent.ShowMessage(
-                    appLocaleManager.getString(R.string.offline_deleted_song_msg, item.title)
+                    appLocaleManager.getString(R.string.offline_deleted_song_msg, item.title) + " · " +
+                        appLocaleManager.getString(R.string.offline_space_freed, StorageManager.formatSize(freed))
                 )
             )
         }
@@ -183,10 +192,11 @@ class OfflineViewModel @Inject constructor(
 
     fun clearAllDownloads() {
         viewModelScope.launch {
-            offlineRepository.clearAllDownloads()
+            val freed = offlineRepository.clearAllDownloads()
             showClearAllDialog.value = false
             _events.tryEmit(
-                OfflineUiEvent.ShowMessage(appLocaleManager.getString(R.string.offline_cleared_all_msg))
+                OfflineUiEvent.ShowMessage(appLocaleManager.getString(R.string.offline_cleared_all_msg) + " · " +
+                        appLocaleManager.getString(R.string.offline_space_freed, StorageManager.formatSize(freed)))
             )
         }
     }

@@ -61,6 +61,11 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
             destination = WidgetDeepLinks.DEST_LYRICS,
             uriSuffix = "lyrics"
         )
+        val openHome = openAppAction(
+            context = context,
+            destination = WidgetDeepLinks.DEST_HOME,
+            uriSuffix = "lyrics_home"
+        )
         val openAuth = openAuthAction(context, uriSuffix = "lyrics_auth")
         val openWidgets = openWidgetManagerAction(context, uriSuffix = "lyrics_widgets")
 
@@ -108,7 +113,7 @@ private class LyricsGlanceWidget : GlanceAppWidget() {
                         .glanceBackground(palette.surface)
                         .cornerRadius(palette.cornerRadius)
                         .glancePadding(12.dp)
-                        .clickable(openLyrics),
+                        .clickable(if (song != null) openLyrics else openHome),
                     verticalAlignment = GlanceAlignment.Vertical.CenterVertically
                 ) {
                     GlanceRow(

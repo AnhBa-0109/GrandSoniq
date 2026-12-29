@@ -20,6 +20,13 @@ data class ProfilePrivacy(
         ProfilePrivacySection.FOLLOWING -> copy(showFollowLists = visible)
     }
 
+    fun publicFlags(): Map<String, Boolean> = mapOf(
+        ProfilePrivacySection.PLAYLISTS.field to showPlaylists,
+        ProfilePrivacySection.ARTISTS.field to showRecentArtists,
+        ProfilePrivacySection.SONGS.field to showRecentSongs,
+        ProfilePrivacySection.FOLLOWING.field to showFollowLists
+    )
+
     companion object {
         fun from(data: Map<String, Any?>?): ProfilePrivacy {
             fun visible(section: ProfilePrivacySection) = data?.get(section.field) as? Boolean ?: true

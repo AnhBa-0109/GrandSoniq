@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.ui
 
+import ntu.ntth.grandsoniq.core.model.access
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -177,10 +178,7 @@ fun ProfileRoute(
     }
 
     val accessSummary = remember(state.user) { PermissionChecker.summarize(state.user) }
-    val isArtistOwner = accessSummary.workspaceMode != AppWorkspaceMode.ADMIN &&
-        accessSummary.workspaceMode != AppWorkspaceMode.EDITOR &&
-        accessSummary.workspaceMode != AppWorkspaceMode.PUBLISHER &&
-        AdminRole.ARTIST in accessSummary.adminRoles &&
+    val isArtistOwner = accessSummary.workspaceMode == AppWorkspaceMode.ARTIST &&
         state.linkedArtists.isNotEmpty()
     var showArtistEditDialog by remember { mutableStateOf(false) }
 
@@ -326,7 +324,7 @@ internal fun ProfileScreenContent(
     val isAdminOrEditor = accessSummary.workspaceMode == AppWorkspaceMode.ADMIN ||
         accessSummary.workspaceMode == AppWorkspaceMode.EDITOR
     val isPublisherMode = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER
-    val isArtistMode = !isAdminOrEditor && !isPublisherMode && AdminRole.ARTIST in accessSummary.adminRoles
+    val isArtistMode = accessSummary.workspaceMode == AppWorkspaceMode.ARTIST
     val isStrictGovernance = accessSummary.isStrictGovernanceWorkspace
     val primaryPublisher = user?.primaryPublisher
         ?: ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
@@ -631,13 +629,7 @@ internal fun ProfileScreenContent(
                 if (isPublisherMode) {
                     val pubLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                         primaryPublisher?.logoUrl,
-                        accessSummary.representedPublishers.firstOrNull {
-                            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
-                        }?.logoUrl,
-                        user?.representedPublishers?.firstOrNull {
-                            !ntu.ntth.grandsoniq.core.model.isPlaceholderAvatarUrl(it.logoUrl)
-                        }?.logoUrl,
-                        user?.effectiveAvatarUrl
+                        user?.avatarUrl
                     )
                     PublisherAvatar(
                         name = displayName,
@@ -657,15 +649,11 @@ internal fun ProfileScreenContent(
                         modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape)
                     )
                 } else {
-                    GrandSoniqArtwork(
-                        url = user?.effectiveAvatarUrl.orEmpty(),
-                        modifier = Modifier
-                            .size(ProfileAvatarSize)
-                            .clip(CircleShape)
-                            .border(1.dp, Color(0xFF453B35), CircleShape),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.Person,
-                        iconSizeFraction = 0.52f
+                    ntu.ntth.grandsoniq.core.ui.UserInitialAvatar(
+                        name = displayName,
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = ProfileAvatarSize,
+                        modifier = Modifier.border(1.dp, Color(0xFF453B35), CircleShape)
                     )
                 }
 
@@ -827,7 +815,7 @@ internal fun ProfileScreenContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val visibilityText = stringResource(
-                                    if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                                    playlist.access.label
                                 )
                                 Text(
                                     text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),
@@ -1098,7 +1086,7 @@ internal fun ProfileScreenContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val visibilityText = stringResource(
-                                if (playlist.isPublic) R.string.playlist_visibility_public else R.string.playlist_visibility_private
+                                playlist.access.label
                             )
                             Text(
                                 text = stringResource(R.string.profile_playlist_meta_format, playlist.songIds.size, visibilityText),

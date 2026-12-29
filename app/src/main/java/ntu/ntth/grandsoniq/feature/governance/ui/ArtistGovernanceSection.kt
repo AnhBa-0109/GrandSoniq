@@ -154,7 +154,7 @@ internal fun ArtistGovernanceSection(
         return
     }
 
-    var selectedArtistId by remember(summaries) { mutableStateOf(summaries.first().artistId) }
+    var selectedArtistId by rememberSaveable(summaries.first().artistId) { mutableStateOf(summaries.first().artistId) }
     val selectedArtist = summaries.firstOrNull { it.artistId == selectedArtistId } ?: summaries.first()
 
     var artistNameInput by remember(selectedArtist.artistId, selectedArtist.artistName) {
@@ -614,18 +614,6 @@ internal fun ArtistGovernanceSection(
                     Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
                 }
             }
-            UploadedImageDemoCard(
-                imageUrl = avatarUrlInput,
-                label = stringResource(R.string.gov_pick_avatar_btn),
-                isCircle = true,
-                onClear = { avatarUrlInput = "" }
-            )
-            UploadedImageDemoCard(
-                imageUrl = coverUrlInput,
-                label = stringResource(R.string.gov_pick_cover_btn),
-                isWide = true,
-                onClear = { coverUrlInput = "" }
-            )
             if (isUploadingMedia) {
                 Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
             }

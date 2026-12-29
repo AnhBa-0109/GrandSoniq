@@ -1,5 +1,6 @@
 package ntu.ntth.grandsoniq.feature.auth.viewmodel
 
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import android.graphics.Rect
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -284,8 +285,7 @@ class ProfileViewModel @Inject constructor(
                                 head.copy(
                                     logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
                                         head.logoUrl,
-                                        *group.drop(1).map { it.logoUrl }.toTypedArray(),
-                                        current.avatarUrl
+                                        *group.drop(1).map { it.logoUrl }.toTypedArray()
                                     )
                                 )
                             }
@@ -293,17 +293,34 @@ class ProfileViewModel @Inject constructor(
                             mergedPubs,
                             current.displayName.ifBlank { prev.displayName }
                         )
+                        val isPurePublisher = AdminRole.PUBLISHER in current.adminRoles &&
+                            AdminRole.ADMIN !in current.adminRoles &&
+                            AdminRole.EDITOR !in current.adminRoles
+                        val isPureArtist = AdminRole.ARTIST in current.adminRoles &&
+                            AdminRole.ADMIN !in current.adminRoles &&
+                            AdminRole.EDITOR !in current.adminRoles &&
+                            AdminRole.PUBLISHER !in current.adminRoles
                         val syncedName = linkedArtist?.name?.takeIf { it.isNotBlank() }
                             ?: primaryMergedPub?.name?.takeIf {
-                                AdminRole.PUBLISHER in current.adminRoles && it.isNotBlank()
+                                isPurePublisher && it.isNotBlank()
                             }
                             ?: current.displayName.ifBlank { prev.displayName }
-                        val syncedAvatar = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
-                            primaryMergedPub?.logoUrl,
-                            linkedArtist?.avatarUrl,
-                            current.effectiveAvatarUrl,
-                            prev.effectiveAvatarUrl
-                        )
+                        val syncedAvatar = when {
+                            isPurePublisher -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                primaryMergedPub?.logoUrl,
+                                current.avatarUrl,
+                                prev.avatarUrl
+                            )
+                            isPureArtist -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                linkedArtist?.avatarUrl,
+                                current.avatarUrl,
+                                prev.avatarUrl
+                            )
+                            else -> ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                                current.avatarUrl,
+                                prev.avatarUrl
+                            )
+                        }
                         current.copy(
                             avatarUrl = syncedAvatar,
                             displayName = syncedName,
@@ -515,13 +532,13 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun createPlaylist(name: String) {
+    fun createPlaylist(name: String, accessChoice: PlaylistAccessChange) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || _uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
             runCatching {
-                libraryRepository.createPlaylist(name = cleanName)
+                libraryRepository.createPlaylist(name = cleanName, accessChoice = accessChoice)
             }.onSuccess { created ->
                 _uiState.update {
                     it.copy(
@@ -535,7 +552,7 @@ class ProfileViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        feedbackMessage = err.localizedMessage ?: appLocaleManager.getString(R.string.profile_create_playlist_failed_msg)
+                        feedbackMessage = appLocaleManager.getString(R.string.profile_create_playlist_failed_msg)
                     )
                 }
             }

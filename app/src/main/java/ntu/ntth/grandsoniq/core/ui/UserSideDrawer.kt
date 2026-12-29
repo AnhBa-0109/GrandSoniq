@@ -17,6 +17,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +63,18 @@ internal fun UserSideDrawerSheet(
     onWidgetsClick: () -> Unit = {},
     onGovernanceClick: () -> Unit = {}
 ) {
-    val summary = PermissionChecker.summarize(user)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val summary by produceState(PermissionChecker.summarize(user), user, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val now = System.currentTimeMillis()
+            value = PermissionChecker.summarize(user, now)
+            val expiry = user?.premiumUntil
+            if (expiry != null && expiry > now && value.hasEffectivePremium && !value.isPremiumRoleExempt) {
+                delay(expiry - now)
+                value = PermissionChecker.summarize(user)
+            }
+        }
+    }
     val displayName = when {
         user != null -> user.displayName.ifBlank { stringResource(R.string.settings_account_fallback) }
         else -> stringResource(R.string.drawer_guest_name)
@@ -106,22 +123,17 @@ internal fun UserSideDrawerSheet(
                         size = 52.dp,
                         modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
                     )
-                    AdminRole.ARTIST in summary.adminRoles &&
-                        summary.workspaceMode == ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> ArtistInitialAvatar(
+                    summary.workspaceMode == ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ARTIST -> ArtistInitialAvatar(
                         name = displayName,
                         avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
                         size = 52.dp,
                         modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
                     )
-                    else -> GrandSoniqArtwork(
-                        url = user?.effectiveAvatarUrl.orEmpty(),
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, DrawerAvatarBorder, CircleShape),
-                        shape = CircleShape,
-                        fallbackIcon = GrandSoniqIcons.Person,
-                        iconSizeFraction = 0.55f
+                    else -> UserInitialAvatar(
+                        name = displayName,
+                        avatarUrl = user?.effectiveAvatarUrl.orEmpty(),
+                        size = 52.dp,
+                        modifier = Modifier.border(1.dp, DrawerAvatarBorder, CircleShape)
                     )
                 }
 
@@ -186,6 +198,7 @@ internal fun UserSideDrawerSheet(
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ADMIN -> R.string.drawer_governance_admin_title
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.EDITOR -> R.string.drawer_governance_editor_title
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.PUBLISHER -> R.string.drawer_governance_publisher_title
+                        ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.ARTIST -> R.string.drawer_governance_artist_title
                         ntu.ntth.grandsoniq.core.auth.AppWorkspaceMode.LISTENER -> R.string.drawer_governance_artist_title
                     }
                 }
