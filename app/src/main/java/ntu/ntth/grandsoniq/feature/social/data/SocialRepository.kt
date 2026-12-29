@@ -26,6 +26,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.PlaylistAccess
+import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
+import ntu.ntth.grandsoniq.core.model.PlaylistRole
+import ntu.ntth.grandsoniq.core.model.access
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections.USER_FOLLOWING_USERS
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.CREATED_AT
@@ -70,9 +75,48 @@ internal data class FriendProfile(
 
 
 internal data class FriendPlaylist(
-    val title: String, val songCount: Int, val coverUrl: String,
-    val id: String = "", val friendsOnly: Boolean = false
+    val title: String,
+    val songCount: Int,
+    val coverUrl: String,
+    val id: String = "",
+    val friendsOnly: Boolean = false,
+    val access: PlaylistAccess = if (friendsOnly) PlaylistAccess.FRIENDS else PlaylistAccess.PUBLIC
 )
+
+internal fun filterProfilePlaylistsForViewer(
+    playlists: List<Playlist>,
+    viewerUid: String,
+    isMutualFriend: Boolean
+): List<Playlist> {
+    return playlists.filter { playlist ->
+        when (playlist.access) {
+            PlaylistAccess.PUBLIC -> true
+            PlaylistAccess.FRIENDS -> isMutualFriend || playlist.ownerId == viewerUid
+            PlaylistAccess.LIMITED -> {
+                if (playlist.ownerId == viewerUid) {
+                    true
+                } else if (viewerUid.isNotBlank()) {
+                    PlaylistPermissionChecker.resolveRole(playlist, viewerUid) in
+                        setOf(PlaylistRole.OWNER, PlaylistRole.EDITOR, PlaylistRole.LISTENER)
+                } else {
+                    false
+                }
+            }
+            PlaylistAccess.PRIVATE -> false
+        }
+    }
+}
+
+internal fun Playlist.toFriendPlaylist(): FriendPlaylist {
+    return FriendPlaylist(
+        title = name,
+        songCount = songIds.size,
+        coverUrl = coverUrl,
+        id = id,
+        friendsOnly = friendsOnly,
+        access = access
+    )
+}
 
 internal data class FriendConnections(
     val following: Set<String> = emptySet(),

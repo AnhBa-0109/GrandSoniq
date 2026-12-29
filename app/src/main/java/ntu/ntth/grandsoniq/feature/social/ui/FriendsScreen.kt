@@ -129,6 +129,8 @@ import ntu.ntth.grandsoniq.core.ui.homeScrollBlur
 import ntu.ntth.grandsoniq.feature.social.data.FriendConnections
 import ntu.ntth.grandsoniq.feature.social.data.FriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
+import ntu.ntth.grandsoniq.feature.social.data.filterProfilePlaylistsForViewer
+import ntu.ntth.grandsoniq.feature.social.data.toFriendPlaylist
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
@@ -428,6 +430,7 @@ internal fun FriendsScreen(
                         FriendProfileContent(
                             person = selectedPerson,
                             connections = connections,
+                            viewerUid = viewModel.myUid.orEmpty(),
                             onBack = onBack,
                             onToggleFollow = { id?.let(viewModel::toggleFollow) },
                             viewed = details,
@@ -2892,6 +2895,7 @@ private fun FriendProfileContent(
     connections: FriendConnections,
     onBack: () -> Unit,
     onToggleFollow: () -> Unit,
+    viewerUid: String = "",
     onStartBlend: () -> Unit = {},
     onStartLiveJam: () -> Unit = {},
     showCollabActions: Boolean = true,
@@ -2914,9 +2918,15 @@ private fun FriendProfileContent(
     val isFriend = person.id in connections.friends
     val privacy = if (isPreview) ProfilePrivacy() else viewed?.privacy
     val visibility = ProfileVisibility.from(privacy, isOwner = false)
-    val playlists = if (isPreview) person.publicPlaylists else viewed?.overview?.myPlaylists.orEmpty()
-        .filter { it.isPublic || (it.friendsOnly && isFriend) }
-        .map { FriendPlaylist(it.name, it.songIds.size, it.coverUrl, it.id, it.friendsOnly) }
+    val playlists = if (isPreview) {
+        person.publicPlaylists
+    } else {
+        filterProfilePlaylistsForViewer(
+            playlists = viewed?.overview?.myPlaylists.orEmpty(),
+            viewerUid = viewerUid,
+            isMutualFriend = isFriend
+        ).map { it.toFriendPlaylist() }
+    }
     var recentTab by rememberSaveable(person.id) { mutableStateOf(ProfileRecentTab.ARTISTS) }
     var showAllRecent by rememberSaveable(person.id) { mutableStateOf(false) }
     val visibleTab = when {
@@ -3046,7 +3056,11 @@ private fun FriendProfileContent(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp, horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        FriendsMessage(stringResource(R.string.friends_no_public_playlists))
+                        FriendsMessage(
+                            stringResource(
+                                if (isFriend) R.string.profile_no_playlists_title else R.string.friends_no_public_playlists
+                            )
+                        )
                     }
                 }
             }
@@ -3068,8 +3082,7 @@ private fun FriendProfileContent(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         FriendName(playlist.title)
-                        val label = if (playlist.friendsOnly) R.string.playlist_friends else R.string.playlist_visibility_public
-                        FriendsMessage(stringResource(label) + " · " +
+                        FriendsMessage(stringResource(playlist.access.label) + " · " +
                             stringResource(R.string.friends_playlist_song_count, playlist.songCount))
                     }
                 }
