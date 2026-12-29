@@ -578,10 +578,12 @@ internal fun FriendsScreen(
             matchedSong != null && matchedSong.duration > 0L -> (matchedSong.duration / 1_000L).toInt()
             else -> baseSession.durationSeconds
         }
+        val isPlayingRoomTrack = room.isPlaying && currentPlaybackSong?.id == room.trackId && isPlaybackPlaying
+        val isListeningToRoom = isHost ||
+            (!viewModel.isLiveJamLocallyPaused && !viewModel.isLiveJamListeningSolo)
+        val canNextJamTrack = !hostDisconnected && (isHost || room.allowSkip) && room.queue.isNotEmpty()
         val session = baseSession.copy(
-            isPlaying = !hostDisconnected && if (isHost) {
-                room.isPlaying && currentPlaybackSong?.id == room.trackId && isPlaybackPlaying
-            } else room.isPlaying && !viewModel.isLiveJamLocallyPaused && isPlaybackPlaying,
+            isPlaying = !hostDisconnected && isPlayingRoomTrack && isListeningToRoom,
             extrapolatePosition = false,
             hostDisconnected = hostDisconnected,
             pendingInviteCount = viewModel.liveJamPendingInviteCount.takeIf { isHost } ?: 0,
@@ -627,13 +629,17 @@ internal fun FriendsScreen(
                 if (isHost && !hostDisconnected) {
                     if (currentPlaybackSong?.id == room.trackId && isPlaybackPlaying) onTogglePlayback()
                     else viewModel.toggleLiveJamPlayPause(currentPlaybackSong, playbackPositionMs)
-                } else if (!isHost && !hostDisconnected && room.isPlaying) {
-                    viewModel.setLiveJamLocalPaused(isPlaybackPlaying)
-                    if (isPlaybackPlaying) onTogglePlayback()
+                } else if (!isHost && !hostDisconnected && room.isPlaying && !viewModel.isLiveJamResyncing) {
+                    if (session.isPlaying) {
+                        viewModel.setLiveJamLocalPaused(true)
+                        onTogglePlayback()
+                    } else {
+                        viewModel.resyncLiveJam()
+                    }
                 }
             },
             onNextTrack = { viewModel.playNextInLiveJam(room.trackId) },
-            canNextTrack = isHost && room.queue.isNotEmpty(),
+            canNextTrack = canNextJamTrack,
             queueContent = {
                 LiveJamSharedQueue(
                     room = room,
@@ -656,9 +662,8 @@ internal fun FriendsScreen(
             },
             canTogglePlay = !hostDisconnected && if (isHost) {
                 room.trackId.isNotBlank() || currentPlaybackSong != null
-            } else room.isPlaying,
+            } else room.isPlaying && room.trackId.isNotBlank() && !viewModel.isLiveJamResyncing,
             onTransferHost = { viewModel.leaveLiveJam(it) },
-            onResync = viewModel::resyncLiveJam,
             onLeave = { viewModel.leaveLiveJam() },
             onMinimize = { minimizedRoomId = room.roomId },
             onCloseRoom = viewModel::closeLiveJam

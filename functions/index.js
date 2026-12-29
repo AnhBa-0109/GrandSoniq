@@ -1,6 +1,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { beforeUserCreated, beforeUserSignedIn } = require("firebase-functions/v2/identity");
 const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const crypto = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
@@ -18,6 +19,58 @@ initializeApp();
 
 const db = getFirestore();
 const auth = getAuth();
+const LIVE_JAM_HOST_TIMEOUT_MS = 60_000;
+
+exports.closeExpiredLiveJamRooms = onSchedule("* * * * *", async () => {
+  const cutoff = Date.now() - LIVE_JAM_HOST_TIMEOUT_MS;
+  const candidates = db.collection("listening_rooms")
+    .where("active_at_ms", "<=", cutoff)
+    .orderBy("active_at_ms")
+    .limit(100);
+  let cursor = null;
+  while (true) {
+    const batch = await (cursor ? candidates.startAfter(cursor) : candidates).get();
+    if (batch.empty) return;
+    for (const candidate of batch.docs) {
+      await db.runTransaction(async (transaction) => {
+        const room = (await transaction.get(candidate.ref)).data();
+        if (!room) return;
+        const hostId = room.host_id || room.hostId;
+        const heartbeat = room.last_seen?.[hostId] || room.created_at;
+        if (hostId && heartbeat?.toMillis?.() <= Date.now() - LIVE_JAM_HOST_TIMEOUT_MS) {
+          transaction.delete(candidate.ref);
+        }
+      });
+    }
+    if (batch.size < 100) return;
+    cursor = batch.docs[batch.size - 1];
+  }
+});
+
+// Firestore does not cascade deletes to the room's top-level collections.
+exports.cleanupClosedLiveJamRoom = onDocumentWritten({
+  document: "listening_rooms/{roomId}",
+  retry: true
+}, async (event) => {
+  const before = event.data?.before;
+  const after = event.data?.after;
+  if (!before?.exists || (after?.exists &&
+      (after.get("is_active") !== false || before.get("is_active") === false))) return;
+  const roomId = event.params.roomId;
+  const closedAt = (after?.updateTime || before.updateTime).toMillis();
+  await db.runTransaction(async (tx) => {
+    const [members, queue] = await Promise.all([
+      tx.get(db.collection("room_members").where("room_id", "==", roomId)),
+      tx.get(db.collection("room_queue").where("room_id", "==", roomId))
+    ]);
+    for (const row of members.docs) {
+      if (row.get("joined_at")?.toMillis() <= closedAt) tx.delete(row.ref);
+    }
+    for (const row of queue.docs) {
+      if (row.get("added_at")?.toMillis() <= closedAt) tx.delete(row.ref);
+    }
+  });
+});
 
 async function findAccountByEmail(email) {
   if (!email) return null;
@@ -943,14 +996,29 @@ exports.createLiveJamRoom = onCall(async (request) => {
   const roomPayload = assertSnakeCaseDocumentKeys({
     id: roomRef.id,
     name: roomName,
+    title: roomName,
     host_id: uid,
-    member_ids: [uid],
+    member_count: 1,
+    queue_revision: 0,
+    track_id: "",
+    is_playing: false,
     max_members: 6,
     is_active: true,
+    active_at_ms: Date.now(),
+    last_seen: { [uid]: FieldValue.serverTimestamp() },
     created_at: FieldValue.serverTimestamp(),
     updated_at_ms: Date.now()
   }, `listening_rooms/${roomRef.id}`);
-  await roomRef.set(roomPayload);
+  const memberRef = db.collection("room_members").doc(`${roomRef.id}__${uid}`);
+  const batch = db.batch();
+  batch.set(roomRef, roomPayload);
+  batch.set(memberRef, {
+    room_id: roomRef.id,
+    user_id: uid,
+    joined_at: FieldValue.serverTimestamp(),
+    last_seen: FieldValue.serverTimestamp()
+  });
+  await batch.commit();
 
   return { ok: true, roomId: roomRef.id, name: roomName };
 });
@@ -3391,6 +3459,23 @@ exports.requestAccountDeletion = onCall(async (request) => {
   [...roomsSnakeSnap.docs, ...roomsLegacySnap.docs].forEach((d) => roomRefs.set(d.id, d.ref));
   for (const ref of roomRefs.values()) {
     await ref.delete();
+  }
+
+  const memberships = await db.collection("room_members").where("user_id", "==", uid).get();
+  for (const membership of memberships.docs) {
+    const roomId = membership.get("room_id");
+    if (!roomId) continue;
+    const roomRef = db.collection("listening_rooms").doc(roomId);
+    await db.runTransaction(async (tx) => {
+      const [current, room] = await tx.getAll(membership.ref, roomRef);
+      if (!current.exists) return;
+      tx.delete(membership.ref);
+      if (room.exists && room.get("host_id") === uid) {
+        tx.delete(roomRef);
+      } else if (room.exists && room.get("member_count") > 1) {
+        tx.update(roomRef, { member_count: FieldValue.increment(-1) });
+      }
+    });
   }
 
   const reportsSnap = await db.collection("feedback_reports").where("user_id", "==", uid).get();

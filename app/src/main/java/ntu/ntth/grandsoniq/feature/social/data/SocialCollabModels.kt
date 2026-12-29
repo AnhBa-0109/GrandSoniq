@@ -82,7 +82,7 @@ internal data class LiveJamRoom(
     val hostLastSeenMs: Long? = null
 ) {
     fun isHostDisconnected(nowMs: Long = System.currentTimeMillis()): Boolean =
-        hostLastSeenMs?.let { nowMs - it >= 60_000L } ?: false
+        hostLastSeenMs?.let { nowMs - it >= LIVE_JAM_HOST_TIMEOUT_MS } ?: false
     val inviteLink: String get() = "grandsoniq://livejam/$roomId"
 
     /**
@@ -100,6 +100,7 @@ internal data class LiveJamRoom(
 }
 
 internal const val LIVE_JAM_MAX_DRIFT_MS = 1_500L
+internal const val LIVE_JAM_HOST_TIMEOUT_MS = 60_000L
 internal const val LIVE_JAM_HOST_DRIFT_MS = 1_000L
 
 /** Mã phòng Live Jam: chữ cái đầu của tên người tạo + 6 chữ số, ví dụ T482913. */
