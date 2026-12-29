@@ -1110,7 +1110,6 @@ internal fun GrandSoniqNavHost(
                                                 }
                                             }
                                         },
-
                                         onOpenNotifications = openNotificationsScreen,
                                         onOpenCollabPlaylists = {
                                             navigateToMainTab(navController, AppDestination.Library.route)
