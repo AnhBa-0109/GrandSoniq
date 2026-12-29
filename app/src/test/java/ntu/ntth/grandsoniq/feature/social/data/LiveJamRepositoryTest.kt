@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Dispatchers
@@ -91,11 +92,19 @@ class LiveJamRepositoryTest {
         assertFalse(result.isPlaying)
         assertEquals(false, store.fields["is_playing"])
         assertEquals(true, store.fields["play_requested"])
-        assertFalse(store.fields.containsKey("member_ids"))
-        assertFalse(store.fields.containsKey("queue"))
+        assertEquals("Jam", store.fields["room_name"])
+        assertEquals("a", store.fields["current_song_id"])
+        assertEquals(
+            setOf("room_name", "host_id", "is_active", "current_song_id", "is_playing",
+                "play_requested", "position_ms", "created_at", "updated_at", "is_discoverable",
+                "member_count", "queue_revision"),
+            store.fields.keys
+        )
         assertEquals(listOf("host"), store.memberIds())
         assertEquals(listOf("b", "c"), store.queuedIds())
     }
+
+
 
     @Test
     fun duplicateAddsAndRepeatedNextUseLatestTransactionSnapshot() = runBlocking {
@@ -117,7 +126,7 @@ class LiveJamRepositoryTest {
         val next2 = async(Dispatchers.Default) { host.playNextLiveJamTrack("room", "a", null).getOrThrow() }
         next1.await()
         next2.await()
-        assertEquals("b", store.fields["track_id"])
+        assertEquals("b", store.fields["current_song_id"])
         assertEquals(listOf("c", "d"), store.queuedIds())
     }
 
@@ -141,6 +150,29 @@ class LiveJamRepositoryTest {
     }
 
     @Test
+    fun closingRoomClearsMembersAndQueueAfterRetry() = runBlocking {
+        val store = RoomTransaction()
+        val host = store.repository("host")
+        host.createLiveJamRoom(title = "Jam", initialQueue = listOf(track("a"))).getOrThrow()
+        store.repository("friend").joinLiveJamRoom("room").getOrThrow()
+
+        assertTrue(store.repository("friend").closeLiveJamRoom("room").isFailure)
+        assertEquals(true, store.fields["is_active"])
+
+        store.batchFailure = IllegalStateException("cleanup failed")
+        assertTrue(host.closeLiveJamRoom("room").isFailure)
+        assertEquals(false, store.fields["is_active"])
+        assertEquals(listOf("host", "friend"), store.memberIds())
+        assertEquals(listOf("a"), store.queuedIds())
+
+        store.batchFailure = null
+        host.purgeClosedLiveJamRoom("room").getOrThrow()
+        assertFalse(store.roomExists())
+        assertTrue(store.memberIds().isEmpty())
+        assertTrue(store.queuedIds().isEmpty())
+    }
+
+    @Test
     fun hostHeartbeatExpiresAtSixtySeconds() {
         val room = LiveJamRoom(roomId = "room", hostId = "host", hostLastSeenMs = 10_000L)
         assertFalse(room.isHostDisconnected(69_999L))
@@ -156,7 +188,7 @@ class LiveJamRepositoryTest {
         val repository = store.repository("host", notifications)
         repository.createLiveJamRoom(title = "Jam").getOrThrow()
         store.failure = IllegalStateException("transaction failed")
-        assertEquals("transaction failed", repository.addToLiveJamQueue("room", track("a")).exceptionOrNull()?.message)
+        assertEquals("transaction failed", repository.createLiveJamRoom(title = "Jam").exceptionOrNull()?.message)
         assertEquals("invite failed", repository.inviteFriendToLiveJam("room", "friend").exceptionOrNull()?.message)
     }
 
@@ -165,6 +197,7 @@ class LiveJamRepositoryTest {
     private class RoomTransaction {
         val fields = mutableMapOf<String, Any>()
         var failure: Exception? = null
+        var batchFailure: Exception? = null
         private val firestore: FirebaseFirestore = mock()
         private val document: DocumentReference = mock()
         private val transaction: Transaction = mock()
@@ -178,7 +211,25 @@ class LiveJamRepositoryTest {
             whenever(rooms.document(anyString())).thenReturn(document)
             rows[document] = fields
             whenever(document.get(Source.SERVER)).thenAnswer {
-                Tasks.forResult(synchronized(rows) { snapshot(document, fields.toMap()) })
+                Tasks.forResult(synchronized(rows) { snapshot(document, rows[document].orEmpty().toMap()) })
+            }
+            whenever(firestore.batch()).thenAnswer {
+                val batch: WriteBatch = mock()
+                val deletions = mutableListOf<DocumentReference>()
+                whenever(batch.delete(any<DocumentReference>())).thenAnswer {
+                    deletions.add(it.getArgument(0))
+                    batch
+                }
+                whenever(batch.commit()).thenAnswer {
+                    val error = batchFailure
+                    if (error != null) {
+                        Tasks.forException<Void>(error)
+                    } else {
+                        deletions.forEach(rows::remove)
+                        Tasks.forResult<Void>(null)
+                    }
+                }
+                batch
             }
             mockCollection("room_members", members)
             mockCollection("room_queue", queue)
@@ -192,6 +243,7 @@ class LiveJamRepositoryTest {
                     .putAll(it.getArgument<Map<String, Any>>(1))
                 transaction
             }
+
             whenever(transaction.update(any<DocumentReference>(), any<Map<String, Any>>())).thenAnswer {
                 val row = rows.getValue(it.getArgument(0))
                 val updates = it.getArgument<Map<String, Any>>(1)
@@ -266,6 +318,8 @@ class LiveJamRepositoryTest {
             whenever(auth.currentUser).thenReturn(user)
             return SocialCollabRepository(auth, firestore, notifications)
         }
+
+        fun roomExists() = rows.containsKey(document)
 
         fun memberIds() = members.values.mapNotNull { rows[it]?.get("user_id") }
 

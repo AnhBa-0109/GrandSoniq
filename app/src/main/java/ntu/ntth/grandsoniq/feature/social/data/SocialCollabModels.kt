@@ -79,7 +79,8 @@ internal data class LiveJamRoom(
     val allowReorder: Boolean = false,
     val allowSkip: Boolean = false,
     val playRequested: Boolean = false,
-    val hostLastSeenMs: Long? = null
+    val hostLastSeenMs: Long? = null,
+    val staleMemberIds: List<String> = emptyList()
 ) {
     fun isHostDisconnected(nowMs: Long = System.currentTimeMillis()): Boolean =
         hostLastSeenMs?.let { nowMs - it >= LIVE_JAM_HOST_TIMEOUT_MS } ?: false

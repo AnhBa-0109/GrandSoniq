@@ -410,6 +410,13 @@ Quản lý trạng thái phát hiện tại của phòng Live Jam (chủ phòng,
 | 7 | `position_ms` | `INT` |  | NOT NULL | &gt;= 0, DEFAULT 0 | Vị trí phát hiện tại (mili-giây) |
 | 8 | `created_at` | `TIMESTAMP` |  | NOT NULL | Server time | Thời điểm mở phòng |
 | 9 | `updated_at` | `TIMESTAMP` |  | NOT NULL | Server time | Thời điểm đồng bộ trạng thái gần nhất |
+| 10 | `is_discoverable` | `BOOLEAN` |  | NOT NULL | DEFAULT TRUE | Cho phép phòng xuất hiện trong kết quả tìm phòng |
+| 11 | `play_requested` | `BOOLEAN` |  | NOT NULL | DEFAULT FALSE | Có yêu cầu phát đang chờ player của chủ phòng xác nhận |
+| 12 | `member_count` | `INT` |  | NOT NULL | 1–6 | Tổng số thành viên, cập nhật cùng giao dịch với `room_members` |
+| 13 | `member_change_uid` | `VARCHAR(128)` |  | NULL | Có sau lần thêm hoặc xóa thành viên | UID dùng để Rules đối chiếu giao dịch thành viên |
+| 14 | `queue_revision` | `INT` |  | NOT NULL | DEFAULT 0 | Phiên bản hàng chờ, tăng khi thay đổi `room_queue` để phát hiện xung đột |
+
+Firestore dùng ID của document làm ID phòng. Rules giới hạn phòng tối đa 6 người. Tên và nghệ sĩ của bài hiện tại được tra từ `current_song_id`. Khi chủ phòng đóng phòng, app đánh dấu `is_active = false`, xóa các document trong `room_members` và `room_queue` có cùng `room_id`, rồi xóa document phòng.
 
 ### 24 ROOM_MEMBERS
 
@@ -424,6 +431,7 @@ Thay thế mảng listeningRooms.memberIds thành bảng liên kết chuẩn 1NF
 | 1 | `room_id` | `VARCHAR(64)` | PK, FK | NOT NULL | FK -&gt; LISTENING_ROOMS(id) ON DELETE CASCADE | Phòng đang tham gia |
 | 2 | `user_id` | `VARCHAR(128)` | PK, FK | NOT NULL | FK -&gt; USERS(uid) ON DELETE CASCADE | Thành viên trong phòng |
 | 3 | `joined_at` | `TIMESTAMP` |  | NOT NULL | Server time | Thời điểm vào phòng |
+| 4 | `last_seen` | `TIMESTAMP` |  | NOT NULL | Server time | Heartbeat của người tham gia, kể cả chủ phòng |
 
 ### 25 ROOM_QUEUE
 

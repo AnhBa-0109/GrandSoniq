@@ -6,7 +6,6 @@ import ntu.ntth.grandsoniq.core.model.Song
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
@@ -17,6 +16,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Transaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
@@ -141,21 +141,17 @@ internal class SocialCollabRepository(
             .distinctBy { it.id }.take(50).map { it.copy(addedBy = myUid, voters = emptyList()) }
         val startMs = if (initialTrackId.isBlank()) 0L else initialPositionMs.coerceAtLeast(0L)
         val data = mapOf(
-            "title" to cleanTitle,
+            "room_name" to cleanTitle,
             "host_id" to myUid,
-            "member_count" to 1,
+            "member_count" to 1L,
             "queue_revision" to 0L,
             "is_active" to true,
-            "max_members" to 6,
-            "track_id" to initialTrackId,
-            "track_title" to initialTrackTitle,
-            "track_artist" to initialTrackArtist,
+            "current_song_id" to initialTrackId.ifBlank { null },
             "is_playing" to false,
             "play_requested" to playRequested,
             "position_ms" to startMs,
-            "active_at_ms" to serverNowMs(),
-            "last_seen" to mapOf(myUid to FieldValue.serverTimestamp()),
-            "updated_at_server" to FieldValue.serverTimestamp(),
+            "created_at" to FieldValue.serverTimestamp(),
+            "updated_at" to FieldValue.serverTimestamp(),
             "is_discoverable" to discoverable
         )
         // Mã phòng cũng là ID tài liệu; trùng mã thì sinh mã khác, không ghi đè phòng của người khác
@@ -179,7 +175,7 @@ internal class SocialCollabRepository(
                     roomId = code,
                     hostId = myUid,
                     memberIds = listOf(myUid),
-                    maxMembers = 6,
+                    maxMembers = LIVE_JAM_MAX_MEMBERS,
                     trackId = initialTrackId,
                     trackTitle = initialTrackTitle,
                     trackArtist = initialTrackArtist,
@@ -210,7 +206,10 @@ internal class SocialCollabRepository(
     suspend fun isLiveJamMember(roomId: String): Result<Boolean> = runCatching {
         val uid = currentUid ?: return@runCatching false
         val room = db.collection("listening_rooms").document(roomId).get(Source.SERVER).await()
-        room.isOpenLiveJamRoom() && memberRef(roomId, uid).get(Source.SERVER).await().exists()
+        val host = room.getString("host_id") ?: return@runCatching false
+        room.getBoolean("is_active") == true &&
+            isFreshLiveJamHost(memberRef(roomId, host).get(Source.SERVER).await().lastSeenMs()) &&
+            (host == uid || memberRef(roomId, uid).get(Source.SERVER).await().exists())
     }
 
     suspend fun joinLiveJamRoom(roomId: String): Result<Unit> = runCatching {
@@ -219,44 +218,36 @@ internal class SocialCollabRepository(
         val member = memberRef(roomId, uid)
         db.runTransaction { tx ->
             val snapshot = tx.get(room)
-            check(snapshot.isOpenLiveJamRoom()) { "Phòng Live Jam không còn mở." }
+            val host = snapshot.getString("host_id")
+            check(host != null && snapshot.getBoolean("is_active") == true)
             if (!tx.get(member).exists()) {
-                val max = (snapshot.getLong("max_members") ?: 6L).toInt()
-                if ((snapshot.getLong("member_count") ?: 0L) >= max) {
+                val count = checkNotNull(snapshot.getLong("member_count")) { "Phòng Live Jam không còn mở." }
+                if (count >= LIVE_JAM_MAX_MEMBERS) {
                     throw LocalizedSocialException(
                         messageRes = R.string.social_err_live_jam_full,
-                        formatArgs = listOf(max),
-                        fallbackMessage = "Phòng Live Jam đã đạt tối đa $max người."
+                        formatArgs = listOf(LIVE_JAM_MAX_MEMBERS),
+                        fallbackMessage = "Phòng Live Jam đã đạt tối đa $LIVE_JAM_MAX_MEMBERS người."
                     )
                 }
                 tx.set(member, memberData(roomId, uid))
-                tx.update(room, "member_count", FieldValue.increment(1), "member_change_uid", uid)
+                updateMembershipCount(tx, room, uid, 1)
             }
             null
         }.await()
         Unit
     }
 
-    /** Tìm ngẫu nhiên một phòng còn chỗ trống (chưa có mình, còn mới). Trả về null nếu không có. */
     suspend fun findRandomOpenLiveJamRoomId(): Result<String?> = runCatching {
-        val myUid = currentUid ?: throw LocalizedSocialException(
-            messageRes = R.string.social_err_not_signed_in,
-            fallbackMessage = "Chưa đăng nhập"
-        )
+        val uid = currentUid ?: error("Chưa đăng nhập")
         syncServerClock()
-        val since = serverNowMs() - LIVE_JAM_ACTIVE_WINDOW_MS
-        val snaps = db.collection("listening_rooms")
-            .whereGreaterThan("active_at_ms", since)
-            .orderBy("active_at_ms", Query.Direction.DESCENDING)
-            .limit(30)
-            .get(Source.SERVER)
-            .await()
-        snaps.documents.shuffled().firstOrNull { doc ->
-            val count = doc.getLong("member_count") ?: 0L
-            val max = doc.getLong("max_members") ?: 6L
-            doc.getBoolean("is_discoverable") != false &&
-                doc.isOpenLiveJamRoom() && count in 1L until max &&
-                !memberRef(doc.id, myUid).get(Source.SERVER).await().exists()
+        val rooms = db.collection("listening_rooms").whereEqualTo("is_discoverable", true)
+            .limit(30).get(Source.SERVER).await().documents
+        rooms.shuffled().firstOrNull { room ->
+            val host = room.getString("host_id")
+            room.getBoolean("is_active") == true && host != null && host != uid &&
+                (room.getLong("member_count") ?: 0L) in 1L until LIVE_JAM_MAX_MEMBERS.toLong() &&
+                isFreshLiveJamHost(memberRef(room.id, host).get(Source.SERVER).await().lastSeenMs()) &&
+                !memberRef(room.id, uid).get(Source.SERVER).await().exists()
         }?.id
     }
 
@@ -264,92 +255,106 @@ internal class SocialCollabRepository(
         val uid = currentUid ?: return@runCatching
         val room = db.collection("listening_rooms").document(roomId)
         val member = memberRef(roomId, uid)
-        db.runTransaction { tx ->
-            val snap = tx.get(room)
-            if (!snap.exists() || !tx.get(member).exists()) return@runTransaction null
-            val isHost = snap.getString("host_id") == uid
-            val successor = newHostId?.takeIf { it != uid }
-            if (isHost && (successor == null || !tx.get(memberRef(roomId, successor)).exists())) {
-                tx.delete(room)
-            } else {
-                val updates = mutableMapOf<String, Any>(
-                    "member_count" to FieldValue.increment(-1),
-                    "member_change_uid" to uid
-                )
-                if (isHost) {
-                    updates["host_id"] = requireNotNull(successor)
-                    updates["last_seen"] = mapOf(successor to FieldValue.serverTimestamp())
-                    updates["active_at_ms"] = serverNowMs()
-                    updates["is_playing"] = false
-                    updates["play_requested"] = false
+        val closedRoom = db.runTransaction { tx ->
+            val snapshot = tx.get(room)
+            if (!snapshot.exists() || !tx.get(member).exists()) return@runTransaction false
+            if (snapshot.getString("host_id") == uid) {
+                val successor = newHostId?.takeIf { it != uid }?.let { tx.get(memberRef(roomId, it)) }
+                if (successor?.exists() == true && isFreshLiveJamHost(successor.lastSeenMs())) {
+                    tx.delete(member)
+                    tx.update(room, mapOf(
+                        "host_id" to newHostId,
+                        "member_count" to FieldValue.increment(-1),
+                        "member_change_uid" to uid,
+                        "is_playing" to false,
+                        "play_requested" to false,
+                        "updated_at" to FieldValue.serverTimestamp()
+                    ))
+                } else {
+                    tx.update(room, closedLiveJamFields())
+                    return@runTransaction true
                 }
+            } else {
                 tx.delete(member)
-                tx.update(room, updates)
+                updateMembershipCount(tx, room, uid, -1)
             }
-            null
+            false
         }.await()
-        Unit
+        if (closedRoom) purgeClosedLiveJamRoom(roomId).getOrThrow()
+    }
+
+    private fun updateMembershipCount(
+        transaction: Transaction,
+        room: com.google.firebase.firestore.DocumentReference,
+        memberUid: String,
+        delta: Long
+    ) {
+        transaction.update(room, "member_count", FieldValue.increment(delta), "member_change_uid", memberUid)
     }
 
     private fun serverNowMs(): Long = System.currentTimeMillis() + clockOffsetMs
 
-    private fun DocumentSnapshot.hostHeartbeatMs(): Long? {
-        val host = getString("host_id") ?: getString("hostId")
-        val seen = (get("last_seen") as? Map<*, *>)?.get(host) as? Timestamp
-        return seen?.toDate()?.time ?: getTimestamp("created_at")?.toDate()?.time
-    }
+    private fun DocumentSnapshot.lastSeenMs(): Long? = getTimestamp("last_seen")?.toDate()?.time
 
-    private fun DocumentSnapshot.hasExpiredHost(nowMs: Long): Boolean =
-        hostHeartbeatMs()?.let { nowMs - it >= LIVE_JAM_HOST_TIMEOUT_MS } ?: false
-
-    private fun DocumentSnapshot.isOpenLiveJamRoom() =
-        exists() && getLong("member_count") != null && getBoolean("is_active") != false &&
-            !hasExpiredHost(serverNowMs())
+    private fun isFreshLiveJamHost(lastSeenMs: Long?): Boolean =
+        lastSeenMs != null && serverNowMs() - lastSeenMs < LIVE_JAM_HOST_TIMEOUT_MS
 
     suspend fun heartbeatLiveJam(roomId: String): Result<Unit> = runCatching {
         val uid = currentUid ?: return@runCatching
-        val room = db.collection("listening_rooms").document(roomId)
-        val member = memberRef(roomId, uid)
-        val shouldCheckStaleMembers = db.runTransaction { tx ->
-            val snap = tx.get(room)
-            if (!snap.isOpenLiveJamRoom() || !tx.get(member).exists()) return@runTransaction false
-            val host = snap.getString("host_id") == uid
-            if (host) {
-                tx.update(room, "last_seen.$uid", FieldValue.serverTimestamp(), "active_at_ms", serverNowMs())
-            } else {
-                tx.update(member, "last_seen", FieldValue.serverTimestamp())
-            }
-            host && (snap.getLong("member_count") ?: 0L) > 1L
-        }.await()
-        if (shouldCheckStaleMembers) {
-            val cutoff = serverNowMs() - LIVE_JAM_MEMBER_TIMEOUT_MS
-            val stale = members(roomId).get(Source.SERVER).await().documents.firstOrNull { doc ->
-                doc.getString("user_id") != uid &&
-                    (doc.getTimestamp("last_seen")?.toDate()?.time ?: Long.MAX_VALUE) < cutoff
-            }
-            stale?.getString("user_id")?.let { removeLiveJamMember(roomId, it, cutoff).getOrThrow() }
-        }
+        memberRef(roomId, uid).update("last_seen", FieldValue.serverTimestamp()).await()
         Unit
     }
 
-    /** Chủ phòng đóng phòng cho tất cả thành viên. */
+    private fun closedLiveJamFields() = mapOf(
+        "is_active" to false,
+        "is_playing" to false,
+        "play_requested" to false,
+        "updated_at" to FieldValue.serverTimestamp()
+    )
+
+    /** Stop writes to the room before reading the two collections for deletion. */
     suspend fun closeLiveJamRoom(roomId: String): Result<Unit> = runCatching {
-        val myUid = currentUid ?: return@runCatching
-        val roomRef = db.collection("listening_rooms").document(roomId)
-        db.runTransaction { tx ->
-            val snap = tx.get(roomRef)
-            val host = snap.getString("host_id") ?: snap.getString("hostId")
-            if (snap.exists() && host == myUid) tx.delete(roomRef)
-            null
+        val uid = currentUid ?: error("Chưa đăng nhập")
+        val room = db.collection("listening_rooms").document(roomId)
+        val exists = db.runTransaction { tx ->
+            val snapshot = tx.get(room)
+            if (!snapshot.exists()) return@runTransaction false
+            check(snapshot.getString("host_id") == uid) { "Chỉ chủ phòng mới được đóng phòng." }
+            if (snapshot.getBoolean("is_active") != false) tx.update(room, closedLiveJamFields())
+            true
         }.await()
-        Unit
+        if (exists) deleteClosedLiveJamDocuments(roomId)
+    }
+
+    /** Idempotent: a previous attempt may have deleted some of the room data. */
+    suspend fun purgeClosedLiveJamRoom(roomId: String): Result<Unit> = runCatching {
+        val uid = currentUid ?: error("Chưa đăng nhập")
+        val snapshot = db.collection("listening_rooms").document(roomId).get(Source.SERVER).await()
+        if (snapshot.getString("host_id") == uid && snapshot.getBoolean("is_active") == false) {
+            deleteClosedLiveJamDocuments(roomId)
+        }
+    }
+
+    private suspend fun deleteClosedLiveJamDocuments(roomId: String) {
+        val memberDocs = members(roomId).get(Source.SERVER).await().documents
+        val queueDocs = queueRows(roomId).get(Source.SERVER).await().documents
+        val chunks = (memberDocs + queueDocs).chunked(100)
+        for (docs in chunks.dropLast(1)) {
+            val batch = db.batch()
+            docs.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+
+        // The final write removes both the room and its remaining related documents.
+        val batch = db.batch()
+        chunks.lastOrNull().orEmpty().forEach { batch.delete(it.reference) }
+        batch.delete(db.collection("listening_rooms").document(roomId))
+        batch.commit().await()
     }
 
     suspend fun syncLiveJamPlayback(
         roomId: String,
         trackId: String,
-        trackTitle: String,
-        trackArtist: String,
         isPlaying: Boolean,
         positionMs: Long,
         requestPlay: Boolean = false,
@@ -359,7 +364,7 @@ internal class SocialCollabRepository(
         val ref = db.collection("listening_rooms").document(roomId)
         db.runTransaction { tx ->
             val snap = tx.get(ref)
-            val currentTrack = snap.getString("track_id").orEmpty()
+            val currentTrack = snap.getString("current_song_id").orEmpty()
             if (snap.getString("host_id") != uid || (currentTrack.isNotEmpty() && currentTrack != trackId)) {
                 return@runTransaction null
             }
@@ -370,13 +375,11 @@ internal class SocialCollabRepository(
             tx.update(
                 ref,
                 mapOf(
-                    "track_id" to trackId,
-                    "track_title" to trackTitle,
-                    "track_artist" to trackArtist,
+                    "current_song_id" to trackId.ifBlank { null },
                     "is_playing" to isPlaying,
                     "play_requested" to requestPlay,
                     "position_ms" to positionMs,
-                    "updated_at_server" to FieldValue.serverTimestamp()
+                    "updated_at" to FieldValue.serverTimestamp()
                 )
             )
             null
@@ -462,6 +465,9 @@ internal class SocialCollabRepository(
         "voters" to track.voters
     )
 
+    private fun DocumentSnapshot.isActiveLiveJamRoom() =
+        getBoolean("is_active") == true && getLong("queue_revision") != null
+
     // Android Firestore transactions cannot read queries. Validate the query result
     // against the room revision inside the transaction before editing the queue.
     private suspend fun editQueue(
@@ -472,12 +478,12 @@ internal class SocialCollabRepository(
         val room = db.collection("listening_rooms").document(roomId)
         repeat(5) {
             val before = room.get(Source.SERVER).await()
-            check(before.isOpenLiveJamRoom())
+            check(before.isActiveLiveJamRoom())
             val revision = before.getLong("queue_revision") ?: 0L
             val entries = parseQueue(queueRows(roomId).get(Source.SERVER).await().documents)
             val completed = db.runTransaction { tx ->
                 val snap = tx.get(room)
-                check(snap.isOpenLiveJamRoom())
+                check(snap.isActiveLiveJamRoom())
                 if (revision != (snap.getLong("queue_revision") ?: 0L)) return@runTransaction false
                 check(tx.get(memberRef(roomId, uid)).exists())
                 val roomUpdates = change(tx, snap, entries, uid, snap.getString("host_id") == uid)
@@ -494,7 +500,7 @@ internal class SocialCollabRepository(
     suspend fun addToLiveJamQueue(roomId: String, track: LiveJamTrack) =
         editQueue(roomId) { tx, room, queue, uid, isHost ->
             check(isHost || room.getBoolean("allow_add") != false)
-            if (room.getString("track_id") == track.id || queue.any { it.track.id == track.id }) {
+            if (room.getString("current_song_id") == track.id || queue.any { it.track.id == track.id }) {
                 null
             } else {
                 check(queue.size < 50)
@@ -545,18 +551,16 @@ internal class SocialCollabRepository(
             val canSkip = isHost || (pickId == null && room.getBoolean("allow_skip") == true)
             val next = if (pickId != null) queue.firstOrNull { it.track.id == pickId }?.track
                 else queue.maxByOrNull { it.track.voters.size }?.track
-            if (!canSkip || room.getString("track_id").orEmpty() != fromTrackId || next == null) {
+            if (!canSkip || room.getString("current_song_id").orEmpty() != fromTrackId || next == null) {
                 null
             } else {
                 tx.delete(queueRef(roomId, next.id))
                 mapOf(
-                    "track_id" to next.id,
-                    "track_title" to next.title,
-                    "track_artist" to next.artist,
+                    "current_song_id" to next.id,
                     "is_playing" to false,
                     "play_requested" to true,
                     "position_ms" to 0L,
-                    "updated_at_server" to FieldValue.serverTimestamp()
+                    "updated_at" to FieldValue.serverTimestamp()
                 )
             }
         }
@@ -588,14 +592,30 @@ internal class SocialCollabRepository(
                 }
             awaitClose { registration.remove() }
         }
+        val songMetadata = mutableMapOf<String, Song?>()
         return combine(
             room, observeRows(members(roomId), requireServerSnapshot),
             observeRows(queueRows(roomId), requireServerSnapshot)
         ) { snap, memberDocs, queueDocs ->
-            if (!snap.isOpenLiveJamRoom()) null else {
+            val hostId = snap.getString("host_id")
+            val lastSeen = memberDocs.firstOrNull { it.getString("user_id") == hostId }?.lastSeenMs()
+            if (hostId == null || snap.getBoolean("is_active") != true) {
+                null
+            } else {
+                val trackId = snap.getString("current_song_id").orEmpty()
+                val track = if (trackId.isBlank()) null else songMetadata.getOrPut(trackId) {
+                    try {
+                        db.collection("songs").document(trackId).get().await().toSongSafe()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: com.google.firebase.firestore.FirebaseFirestoreException) {
+                        android.util.Log.w("SocialCollabRepo", "Cannot read the current Live Jam song", error)
+                        null
+                    }
+                }
                 LiveJamRoom(
                     roomId = snap.id,
-                    title = snap.getString("title").orEmpty(),
+                    title = snap.getString("room_name").orEmpty(),
                     reactionCounts = (snap.get("reaction_counts") as? Map<*, *>)
                         ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toInt() ?: 0) } }
                         ?.toMap().orEmpty(),
@@ -603,22 +623,25 @@ internal class SocialCollabRepository(
                     allowAdd = snap.getBoolean("allow_add") ?: true,
                     allowReorder = snap.getBoolean("allow_reorder") ?: false,
                     allowSkip = snap.getBoolean("allow_skip") ?: false,
-                    hostId = snap.getString("host_id") ?: snap.getString("hostId").orEmpty(),
+                    hostId = hostId,
                     memberIds = memberDocs.sortedBy { it.getTimestamp("joined_at") }
                         .mapNotNull { it.getString("user_id") },
-                    maxMembers = (snap.getLong("max_members") ?: snap.getLong("maxMembers") ?: 6L).toInt(),
-                    trackId = snap.getString("track_id") ?: snap.getString("current_song_id")
-                        ?: snap.getString("trackId").orEmpty(),
-                    trackTitle = snap.getString("track_title") ?: snap.getString("trackTitle").orEmpty(),
-                    trackArtist = snap.getString("track_artist") ?: snap.getString("trackArtist").orEmpty(),
-                    isPlaying = snap.getBoolean("is_playing") ?: snap.getBoolean("isPlaying") ?: false,
+                    maxMembers = LIVE_JAM_MAX_MEMBERS,
+                    trackId = trackId,
+                    trackTitle = track?.title.orEmpty(),
+                    trackArtist = track?.artistName.orEmpty(),
+                    isPlaying = snap.getBoolean("is_playing") == true,
                     playRequested = snap.getBoolean("play_requested") == true,
-                    hostLastSeenMs = snap.hostHeartbeatMs()?.minus(clockOffsetMs),
-                    positionMs = snap.getLong("position_ms") ?: snap.getLong("positionMs") ?: 0L,
-                    updatedAtMs = snap.getTimestamp("updated_at_server")?.toDate()?.time?.minus(clockOffsetMs)
-                        ?: snap.getLong("updated_at_ms") ?: snap.getLong("updatedAtMs") ?: System.currentTimeMillis(),
-                    lastReactionEmoji = snap.getString("last_reaction_emoji") ?: snap.getString("lastReactionEmoji"),
-                    lastReactionFrom = snap.getString("last_reaction_from") ?: snap.getString("lastReactionFrom")
+                    hostLastSeenMs = lastSeen?.minus(clockOffsetMs),
+                    staleMemberIds = memberDocs.mapNotNull { doc ->
+                        doc.getString("user_id")?.takeIf { it != hostId &&
+                            (doc.lastSeenMs() ?: Long.MAX_VALUE) < serverNowMs() - LIVE_JAM_MEMBER_TIMEOUT_MS }
+                    },
+                    positionMs = snap.getLong("position_ms") ?: 0L,
+                    updatedAtMs = snap.getTimestamp("updated_at")?.toDate()?.time?.minus(clockOffsetMs)
+                        ?: System.currentTimeMillis(),
+                    lastReactionEmoji = snap.getString("last_reaction_emoji"),
+                    lastReactionFrom = snap.getString("last_reaction_from")
                 )
             }
         }
@@ -741,7 +764,9 @@ internal class SocialCollabRepository(
         Unit
     }
 
-    /** Chủ phòng đá thành viên ra khỏi phòng Live Jam. */
+    suspend fun pruneStaleLiveJamMember(roomId: String, memberUid: String): Result<Unit> =
+        removeLiveJamMember(roomId, memberUid, serverNowMs() - LIVE_JAM_MEMBER_TIMEOUT_MS)
+
     suspend fun kickLiveJamMember(roomId: String, memberUid: String): Result<Unit> =
         removeLiveJamMember(roomId, memberUid)
 
@@ -755,15 +780,15 @@ internal class SocialCollabRepository(
         val room = db.collection("listening_rooms").document(roomId)
         val member = memberRef(roomId, memberUid)
         db.runTransaction { tx ->
-            val snap = tx.get(room)
-            if (!snap.isOpenLiveJamRoom()) return@runTransaction null
-            check(snap.getString("host_id") == uid)
+            val snapshot = tx.get(room)
+            if (snapshot.getBoolean("is_active") != true) return@runTransaction null
+            check(snapshot.getString("host_id") == uid)
             val person = tx.get(member)
             if (!person.exists() || (staleBeforeMs != null &&
-                    (person.getTimestamp("last_seen")?.toDate()?.time ?: Long.MAX_VALUE) >= staleBeforeMs)
+                    (person.lastSeenMs() ?: Long.MAX_VALUE) >= staleBeforeMs)
             ) return@runTransaction null
             tx.delete(member)
-            tx.update(room, "member_count", FieldValue.increment(-1), "member_change_uid", memberUid)
+            updateMembershipCount(tx, room, memberUid, -1)
             null
         }.await()
         Unit
@@ -783,9 +808,9 @@ internal class SocialCollabRepository(
     }
 }
 
-private const val LIVE_JAM_ACTIVE_WINDOW_MS = 5 * 60 * 1000L
+internal const val LIVE_JAM_MAX_MEMBERS = 6
 internal fun validateLiveJamTitle(title: String): String =
     title.trim().also { require(it.length in 1..40) { "Tên phòng phải có từ 1 đến 40 ký tự." } }
 
-private const val LIVE_JAM_MEMBER_TIMEOUT_MS = 90 * 1000L
+private const val LIVE_JAM_MEMBER_TIMEOUT_MS = 90_000L
 private const val ROOM_CODE_ATTEMPTS = 8
