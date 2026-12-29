@@ -949,6 +949,34 @@ service cloud.firestore {
         blendHasUser(request.resource.data);
       allow delete: if isAdmin();
     }
+    // Lời mời Blend
+        match /blend_invites/{inviteId} {
+          allow read: if isSignedIn() && (resource == null ||
+            resource.data.from_uid == request.auth.uid || resource.data.to_uid == request.auth.uid);
+
+          allow create: if isActiveAccount() &&
+            request.resource.data.from_uid == request.auth.uid &&
+            request.resource.data.to_uid != request.auth.uid &&
+            request.resource.data.status == 'pending';
+
+          allow update: if isActiveAccount() && (
+            // Người được mời chỉ đổi trạng thái
+            (resource.data.to_uid == request.auth.uid && resource.data.status == 'pending' &&
+              request.resource.data.status in ['accepted', 'declined'] &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+            // Người mời gửi lại (về pending)
+            (resource.data.from_uid == request.auth.uid &&
+              request.resource.data.from_uid == resource.data.from_uid &&
+              request.resource.data.to_uid == resource.data.to_uid &&
+              request.resource.data.status == 'pending') ||
+            // Người mời ghi mã playlist sau khi được đồng ý
+            (resource.data.from_uid == request.auth.uid && resource.data.status == 'accepted' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playlist_id']))
+          );
+
+          allow delete: if isActiveAccount() &&
+            (resource.data.from_uid == request.auth.uid || resource.data.to_uid == request.auth.uid);
+        }
 
     function jamRoom(roomId) {
       return /databases/$(database)/documents/listening_rooms/$(roomId);

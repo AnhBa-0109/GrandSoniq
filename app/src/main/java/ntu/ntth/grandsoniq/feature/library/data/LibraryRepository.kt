@@ -277,7 +277,7 @@ class LibraryRepository @Inject constructor(
                     .documents.mapNotNull { it.toPlaylistSafe() }
             }.getOrDefault(emptyList())
         }
-        val memberPlaylistIdsDeferred = async { queryUserRelationIds(COL_PLAYLIST_MEMBERS, FIELD_PLAYLIST_ID, uid, "joined_at") }
+        val memberRolesDeferred = async { loadUserPlaylistMemberRoles(uid) }
         val legacyCollabDeferred = async {
             runCatching {
                 firestore.collection(COL_PLAYLISTS).whereArrayContains("collaboratorIds", uid).get().await()
@@ -303,9 +303,10 @@ class LibraryRepository @Inject constructor(
             .filter { it.isNotBlank() }
             .toSet()
 
+        val memberRoles = memberRolesDeferred.await()
         val directPlaylists = (ownedSnakeDeferred.await() + ownedLegacyDeferred.await() + legacyCollabDeferred.await())
             .associateBy { it.id }
-        val missingPlaylistIds = (memberPlaylistIdsDeferred.await() + savedPlaylistIds)
+        val missingPlaylistIds = (memberRoles.keys + savedPlaylistIds)
             .filter { it.isNotBlank() && it !in directPlaylists }
             .distinct()
         val extraPlaylists = if (missingPlaylistIds.isNotEmpty()) {
@@ -315,7 +316,8 @@ class LibraryRepository @Inject constructor(
         }
 
         val hydratedPlaylists = hydratePlaylists(
-            (directPlaylists.values + extraPlaylists).distinctBy { it.id }
+            playlists = (directPlaylists.values + extraPlaylists).distinctBy { it.id },
+            preloadedUserMemberRoles = memberRoles
         ).filter { playlist ->
             !playlistSyncCoordinator.isDeleted(playlist.id) && (
                 playlist.ownerId == uid ||
@@ -722,24 +724,12 @@ class LibraryRepository @Inject constructor(
 
         val userDoc = async { firestore.collection(COL_USERS).document(uid).get().await() }
         val playlists = if (visibility.playlists) async {
-            val documents = firestore.collection(COL_PLAYLISTS)
-                .whereEqualTo(FIELD_OWNER_ID, uid)
-                .whereEqualTo(FIELD_IS_PUBLIC, true)
-                .get().await().documents
-            val viewer = currentUid()
-            val friends = if (viewer.isBlank() || viewer == uid) emptyList() else try {
-                // Filter on the owner as well so Rules can verify both following documents.
-                firestore.collection(COL_PLAYLISTS)
-                    .whereEqualTo(FIELD_OWNER_ID, uid)
-                    .whereEqualTo("friends_only", true)
-                    .whereEqualTo(FIELD_IS_PUBLIC, false)
-                    .get(Source.SERVER).await().documents
-            } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
-                if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED &&
-                    e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
-                emptyList()
-            }
-            hydratePlaylists((documents + friends).mapNotNull { it.toPlaylistSafe() }).sortedByDescending { it.createdAt }
+            loadProfilePlaylistsForViewer(
+                targetUid = uid,
+                viewerUid = currentUid(),
+                includeAllOwnedIfSelf = (ownerUid == null || ownerUid == currentUid()),
+                sortByLatest = false
+            )
         } else null
         val recentIds = if (visibility.recent) async {
             queryUserRelationIds(COL_USER_RECENT_PLAYS, FIELD_SONG_ID, uid, FIELD_PLAYED_AT)
@@ -889,12 +879,12 @@ class LibraryRepository @Inject constructor(
             }
             val pubPlaylistsDeferred = async<List<Playlist>> {
                 runCatching {
-                    val docs = firestore.collection(COL_PLAYLISTS)
-                        .whereEqualTo(FIELD_OWNER_ID, uid)
-                        .let { query -> if (ownerUid != null) query.whereEqualTo(FIELD_IS_PUBLIC, true) else query }
-                        .get().await().documents
-                    hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
-                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                    loadProfilePlaylistsForViewer(
+                        targetUid = uid,
+                        viewerUid = currentUid(),
+                        includeAllOwnedIfSelf = (ownerUid == null || ownerUid == currentUid()),
+                        sortByLatest = true
+                    )
                 }.getOrDefault(emptyList())
             }
             val pubFollowersDeferred = if (ownerUid == null) {
@@ -1125,12 +1115,12 @@ class LibraryRepository @Inject constructor(
             }
             val artistPlaylistsDeferred = async<List<Playlist>> {
                 runCatching {
-                    val docs = firestore.collection(COL_PLAYLISTS)
-                        .whereEqualTo(FIELD_OWNER_ID, uid)
-                        .let { q -> if (ownerUid != null) q.whereEqualTo(FIELD_IS_PUBLIC, true) else q }
-                        .get().await().documents
-                    hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
-                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+                    loadProfilePlaylistsForViewer(
+                        targetUid = uid,
+                        viewerUid = currentUid(),
+                        includeAllOwnedIfSelf = (ownerUid == null || ownerUid == currentUid()),
+                        sortByLatest = true
+                    )
                 }.getOrDefault(emptyList())
             }
             val allArtistSongs = hydrateSongs(
@@ -2471,7 +2461,122 @@ class LibraryRepository @Inject constructor(
             }
         }
 
-    private suspend fun hydratePlaylists(playlists: List<Playlist>): List<Playlist> = coroutineScope {
+    private suspend fun loadUserPlaylistMemberRoles(uid: String): Map<String, String> {
+        if (uid.isBlank()) return emptyMap()
+        return runCatching {
+            firestore.collection(COL_PLAYLIST_MEMBERS)
+                .whereEqualTo(FIELD_USER_ID, uid)
+                .limit(DEFAULT_RELATION_QUERY_LIMIT)
+                .get().await().documents
+                .mapNotNull { doc ->
+                    val playlistId = doc.getString(FIELD_PLAYLIST_ID)?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("playlistId")?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    val role = memberRolesByUid(listOf(doc))[uid]
+                        ?: doc.getString("member_role")?.takeIf { it.isNotBlank() }
+                        ?: doc.getString("memberRole")?.takeIf { it.isNotBlank() }
+                        ?: "listener"
+                    playlistId to role
+                }
+                .toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    private suspend fun loadProfilePlaylistsForViewer(
+        targetUid: String,
+        viewerUid: String,
+        includeAllOwnedIfSelf: Boolean,
+        sortByLatest: Boolean
+    ): List<Playlist> = coroutineScope {
+        if (targetUid.isBlank()) return@coroutineScope emptyList()
+        val isVisitorView = viewerUid.isNotBlank() && viewerUid != targetUid
+        if (!isVisitorView) {
+            val docs = firestore.collection(COL_PLAYLISTS)
+                .whereEqualTo(FIELD_OWNER_ID, targetUid)
+                .let { query -> if (includeAllOwnedIfSelf) query else query.whereEqualTo(FIELD_IS_PUBLIC, true) }
+                .get().await().documents
+            val legacyDocs = if (includeAllOwnedIfSelf) {
+                runCatching {
+                    firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo("ownerId", targetUid)
+                        .get().await().documents
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val ownedPlaylists = (docs + legacyDocs)
+                .mapNotNull { it.toPlaylistSafe() }
+                .distinctBy { it.id }
+                .filter { !playlistSyncCoordinator.isDeleted(it.id) }
+            val hydrated = hydratePlaylists(ownedPlaylists)
+            return@coroutineScope if (sortByLatest) {
+                hydrated.sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+            } else {
+                hydrated.sortedByDescending { it.createdAt }
+            }
+        }
+
+        val publicDeferred = async {
+            firestore.collection(COL_PLAYLISTS)
+                .whereEqualTo(FIELD_OWNER_ID, targetUid)
+                .whereEqualTo(FIELD_IS_PUBLIC, true)
+                .get().await().documents
+                .mapNotNull { it.toPlaylistSafe() }
+        }
+        val friendsDeferred = async {
+            try {
+                // Filter on the owner as well so Rules can verify both following documents.
+                firestore.collection(COL_PLAYLISTS)
+                    .whereEqualTo(FIELD_OWNER_ID, targetUid)
+                    .whereEqualTo("friends_only", true)
+                    .whereEqualTo(FIELD_IS_PUBLIC, false)
+                    .get().await().documents
+                    .mapNotNull { it.toPlaylistSafe() }
+            } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+                if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE &&
+                    e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED) {
+                    throw e
+                }
+                emptyList()
+            }
+        }
+        val memberRolesDeferred = async { loadUserPlaylistMemberRoles(viewerUid) }
+
+        val publicPlaylists = publicDeferred.await()
+        val friendPlaylists = friendsDeferred.await()
+        val memberRoles = memberRolesDeferred.await()
+
+        val loadedIds = (publicPlaylists + friendPlaylists).mapTo(mutableSetOf()) { it.id }
+        val candidateLimitedIds = memberRoles.keys
+            .filter { it.isNotBlank() && it !in loadedIds && !playlistSyncCoordinator.isDeleted(it) }
+            .distinct()
+        val limitedPlaylists = candidateLimitedIds.map { playlistId ->
+            async {
+                runCatching {
+                    firestore.collection(COL_PLAYLISTS).document(playlistId).get().await().toPlaylistSafe()
+                }.getOrNull()
+            }
+        }.awaitAll().filterNotNull().filter { playlist ->
+            playlist.ownerId == targetUid &&
+                !playlist.isPublic &&
+                !playlist.friendsOnly &&
+                !playlistSyncCoordinator.isDeleted(playlist.id)
+        }
+
+        val combined = (publicPlaylists + friendPlaylists + limitedPlaylists).distinctBy { it.id }
+        val hydrated = hydratePlaylists(combined, preloadedUserMemberRoles = memberRoles)
+        if (sortByLatest) {
+            hydrated.sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
+        } else {
+            hydrated.sortedByDescending { it.createdAt }
+        }
+    }
+
+    private suspend fun hydratePlaylists(
+        playlists: List<Playlist>,
+        preloadedUserMemberRoles: Map<String, String>? = null
+    ): List<Playlist> = coroutineScope {
         if (playlists.isEmpty()) return@coroutineScope emptyList()
         val playlistIds = playlists.map { it.id }.filter { it.isNotBlank() }.distinct()
         val ownerIds = playlists.mapNotNull { it.ownerId.takeIf(String::isNotBlank) }.distinct()
@@ -2504,14 +2609,15 @@ class LibraryRepository @Inject constructor(
         val playlistMembersDeferred = async {
             val uid = currentUid()
             if (uid.isBlank()) return@async emptyMap<String, Map<String, String>>()
-            val owned = playlists.filter { it.ownerId == uid }.map { it.id }.toSet()
-            // Owners need the roster to distinguish private and limited. Others need their own grant only.
-            playlistIds.groupBy { it in owned }.flatMap { (_, ids) -> ids.chunked(5) }.map { chunk ->
+            val ownedIds = playlists.filter { it.ownerId == uid }.map { it.id }.filter { it.isNotBlank() }.distinct()
+            val nonOwnedIds = playlistIds.filter { it !in ownedIds }
+            // Owners need the roster to distinguish private and limited. Others only resolve their own grant via single-field user_id query.
+            val ownedRoles = ownedIds.chunked(5).map { chunk ->
                 async {
                     runCatching {
-                        val query = firestore.collection(COL_PLAYLIST_MEMBERS).whereIn(FIELD_PLAYLIST_ID, chunk)
-                        val scoped = if (chunk.first() in owned) query else query.whereEqualTo(FIELD_USER_ID, uid)
-                        scoped.get().await().documents
+                        firestore.collection(COL_PLAYLIST_MEMBERS)
+                            .whereIn(FIELD_PLAYLIST_ID, chunk)
+                            .get().await().documents
                     }.getOrDefault(emptyList())
                 }
             }.awaitAll().flatten()
@@ -2519,6 +2625,15 @@ class LibraryRepository @Inject constructor(
                 .mapValues { (_, docs) ->
                     memberRolesByUid(docs)
                 }
+            val viewerRoles = if (nonOwnedIds.isEmpty()) {
+                emptyMap()
+            } else {
+                val userMemberRoles = preloadedUserMemberRoles ?: loadUserPlaylistMemberRoles(uid)
+                nonOwnedIds.mapNotNull { pid ->
+                    userMemberRoles[pid]?.takeIf { it.isNotBlank() }?.let { role -> pid to mapOf(uid to role) }
+                }.toMap()
+            }
+            ownedRoles + viewerRoles
         }
 
         val ownersMap = ownersDeferred.await()
