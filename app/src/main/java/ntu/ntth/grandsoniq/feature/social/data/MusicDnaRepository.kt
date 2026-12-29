@@ -17,9 +17,10 @@ internal class MusicDnaRepository(
 ) {
     private val currentUid: String? get() = auth.currentUser?.uid
 
-    private fun currentWeekKey(): String {
+    private fun currentWeekKey(weekOffset: Int = 0): String {
         val cal = Calendar.getInstance()
-        val year = cal.get(Calendar.YEAR)
+        cal.add(Calendar.WEEK_OF_YEAR, weekOffset)
+        val year = cal.weekYear
         val week = cal.get(Calendar.WEEK_OF_YEAR)
         return String.format(Locale.US, "%d-W%02d", year, week)
     }
@@ -68,9 +69,9 @@ internal class MusicDnaRepository(
                     "weekKey" to weekKey,
                     "totalValidPlays" to FieldValue.increment(1),
                     "totalListeningMs" to FieldValue.increment(actualPlayedMs),
-                    "artistCounts.$artistName" to FieldValue.increment(1),
-                    "genreCounts.$genre" to FieldValue.increment(1),
-                    "hourCounts.$hour" to FieldValue.increment(1)
+                    "artistCounts" to mapOf(artistName to FieldValue.increment(1)),
+                    "genreCounts" to mapOf(genre to FieldValue.increment(1)),
+                    "hourCounts" to mapOf(hour to FieldValue.increment(1))
                 ),
                 SetOptions.merge()
             )
@@ -79,12 +80,12 @@ internal class MusicDnaRepository(
         true
     }
 
-    suspend fun getWeeklyMusicDna(friendTopArtists: Set<String> = emptySet()): Result<WeeklyMusicDna> = runCatching {
+    suspend fun getWeeklyMusicDna(friendTopArtists: Set<String> = emptySet(), weekOffset: Int = 0): Result<WeeklyMusicDna> = runCatching {
         val myUid = currentUid ?: throw LocalizedSocialException(
             messageRes = R.string.social_err_not_signed_in,
             fallbackMessage = "Chưa đăng nhập"
         )
-        val weekKey = currentWeekKey()
+        val weekKey = currentWeekKey(weekOffset)
         val snap = db.collection("users").document(myUid)
             .collection("weeklyDna").document(weekKey).get().await()
 
@@ -123,7 +124,11 @@ internal class MusicDnaRepository(
             topArtists = topArtists,
             topGenres = topGenres,
             peakHourLabel = String.format(Locale.US, "%02d:00 - %02d:00", peakHour, (peakHour + 2) % 24),
-            friendCompatibilityPercent = matchPercent
+            friendCompatibilityPercent = matchPercent,
+            genreShares = genreMap.sumOf { it.second }.let { total ->
+                if (total <= 0L) emptyList()
+                else genreMap.take(3).map { it.first to (it.second * 100 / total).toInt() }
+            }
         )
     }
 }

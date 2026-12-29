@@ -414,12 +414,29 @@ internal class SocialViewModel private constructor(
         }
     }
 
+    val incomingReactions = repository.observeIncomingReactions()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Đáp lại: không gắn tên bài vì người kia có thể không đang nghe. */
+    fun replyReaction(personId: String, emoji: String) {
+        viewModelScope.launch {
+            repository.sendOneTapReaction(personId, emoji)
+                .onSuccess { _messages.tryEmit("Đã đáp lại $emoji") }
+                .onFailure { _messages.tryEmit("Không gửi được cảm xúc") }
+        }
+    }
+
     fun refreshPeople() {
         viewModelScope.launch { repository.refreshPeople(force = true) }
     }
 
     fun sendReaction(personId: String, emoji: String) {
-        viewModelScope.launch { repository.sendOneTapReaction(personId, emoji) }
+        val song = people.value.firstOrNull { it.id == personId }?.currentSongTitle.orEmpty()
+        viewModelScope.launch {
+            repository.sendOneTapReaction(personId, emoji, song)
+                .onSuccess { _messages.tryEmit("Đã gửi $emoji") }
+                .onFailure { _messages.tryEmit("Không gửi được cảm xúc") }
+        }
     }
 
     fun togglePrivateListening(enabled: Boolean) {
@@ -449,6 +466,38 @@ internal class SocialViewModel private constructor(
     }
 
     // --- HÀM MỞ & ĐÓNG BLEND ---
+    private val blendCache = mutableMapOf<String, BlendSession>()
+    private var blendJob: Job? = null
+    val blendSongCache = mutableMapOf<List<String>, List<Song>>()
+
+    private val inviteRepository by lazy { ntu.ntth.grandsoniq.feature.social.data.BlendInviteRepository() }
+    val blendInvites by lazy {
+        inviteRepository.observe().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+
+    private fun inviteAction(success: String?, action: suspend () -> Result<Unit>) {
+        viewModelScope.launch {
+            action()
+                .onSuccess { success?.let { _messages.tryEmit(it) } }
+                .onFailure {
+                    android.util.Log.e("SocialViewModel", "Blend invite failed", it)
+                    _messages.tryEmit("Không thực hiện được, vui lòng thử lại")
+                }
+        }
+    }
+
+    fun inviteBlend(personId: String) = inviteAction("Đã gửi lời mời Blend") { inviteRepository.send("blend", personId) }
+
+    fun invitePlaylist(personId: String, name: String, description: String, songIds: List<String>) =
+        inviteAction("Đã gửi lời mời, chờ phản hồi") {
+            inviteRepository.send("playlist", personId, name, description, songIds)
+        }
+
+    fun respondInvite(id: String, accept: Boolean) = inviteAction(null) { inviteRepository.respond(id, accept) }
+
+    fun createAcceptedPlaylist(invite: ntu.ntth.grandsoniq.feature.social.data.BlendInvite) =
+        inviteAction("Đã tạo playlist \"${invite.name}\"") { inviteRepository.createAcceptedPlaylist(invite) }
+
     fun openBlendWith(friend: FriendProfile, context: Context? = null) {
         artistCollabRestrictionMessage(AppPermission.USE_BLEND)?.let { blocked ->
             _messages.tryEmit(blocked)
@@ -459,12 +508,19 @@ internal class SocialViewModel private constructor(
             return
         }
         _blendTargetFriend.value = friend
-        _blendSession.value = null
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val cached = blendCache[friend.id]?.takeIf { it.dateKey == today }
+        _blendSession.value = cached
         _blendError.value = null
         _blendMyListenedCount.value = null
-        viewModelScope.launch {
+        blendJob?.cancel()
+        if (cached != null) return
+        blendJob = viewModelScope.launch {
             collabRepository.getOrCreateDailyBlend(friend)
-                .onSuccess { _blendSession.value = it }
+                .onSuccess {
+                    blendCache[friend.id] = it
+                    _blendSession.value = it
+                }
                 .onFailure { error ->
                     collabRepository.getMyListenedTrackCount()
                         .onSuccess { _blendMyListenedCount.value = it }

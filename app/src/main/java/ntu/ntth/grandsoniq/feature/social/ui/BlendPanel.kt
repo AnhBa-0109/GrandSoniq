@@ -1,57 +1,32 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import ntu.ntth.grandsoniq.feature.social.data.BlendInvite
 import ntu.ntth.grandsoniq.feature.social.data.BlendSession
 import ntu.ntth.grandsoniq.feature.social.data.FriendProfile
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
-import ntu.ntth.grandsoniq.ui.theme.HomeDesign
 
-private val BlendBackground = HomeDesign.Background
-private val BlendPanelColor = BrowseDesign.Surface1
-private val BlendAccent = BrowseDesign.Lime
-private val BlendMuted = BrowseDesign.Muted
-private const val MIN_TRACKS_FOR_BLEND = 5
+private val Lilac = Color(0xFFDAC8FF)
+private val Lime = BrowseDesign.Lime
+private val Muted = BrowseDesign.Muted
+private val Surface = BrowseDesign.Surface1
 
 /** Một bài trong Blend hôm nay. */
 internal data class BlendTrack(
@@ -77,351 +52,227 @@ internal fun BlendSession.toTracks(people: List<FriendProfile>): List<BlendTrack
         )
     }
 
+private enum class BlendPage { None, Pick, Invite, Songs, Playlist }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BlendPanel(
-    friend: FriendProfile,
-    myAvatarUrl: String,
-    blend: BlendSession?,
-    tracks: List<BlendTrack>,
-    errorMessage: String?,
-    myListenedCount: Int?,
-    onPlay: () -> Unit,
-    onSavePlaylist: () -> Unit,
-    onPickAnother: () -> Unit,
-    onDismiss: () -> Unit
-) {
+private fun BlendPageSheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BlendBackground,
+        containerColor = BrowseDesign.Background,
         dragHandle = null,
         shape = RoundedCornerShape(0.dp)
     ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            JamTopBar(title, onClose, showMore = false)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PersonLine(person: FriendProfile, note: String, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = onClick != null) { onClick?.invoke() }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        FriendAvatar(person.avatarUrl, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(person.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (note.isNotBlank()) Text(note, color = Muted, fontSize = 12.sp)
+        }
+        trailing()
+    }
+}
+
+/** Lời mời Blend / playlist đang chờ mình trả lời. */
+@Composable
+internal fun BlendInviteList(
+    invites: List<BlendInvite>,
+    people: List<FriendProfile>,
+    myUid: String,
+    onRespond: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        invites.filter { it.toUid == myUid && it.status == "pending" }.forEach { invite ->
+            val person = people.firstOrNull { it.id == invite.fromUid } ?: return@forEach
+            val note = if (invite.type == "blend") "Mời bạn tạo Blend" else "Mời làm playlist \"${invite.name}\""
+            PersonLine(person, note) {
+                TextButton(onClick = { onRespond(invite.id, false) }) { Text("Từ chối", color = Muted) }
+                TextButton(onClick = { onRespond(invite.id, true) }) { Text("Đồng ý", color = Lime) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BlendPanel(
+    myUid: String,
+    myAvatarUrl: String,
+    friend: FriendProfile?,
+    blend: BlendSession?,
+    tracks: List<BlendTrack>,
+    errorMessage: String?,
+    friends: List<FriendProfile>,
+    invites: List<BlendInvite>,
+    onSelectFriend: (FriendProfile) -> Unit,
+    onInviteBlend: (FriendProfile) -> Unit,
+    onRespond: (String, Boolean) -> Unit,
+    onCreatePlaylist: (String, String) -> Unit,
+    onPlay: () -> Unit,
+    onPlayFrom: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var page by remember { mutableStateOf(BlendPage.None) }
+    val current = blend?.takeIf { friend != null && friend.id in it.memberIds }
+    fun blendInvite(id: String) = invites.filter {
+        it.type == "blend" && ((it.fromUid == myUid && it.toUid == id) || (it.toUid == myUid && it.fromUid == id))
+    }
+    val accepted = friends.filter { person -> blendInvite(person.id).any { it.status == "accepted" } }
+    val canSave = current != null && current.matchPercent > 50
+    val playlistInvite = invites.firstOrNull { it.type == "playlist" && it.fromUid == myUid && it.toUid == friend?.id }
+
+    BlendPageSheet("Blend", onDismiss) {
+        BlendInviteList(invites, friends, myUid, onRespond)
         Column(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 24.dp)
-                .navigationBarsPadding()
+            Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF2E2344)).padding(20.dp)
         ) {
-            when {
-                blend != null -> BlendResult(
-                    friend = friend,
-                    myAvatarUrl = myAvatarUrl,
-                    blend = blend,
-                    tracks = tracks,
-                    onPlay = onPlay,
-                    onSavePlaylist = onSavePlaylist,
-                    onDismiss = onDismiss
+            if (friend == null) {
+                Text("Chưa chọn bạn", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Mời bạn bè, rồi chọn người đã đồng ý để so gu.", color = Muted, fontSize = 13.sp)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                    FriendAvatar(myAvatarUrl, 36.dp)
+                    FriendAvatar(friend.avatarUrl, 36.dp)
+                }
+                Text(
+                    current?.let { "${it.matchPercent}%" } ?: if (errorMessage != null) "--" else "…",
+                    color = Lime, fontSize = 56.sp, fontWeight = FontWeight.ExtraBold
                 )
-                errorMessage != null -> BlendUnavailable(
-                    friend = friend,
-                    myAvatarUrl = myAvatarUrl,
-                    myListenedCount = myListenedCount,
-                    errorMessage = errorMessage,
-                    onPickAnother = onPickAnother,
-                    onDismiss = onDismiss
+                Text("Bạn × ${friend.name}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                val common = current?.commonArtists.orEmpty()
+                Text(
+                    errorMessage?.takeIf { current == null }
+                        ?: if (common.isEmpty()) "Độ hợp gu từ lịch sử nghe công khai." else "Cùng nghe: ${common.joinToString()}",
+                    color = Muted, fontSize = 12.sp
                 )
-                else -> {
-                    JamTopBar("Blend", onDismiss, showMore = false)
-                    Box(Modifier.fillMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = BlendAccent)
+            }
+        }
+        if (friend != null) {
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onPlay,
+                    enabled = current != null && current.blendedSongIds.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Lilac, contentColor = Color(0xFF211A31)),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) { Text("▶  Phát Blend", fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = { page = BlendPage.Songs },
+                    enabled = tracks.isNotEmpty() && current != null,
+                    modifier = Modifier.height(48.dp)
+                ) { Text("☰", color = Color.White, fontSize = 18.sp) }
+            }
+        }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { page = BlendPage.Pick }, modifier = Modifier.weight(1f).height(48.dp)) {
+                Text("Chọn bạn bè", color = Color.White)
+            }
+            OutlinedButton(
+                onClick = { page = BlendPage.Playlist },
+                enabled = canSave,
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) { Text("Lưu playlist", color = if (canSave) Lime else Muted) }
+        }
+        if (current != null && !canSave) {
+            Text("Độ hợp gu cần trên 50% để tạo playlist cộng tác.", color = Muted, fontSize = 12.sp)
+        }
+        Button(
+            onClick = { page = BlendPage.Invite },
+            colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = BrowseDesign.Background),
+            modifier = Modifier.padding(top = 10.dp).fillMaxWidth().height(48.dp)
+        ) { Text("+  Tạo Blend với bạn bè", fontWeight = FontWeight.Bold) }
+    }
+
+    val close = { page = BlendPage.None }
+    when (page) {
+        BlendPage.None -> Unit
+        BlendPage.Pick -> BlendPageSheet("Chọn bạn bè", close) {
+            if (accepted.isEmpty()) Text("Chưa ai đồng ý lời mời Blend.", color = Muted, fontSize = 13.sp)
+            LazyColumn {
+                itemsIndexed(accepted, key = { _, p -> p.id }) { _, person ->
+                    PersonLine(person, if (person.id == friend?.id) "Đang chọn" else "", { onSelectFriend(person); close() })
+                }
+            }
+        }
+        BlendPage.Invite -> BlendPageSheet("Mời tạo Blend", close) {
+            val others = friends - accepted.toSet()
+            if (others.isEmpty()) Text("Không còn bạn nào để mời.", color = Muted, fontSize = 13.sp)
+            LazyColumn {
+                itemsIndexed(others, key = { _, p -> p.id }) { _, person ->
+                    val pending = blendInvite(person.id).any { it.status == "pending" }
+                    PersonLine(person, if (pending) "Đang chờ phản hồi" else "") {
+                        TextButton(onClick = { onInviteBlend(person) }, enabled = !pending) {
+                            Text(if (pending) "Đã mời" else "Mời", color = if (pending) Muted else Lime)
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-// ==================== 07 · BLEND ====================
-
-@Composable
-private fun BlendResult(
-    friend: FriendProfile,
-    myAvatarUrl: String,
-    blend: BlendSession,
-    tracks: List<BlendTrack>,
-    onPlay: () -> Unit,
-    onSavePlaylist: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    JamTopBar("Blend", onDismiss, showMore = true)
-
-    val cardColor = Color(0xFF2A2140)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF3A2D5C), Color(0xFF211A31))))
-            .padding(16.dp)
-    ) {
-        Text(
-            "BLEND  /  2 NGƯỜI",
-            color = BlendAccent,
-            fontSize = 11.sp,
-            letterSpacing = 1.2.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Row(
-            Modifier.padding(top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(Modifier.width(78.dp).height(46.dp)) {
-                FriendAvatar(myAvatarUrl, 46.dp, Modifier.border(2.dp, cardColor, CircleShape))
-                FriendAvatar(friend.avatarUrl, 46.dp, Modifier.offset(x = 32.dp).border(2.dp, cardColor, CircleShape))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "Bạn × ${friend.name}",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(blendUpdatedLabel(blend.dateKey), color = BlendMuted, fontSize = 12.sp)
-            }
-        }
-        Row(
-            Modifier.padding(top = 14.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                "${blend.matchPercent}%",
-                color = BlendAccent,
-                fontSize = 56.sp,
-                lineHeight = 60.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Text(
-                "trùng gu",
-                modifier = Modifier.padding(bottom = 10.dp),
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        Text(
-            "Hai gu nghe, một playlist cập nhật mỗi ngày.",
-            modifier = Modifier.padding(top = 6.dp),
-            color = BlendMuted,
-            fontSize = 13.sp
-        )
-    }
-
-    Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .height(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(BlendAccent)
-                .clickable(role = Role.Button, onClick = onPlay),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("▶  Phát Blend", color = BlendBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-        Box(
-            Modifier
-                .weight(1f)
-                .height(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(BlendPanelColor)
-                .clickable(role = Role.Button, onClick = onSavePlaylist),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("+  Lưu playlist", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-
-    FriendSectionTitle("Có trong Blend hôm nay", Modifier.padding(top = 24.dp, bottom = 8.dp))
-    if (tracks.isEmpty()) {
-        FriendsMessage("Chưa có bài hát nào trong Blend hôm nay.")
-    }
-    tracks.forEachIndexed { index, track ->
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("%02d".format(index + 1), modifier = Modifier.width(20.dp), color = BlendMuted, fontSize = 12.sp)
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF5A3F7A), Color(0xFF2A2038))))
-            ) {
-                if (track.coverUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = track.coverUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight()
-                    )
+        BlendPage.Songs -> BlendPageSheet("Bài hát chung · ${tracks.size}", close) {
+            LazyColumn {
+                itemsIndexed(tracks) { index, track ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPlayFrom(index) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Surface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("♪", color = Lilac)
+                            AsyncImage(
+                                model = track.coverUrl.ifBlank { null }, contentDescription = null,
+                                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    track.title,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (track.artist.isNotBlank()) {
-                    Text(track.artist, color = BlendMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Text("•••", color = BlendMuted, fontSize = 12.sp)
         }
-    }
-}
-
-private fun blendUpdatedLabel(dateKey: String): String {
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-    return if (dateKey == today) "Đã cập nhật hôm nay" else "Cập nhật $dateKey"
-}
-
-// ==================== 08 · BLEND · CHƯA ĐỦ DỮ LIỆU ====================
-
-@Composable
-private fun BlendUnavailable(
-    friend: FriendProfile,
-    myAvatarUrl: String,
-    myListenedCount: Int?,
-    errorMessage: String,
-    onPickAnother: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    JamTopBar("Tạo Blend", onDismiss, showMore = false)
-
-    val friendEnough = friend.hasEnoughDataForBlend
-    val myEnough = myListenedCount?.let { it >= MIN_TRACKS_FOR_BLEND }
-    val lacksData = !friendEnough || myEnough == false
-    // Lỗi không liên quan tới dữ liệu nghe (mạng, quyền...) thì hiển thị thông báo lỗi
-    val isOtherError = friendEnough && myEnough == true
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.verticalGradient(listOf(Color(0xFF3A2D5C), Color(0xFF211A31))))
-            .padding(16.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x1FFFFFFF)),
-                contentAlignment = Alignment.Center
-            ) { Text("🔒", fontSize = 13.sp) }
+        BlendPage.Playlist -> BlendPageSheet("Playlist cộng tác", close) {
+            var name by remember { mutableStateOf("Blend · ${friend?.name.orEmpty()}") }
+            var description by remember { mutableStateOf("") }
+            val status = playlistInvite?.status
+            OutlinedTextField(name, { name = it.take(60) }, label = { Text("Tên playlist") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(description, { description = it.take(200) }, label = { Text("Mô tả") }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth())
             Text(
-                "CHƯA THỂ TẠO",
-                color = Color(0xFFB9A8F0),
-                fontSize = 11.sp,
-                letterSpacing = 1.2.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Text(
-            if (isOtherError) "Không thể tạo Blend" else "Cần thêm lượt nghe",
-            modifier = Modifier.padding(top = 14.dp),
-            color = Color.White,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-        Text(
-            if (isOtherError) errorMessage
-            else "Blend chỉ được tạo khi cả hai có đủ dữ liệu nghe. Lượt nghe riêng tư không được tính.",
-            modifier = Modifier.padding(top = 8.dp),
-            color = BlendMuted,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
-        )
-    }
-
-    if (!isOtherError || lacksData) {
-        FriendSectionTitle("Trạng thái dữ liệu", Modifier.padding(top = 22.dp, bottom = 12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            DataStatusRow(avatarUrl = myAvatarUrl, name = "Bạn", enough = myEnough)
-            DataStatusRow(avatarUrl = friend.avatarUrl, name = friend.name, enough = friendEnough)
-        }
-    }
-
-    Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .alpha(0.5f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(BlendPanelColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("🔒  Tạo Blend", color = BlendMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(BlendPanelColor)
-                .clickable(role = Role.Button, onClick = onPickAnother),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("👥  Chọn bạn khác", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-/** enough == null nghĩa là đang kiểm tra. */
-@Composable
-private fun DataStatusRow(avatarUrl: String, name: String, enough: Boolean?) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(BlendPanelColor)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        FriendAvatar(avatarUrl, 40.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                name,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                "${tracks.size} bài · Riêng tư · Cộng tác với ${friend?.name.orEmpty()}",
+                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp)
             )
             Text(
-                when (enough) {
-                    true -> "Đã đủ dữ liệu"
-                    false -> "Chưa đủ dữ liệu"
-                    null -> "Đang kiểm tra…"
+                when (status) {
+                    "pending" -> "Đang chờ ${friend?.name.orEmpty()} phản hồi."
+                    "accepted" -> if (playlistInvite.playlistId.isBlank()) "Đã đồng ý, đang tạo playlist…" else "Playlist đã được tạo."
+                    "declined" -> "Lời mời trước đã bị từ chối."
+                    else -> "Playlist chỉ được tạo khi người được mời đồng ý."
                 },
-                color = BlendMuted,
-                fontSize = 12.sp
+                color = Lime, fontSize = 13.sp
             )
-        }
-        when (enough) {
-            true -> Text("✓", color = BlendAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            false -> WaveformBars(color = Color(0xFFB9A8F0))
-            null -> Unit
+            Button(
+                onClick = { onCreatePlaylist(name.trim(), description.trim()) },
+                enabled = canSave && name.isNotBlank() && status != "pending",
+                colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = BrowseDesign.Background),
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth().height(48.dp)
+            ) { Text("Gửi lời mời", fontWeight = FontWeight.Bold) }
         }
     }
 }

@@ -39,6 +39,22 @@ internal class SocialCollabRepository(
             messageRes = R.string.social_err_not_signed_in,
             fallbackMessage = "Chưa đăng nhập"
         )
+        val pair = listOf(myUid, friend.id).sorted().joinToString("_")
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        // Blend hôm nay đã có trong bộ nhớ đệm thì trả về ngay, không chờ mạng
+        val cached = runCatching { db.collection("blends").document(pair).get(Source.CACHE).await() }.getOrNull()
+        if (cached != null && cached.getString("date_key") == today && cached.get("song_owners") != null) {
+            return@runCatching BlendSession(
+                id = pair,
+                memberIds = listOf(myUid, friend.id),
+                matchPercent = (cached.getLong("match_percent") ?: 75L).toInt(),
+                blendedSongIds = (cached.get("blended_song_ids") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+                dateKey = today,
+                commonArtists = (cached.get("common_artists") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+                songOwners = (cached.get("song_owners") as? Map<*, *>)
+                    ?.entries?.associate { it.key.toString() to it.value.toString() }.orEmpty()
+            )
+        }
         val myDoc = db.collection("users").document(myUid).get().await()
         val myListenedCount = (myDoc.getLong("listened_track_count") ?: myDoc.getLong("listenedTrackCount") ?: 0L).toInt()
 
@@ -55,14 +71,17 @@ internal class SocialCollabRepository(
         val blendRef = db.collection("blends").document(pairId)
         val existing = blendRef.get().await()
 
-        if (existing.exists() && (existing.getString("date_key") ?: existing.getString("dateKey")) == todayKey) {
+        if (existing.exists() && (existing.getString("date_key") ?: existing.getString("dateKey")) == todayKey && existing.get("song_owners") != null) {
             return@runCatching BlendSession(
                 id = pairId,
                 memberIds = listOf(myUid, friend.id),
                 matchPercent = (existing.getLong("match_percent") ?: existing.getLong("matchPercent") ?: 75L).toInt(),
                 blendedSongIds = ((existing.get("blended_song_ids") ?: existing.get("blendedSongIds")) as? List<*>)
                     ?.filterIsInstance<String>().orEmpty(),
-                dateKey = todayKey
+                dateKey = todayKey,
+                commonArtists = (existing.get("common_artists") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+                songOwners = (existing.get("song_owners") as? Map<*, *>)
+                    ?.entries?.associate { it.key.toString() to it.value.toString() }.orEmpty()
             )
         }
 
@@ -85,21 +104,33 @@ internal class SocialCollabRepository(
             .distinct()
             .take(20)
 
+        val songOwners = blendedSongs.associateWith { id ->
+            when {
+                id in myRecentSongs && id in friendRecentSongs -> "both"
+                id in myRecentSongs -> myUid
+                else -> friend.id
+            }
+        }
+
         val payload = mapOf(
+            "common_artists" to commonArtists.take(3),
+            "song_owners" to songOwners,
             "member_ids" to listOf(myUid, friend.id),
             "match_percent" to matchPercent,
             "blended_song_ids" to blendedSongs,
             "date_key" to todayKey,
             "updated_at" to FieldValue.serverTimestamp()
         )
-        blendRef.set(payload, SetOptions.merge()).await()
+        blendRef.set(payload).await()
 
         BlendSession(
             id = pairId,
             memberIds = listOf(myUid, friend.id),
             matchPercent = matchPercent,
             blendedSongIds = blendedSongs,
-            dateKey = todayKey
+            dateKey = todayKey,
+            commonArtists = commonArtists.take(3),
+            songOwners = songOwners
         )
     }
 
