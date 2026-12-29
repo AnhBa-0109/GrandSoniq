@@ -148,7 +148,6 @@ internal fun LiveJamPanel(
     onCloseRoom: () -> Unit,
     queueContent: (@Composable () -> Unit)? = null,
     onTransferHost: ((String) -> Unit)? = null,
-    onResync: () -> Unit = {},
     onKickMember: ((String) -> Unit)? = null,
     isQueueDragging: Boolean = false,
     isBackdropBlurred: Boolean = false
@@ -247,7 +246,6 @@ internal fun LiveJamPanel(
                         onMinimize = onMinimize,
                         onInvite = { showInvite = true },
                         onSendEmoji = onSendEmoji,
-                        onResync = onResync,
                         queueContent = queueContent,
                         onTogglePlay = onTogglePlay,
                         onNextTrack = onNextTrack,
@@ -405,7 +403,6 @@ private fun JamPage(
     onMinimize: () -> Unit,
     onInvite: () -> Unit,
     onSendEmoji: (String) -> Unit,
-    onResync: () -> Unit,
     queueContent: (@Composable () -> Unit)?,
     onTogglePlay: () -> Unit,
     onNextTrack: () -> Unit,
@@ -736,60 +733,40 @@ private fun JamPage(
                     }
                 }
 
-                if (isHost) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(if (canTogglePlay) JamAccent else JamAccent.copy(alpha = 0.45f))
-                                .clickable(enabled = canTogglePlay, role = Role.Button, onClick = onTogglePlay),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (session.isPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
-                                contentDescription = if (session.isPlaying) "Tạm dừng" else "Phát nhạc",
-                                tint = Color(0xFF090C08),
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = if (canNextTrack) 0.12f else 0.05f))
-                                .border(1.dp, Color.White.copy(alpha = if (canNextTrack) 0.18f else 0.08f), CircleShape)
-                                .clickable(enabled = canNextTrack, role = Role.Button, onClick = onNextTrack),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = GrandSoniqIcons.SkipNext,
-                                contentDescription = "Bài kế",
-                                tint = Color.White.copy(alpha = if (canNextTrack) 1f else 0.4f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Box(
                         modifier = Modifier
-                            .height(36.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                            .clickable(role = Role.Button, onClick = onResync)
-                            .padding(horizontal = 12.dp),
+                            .background(if (canTogglePlay) JamAccent else JamAccent.copy(alpha = 0.45f))
+                            .clickable(enabled = canTogglePlay, role = Role.Button, onClick = onTogglePlay),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Đồng bộ lại",
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold
+                        Icon(
+                            imageVector = if (session.isPlaying) GrandSoniqIcons.Pause else GrandSoniqIcons.Play,
+                            contentDescription = if (session.isPlaying) "Tạm dừng" else "Phát nhạc",
+                            tint = Color(0xFF090C08),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (canNextTrack) 0.12f else 0.05f))
+                            .border(1.dp, Color.White.copy(alpha = if (canNextTrack) 0.18f else 0.08f), CircleShape)
+                            .clickable(enabled = canNextTrack, role = Role.Button, onClick = onNextTrack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.SkipNext,
+                            contentDescription = "Bài kế",
+                            tint = Color.White.copy(alpha = if (canNextTrack) 1f else 0.4f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

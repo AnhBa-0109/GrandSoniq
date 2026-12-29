@@ -8,6 +8,8 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Transaction
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -89,6 +91,9 @@ class LiveJamRepositoryTest {
         assertFalse(result.isPlaying)
         assertEquals(false, store.fields["is_playing"])
         assertEquals(true, store.fields["play_requested"])
+        assertFalse(store.fields.containsKey("member_ids"))
+        assertFalse(store.fields.containsKey("queue"))
+        assertEquals(listOf("host"), store.memberIds())
         assertEquals(listOf("b", "c"), store.queuedIds())
     }
 
@@ -98,7 +103,7 @@ class LiveJamRepositoryTest {
         store.repository("host").createLiveJamRoom(
             title = "Jam", initialTrackId = "a", initialQueue = listOf(track("b"), track("c"))
         ).getOrThrow()
-        store.fields["member_ids"] = listOf("host", "friend")
+        store.repository("friend").joinLiveJamRoom("room").getOrThrow()
         val host = store.repository("host")
         val friend = store.repository("friend")
         val add1 = async(Dispatchers.Default) { host.addToLiveJamQueue("room", track("d")).getOrThrow() }
@@ -121,7 +126,7 @@ class LiveJamRepositoryTest {
         val store = RoomTransaction()
         val host = store.repository("host")
         host.createLiveJamRoom(title = "Jam", initialQueue = listOf(track("a"), track("b"))).getOrThrow()
-        store.fields["member_ids"] = listOf("host", "friend")
+        store.repository("friend").joinLiveJamRoom("room").getOrThrow()
         val friend = store.repository("friend")
 
         assertTrue(friend.moveLiveJamTrack("room", "a", 1).isFailure)
@@ -149,6 +154,7 @@ class LiveJamRepositoryTest {
         whenever(notifications.recordNotification(any(), any(), any()))
             .thenAnswer { throw IllegalStateException("invite failed") }
         val repository = store.repository("host", notifications)
+        repository.createLiveJamRoom(title = "Jam").getOrThrow()
         store.failure = IllegalStateException("transaction failed")
         assertEquals("transaction failed", repository.addToLiveJamQueue("room", track("a")).exceptionOrNull()?.message)
         assertEquals("invite failed", repository.inviteFriendToLiveJam("room", "friend").exceptionOrNull()?.message)
@@ -160,38 +166,96 @@ class LiveJamRepositoryTest {
         val fields = mutableMapOf<String, Any>()
         var failure: Exception? = null
         private val firestore: FirebaseFirestore = mock()
-        private val collection: CollectionReference = mock()
         private val document: DocumentReference = mock()
-        private val snapshot: DocumentSnapshot = mock()
         private val transaction: Transaction = mock()
+        private val rows = mutableMapOf<DocumentReference, MutableMap<String, Any>>()
+        private val members = mutableMapOf<String, DocumentReference>()
+        private val queue = mutableMapOf<String, DocumentReference>()
 
         init {
-            whenever(firestore.collection("listening_rooms")).thenReturn(collection)
-            whenever(collection.document(anyString())).thenReturn(document)
-            whenever(transaction.get(document)).thenReturn(snapshot)
-            whenever(snapshot.exists()).thenAnswer { fields.isNotEmpty() }
-            whenever(snapshot.getString(anyString())).thenAnswer { fields[it.getArgument<String>(0)] as? String }
-            whenever(snapshot.getBoolean(anyString())).thenAnswer { fields[it.getArgument<String>(0)] as? Boolean }
-            whenever(snapshot.get(anyString())).thenAnswer { fields[it.getArgument<String>(0)] }
-            whenever(transaction.set(eq(document), any())).thenAnswer {
-                fields.putAll(it.getArgument<Map<String, Any>>(1))
+            val rooms: CollectionReference = mock()
+            whenever(firestore.collection("listening_rooms")).thenReturn(rooms)
+            whenever(rooms.document(anyString())).thenReturn(document)
+            rows[document] = fields
+            whenever(document.get(Source.SERVER)).thenAnswer {
+                Tasks.forResult(synchronized(rows) { snapshot(document, fields.toMap()) })
+            }
+            mockCollection("room_members", members)
+            mockCollection("room_queue", queue)
+
+            whenever(transaction.get(any<DocumentReference>())).thenAnswer {
+                val ref = it.getArgument<DocumentReference>(0)
+                snapshot(ref, rows[ref].orEmpty().toMap())
+            }
+            whenever(transaction.set(any<DocumentReference>(), any())).thenAnswer {
+                rows.getOrPut(it.getArgument(0)) { mutableMapOf() }
+                    .putAll(it.getArgument<Map<String, Any>>(1))
                 transaction
             }
-            whenever(transaction.update(eq(document), any<Map<String, Any>>())).thenAnswer {
-                fields.putAll(it.getArgument<Map<String, Any>>(1))
+            whenever(transaction.update(any<DocumentReference>(), any<Map<String, Any>>())).thenAnswer {
+                val row = rows.getValue(it.getArgument(0))
+                val updates = it.getArgument<Map<String, Any>>(1)
+                row.putAll(updates - "queue_revision")
+                if ("queue_revision" in updates) {
+                    row["queue_revision"] = (row.getValue("queue_revision") as Long) + 1
+                }
                 transaction
             }
-            whenever(transaction.update(eq(document), eq("queue"), any())).thenAnswer {
-                fields["queue"] = it.getArgument(2)
+            whenever(transaction.update(eq(document), eq("member_count"), any(), eq("member_change_uid"), any())).thenAnswer {
+                fields["member_count"] = (fields.getValue("member_count") as Number).toLong() + 1
+                transaction
+            }
+            whenever(transaction.update(any<DocumentReference>(), eq("position"), any())).thenAnswer {
+                rows.getValue(it.getArgument(0))["position"] = it.getArgument<Long>(2)
+                transaction
+            }
+            whenever(transaction.delete(any<DocumentReference>())).thenAnswer {
+                rows.remove(it.getArgument<DocumentReference>(0))
                 transaction
             }
             whenever(firestore.runTransaction(any<Transaction.Function<Any?>>())).thenAnswer { call ->
-                synchronized(fields) {
+                synchronized(rows) {
                     val error = failure
                     if (error != null) Tasks.forException<Any?>(error)
-                    else Tasks.forResult(call.getArgument<Transaction.Function<Any?>>(0).apply(transaction))
+                    else runCatching { call.getArgument<Transaction.Function<Any?>>(0).apply(transaction) }
+                        .fold({ Tasks.forResult(it) }, {
+                            Tasks.forException<Any?>(it as? Exception ?: RuntimeException(it))
+                        })
                 }
             }
+        }
+
+        private fun mockCollection(name: String, refs: MutableMap<String, DocumentReference>) {
+            val collection: CollectionReference = mock()
+            val query: com.google.firebase.firestore.Query = mock()
+            whenever(firestore.collection(name)).thenReturn(collection)
+            whenever(collection.document(anyString())).thenAnswer {
+                refs.getOrPut(it.getArgument<String>(0).substringAfter("__")) { mock() }
+            }
+            whenever(collection.whereEqualTo(eq("room_id"), any())).thenReturn(query)
+            whenever(query.get(Source.SERVER)).thenAnswer {
+                synchronized(rows) {
+                    val docs = refs.values.mapNotNull { ref ->
+                        rows[ref]?.let { snapshot(ref, it.toMap()) }
+                    }
+                    val result: QuerySnapshot = mock()
+                    whenever(result.documents).thenReturn(docs)
+                    Tasks.forResult(result)
+                }
+            }
+        }
+
+        private fun snapshot(ref: DocumentReference, data: Map<String, Any>): DocumentSnapshot {
+            val snapshot: DocumentSnapshot = mock()
+            whenever(snapshot.reference).thenReturn(ref)
+            whenever(snapshot.exists()).thenReturn(data.isNotEmpty())
+            whenever(snapshot.getString(anyString())).thenAnswer { data[it.getArgument<String>(0)] as? String }
+            whenever(snapshot.getLong(anyString())).thenAnswer {
+                (data[it.getArgument<String>(0)] as? Number)?.toLong()
+            }
+            whenever(snapshot.getBoolean(anyString())).thenAnswer { data[it.getArgument<String>(0)] as? Boolean }
+            whenever(snapshot.get(anyString())).thenAnswer { data[it.getArgument<String>(0)] }
+            return snapshot
         }
 
         fun repository(uid: String, notifications: UserNotificationRepository? = null): SocialCollabRepository {
@@ -203,7 +267,10 @@ class LiveJamRepositoryTest {
             return SocialCollabRepository(auth, firestore, notifications)
         }
 
-        fun queuedIds() = (fields["queue"] as List<*>).map { (it as Map<*, *>)["id"] }
+        fun memberIds() = members.values.mapNotNull { rows[it]?.get("user_id") }
+
+        fun queuedIds() = queue.values.mapNotNull(rows::get)
+            .sortedBy { it["position"] as Long }.map { it["song_id"] }
     }
 
     private companion object {

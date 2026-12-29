@@ -403,6 +403,13 @@ internal class SocialViewModel private constructor(
 
     fun showLiveJamNotice(message: String) { _messages.tryEmit(message) }
 
+    fun expireLiveJam(roomId: String) {
+        val room = activeLiveJamRoom.value ?: return
+        if (room.roomId != roomId || !room.isHostDisconnected()) return
+        liveJamStore.forget()
+        showLiveJamNotice("Phòng Live Jam đã đóng vì chủ phòng mất kết nối.")
+    }
+
     /** Hành động đang chờ người dùng xác nhận rời phòng hiện tại. */
     private val _pendingRoomSwitch = MutableStateFlow<(() -> Unit)?>(null)
     val pendingRoomSwitch: StateFlow<(() -> Unit)?> = _pendingRoomSwitch.asStateFlow()
@@ -672,7 +679,9 @@ internal class SocialViewModel private constructor(
             return Result.failure(roomIdResult.exceptionOrNull() ?: IllegalStateException("Không thể tìm phòng"))
         }
         val roomId = roomIdResult.getOrNull() ?: return Result.success(null)
-        return runCatching { collabRepository.observeLiveJamRoom(roomId).first() }
+        return runCatching {
+            collabRepository.observeLiveJamRoom(roomId, requireServerSnapshot = true).first()
+        }
     }
 
     fun toggleLiveJamPlayPause(

@@ -950,109 +950,187 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function jamRoom(roomId) {
+      return /databases/$(database)/documents/listening_rooms/$(roomId);
+    }
+
+    function jamMember(roomId, uid) {
+      let id = roomId + '__' + uid;
+      return /databases/$(database)/documents/room_members/$(id);
+    }
+
+    function jamQueueItem(roomId, songId) {
+      let id = roomId + '__' + songId;
+      return /databases/$(database)/documents/room_queue/$(id);
+    }
+
+    function jamOpen(room) {
+      let host = room.get('host_id', '');
+      let heartbeat = room.get('last_seen', {}).get(host, room.get('created_at', request.time));
+      return room.get('is_active', true) && room.get('member_count', 0) > 0 &&
+        heartbeat is timestamp && heartbeat > request.time - duration.value(60, 's');
+    }
+
     match /listening_rooms/{roomId} {
       function me() { return request.auth.uid; }
-      function isMember() { return me() in resource.data.get('member_ids', []); }
-      function isHost() { return resource.data.get('host_id', '') == me(); }
+      function isHost() { return resource.data.host_id == me(); }
+      function isMember() { return exists(jamMember(roomId, me())); }
       function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
-      function removed() {
-        return resource.data.get('member_ids', []).removeAll(request.resource.data.get('member_ids', []));
+      function membershipChanged() {
+        let uid = request.resource.data.member_change_uid;
+        let member = jamMember(roomId, uid);
+        let delta = request.resource.data.member_count - resource.data.member_count;
+        return (delta == 1 && uid == me() && !exists(member) && existsAfter(member) &&
+            request.resource.data.member_count <= resource.data.get('max_members', 6)) ||
+          (delta == -1 && (uid == me() || isHost()) && exists(member) && !existsAfter(member) &&
+            uid != request.resource.data.host_id && request.resource.data.member_count >= 1);
       }
-      function added() {
-        return request.resource.data.get('member_ids', []).removeAll(resource.data.get('member_ids', []));
-      }
-      // Chỉ được ghi last_seen của chính mình
-      function ownSeenOnly() {
-        return request.resource.data.get('last_seen', {})
-          .diff(resource.data.get('last_seen', {})).affectedKeys().hasOnly([me()]);
-      }
-      // 80 giây, thấp hơn mốc 90 giây của app để tránh bị từ chối do lệch giờ
-      function isStale(uid) {
-        return resource.data.get('last_seen', {}).get(uid, request.time)
-          < request.time - duration.value(80, 's');
+      function nextRevision() {
+        return request.resource.data.queue_revision == resource.data.queue_revision + 1;
       }
       function ownReaction() {
-        return !changed().hasAny(['last_reaction_from']) ||
-          request.resource.data.last_reaction_from == me();
-      }
-      function canChangeQueue() {
-        return !changed().hasAny(['queue']) ||
-          resource.data.get('allow_reorder', false) == true ||
-          request.resource.data.get('queue', []).toSet() != resource.data.get('queue', []).toSet();
+        return request.resource.data.last_reaction_from == me();
       }
 
       allow read: if isSignedIn();
 
       allow create: if isSignedIn() && noCamelCaseOnCreate() &&
+        !request.resource.data.keys().hasAny(['member_ids', 'queue']) &&
+        request.resource.data.last_seen.keys().hasOnly([me()]) &&
+        request.resource.data.last_seen[me()] == request.time &&
         request.resource.data.title is string &&
         request.resource.data.title.size() <= 160 &&
         request.resource.data.title.matches('(?s).*[^\\s\\p{Z}].*') &&
         request.resource.data.is_playing == false &&
-        request.resource.data.host_id == request.auth.uid &&
-        request.resource.data.member_ids == [request.auth.uid] &&
+        request.resource.data.host_id == me() &&
+        request.resource.data.member_count == 1 &&
+        request.resource.data.queue_revision == 0 &&
         request.resource.data.max_members == 6 &&
+        existsAfter(jamMember(roomId, me())) &&
         !isArtistRestrictedFromLiveJam() &&
         isActiveAccount() &&
         ((hasUserDoc() && isUserDocPremium(userDoc())) || hasRoleRaw('admin'));
 
-      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() &&
+        !changed().hasAny(['member_ids', 'queue']) && (
         isAdmin() ||
-        // Vào phòng
-        (!isArtistRestrictedFromLiveJam() && !isMember() &&
-          changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) && ownSeenOnly() &&
-          added() == [me()] && removed().size() == 0 &&
-          request.resource.data.member_ids.size() <= resource.data.get('max_members', 6)) ||
-        // Chủ phòng: phát nhạc, hàng chờ, quyền
-        (isHost() && ownSeenOnly() && ownReaction() &&
-          !changed().hasAny(['host_id', 'member_ids', 'max_members'])) ||
-        // Chủ phòng mời một người ra
-        (isHost() && ownSeenOnly() &&
-          changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) &&
-          added().size() == 0 && removed().size() == 1 && removed()[0] != me()) ||
-        // Thành viên: tín hiệu kết nối, reaction, hàng chờ
-        (isMember() && ownSeenOnly() && ownReaction() && canChangeQueue() &&
-          changed().hasOnly(['last_seen', 'active_at_ms', 'queue', 'reaction_counts',
-            'last_reaction_emoji', 'last_reaction_from', 'reaction_at_ms'])) ||
-        // Thành viên được phép bỏ qua bài
-        (isMember() && resource.data.get('allow_skip', false) == true &&
-          changed().hasAny(['track_id']) &&
-          changed().hasOnly(['queue', 'track_id', 'track_title', 'track_artist', 'is_playing',
-            'position_ms', 'updated_at_ms', 'updated_at_server', 'play_requested']) &&
-          request.resource.data.is_playing == false &&
-          request.resource.data.play_requested == true) ||
-        // Chủ phòng chủ động chuyển quyền và tạm dừng
-        (isHost() && added().size() == 0 && removed() == [me()] &&
-          changed().hasOnly(['member_ids', 'host_id', 'is_playing', 'play_requested']) &&
-          request.resource.data.host_id in request.resource.data.member_ids &&
-          request.resource.data.is_playing == false && request.resource.data.play_requested == false) ||
-        // Thành viên tự rời hoặc dọn một thành viên mất kết nối
-        (isMember() && ownSeenOnly() &&
-          changed().hasOnly(['member_ids', 'host_id', 'last_seen', 'active_at_ms']) &&
-          added().size() == 0 && removed().size() == 1 &&
-          (removed()[0] == me() || isStale(removed()[0])) &&
-          removed()[0] != resource.data.host_id &&
-          request.resource.data.host_id in request.resource.data.member_ids &&
-          request.resource.data.host_id == resource.data.host_id)
+        (jamOpen(resource.data) && (
+          (changed().hasOnly(['member_count', 'member_change_uid']) && membershipChanged()) ||
+          (isHost() && changed().hasOnly(['member_count', 'member_change_uid', 'host_id',
+            'is_playing', 'play_requested', 'last_seen', 'active_at_ms']) &&
+            request.resource.data.member_change_uid == me() &&
+            request.resource.data.host_id != me() &&
+            existsAfter(jamMember(roomId, request.resource.data.host_id)) &&
+            request.resource.data.last_seen.keys().hasOnly([request.resource.data.host_id]) &&
+            request.resource.data.last_seen[request.resource.data.host_id] == request.time &&
+            request.resource.data.is_playing == false && request.resource.data.play_requested == false &&
+            membershipChanged()) ||
+          (isHost() && changed().hasOnly(['last_seen', 'active_at_ms']) &&
+            request.resource.data.last_seen.keys().hasOnly([me()]) &&
+            request.resource.data.last_seen[me()] == request.time) ||
+          (isHost() && changed().hasOnly(['track_id', 'track_title', 'track_artist', 'is_playing',
+            'position_ms', 'updated_at_server', 'play_requested', 'allow_add', 'allow_reorder', 'allow_skip'])) ||
+          (isMember() && changed().hasOnly(['reaction_counts', 'last_reaction_emoji',
+            'last_reaction_from', 'reaction_at_ms']) && ownReaction()) ||
+          (isMember() && changed().hasOnly(['queue_revision']) && nextRevision()) ||
+          (isMember() && (isHost() || resource.data.get('allow_skip', false)) &&
+            changed().hasAll(['track_id', 'queue_revision']) &&
+            changed().hasOnly(['track_id', 'track_title', 'track_artist', 'is_playing', 'position_ms',
+              'updated_at_server', 'play_requested', 'queue_revision']) &&
+            nextRevision() && request.resource.data.is_playing == false &&
+            request.resource.data.play_requested == true &&
+            exists(jamQueueItem(roomId, request.resource.data.track_id)) &&
+            !existsAfter(jamQueueItem(roomId, request.resource.data.track_id)))
+        ))
       );
 
-      allow delete: if isActiveAccount() && (
-        isHost() ||
-        (isMember() && resource.data.get('member_ids', []).size() <= 1) ||
-        isAdmin()
-      );
+      allow delete: if isActiveAccount() && (isHost() || isAdmin());
     }
 
     match /room_members/{docId} {
+      function validMember(data) {
+        return data.room_id is string && data.user_id is string &&
+          docId == data.room_id + '__' + data.user_id;
+      }
+      function joining(data) {
+        let room = jamRoom(data.room_id);
+        let after = getAfter(room).data;
+        return (!exists(room) && after.host_id == data.user_id && after.member_count == 1) ||
+          (exists(room) && jamOpen(get(room).data) &&
+            after.member_change_uid == data.user_id &&
+            after.member_count == get(room).data.member_count + 1);
+      }
+      function leaving(data) {
+        let room = jamRoom(data.room_id);
+        let before = get(room).data;
+        let after = getAfter(room).data;
+        return (data.user_id == request.auth.uid || before.host_id == request.auth.uid) &&
+          jamOpen(before) && after.member_change_uid == data.user_id &&
+          after.member_count == before.member_count - 1;
+      }
+
       allow read: if isSignedIn();
-      allow create, update: if isActiveAccount() && !isArtistRestrictedFromLiveJam() &&
-        request.resource.data.get('user_id', request.resource.data.get('userId', '')) == request.auth.uid;
-      allow delete: if isActiveAccount() &&
-        (resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid || isAdmin());
+      allow create: if isActiveAccount() && !isArtistRestrictedFromLiveJam() &&
+        validMember(request.resource.data) &&
+        request.resource.data.keys().hasOnly(['room_id', 'user_id', 'joined_at', 'last_seen']) &&
+        request.resource.data.user_id == request.auth.uid &&
+        request.resource.data.joined_at == request.time && request.resource.data.last_seen == request.time &&
+        joining(request.resource.data);
+      allow update: if isActiveAccount() && resource.data.user_id == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last_seen']) &&
+        request.resource.data.last_seen == request.time && jamOpen(get(jamRoom(resource.data.room_id)).data);
+      allow delete: if isActiveAccount() && leaving(resource.data);
     }
 
     match /room_queue/{docId} {
+      function validEntry(data) {
+        return docId == data.room_id + '__' + data.song_id &&
+          data.keys().hasOnly(['room_id', 'song_id', 'position', 'added_by', 'added_at',
+            'song_title', 'artist_name', 'duration_ms', 'voters']) &&
+          data.position is int && data.position >= 1 &&
+          data.song_title is string && data.artist_name is string &&
+          data.duration_ms is int && data.duration_ms >= 0 && data.voters is list;
+      }
+      function changesQueue(data) {
+        let room = jamRoom(data.room_id);
+        let before = get(room).data;
+        return jamOpen(before) && exists(jamMember(data.room_id, request.auth.uid)) &&
+          getAfter(room).data.queue_revision == before.queue_revision + 1;
+      }
+      function canAdd(data) {
+        let room = jamRoom(data.room_id);
+        let after = getAfter(room).data;
+        return after.track_id != data.song_id &&
+          ((!exists(room) && after.host_id == request.auth.uid && after.queue_revision == 0) ||
+           (changesQueue(data) && (after.host_id == request.auth.uid || after.get('allow_add', true))));
+      }
+      function canEdit() {
+        let room = get(jamRoom(resource.data.room_id)).data;
+        let fields = request.resource.data.diff(resource.data).affectedKeys();
+        let before = resource.data.voters.toSet();
+        let after = request.resource.data.voters.toSet();
+        return (fields.hasOnly(['position']) && (room.host_id == request.auth.uid ||
+            room.get('allow_reorder', false))) ||
+          (fields.hasOnly(['voters']) && before.difference(after).hasOnly([request.auth.uid]) &&
+            after.difference(before).hasOnly([request.auth.uid]) &&
+            request.resource.data.voters.size() == after.size());
+      }
+      function canRemove() {
+        let room = jamRoom(resource.data.room_id);
+        let before = get(room).data;
+        return before.host_id == request.auth.uid || resource.data.added_by == request.auth.uid ||
+          (before.get('allow_skip', false) && before.track_id != resource.data.song_id &&
+            getAfter(room).data.track_id == resource.data.song_id);
+      }
+
       allow read: if isSignedIn();
-      allow write: if isActiveAccount() && !isArtistRestrictedFromLiveJam();
+      allow create: if isActiveAccount() && validEntry(request.resource.data) &&
+        request.resource.data.added_by == request.auth.uid &&
+        request.resource.data.added_at == request.time && request.resource.data.voters == [] &&
+        canAdd(request.resource.data);
+      allow update: if isActiveAccount() && validEntry(request.resource.data) &&
+        changesQueue(resource.data) && canEdit();
+      allow delete: if isActiveAccount() && changesQueue(resource.data) && canRemove();
     }
 
     // 10. Thanh toán & Thuê bao (`payment_orders`, `subscriptions`) - Chỉ server ghi

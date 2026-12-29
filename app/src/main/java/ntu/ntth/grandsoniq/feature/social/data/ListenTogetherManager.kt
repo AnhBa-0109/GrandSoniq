@@ -44,7 +44,7 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
 
     var minimizedRoomId by mutableStateOf<String?>(null)
 
-    /** Tăng lên khi người dùng bấm "Đồng bộ lại". */
+    /** Tăng lên khi thành viên yêu cầu phát tiếp theo vị trí của phòng. */
     var resyncTick by mutableIntStateOf(0)
     var localPaused by mutableStateOf(false)
     var listeningSolo by mutableStateOf(false)
@@ -100,7 +100,6 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
         prefs?.edit()?.putString(KEY_ROOM, newRoomId)?.putString(KEY_UID, uid)?.apply()
 
         heartbeatJob = scope.launch {
-            repository.syncServerClock()
             while (isActive) {
                 repository.heartbeatLiveJam(newRoomId)
                     .onFailure { android.util.Log.w("LiveJamStore", "Heartbeat failed", it) }
@@ -131,6 +130,7 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
         val saved = prefs?.getString(KEY_ROOM, null) ?: return
         if (prefs?.getString(KEY_UID, null) != uid) return forget()
         restoreJob = scope.launch {
+            repository.syncServerClock()
             // Lỗi mạng (null) thì vẫn gắn lại, listener sẽ cập nhật khi có mạng
             if (repository.isLiveJamMember(saved).getOrNull() == false) {
                 forget()

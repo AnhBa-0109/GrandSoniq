@@ -5788,13 +5788,17 @@ class AdminGovernanceService private constructor(
             } else emptyMap()
             docs.map { doc ->
                 val hostId = (doc.getString("host_id") ?: doc.getString("hostId")).orEmpty()
-                val members = (doc.get("member_ids") as? List<*>) ?: (doc.get("memberIds") as? List<*>) ?: emptyList<Any>()
+                val memberCount = doc.getLong("member_count")?.toInt()
+                    ?: (doc.get("member_ids") as? List<*>)?.size
+                    ?: (doc.get("memberIds") as? List<*>)?.size ?: 0
                 OpenLiveJamSummary(
                     roomId = doc.id,
-                    title = doc.getString("name").orEmpty().ifBlank { "Live Jam" },
+                    title = doc.getString("title").orEmpty().ifBlank {
+                        doc.getString("name").orEmpty().ifBlank { "Live Jam" }
+                    },
                     hostId = hostId,
                     hostName = hostNames[hostId].orEmpty().ifBlank { hostId },
-                    memberCount = members.size,
+                    memberCount = memberCount,
                     maxMembers = (doc.getLong("max_members") ?: 6L).toInt(),
                     trackTitle = (doc.getString("track_title") ?: doc.getString("trackTitle")).orEmpty(),
                     isPlaying = doc.getBoolean("is_playing") ?: false,

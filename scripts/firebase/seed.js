@@ -119,8 +119,14 @@ async function seed() {
         id: "JAM889",
         host_id: primaryUserId,
         room_name: "Phòng nhạc cuối tuần",
+        title: "Phòng nhạc cuối tuần",
         is_active: true,
-        current_song_id: primarySongId,
+        member_count: 1,
+        max_members: 6,
+        queue_revision: 0,
+        track_id: "",
+        active_at_ms: nowTs.toMillis(),
+        last_seen: { [primaryUserId]: nowTs },
         is_playing: false,
         position_ms: 0,
         created_at: nowTs,
@@ -134,19 +140,24 @@ async function seed() {
       data: {
         room_id: "JAM889",
         user_id: primaryUserId,
-        joined_at: nowTs
+        joined_at: nowTs,
+        last_seen: nowTs
       }
     });
 
     operations.push({
       collection: "room_queue",
-      id: "JAM889__00001",
+      id: `JAM889__${primarySongId}`,
       data: {
         room_id: "JAM889",
-        position: 0,
+        position: 1,
         song_id: primarySongId,
         added_by: primaryUserId,
-        added_at: nowTs
+        added_at: nowTs,
+        song_title: "",
+        artist_name: "",
+        duration_ms: 0,
+        voters: []
       }
     });
   }
