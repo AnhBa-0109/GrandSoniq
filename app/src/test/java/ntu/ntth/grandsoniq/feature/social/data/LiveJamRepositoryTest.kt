@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import ntu.ntth.grandsoniq.core.notifications.UserNotificationRepository
 import ntu.ntth.grandsoniq.feature.social.ui.LiveJamDockStatus
 import ntu.ntth.grandsoniq.feature.social.ui.dockStatus
+import ntu.ntth.grandsoniq.integration.widget.liveJamNotificationTimeoutMs
 import ntu.ntth.grandsoniq.navigation.cacheLiveJamCover
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,6 +28,15 @@ import org.mockito.Mockito
 import org.mockito.Mockito.`when` as whenever
 
 class LiveJamRepositoryTest {
+    @Test
+    fun roomNotificationExpiresWhenTheHostHeartbeatExpires() {
+        val now = 100_000L
+        assertEquals(0L, liveJamNotificationTimeoutMs(null, now))
+        assertEquals(0L, liveJamNotificationTimeoutMs(now - 60_000L, now))
+        assertEquals(1L, liveJamNotificationTimeoutMs(now - 59_999L, now))
+        assertEquals(60_000L, liveJamNotificationTimeoutMs(now + 1_000L, now))
+    }
+
     @Test
     fun repeatedResyncIsCoalescedAndErrorKeepsPreviousListeningMode() {
         val store = LiveJamSessionStore().apply { listeningSolo = true }

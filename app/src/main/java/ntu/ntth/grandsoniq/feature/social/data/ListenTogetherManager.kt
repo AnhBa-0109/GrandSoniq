@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.integration.widget.LiveJamNotificationManager
 
 // Quản lý phiên nghe chung (listeningRooms) đồng bộ trạng thái phát và bù độ trễ mạng theo thời gian thực.
 
@@ -31,14 +34,37 @@ import kotlinx.coroutines.sync.withLock
  * và nhớ mã phòng để vào lại khi hệ thống tắt tiến trình.
  */
 @Singleton
-internal class LiveJamSessionStore private constructor(private val prefs: SharedPreferences?) {
-
+internal class LiveJamSessionStore private constructor(
+    private val prefs: SharedPreferences?,
+    private val appContext: Context?
+) {
     @Inject
     constructor(@ApplicationContext context: Context) :
-        this(context.getSharedPreferences("live_jam_session", Context.MODE_PRIVATE))
+        this(context.getSharedPreferences("live_jam_session", Context.MODE_PRIVATE), context)
 
     /** Chỉ giữ trong bộ nhớ, dùng cho preview và test. */
-    constructor() : this(prefs = null)
+    constructor() : this(prefs = null, appContext = null)
+
+    private var appInForeground = true
+
+    fun setAppInForeground(foreground: Boolean) {
+        appInForeground = foreground
+        updateRoomNotification()
+    }
+
+    private fun updateRoomNotification() {
+        val context = appContext ?: return
+        val activeRoom = _room.value
+        if (appInForeground || activeRoom == null || ownerUid != FirebaseAuth.getInstance().currentUser?.uid) {
+            LiveJamNotificationManager.dismissOngoingRoom(context)
+            return
+        }
+        LiveJamNotificationManager.showOngoingRoom(
+            context = AppLocaleManager.wrapBaseContext(context),
+            room = activeRoom,
+            listeningAlong = activeRoom.isPlaying && !localPaused && !listeningSolo
+        )
+    }
 
     val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
@@ -142,6 +168,7 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
             hostDisconnected = false
             pendingInviteIds = emptySet()
             _room.value = null
+            clearRoomNotification()
         }
         roomId = newRoomId
         ownerUid = uid
@@ -174,6 +201,7 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
                     } else {
                         pendingInviteIds = pendingInviteIds - snapshot.memberIds.toSet()
                         _room.value = snapshot
+                        if (!appInForeground) updateRoomNotification()
                     }
                 }
         }
@@ -213,8 +241,15 @@ internal class LiveJamSessionStore private constructor(private val prefs: Shared
         hostDisconnected = false
         pendingInviteIds = emptySet()
         _room.value = null
+        clearRoomNotification()
         prefs?.edit()?.remove(KEY_ROOM)?.remove(KEY_UID)?.apply()
         job?.cancel()
+    }
+
+    private fun clearRoomNotification() {
+        val context = appContext ?: return
+        LiveJamNotificationManager.dismissedOngoingRoomId = null
+        LiveJamNotificationManager.dismissOngoingRoom(context)
     }
 
     private companion object {
