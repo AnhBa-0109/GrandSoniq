@@ -552,6 +552,7 @@ internal class SocialViewModel private constructor(
 
     fun createLiveJam(
         title: String = "",
+        discoverable: Boolean = !isPrivateListening.value,
         initialTrackId: String = "",
         initialTrackTitle: String = "",
         initialTrackArtist: String = "",
@@ -577,7 +578,7 @@ internal class SocialViewModel private constructor(
                     initialTrackTitle = initialTrackTitle,
                     initialTrackArtist = initialTrackArtist,
                     title = title,
-                    discoverable = !isPrivateListening.value,
+                    discoverable = discoverable,
                     initialIsPlaying = initialIsPlaying,
                     initialPositionMs = initialPositionMs,
                     initialQueue = initialQueueSongs.map { LiveJamTrack(it.id, it.title, it.artistName, it.duration) }
