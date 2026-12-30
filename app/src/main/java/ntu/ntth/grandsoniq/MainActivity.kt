@@ -114,6 +114,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         paymentReturnRequest = savedInstanceState?.getLong("paymentReturnRequest")?.takeIf { it != 0L }
+        savedInstanceState?.getString("pendingLiveJamRoomId")?.let { roomId ->
+            shareDeepLinkRequest = ShareDeepLinkRequest(++shareDeepLinkSeq, ParsedShareLink.LiveJam(roomId))
+        }
         handleIntent(intent)
         val restorePendingPayment = savedInstanceState != null && lastNonConfigurationInstance == null &&
             paymentReturnRequest == null && widgetNavigationRequest == null &&
@@ -175,6 +178,9 @@ class MainActivity : ComponentActivity() {
                                         openPlayerTrigger = openPlayerTrigger,
                                         widgetNavigationRequest = widgetNavigationRequest,
                                         shareDeepLinkRequest = shareDeepLinkRequest,
+                                        onLiveJamLinkHandled = { seq ->
+                                            if (shareDeepLinkRequest?.seq == seq) shareDeepLinkRequest = null
+                                        },
                                         pushNavigationRequest = pushNavigationRequest,
                                         fcmTokenManager = fcmTokenManager,
                                         deviceSessionRepository = deviceSessionRepository,
@@ -202,6 +208,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         paymentReturnRequest?.let { outState.putLong("paymentReturnRequest", it) }
+        (shareDeepLinkRequest?.target as? ParsedShareLink.LiveJam)?.let { link ->
+            outState.putString("pendingLiveJamRoomId", link.roomId)
+        }
         super.onSaveInstanceState(outState)
     }
 

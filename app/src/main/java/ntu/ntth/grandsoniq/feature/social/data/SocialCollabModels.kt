@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.social.data
 
 import androidx.annotation.StringRes
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.random.Random
@@ -84,7 +85,7 @@ internal data class LiveJamRoom(
 ) {
     fun isHostDisconnected(nowMs: Long = System.currentTimeMillis()): Boolean =
         hostLastSeenMs?.let { nowMs - it >= LIVE_JAM_HOST_TIMEOUT_MS } ?: false
-    val inviteLink: String get() = "grandsoniq://livejam/$roomId"
+    val inviteLink: String get() = GrandSoniqShareLinks.liveJamUrl(roomId)
 
     /**
      * Tính vị trí phát chuẩn tại thời điểm hiện tại và kiểm tra độ lệch > 1.5 giây

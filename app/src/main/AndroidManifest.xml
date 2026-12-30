@@ -77,6 +77,10 @@
                     android:scheme="https"
                     android:host="grandsoniq.web.app"
                     android:pathPrefix="/song" />
+                <data
+                    android:scheme="https"
+                    android:host="grandsoniq.web.app"
+                    android:pathPrefix="/livejam/" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -98,6 +102,10 @@
                     android:scheme="https"
                     android:host="grandsoniq.firebaseapp.com"
                     android:pathPrefix="/song" />
+                <data
+                    android:scheme="https"
+                    android:host="grandsoniq.firebaseapp.com"
+                    android:pathPrefix="/livejam/" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

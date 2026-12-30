@@ -238,6 +238,7 @@ internal fun GrandSoniqNavHost(
     openPlayerTrigger: Int = 0,
     widgetNavigationRequest: WidgetNavigationRequest? = null,
     shareDeepLinkRequest: ShareDeepLinkRequest? = null,
+    onLiveJamLinkHandled: (Long) -> Unit = {},
     pushNavigationRequest: PushNavigationRequest? = null,
     fcmTokenManager: FcmTokenManager? = null,
     deviceSessionRepository: DeviceSessionRepository? = null,
@@ -634,7 +635,7 @@ internal fun GrandSoniqNavHost(
         }
     }
 
-    var pendingLiveJamRoomId by remember { mutableStateOf<String?>(null) }
+    var pendingLiveJamRoomId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val navigateFromPush: (PushNavigationRequest) -> Unit = { req ->
         val route = req.targetRoute.trim()
@@ -652,7 +653,7 @@ internal fun GrandSoniqNavHost(
         ) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
         } else if ((isEditorWorkspace || isRestrictedFromPersonalSocial) &&
-            route in EditorBlockedRoutes &&
+            (route.startsWith("livejam/") || route in EditorBlockedRoutes) &&
             req.songId.isBlank()
         ) {
             navController.navigate(AppDestination.Home.route) { launchSingleTop = true }
@@ -804,13 +805,21 @@ internal fun GrandSoniqNavHost(
         }
     }
 
-    LaunchedEffect(shareDeepLinkRequest?.seq) {
+    val canHandleLiveJamLink = shareDeepLinkRequest?.target is ParsedShareLink.LiveJam &&
+        (accountUid == null || sessionUser != null)
+    LaunchedEffect(shareDeepLinkRequest?.seq, canHandleLiveJamLink) {
         val req = shareDeepLinkRequest ?: return@LaunchedEffect
-        if (isAdminWorkspace) {
+        val link = req.target
+        if (isAdminWorkspace && link !is ParsedShareLink.LiveJam) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
-        when (val link = req.target) {
+        when (link) {
+            is ParsedShareLink.LiveJam -> {
+                if (!canHandleLiveJamLink) return@LaunchedEffect
+                navigateFromPush(PushNavigationRequest(targetRoute = "livejam/${link.roomId}"))
+                if (accountUid != null) onLiveJamLinkHandled(req.seq)
+            }
             is ParsedShareLink.Playlist -> {
                 navController.navigate(
                     AppDestination.PlaylistDetail.createRoute(
