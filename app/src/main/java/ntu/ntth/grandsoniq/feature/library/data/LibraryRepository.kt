@@ -1288,7 +1288,17 @@ class LibraryRepository @Inject constructor(
             .distinct()
         if (memberUids.isEmpty()) return emptyList()
         // Projection tối thiểu chỉ trả uid, display_name, avatar_url để bảo mật dữ liệu người dùng.
+        // Tuyệt đối ẩn tài khoản quản trị (admin) và biên tập viên (editor) khỏi danh sách follow công khai.
         val usersById = fetchByDocumentIds(COL_USERS, memberUids) { doc ->
+            val roleList = buildList<String> {
+                (doc.get("admin_roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+                (doc.get("adminRoles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+                (doc.get("roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+                doc.getString("role")?.let(::add)
+                doc.getString("admin_role")?.let(::add)
+                doc.getString("adminRole")?.let(::add)
+            }.map { it.trim().lowercase() }
+            if ("admin" in roleList || "editor" in roleList) return@fetchByDocumentIds null
             doc.toUserSafe()?.let { safe ->
                 User(
                     uid = doc.id,

@@ -253,6 +253,7 @@ internal class SocialRepository private constructor(
                     .get()
                     .await()
                     .documents
+                    .filterNot(::isDocEditorOrAdmin)
             }.getOrElse { existing }
             if (fetched.isNotEmpty() || cachedPeopleFetchedAtMs == 0L) {
                 cachedPeopleDocs = fetched
@@ -260,6 +261,18 @@ internal class SocialRepository private constructor(
             }
             cachedPeopleDocs
         }
+    }
+
+    private fun isDocEditorOrAdmin(doc: DocumentSnapshot): Boolean {
+        val roleList = buildList<String> {
+            (doc.get("admin_roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            (doc.get("adminRoles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            (doc.get("roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            doc.getString("role")?.let(::add)
+            doc.getString("admin_role")?.let(::add)
+            doc.getString("adminRole")?.let(::add)
+        }.map { it.trim().lowercase() }
+        return "admin" in roleList || "editor" in roleList
     }
 
     suspend fun refreshPeople(force: Boolean = true) {
@@ -282,13 +295,18 @@ internal class SocialRepository private constructor(
                 !isMeById && !isMeByEmail
             }
             .mapNotNull(::mapPerson)
+            .filterNot { it.isRestrictedFromFollow }
             .sortedByDescending { it.trendingScore }
     }
         .distinctUntilChanged()
         .shareIn(repoScope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
 
-    suspend fun loadPerson(uid: String): FriendProfile? =
-        db.collection("users").document(uid).get().await().takeIf { it.exists() }?.let(::mapPerson)
+    suspend fun loadPerson(uid: String): FriendProfile? {
+        val snap = db.collection("users").document(uid).get().await()
+        if (!snap.exists()) return null
+        if (isDocEditorOrAdmin(snap) || isUidEditorOrAdmin(uid)) return null
+        return mapPerson(snap)
+            ?.takeUnless { it.isRestrictedFromFollow }
             ?.let { person ->
                 val now = android.os.SystemClock.elapsedRealtime()
                 val cachedFollower = followerCounts[uid]?.takeIf { now - it.first < PROFILE_COUNT_TTL_MS }?.second
@@ -322,6 +340,7 @@ internal class SocialRepository private constructor(
                     )
                 }
             }
+    }
 
     private suspend fun countUserRelations(field: String, uid: String): Int =
         db.collection(USER_FOLLOWING_USERS).whereEqualTo(field, uid)
@@ -404,12 +423,7 @@ internal class SocialRepository private constructor(
             ?: ((doc.getLong("follower_count")
                 ?: doc.getLong("followerCount")
                 ?: doc.getLong("followersCount")) ?: 0L).toInt().coerceAtLeast(0)
-        val roleList = buildList<String> {
-            (doc.get("admin_roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
-            (doc.get("adminRoles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
-            (doc.get("roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
-        }.map { it.trim().lowercase() }
-        val isRestrictedFromFollow = "admin" in roleList || "editor" in roleList
+        val isRestrictedFromFollow = isDocEditorOrAdmin(doc)
         return FriendProfile(
             id = doc.id,
             name = name,
