@@ -1098,6 +1098,7 @@ internal fun ProfileScreenContent(
             }
         } else if (isStrictGovernance) {
             if (isPublisherMode) {
+                val pubSectionPad = if (useFullPublisherHero) HomeDesign.Gutter else 0.dp
                 val sortedPubSongs = state.publishedSongs.sortedByDescending { it.createdAt }
                 val pendingOnlySubmissions = state.pendingSubmissions.filter {
                     it.moderationStatus != ModerationStatus.REMOVED
@@ -1108,32 +1109,40 @@ internal fun ProfileScreenContent(
                 profileArtistSongsSection(
                     songs = sortedPubSongs,
                     onPlaySong = onPlayRecentSong,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfileSongs,
                     onToggleExpanded = { showAllProfileSongs = !showAllProfileSongs }
                 )
                 profileArtistAlbumsSection(
                     albums = state.publishedAlbums,
                     onAlbumClick = onAlbumClick,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfileAlbums,
                     onToggleExpanded = { showAllProfileAlbums = !showAllProfileAlbums }
                 )
                 profileArtistPlaylistsSection(
                     playlists = state.myPlaylists,
                     onPlaylistClick = onPlaylistClick,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfilePlaylists,
                     onToggleExpanded = { showAllProfilePlaylists = !showAllProfilePlaylists }
                 )
                 profilePendingSubmissionsSection(
                     pendingSubmissions = pendingOnlySubmissions,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfilePending,
                     onToggleExpanded = { showAllProfilePending = !showAllProfilePending }
                 )
                 if (removedOnlySubmissions.isNotEmpty()) {
-                    profileRemovedSubmissionsSection(removedSubmissions = removedOnlySubmissions)
+                    profileRemovedSubmissionsSection(
+                        removedSubmissions = removedOnlySubmissions,
+                        horizontalPadding = pubSectionPad
+                    )
                 }
                 profileRelatedPlaylistsSection(
                     playlists = state.relatedPlaylists,
                     onPlaylistClick = onPlaylistClick,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfileRelated,
                     onToggleExpanded = { showAllProfileRelated = !showAllProfileRelated }
                 )
