@@ -461,7 +461,8 @@ fun GovernanceScreen(
                         lyrics = lyrics,
                         audioTiers = audioTiers,
                         shortVideoUrl = shortVideoUrl,
-                        artistCredits = artistCredits
+                        artistCredits = artistCredits,
+                        notifyEditors = true
                     )
                         .onSuccess {
                             state.statusMessage = true to resources.getString(R.string.gov_song_submitted, title)
@@ -514,6 +515,79 @@ fun GovernanceScreen(
                         .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_submit_album_failed)) }
                         .also { state.isBusy = false }
                 },
+                onSubmitInlineSong = { pubId, artistId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, participatingArtistIds, shortVideoUrl, artistCredits ->
+                    governanceService.submitSongForReview(
+                        publisherId = pubId,
+                        artistId = artistId,
+                        title = title,
+                        genreId = genreId,
+                        audioUrl = audioTiers.primaryFallbackUrl(),
+                        coverUrl = coverUrl,
+                        durationMs = durationMs,
+                        participatingArtistIds = participatingArtistIds,
+                        lyrics = lyrics,
+                        audioTiers = audioTiers,
+                        shortVideoUrl = shortVideoUrl,
+                        artistCredits = artistCredits,
+                        notifyEditors = false
+                    )
+                },
+                onUpdateInlineSong = { songId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, participatingArtistIds, shortVideoUrl, artistCredits ->
+                    governanceService.updatePublisherSong(
+                        songId = songId,
+                        title = title,
+                        genreId = genreId,
+                        audioUrl = audioTiers.primaryFallbackUrl(),
+                        coverUrl = coverUrl,
+                        lyrics = lyrics,
+                        durationMs = durationMs,
+                        participatingArtistIds = participatingArtistIds,
+                        audioTiers = audioTiers,
+                        shortVideoUrl = shortVideoUrl,
+                        artistCredits = artistCredits,
+                        notifyEditors = false
+                    )
+                },
+                onDeleteAlbum = { albumId, albumTitle ->
+                    state.isBusy = true
+                    governanceService.deletePublisherAlbum(albumId)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_album_deleted_msg, albumTitle)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        .also { state.isBusy = false }
+                },
+                onSubmitPlaylist = { pubId, name, desc, coverUrl, songIds ->
+                    state.isBusy = true
+                    governanceService.submitPublisherPlaylist(pubId, name, desc, coverUrl, songIds)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_playlist_submitted_msg, name)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed)) }
+                        .also { state.isBusy = false }
+                },
+                onUpdatePlaylist = { playlistId, pubId, name, desc, coverUrl, songIds ->
+                    state.isBusy = true
+                    governanceService.updatePublisherPlaylist(playlistId, pubId, name, desc, coverUrl, songIds)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_playlist_updated_msg, name)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        .also { state.isBusy = false }
+                },
+                onDeletePlaylist = { playlistId, playlistName ->
+                    state.isBusy = true
+                    governanceService.deletePublisherPlaylist(playlistId)
+                        .onSuccess {
+                            state.statusMessage = true to resources.getString(R.string.gov_pub_playlist_deleted_msg, playlistName)
+                            refreshCatalog()
+                        }
+                        .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        .also { state.isBusy = false }
+                },
                 onUpdateAlbum = { albumId, pubId, artistId, title, coverUrl, songIds ->
                     state.isBusy = true
                     governanceService.updatePublisherAlbum(albumId, pubId, artistId, title, coverUrl, songIds)
@@ -554,6 +628,18 @@ fun GovernanceScreen(
                     scope.launch {
                         state.isBusy = true
                         governanceService.updatePublisherProfile(pubId, curName, logoUrl = logoUrl)
+                            .onSuccess {
+                                state.statusMessage = true to resources.getString(R.string.gov_pub_updated)
+                                refreshCatalog()
+                            }
+                            .onFailure { state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed)) }
+                        state.isBusy = false
+                    }
+                },
+                onUpdatePublisherCover = { pubId, curName, coverUrl ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.updatePublisherProfile(pubId, curName, coverUrl = coverUrl)
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_pub_updated)
                                 refreshCatalog()

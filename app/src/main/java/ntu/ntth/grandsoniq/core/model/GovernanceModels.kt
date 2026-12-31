@@ -59,6 +59,7 @@ data class Publisher(
     val name: String = "",
     val representativeUid: String = "",
     val logoUrl: String = "",
+    val coverUrl: String = "",
     val isVerified: Boolean = false,
     val status: PublisherStatus = PublisherStatus.ACTIVE,
     val createdAt: Long = 0L,
@@ -158,8 +159,10 @@ data class AudioTierUploadInput(
  */
 data class CatalogSubmission(
     val id: String = "",
-    val type: String = "song", // "song" | "album"
+    val type: String = "song", // "song" | "album" | "playlist"
     val title: String = "",
+    val description: String = "",
+    val albumId: String = "",
     val publisherId: String = "",
     val publisherName: String = "",
     val artistId: String = "",
@@ -200,6 +203,7 @@ data class PublisherAnalyticsSummary(
     val pendingSongs: Int = 0,
     val rejectedSongs: Int = 0,
     val totalAlbums: Int = 0,
+    val totalPlaylists: Int = 0,
     val totalSongPlays: Long = 0L,
     val topSongs: List<Song> = emptyList()
 )
@@ -220,6 +224,7 @@ data class ArtistAnalyticsSummary(
     val rejectedSongs: Int = 0,
     val removedSongs: Int = 0,
     val totalAlbums: Int = 0,
+    val totalPlaylists: Int = 0,
     val totalSongPlays: Long = 0L,
     val topSongs: List<Song> = emptyList()
 )

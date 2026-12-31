@@ -2819,4 +2819,26 @@
     <string name="gov_editor_ai_playlist_load_form_btn">Đưa vào biểu mẫu</string>
     <string name="gov_editor_ai_playlist_publish_btn">Đăng công khai</string>
     <string name="social_err_follow_restricted">Không thể theo dõi hoặc sử dụng tính năng theo dõi với tài khoản quản trị/biên tập viên.</string>
+    <string name="gov_pub_sub_playlists">Playlist</string>
+    <string name="gov_pub_songs_header">Danh sách bài hát (%1$d)</string>
+    <string name="gov_pub_albums_header">Danh sách album (%1$d)</string>
+    <string name="gov_pub_playlists_header">Danh sách playlist (%1$d)</string>
+    <string name="gov_pub_add_song_btn">Thêm bài hát</string>
+    <string name="gov_pub_add_album_btn">Thêm album</string>
+    <string name="gov_pub_add_playlist_btn">Thêm playlist</string>
+    <string name="gov_pub_edit_album_dialog_title">Chỉnh sửa album</string>
+    <string name="gov_pub_edit_playlist_dialog_title">Chỉnh sửa playlist</string>
+    <string name="gov_pub_submit_playlist_btn">Gửi duyệt playlist</string>
+    <string name="gov_pub_album_edit_tracks_hint">Chỉnh sửa từng bài hát trong album (ảnh bìa, lời, audio, Canvas...):</string>
+    <string name="gov_pub_album_deleted_msg">Đã xóa album “%1$s”.</string>
+    <string name="gov_pub_playlist_submitted_msg">Đã gửi duyệt playlist “%1$s”.</string>
+    <string name="gov_pub_playlist_updated_msg">Đã cập nhật playlist “%1$s” và gửi duyệt lại.</string>
+    <string name="gov_pub_playlist_deleted_msg">Đã xóa playlist “%1$s”.</string>
+    <string name="gov_pub_delete_album_confirm_title">Xóa album?</string>
+    <string name="gov_pub_delete_album_confirm_body">Bạn có chắc muốn xóa album “%1$s”? Các bài hát trong album sẽ được tách thành bài lẻ.</string>
+    <string name="gov_pub_delete_playlist_confirm_title">Xóa playlist?</string>
+    <string name="gov_pub_delete_playlist_confirm_body">Bạn có chắc muốn xóa playlist “%1$s”? Thao tác này không cần chờ duyệt.</string>
+    <string name="notif_editor_review_new_title">Cần duyệt %1$s mới: %2$s</string>
+    <string name="notif_editor_review_updated_title">Cần duyệt lại %1$s: %2$s</string>
+    <string name="notif_editor_review_body">%1$s đã gửi/chỉnh sửa %2$s và đang chờ bạn kiểm duyệt.</string>
 </resources>

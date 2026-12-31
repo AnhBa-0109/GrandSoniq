@@ -1536,16 +1536,34 @@ class LibraryRepository @Inject constructor(
                     publisher.representativeUid.takeIf { it.isNotBlank() },
                     publisher.id.takeIf { it.isNotBlank() }
                 ).distinct()
-                if (ownerIds.isEmpty()) {
+                val ownerDocs = if (ownerIds.isEmpty()) {
                     emptyList()
                 } else {
-                    val docs = firestore.collection(COL_PLAYLISTS)
+                    firestore.collection(COL_PLAYLISTS)
                         .whereIn(FIELD_OWNER_ID, ownerIds.take(WHERE_IN_CHUNK))
                         .whereEqualTo(FIELD_IS_PUBLIC, true)
                         .get().await().documents
-                    hydratePlaylists(docs.mapNotNull { it.toPlaylistSafe() })
-                        .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
                 }
+                val pubDocs = runCatching {
+                    firestore.collection(COL_PLAYLISTS)
+                        .whereEqualTo(FIELD_PUBLISHER_ID, publisherId)
+                        .whereEqualTo("category", "publisher")
+                        .whereEqualTo(FIELD_IS_PUBLIC, true)
+                        .get().await().documents
+                }.getOrDefault(emptyList())
+                val mergedPlaylists = (ownerDocs + pubDocs)
+                    .distinctBy { it.id }
+                    .filter { doc ->
+                        val modRaw = (doc.getString("moderation_status")
+                            ?: doc.getString("moderationStatus"))
+                            ?.trim()
+                            ?.lowercase()
+                            .orEmpty()
+                        modRaw.isBlank() || modRaw == ModerationStatus.APPROVED.key
+                    }
+                    .mapNotNull { it.toPlaylistSafe() }
+                hydratePlaylists(mergedPlaylists)
+                    .sortedByDescending { maxOf(it.updatedAt, it.createdAt) }
             }.getOrDefault(emptyList())
         }
 
