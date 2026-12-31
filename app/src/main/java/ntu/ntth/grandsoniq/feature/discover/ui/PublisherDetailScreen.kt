@@ -201,7 +201,8 @@ internal fun PublisherDetailContent(
 
     val publisher = state.publisher
     val logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(publisher.logoUrl)
-    val bannerCoverUrl = publisher.coverUrl.trim().ifBlank { logoUrl }
+    val coverUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(publisher.coverUrl)
+    val bannerCoverUrl = coverUrl.ifBlank { logoUrl }
     val accent = rememberCatalogAccent(bannerCoverUrl)
     val context = LocalContext.current
 
@@ -243,7 +244,7 @@ internal fun PublisherDetailContent(
                             model = bannerCoverUrl,
                             contentDescription = publisher.name,
                             contentScale = ContentScale.Crop,
-                            alignment = BiasAlignment(0f, -0.4f),
+                            alignment = BiasAlignment(0f, -0.6f),
                             modifier = Modifier.fillMaxSize()
                         )
                     }

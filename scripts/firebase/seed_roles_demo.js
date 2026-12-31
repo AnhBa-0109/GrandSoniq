@@ -60,7 +60,7 @@ function buildDemoRoleDefinitions(nowMs) {
       listeningTier: "premium",
       isPremium: true,
       premiumUntil: admin.firestore.Timestamp.fromMillis(nowMs + 365 * ONE_DAY_MS),
-      adminRoles: ["admin", "editor"],
+      adminRoles: ["admin"],
       managedArtistIds: [],
       accountStatus: "active",
       lockReason: ""
@@ -161,6 +161,9 @@ async function main() {
       accountStatus: account.accountStatus
     });
 
+    const isOrgOrStaff = account.adminRoles.some((role) =>
+      ["publisher", "editor", "admin"].includes(role)
+    );
     const docData = {
       uid,
       display_name: account.displayName,
@@ -168,8 +171,7 @@ async function main() {
       email_verified: true,
       email_verified_at: admin.firestore.Timestamp.fromMillis(nowMs),
       avatar_url: null,
-      gender: "unspecified",
-      birth_date: null,
+      ...(isOrgOrStaff ? {} : { gender: "unspecified", birth_date: null }),
       onboarding_status: "completed",
       listening_tier: account.listeningTier,
       premium_activated_at: account.isPremium ? admin.firestore.Timestamp.fromMillis(nowMs) : null,

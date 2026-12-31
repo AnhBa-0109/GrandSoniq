@@ -80,6 +80,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.auth.AdminRole
 import ntu.ntth.grandsoniq.core.auth.PermissionChecker
 import ntu.ntth.grandsoniq.core.auth.hasEffectivePremium
 import ntu.ntth.grandsoniq.core.ui.GrandSoniqArtwork
@@ -184,13 +185,17 @@ internal fun PersonalInfoRoute(
         } else null
     }
 
+    val accessSummary = remember(user) { PermissionChecker.summarize(user) }
+    val hidePersonalDemographics = AdminRole.PUBLISHER in accessSummary.adminRoles ||
+        AdminRole.EDITOR in accessSummary.adminRoles ||
+        AdminRole.ADMIN in accessSummary.adminRoles
     val validName = validProfileName(nameDraft)
     val hasChanges = (validName != null && validName != user.displayName.trim()) ||
-        genderDraft != user.gender.ifBlank { "unspecified" } ||
-        birthDateDraft != initialBirthIso ||
+        (!hidePersonalDemographics && (
+            genderDraft != user.gender.ifBlank { "unspecified" } ||
+                birthDateDraft != initialBirthIso
+            )) ||
         (photoDraft != null && cropDraft != null)
-
-    val accessSummary = remember(user) { PermissionChecker.summarize(user) }
     val listState = rememberLazyListState()
     val headerAlpha by remember {
         derivedStateOf {
@@ -279,28 +284,30 @@ internal fun PersonalInfoRoute(
                             }
                         }
 
-                        HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.05f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                        if (!hidePersonalDemographics) {
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.05f),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
 
-                        PersonalPickerRow(
-                            label = stringResource(R.string.personal_info_gender),
-                            value = stringResource(genderLabelRes),
-                            onClick = { showGenderSheet = true }
-                        )
+                            PersonalPickerRow(
+                                label = stringResource(R.string.personal_info_gender),
+                                value = stringResource(genderLabelRes),
+                                onClick = { showGenderSheet = true }
+                            )
 
-                        HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.05f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.05f),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
 
-                        PersonalPickerRow(
-                            label = stringResource(R.string.personal_info_birth_date),
-                            value = displayBirthDate ?: stringResource(R.string.personal_info_birth_date_unset),
-                            trailingAction = stringResource(R.string.personal_info_change_action),
-                            onClick = { showBirthdaySheet = true }
-                        )
+                            PersonalPickerRow(
+                                label = stringResource(R.string.personal_info_birth_date),
+                                value = displayBirthDate ?: stringResource(R.string.personal_info_birth_date_unset),
+                                trailingAction = stringResource(R.string.personal_info_change_action),
+                                onClick = { showBirthdaySheet = true }
+                            )
+                        }
                     }
                 }
             }
@@ -492,8 +499,8 @@ internal fun PersonalInfoRoute(
                 onClick = {
                     viewModel.savePersonalInfo(
                         displayName = nameDraft,
-                        gender = genderDraft,
-                        birthDateIso = birthDateDraft,
+                        gender = if (hidePersonalDemographics) null else genderDraft,
+                        birthDateIso = if (hidePersonalDemographics) null else birthDateDraft,
                         photo = photoDraft?.toUri(),
                         crop = cropDraft
                     )

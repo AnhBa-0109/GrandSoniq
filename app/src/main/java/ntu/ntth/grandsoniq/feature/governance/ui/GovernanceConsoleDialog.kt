@@ -881,6 +881,7 @@ fun GovernanceScreen(
                 tierConfig = tierConfig,
                 managedUsers = state.managedUsers,
                 publishers = state.allPublishers,
+                artists = state.allArtists,
                 reports = state.feedbackReports,
                 subscriptions = state.subscriptions,
                 paymentOrders = state.paymentOrders,
@@ -962,7 +963,7 @@ fun GovernanceScreen(
                         state.isBusy = false
                     }
                 },
-                onCreateAccount = { email, password, displayName, targetRoles, pubName, avatarUrl ->
+                onCreateAccount = { email, password, displayName, targetRoles, pubName, avatarUrl, coverUrl, existingArtistId ->
                     scope.launch {
                         state.isBusy = true
                         governanceService.createManagedAccount(
@@ -971,7 +972,9 @@ fun GovernanceScreen(
                             displayName = displayName,
                             roles = targetRoles,
                             publisherName = pubName,
-                            avatarUrl = avatarUrl
+                            avatarUrl = avatarUrl,
+                            coverUrl = coverUrl,
+                            existingArtistId = existingArtistId
                         )
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_account_created_msg, email)
@@ -979,6 +982,29 @@ fun GovernanceScreen(
                             }
                             .onFailure {
                                 state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_save_failed))
+                            }
+                        state.isBusy = false
+                    }
+                },
+                onUpdateUserInfo = { targetUid, displayName, avatarUrl, coverUrl, listeningTier, roles, linkedArtistId, linkedPublisherId ->
+                    scope.launch {
+                        state.isBusy = true
+                        governanceService.adminUpdateUserInfo(
+                            targetUid = targetUid,
+                            displayName = displayName,
+                            avatarUrl = avatarUrl,
+                            coverUrl = coverUrl,
+                            listeningTier = listeningTier,
+                            roles = roles,
+                            linkedArtistId = linkedArtistId,
+                            linkedPublisherId = linkedPublisherId
+                        )
+                            .onSuccess {
+                                state.statusMessage = true to resources.getString(R.string.gov_edit_user_success_msg, displayName)
+                                refreshCatalog()
+                            }
+                            .onFailure {
+                                state.statusMessage = false to (it.localizedMessage ?: resources.getString(R.string.gov_update_failed))
                             }
                         state.isBusy = false
                     }
@@ -1103,6 +1129,7 @@ fun GovernanceScreen(
                 },
                 auditCurrentPage = state.auditLogPageIndex,
                 auditHasNextPage = state.auditLogHasMore || state.auditLogPages.containsKey(state.auditLogPageIndex + 1),
+                auditTotalCount = state.auditLogTotalCount,
                 isAuditLoading = state.isAuditLogPageLoading,
                 onAuditPageChange = { nextPage ->
                     state.loadAuditLogPage(nextPage)

@@ -5418,7 +5418,9 @@ class AdminGovernanceService private constructor(
         displayName: String,
         roles: Set<AdminRole>,
         publisherName: String = "",
-        avatarUrl: String = ""
+        avatarUrl: String = "",
+        coverUrl: String = "",
+        existingArtistId: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
         runGovernanceCatching {
             val actor = accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
@@ -5439,23 +5441,33 @@ class AdminGovernanceService private constructor(
                 appLocaleManager.getString(R.string.gov_err_password_short)
             }
 
-            val roleKeys = roles.map { it.key }.sorted()
-            val isPublisher = AdminRole.PUBLISHER in roles
-            val isArtist = AdminRole.ARTIST in roles
+            // Admin có toàn quyền hệ thống, không gắn trùng thêm quyền Editor.
+            val normalizedRoles = if (AdminRole.ADMIN in roles) setOf(AdminRole.ADMIN) else roles
+            val roleKeys = normalizedRoles.map { it.key }.sorted()
+            val isPublisher = AdminRole.PUBLISHER in normalizedRoles
+            val isArtist = AdminRole.ARTIST in normalizedRoles
             val cleanPubName = publisherName.trim().ifBlank { cleanName }
             val effectiveDisplayName = if (isPublisher) cleanPubName else cleanName
             val resolvedAvatarUrl = avatarUrl.trim()
+            val resolvedCoverUrl = coverUrl.trim()
+            val cleanExistingArtistId = existingArtistId.trim()
             val payload = JSONObject().apply {
                 put("email", cleanEmail)
                 put("password", cleanPassword)
                 put("displayName", effectiveDisplayName)
                 put("roles", JSONArray(roleKeys))
                 put("avatarUrl", resolvedAvatarUrl)
+                if (resolvedCoverUrl.isNotBlank()) {
+                    put("coverUrl", resolvedCoverUrl)
+                }
                 if (isPublisher) {
                     put("publisherName", cleanPubName)
                 }
                 if (isArtist) {
                     put("artistName", cleanName)
+                    if (cleanExistingArtistId.isNotBlank()) {
+                        put("artistId", cleanExistingArtistId)
+                    }
                 }
             }
             when (val res = callCloudFunctionOrCheckNotDeployed("adminCreateAccount", payload)) {
@@ -5478,16 +5490,28 @@ class AdminGovernanceService private constructor(
 
             val existingUnownedArtistDoc = if (isArtist) {
                 runCatching {
-                    firestore.collection("artists")
-                        .whereEqualTo("name_lowercase", cleanName.lowercase())
-                        .limit(5)
-                        .get()
-                        .await()
-                        .documents
-                        .firstOrNull { doc ->
-                            val owner = doc.getString("owner_uid")?.trim().orEmpty()
-                            owner.isBlank()
+                    if (cleanExistingArtistId.isNotBlank()) {
+                        val directDoc = firestore.collection("artists")
+                            .document(cleanExistingArtistId)
+                            .get()
+                            .await()
+                        if (directDoc.exists() && directDoc.getString("owner_uid")?.trim().orEmpty().isBlank()) {
+                            directDoc
+                        } else {
+                            null
                         }
+                    } else {
+                        firestore.collection("artists")
+                            .whereEqualTo("name_lowercase", cleanName.lowercase())
+                            .limit(5)
+                            .get()
+                            .await()
+                            .documents
+                            .firstOrNull { doc ->
+                                val owner = doc.getString("owner_uid")?.trim().orEmpty()
+                                owner.isBlank()
+                            }
+                    }
                 }.getOrNull()
             } else {
                 null
@@ -5496,6 +5520,11 @@ class AdminGovernanceService private constructor(
                 existingUnownedArtistDoc?.getString("avatar_url")?.trim().orEmpty()
             } else {
                 resolvedAvatarUrl
+            }
+            val effectiveCoverUrl = if (isArtist && resolvedCoverUrl.isBlank()) {
+                existingUnownedArtistDoc?.getString("cover_url")?.trim().orEmpty()
+            } else {
+                resolvedCoverUrl
             }
 
             val primaryApp = auth.app
@@ -5556,7 +5585,7 @@ class AdminGovernanceService private constructor(
             var createdPubId = ""
             firestore.runBatch { batch ->
                 batch.set(firestore.collection("users").document(newUid), userPayload)
-                roles.forEach { role ->
+                normalizedRoles.forEach { role ->
                     batch.set(
                         firestore.collection("user_roles").document("${newUid}__${role.key}"),
                         mapOf(
@@ -5576,6 +5605,9 @@ class AdminGovernanceService private constructor(
                             if (resolvedAvatarUrl.isNotBlank()) {
                                 put("avatar_url", resolvedAvatarUrl)
                             }
+                            if (resolvedCoverUrl.isNotBlank()) {
+                                put("cover_url", resolvedCoverUrl)
+                            }
                             put("updated_at", now)
                         }
                         batch.set(
@@ -5593,7 +5625,7 @@ class AdminGovernanceService private constructor(
                                     "name_lowercase" to cleanName.lowercase(),
                                     "bio" to "",
                                     "avatar_url" to resolvedAvatarUrl,
-                                    "cover_url" to "",
+                                    "cover_url" to effectiveCoverUrl,
                                     "is_verified" to false,
                                     "owner_uid" to newUid,
                                     "created_at" to now,
@@ -5615,6 +5647,7 @@ class AdminGovernanceService private constructor(
                                 "name" to cleanPubName,
                                 "representative_uid" to newUid,
                                 "logo_url" to resolvedAvatarUrl,
+                                "cover_url" to effectiveCoverUrl,
                                 "is_verified" to true,
                                 "status" to PublisherStatus.ACTIVE.key,
                                 "created_at" to now,
@@ -5626,7 +5659,7 @@ class AdminGovernanceService private constructor(
                 }
             }.await()
 
-            val roleNamesSummary = humanReadableRoles(roles)
+            val roleNamesSummary = humanReadableRoles(normalizedRoles)
             recordAuditLog(
                 actor = actor,
                 action = "ADMIN_CREATE_ACCOUNT",
@@ -5978,6 +6011,125 @@ class AdminGovernanceService private constructor(
                 )
             }
             Unit
+        }
+    }
+
+    suspend fun adminUpdateUserInfo(
+        targetUid: String,
+        displayName: String,
+        avatarUrl: String,
+        coverUrl: String,
+        listeningTier: String,
+        roles: Set<AdminRole>,
+        linkedArtistId: String = "",
+        linkedPublisherId: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runGovernanceCatching {
+            val actor = accessControlManager.requireFresh(AppPermission.MANAGE_USERS_AND_ROLES)
+                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val cleanUid = targetUid.trim()
+            require(cleanUid.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_uid) }
+            val cleanName = displayName.trim()
+            require(cleanName.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_missing_name) }
+            val cleanAvatar = avatarUrl.trim()
+            val cleanCover = coverUrl.trim()
+            val cleanTier = if (listeningTier.trim().equals("premium", ignoreCase = true)) "premium" else "free"
+            // Admin có toàn quyền hệ thống, không gắn trùng thêm quyền Editor.
+            val normalizedRoles = if (AdminRole.ADMIN in roles) setOf(AdminRole.ADMIN) else roles
+            val roleKeys = normalizedRoles.map { it.key }.sorted()
+            val now = Timestamp.now()
+
+            val existingRoles = firestore.collection("user_roles")
+                .whereEqualTo("user_id", cleanUid)
+                .get()
+                .await()
+            val userUpdates = buildMap<String, Any?> {
+                put("display_name", cleanName)
+                put("avatar_url", cleanAvatar)
+                put("listening_tier", cleanTier)
+                put("admin_roles", roleKeys)
+                put("updated_at", now)
+            }
+            FirestoreSchemaGuard.assertSnakeCasePayload(userUpdates, "users/$cleanUid")
+
+            firestore.runBatch { batch ->
+                batch.update(firestore.collection("users").document(cleanUid), userUpdates)
+                existingRoles.documents.forEach { doc ->
+                    val role = doc.toUserRoleSafe()?.roleCode
+                    if (role == null || role !in normalizedRoles) {
+                        batch.delete(doc.reference)
+                    }
+                }
+                normalizedRoles.forEach { role ->
+                    batch.set(
+                        firestore.collection("user_roles").document("${cleanUid}__${role.key}"),
+                        mapOf(
+                            "user_id" to cleanUid,
+                            "role_code" to role.key,
+                            "granted_by" to actor.uid,
+                            "granted_at" to now
+                        ),
+                        SetOptions.merge()
+                    )
+                }
+                val cleanArtistId = linkedArtistId.trim()
+                if (cleanArtistId.isNotBlank()) {
+                    val artistUpdates = buildMap<String, Any?> {
+                        put("name", cleanName)
+                        put("name_lowercase", cleanName.lowercase())
+                        put("avatar_url", cleanAvatar)
+                        put("cover_url", cleanCover)
+                        put("updated_at", now)
+                    }
+                    FirestoreSchemaGuard.assertSnakeCasePayload(artistUpdates, "artists/$cleanArtistId")
+                    batch.update(firestore.collection("artists").document(cleanArtistId), artistUpdates)
+                }
+                val cleanPubId = linkedPublisherId.trim()
+                if (cleanPubId.isNotBlank()) {
+                    val pubUpdates = buildMap<String, Any?> {
+                        put("name", cleanName)
+                        put("logo_url", cleanAvatar)
+                        put("cover_url", cleanCover)
+                        put("updated_at", now)
+                    }
+                    FirestoreSchemaGuard.assertSnakeCasePayload(pubUpdates, "publishers/$cleanPubId")
+                    batch.update(firestore.collection("publishers").document(cleanPubId), pubUpdates)
+                }
+            }.await()
+
+            if (linkedArtistId.isNotBlank()) {
+                catalogHydrator?.invalidate(artistId = linkedArtistId.trim())
+            }
+            if (linkedPublisherId.isNotBlank()) {
+                catalogHydrator?.invalidate(publisherId = linkedPublisherId.trim())
+            }
+            recordAuditLog(
+                actor = actor,
+                action = "ADMIN_UPDATE_USER",
+                targetType = "user",
+                targetId = cleanUid,
+                summary = "Cập nhật thông tin tài khoản $cleanName (${humanReadableRoles(normalizedRoles)})",
+                details = buildMap {
+                    put("display_name", cleanName)
+                    put("listening_tier", cleanTier)
+                    put("roles", roleKeys.joinToString(","))
+                    if (linkedArtistId.isNotBlank()) put("artist_id", linkedArtistId.trim())
+                    if (linkedPublisherId.isNotBlank()) put("publisher_id", linkedPublisherId.trim())
+                }
+            )
+            Unit
+        }
+    }
+
+    suspend fun countAuditLogs(): Result<Int> = withContext(Dispatchers.IO) {
+        runGovernanceCatching {
+            accessControlManager.requireSessionFresh(AppPermission.VIEW_AUDIT_LOGS)
+            firestore.collection("audit_logs")
+                .count()
+                .get(com.google.firebase.firestore.AggregateSource.SERVER)
+                .await()
+                .count
+                .toInt()
         }
     }
 
