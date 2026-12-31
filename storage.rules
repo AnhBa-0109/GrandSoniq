@@ -6,21 +6,139 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    // Dữ liệu cá nhân, ảnh đại diện & bản xuất của người dùng: chỉ chính chủ được đọc/ghi
+    function userDocPath(uid) {
+      return /databases/(default)/documents/users/$(uid);
+    }
+
+    function userRolePath(uid, role) {
+      return /databases/(default)/documents/user_roles/$(uid + '__' + role);
+    }
+
+    function hasClaimRole(roles) {
+      let claimRoles = request.auth.token.get('roles', request.auth.token.get('adminRoles', []));
+      return claimRoles is list && claimRoles.hasAny(roles);
+    }
+
+    function hasUserDocRole(u, roles) {
+      let ar = u.get('admin_roles', []);
+      let arc = u.get('adminRoles', []);
+      let rs = u.get('roles', []);
+      return (ar is list && ar.hasAny(roles)) ||
+        (arc is list && arc.hasAny(roles)) ||
+        (rs is list && rs.hasAny(roles));
+    }
+
+    function isUserDocActive(u) {
+      return u.get('account_status', 'active') != 'locked' &&
+        u.get('account_status', 'active') != 'suspended' &&
+        u.get('accountStatus', 'active') != 'locked' &&
+        u.get('accountStatus', 'active') != 'suspended' &&
+        u.get('isLocked', false) != true;
+    }
+
+    function isActiveAccount() {
+      return isSignedIn() &&
+        request.auth.token.get('accountStatus', 'active') != 'locked' &&
+        (
+          !firestore.exists(userDocPath(request.auth.uid)) ||
+          isUserDocActive(firestore.get(userDocPath(request.auth.uid)).data)
+        );
+    }
+
+    function hasRoleDoc(role) {
+      let p = userRolePath(request.auth.uid, role);
+      return firestore.exists(p) &&
+        firestore.get(p).data.get('role_code', firestore.get(p).data.get('roleCode', '')) == role;
+    }
+
+    function isModerator() {
+      return isActiveAccount() && (
+        hasClaimRole(['admin', 'editor']) ||
+        (firestore.exists(userDocPath(request.auth.uid)) &&
+          hasUserDocRole(firestore.get(userDocPath(request.auth.uid)).data, ['admin', 'editor'])) ||
+        hasRoleDoc('admin') ||
+        hasRoleDoc('editor')
+      );
+    }
+
+    function isCreatorOrStaff() {
+      return isActiveAccount() && (
+        hasClaimRole(['admin', 'editor', 'publisher', 'artist']) ||
+        (firestore.exists(userDocPath(request.auth.uid)) &&
+          hasUserDocRole(firestore.get(userDocPath(request.auth.uid)).data, ['admin', 'editor', 'publisher', 'artist'])) ||
+        hasRoleDoc('admin') ||
+        hasRoleDoc('editor') ||
+        hasRoleDoc('publisher') ||
+        hasRoleDoc('artist')
+      );
+    }
+
+    function isValidImage(maxBytes) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= maxBytes &&
+        request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp'];
+    }
+
+    function isValidAudio(fileName) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 70 * 1024 * 1024 &&
+        (
+          request.resource.contentType.matches('audio/.*') ||
+          request.resource.contentType == 'application/x-flac' ||
+          (
+            request.resource.contentType == 'application/octet-stream' &&
+            fileName.matches('(?i).*\\.(mp3|m4a|aac|ogg|wav|flac)$')
+          )
+        );
+    }
+
+    function isValidVideo() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 150 * 1024 * 1024 &&
+        request.resource.contentType in ['video/mp4', 'video/webm'];
+    }
+
+    // Dữ liệu cá nhân & bản xuất của người dùng: chỉ chính chủ được đọc/ghi
     match /users/{uid}/{allPaths=**} {
-      allow read, write: if isSignedIn() && request.auth.uid == uid;
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isActiveAccount() &&
+        request.auth.uid == uid &&
+        request.resource.size <= 25 * 1024 * 1024;
+      allow delete: if isActiveAccount() && request.auth.uid == uid;
     }
 
     match /avatars/{uid}/{allPaths=**} {
       allow read: if true;
-      allow write: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isActiveAccount() &&
+        request.auth.uid == uid &&
+        isValidImage(12 * 1024 * 1024);
+      allow delete: if isActiveAccount() && request.auth.uid == uid;
     }
 
     match /exports/{uid}/{allPaths=**} {
-      allow read, write: if isSignedIn() && request.auth.uid == uid;
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isActiveAccount() &&
+        request.auth.uid == uid &&
+        request.resource.size <= 25 * 1024 * 1024;
+      allow delete: if isActiveAccount() && request.auth.uid == uid;
     }
 
-    // Nội dung công khai (ảnh bìa, nhạc)
+    // Nội dung phát hành công khai (ảnh bìa, nhạc 128k/320k/FLAC, Canvas, MV)
+    // Chỉ cho phép Artist / Publisher / Editor / Admin đang hoạt động tải lên; kiểm soát MIME & dung lượng chặt chẽ.
+    match /media/{key}/{fileName} {
+      allow read: if true;
+      allow create, update: if isCreatorOrStaff() && (
+        isValidImage(12 * 1024 * 1024) ||
+        isValidAudio(fileName) ||
+        isValidVideo()
+      );
+      allow delete: if isModerator();
+    }
+
+    // Mặc định khóa toàn bộ quyền ghi vào các đường dẫn khác
     match /{allPaths=**} {
       allow read: if true;
       allow write: if false;
