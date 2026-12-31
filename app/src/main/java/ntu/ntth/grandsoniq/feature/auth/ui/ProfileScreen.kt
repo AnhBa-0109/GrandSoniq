@@ -2797,12 +2797,14 @@ private fun ArtistProfileEditDialog(
                     imageUrl = avatarUrl,
                     label = stringResource(R.string.gov_pick_avatar_btn),
                     isCircle = true,
+                    showSuccessBanner = false,
                     onClear = { avatarUrl = "" }
                 )
                 UploadedImageDemoCard(
                     imageUrl = coverUrl,
                     label = stringResource(R.string.gov_pick_cover_btn),
                     isWide = true,
+                    showSuccessBanner = false,
                     onClear = { coverUrl = "" }
                 )
                 OutlinedTextField(
@@ -2982,12 +2984,14 @@ private fun PublisherProfileEditDialog(
                     imageUrl = logoUrl,
                     label = stringResource(R.string.gov_pick_avatar_btn),
                     isCircle = true,
+                    showSuccessBanner = false,
                     onClear = { logoUrl = "" }
                 )
                 ntu.ntth.grandsoniq.feature.governance.ui.UploadedImageDemoCard(
                     imageUrl = coverUrl,
                     label = stringResource(R.string.gov_pick_cover_btn),
                     isWide = true,
+                    showSuccessBanner = false,
                     onClear = { coverUrl = "" }
                 )
                 OutlinedTextField(

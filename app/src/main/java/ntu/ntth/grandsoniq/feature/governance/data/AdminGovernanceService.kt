@@ -1051,6 +1051,17 @@ class AdminGovernanceService private constructor(
                 summary = "Đăng bài hát '${title.trim()}' chờ duyệt",
                 details = mapOf("artist_id" to mainArtistId, "artist_ids" to allArtistIds.joinToString(","))
             )
+            AppNotificationTriggers.notifyEditorsForModerationReview(
+                firestore = firestore,
+                userNotificationRepository = userNotificationRepository,
+                appLocaleManager = appLocaleManager,
+                actorUid = freshUser.uid,
+                targetType = "song",
+                targetId = songId,
+                targetTitle = title.trim(),
+                publisherName = artistName,
+                isUpdate = false
+            )
             catalogHydrator?.invalidate(songId = songId)
             playlistSyncCoordinator.notifyLibraryRefreshNeeded()
             songId
@@ -1068,7 +1079,8 @@ class AdminGovernanceService private constructor(
         participatingArtistIds: List<String>? = null,
         audioTiers: AudioTierUploadInput = AudioTierUploadInput(),
         shortVideoUrl: String? = null,
-        artistCredits: List<SongArtistCredit>? = null
+        artistCredits: List<SongArtistCredit>? = null,
+        albumId: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanSongId = songId.trim()
@@ -1137,8 +1149,15 @@ class AdminGovernanceService private constructor(
             val updates = mutableMapOf<String, Any?>(
                 "cover_url" to resolvedCoverUrl.ifBlank { null },
                 "lyrics" to lyrics,
+                "moderation_status" to ModerationStatus.PENDING.key,
+                "reviewed_by" to null,
+                "reviewed_at" to null,
+                "review_note" to null,
                 "updated_at" to now
             )
+            if (albumId != null) {
+                updates["album_id"] = albumId.trim().ifBlank { null }
+            }
             if (shortVideoUrl != null) {
                 updates["short_video_url"] = shortVideoUrl.trim().ifBlank { null }
             }
@@ -1207,7 +1226,18 @@ class AdminGovernanceService private constructor(
                 action = "UPDATE_ARTIST_SONG",
                 targetType = "song",
                 targetId = cleanSongId,
-                summary = "Cập nhật bài hát '${title.trim().ifBlank { song.title }}'"
+                summary = "Cập nhật bài hát '${title.trim().ifBlank { song.title }}' (chờ duyệt lại)"
+            )
+            AppNotificationTriggers.notifyEditorsForModerationReview(
+                firestore = firestore,
+                userNotificationRepository = userNotificationRepository,
+                appLocaleManager = appLocaleManager,
+                actorUid = freshUser.uid,
+                targetType = "song",
+                targetId = cleanSongId,
+                targetTitle = title.trim().ifBlank { song.title },
+                publisherName = song.artistName,
+                isUpdate = true
             )
             catalogHydrator?.invalidate(songId = cleanSongId)
             playlistSyncCoordinator.notifyLibraryRefreshNeeded()

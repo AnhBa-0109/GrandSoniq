@@ -817,6 +817,7 @@ internal fun UploadedImageDemoCard(
     label: String,
     isCircle: Boolean = false,
     isWide: Boolean = false,
+    showSuccessBanner: Boolean = true,
     onClear: (() -> Unit)? = null
 ) {
     var dismissed by remember(imageUrl) { mutableStateOf(false) }
@@ -858,24 +859,26 @@ internal fun UploadedImageDemoCard(
             )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = GrandSoniqIcons.CheckCircle,
-                    contentDescription = null,
-                    tint = GrandSoniqAccent,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = stringResource(R.string.gov_media_upload_image_success),
-                    color = GrandSoniqAccent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (showSuccessBanner) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.CheckCircle,
+                        contentDescription = null,
+                        tint = GrandSoniqAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.gov_media_upload_image_success),
+                        color = GrandSoniqAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (label.isNotBlank()) {
                 Text(
@@ -908,6 +911,7 @@ internal fun UploadedImageDemoCard(
         ImageDemoPreviewDialog(
             imageUrl = imageUrl,
             title = label.ifBlank { stringResource(R.string.gov_media_image_preview_title) },
+            showSuccessBanner = showSuccessBanner,
             onDismiss = { showFullPreview = false }
         )
     }
@@ -917,6 +921,7 @@ internal fun UploadedImageDemoCard(
 internal fun ImageDemoPreviewDialog(
     imageUrl: String,
     title: String,
+    showSuccessBanner: Boolean = true,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -955,12 +960,14 @@ internal fun ImageDemoPreviewDialog(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = stringResource(R.string.gov_media_upload_image_success),
-                            color = GrandSoniqAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        if (showSuccessBanner) {
+                            Text(
+                                text = stringResource(R.string.gov_media_upload_image_success),
+                                color = GrandSoniqAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
                         Icon(
@@ -1149,7 +1156,8 @@ internal fun ShortVideoCanvasPicker(
     isUploading: Boolean,
     onPickVideo: () -> Unit,
     onClearVideo: () -> Unit,
-    errorMessage: String? = null
+    errorMessage: String? = null,
+    showSuccessBanner: Boolean = true
 ) {
     var showPreviewDialog by remember(shortVideoUrl) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1192,14 +1200,16 @@ internal fun ShortVideoCanvasPicker(
                         modifier = Modifier.size(16.dp)
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = stringResource(R.string.gov_media_upload_video_success),
-                            color = GrandSoniqAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (showSuccessBanner) {
+                            Text(
+                                text = stringResource(R.string.gov_media_upload_video_success),
+                                color = GrandSoniqAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         val titlePart = displayName.ifBlank { stringResource(R.string.gov_canvas_ready_badge) }
                         val metaText = if (durationMs > 0L) {
                             "$titlePart · ${formatGovernanceDuration(durationMs)}"

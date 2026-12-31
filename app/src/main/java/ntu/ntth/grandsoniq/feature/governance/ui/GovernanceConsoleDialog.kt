@@ -319,7 +319,7 @@ fun GovernanceScreen(
                         state.isBusy = false
                     }
                 },
-                onUpdateSong = { songId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, featuredArtistIds, shortVideoUrl, artistCredits ->
+                onUpdateSong = { songId, title, genreId, audioTiers, coverUrl, lyrics, durationMs, featuredArtistIds, shortVideoUrl, artistCredits, albumId ->
                     scope.launch {
                         state.isBusy = true
                         governanceService.updateArtistSong(
@@ -333,7 +333,8 @@ fun GovernanceScreen(
                             participatingArtistIds = featuredArtistIds,
                             audioTiers = audioTiers,
                             shortVideoUrl = shortVideoUrl,
-                            artistCredits = artistCredits
+                            artistCredits = artistCredits,
+                            albumId = albumId
                         )
                             .onSuccess {
                                 state.statusMessage = true to resources.getString(R.string.gov_artist_song_updated, title)
@@ -1648,7 +1649,7 @@ private fun GovernanceScreenScaffoldPreview() {
                 onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
                 onUpdateProfile = { _, _, _, _, _ -> },
                 onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
-                onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
+                onUpdateSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                 onSubmitAlbum = { _, _, _, _ -> }
             )
         }

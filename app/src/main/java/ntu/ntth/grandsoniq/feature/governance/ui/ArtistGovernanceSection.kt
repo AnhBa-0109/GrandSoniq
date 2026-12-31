@@ -131,7 +131,7 @@ internal fun ArtistGovernanceSection(
     onReadLyrics: suspend (Uri) -> Result<String> = { Result.failure(UnsupportedOperationException()) },
     onUpdateProfile: (artistId: String, name: String, bio: String, avatarUrl: String, coverUrl: String) -> Unit,
     onSubmitSong: (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, albumId: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
-    onUpdateSong: (songId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long?, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Unit,
+    onUpdateSong: (songId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long?, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>, albumId: String?) -> Unit,
     onSubmitAlbum: (artistId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit,
     onUpdateAlbum: (albumId: String, title: String, coverUrl: String, songIds: List<String>) -> Unit = { _, _, _, _ -> },
     onSubmitAlbumSong: suspend (artistId: String, title: String, genreId: String, audioTiers: AudioTierUploadInput, coverUrl: String, lyrics: String, durationMs: Long, participatingArtistIds: List<String>, shortVideoUrl: String, artistCredits: List<SongArtistCredit>) -> Result<String> = { _, _, _, _, _, _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
@@ -576,62 +576,6 @@ internal fun ArtistGovernanceSection(
             }
         }
 
-        // 2. Hồ sơ Nghệ sĩ + Bản xem trước trực tiếp
-        GovernanceSectionCard(title = stringResource(R.string.gov_artist_profile_section)) {
-            ArtistProfilePreviewCard(
-                name = resolvedArtistName,
-                bio = bioInput,
-                avatarUrl = avatarUrlInput.ifBlank { selectedArtist.avatarUrl },
-                coverUrl = coverUrlInput.ifBlank { selectedArtist.coverUrl },
-                isVerified = selectedArtist.isVerified
-            )
-            GovernanceField(
-                value = artistNameInput,
-                onValueChange = { artistNameInput = it },
-                label = stringResource(R.string.gov_artist_name_label)
-            )
-            GovernanceField(
-                value = bioInput,
-                onValueChange = { bioInput = it },
-                label = stringResource(R.string.gov_artist_bio),
-                singleLine = false
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { runCatching { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                    enabled = !isUploadingMedia,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                }
-                OutlinedButton(
-                    onClick = { runCatching { profileCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                    enabled = !isUploadingMedia,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                }
-            }
-            if (isUploadingMedia) {
-                Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
-            }
-            PrimaryActionButton(
-                text = stringResource(R.string.gov_artist_profile_update_btn),
-                enabled = !isUploadingMedia && artistNameInput.isNotBlank(),
-                onClick = {
-                    onUpdateProfile(
-                        selectedArtist.artistId,
-                        artistNameInput,
-                        bioInput,
-                        avatarUrlInput,
-                        coverUrlInput
-                    )
-                }
-            )
-        }
-
         // 3. Đăng & chỉnh sửa bài hát / album
         GovernanceSectionCard(title = stringResource(R.string.gov_artist_submit_header)) {
             if (showRestoredDraftBanner) {
@@ -723,6 +667,33 @@ internal fun ArtistGovernanceSection(
                     audioDisplayName = primaryAudioName,
                     hasShortVideo = shortVideoUrl.isNotBlank()
                 )
+                PickerLabelText(stringResource(R.string.gov_album_picker_label))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        GovernanceChip(
+                            label = stringResource(R.string.gov_album_single_option),
+                            selected = selectedAlbumId.isBlank(),
+                            onClick = { selectedAlbumId = "" }
+                        )
+                    }
+                    items(artistAlbums, key = { it.id }) { album ->
+                        GovernanceChip(
+                            label = album.title,
+                            selected = selectedAlbumId == album.id,
+                            onClick = { selectedAlbumId = album.id }
+                        )
+                    }
+                }
+                PickerLabelText(stringResource(R.string.gov_genre_picker_label))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(genreOptions, key = { it.first }) { (gid, gname) ->
+                        GovernanceChip(
+                            label = gname,
+                            selected = selectedGenreId == gid,
+                            onClick = { selectedGenreId = gid }
+                        )
+                    }
+                }
                 GovernanceField(
                     value = songTitle,
                     onValueChange = { songTitle = it },
@@ -763,35 +734,6 @@ internal fun ArtistGovernanceSection(
                     fontSize = 11.sp,
                     color = GrandSoniqTextMuted
                 )
-                PickerLabelText(stringResource(R.string.gov_genre_picker_label))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(genreOptions, key = { it.first }) { (gid, gname) ->
-                        GovernanceChip(
-                            label = gname,
-                            selected = selectedGenreId == gid,
-                            onClick = { selectedGenreId = gid }
-                        )
-                    }
-                }
-                if (editingSongId == null) {
-                    PickerLabelText(stringResource(R.string.gov_album_picker_label))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            GovernanceChip(
-                                label = stringResource(R.string.gov_album_single_option),
-                                selected = selectedAlbumId.isBlank(),
-                                onClick = { selectedAlbumId = "" }
-                            )
-                        }
-                        items(artistAlbums, key = { it.id }) { album ->
-                            GovernanceChip(
-                                label = album.title,
-                                selected = selectedAlbumId == album.id,
-                                onClick = { selectedAlbumId = album.id }
-                            )
-                        }
-                    }
-                }
                 OutlinedButton(
                     onClick = { runCatching { itemCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     enabled = !isUploadingMedia && !isUploadingVideo,
@@ -803,6 +745,7 @@ internal fun ArtistGovernanceSection(
                 UploadedImageDemoCard(
                     imageUrl = itemCoverUrl,
                     label = stringResource(R.string.gov_pick_cover_btn),
+                    showSuccessBanner = editingSongId == null,
                     onClear = { itemCoverUrl = "" }
                 )
                 ShortVideoCanvasPicker(
@@ -811,6 +754,7 @@ internal fun ArtistGovernanceSection(
                     displayName = shortVideoName,
                     isUploading = isUploadingVideo,
                     errorMessage = shortVideoError,
+                    showSuccessBanner = editingSongId == null,
                     onPickVideo = {
                         shortVideoError = null
                         runCatching {
@@ -913,7 +857,8 @@ internal fun ArtistGovernanceSection(
                                             durationToSubmit.takeIf { it > 0L },
                                             extraIds,
                                             videoToSubmit,
-                                            resolvedCredits
+                                            resolvedCredits,
+                                            albumToSubmit
                                         )
                                         editingSongId = null
                                     } else {
@@ -1147,6 +1092,7 @@ internal fun ArtistGovernanceSection(
                                                 menuExpanded = false
                                                 songMode = true
                                                 editingSongId = sub.id
+                                                selectedAlbumId = (matchedSong?.albumId ?: sub.albumId).trim()
                                                 songTitle = matchedSong?.title ?: sub.title
                                                 songTitleError = null
                                                 selectedGenreId = (matchedSong?.genreID ?: sub.genreId).takeIf { it.isNotBlank() } ?: genreOptions.first().first
@@ -1430,6 +1376,7 @@ private fun AlbumSubmissionForm(
     UploadedImageDemoCard(
         imageUrl = albumCoverUrl,
         label = stringResource(R.string.gov_pick_cover_btn),
+        showSuccessBanner = !isEditing,
         onClear = onClearAlbumCover
     )
     if (isUploadingMedia) {
@@ -1956,7 +1903,7 @@ private fun queryPickedDisplayName(context: Context, uri: Uri): String =
                     onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
                     onUpdateProfile = { _, _, _, _, _ -> },
                     onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
-                    onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                     onSubmitAlbum = { _, _, _, _ -> },
                     chartEntriesByArtist = mapOf(
                         "a1" to listOf(
@@ -2033,7 +1980,7 @@ private fun queryPickedDisplayName(context: Context, uri: Uri): String =
                     onUploadAudio = { Result.success(UploadedAudioMedia("", 210_000L, "demo.mp3")) },
                     onUpdateProfile = { _, _, _, _, _ -> },
                     onSubmitSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
-                    onUpdateSong = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateSong = { _, _, _, _, _, _, _, _, _, _, _ -> },
                     onSubmitAlbum = { _, _, _, _ -> },
                     initialSongMode = false
                 )

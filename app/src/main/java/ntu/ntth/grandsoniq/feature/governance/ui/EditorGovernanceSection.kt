@@ -2355,6 +2355,7 @@ private fun EditorCurationTabContent(
                     imageUrl = state.bannerImageUrl,
                     label = stringResource(R.string.gov_pick_banner_image_btn),
                     isWide = true,
+                    showSuccessBanner = state.editingBannerId == null,
                     onClear = { state.bannerImageUrl = "" }
                 )
                 Row(
@@ -3060,12 +3061,14 @@ private fun EditorGovernanceConfirmDialogs(
                         imageUrl = state.artistAvatar,
                         label = stringResource(R.string.gov_pick_avatar_btn),
                         isCircle = true,
+                        showSuccessBanner = false,
                         onClear = { state.artistAvatar = "" }
                     )
                     UploadedImageDemoCard(
                         imageUrl = state.artistCover,
                         label = stringResource(R.string.gov_pick_cover_btn),
                         isWide = true,
+                        showSuccessBanner = false,
                         onClear = { state.artistCover = "" }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -3187,6 +3190,7 @@ private fun EditorGovernanceConfirmDialogs(
                     UploadedImageDemoCard(
                         imageUrl = state.editorialCoverUrl,
                         label = stringResource(R.string.gov_pick_cover_btn),
+                        showSuccessBanner = state.editingPlaylistId == null,
                         onClear = { state.editorialCoverUrl = "" }
                     )
                     SongMultiPickerBlock(
