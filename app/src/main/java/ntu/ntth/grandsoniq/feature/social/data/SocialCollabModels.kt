@@ -47,7 +47,9 @@ internal data class BlendSession(
     val memberIds: List<String>,
     val matchPercent: Int,
     val blendedSongIds: List<String>,
-    val dateKey: String // Định dạng yyyy-MM-dd để tự động làm mới hằng ngày
+    val dateKey: String, // Định dạng yyyy-MM-dd để tự động làm mới hằng ngày
+    val commonArtists: List<String> = emptyList(),
+    val songOwners: Map<String, String> = emptyMap() // songId -> uid hoặc "both"
 )
 
 internal data class LiveJamTrack(

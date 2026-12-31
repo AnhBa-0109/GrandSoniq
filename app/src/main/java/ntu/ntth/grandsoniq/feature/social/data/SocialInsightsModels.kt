@@ -7,7 +7,8 @@ internal data class WeeklyMusicDna(
     val topArtists: List<String> = emptyList(),
     val topGenres: List<String> = emptyList(),
     val peakHourLabel: String = "21:00 - 23:00",
-    val friendCompatibilityPercent: Int = 0
+    val friendCompatibilityPercent: Int = 0,
+    val genreShares: List<Pair<String, Int>> = emptyList()
 )
 
 internal data class WordTimestamp(

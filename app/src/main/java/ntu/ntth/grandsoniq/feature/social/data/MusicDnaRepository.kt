@@ -17,9 +17,10 @@ internal class MusicDnaRepository(
 ) {
     private val currentUid: String? get() = auth.currentUser?.uid
 
-    private fun currentWeekKey(): String {
+    private fun currentWeekKey(weekOffset: Int = 0): String {
         val cal = Calendar.getInstance()
-        val year = cal.get(Calendar.YEAR)
+        cal.add(Calendar.WEEK_OF_YEAR, weekOffset)
+        val year = cal.weekYear
         val week = cal.get(Calendar.WEEK_OF_YEAR)
         return String.format(Locale.US, "%d-W%02d", year, week)
     }
@@ -42,7 +43,7 @@ internal class MusicDnaRepository(
         val userRef = db.collection("users").document(myUid)
         val userSnap = if (knownPrivateListening == null) userRef.get().await() else null
         val isPrivate = knownPrivateListening
-            ?: (userSnap?.getBoolean("is_private_listening") ?: (userSnap?.getBoolean("isPrivateListening") == true))
+            ?: (userSnap?.getBoolean("is_private_listening") ?: false)
         if (isPrivate) {
             return@runCatching false
         }
@@ -65,12 +66,12 @@ internal class MusicDnaRepository(
             batch.set(
                 weeklyRef,
                 mapOf(
-                    "weekKey" to weekKey,
-                    "totalValidPlays" to FieldValue.increment(1),
-                    "totalListeningMs" to FieldValue.increment(actualPlayedMs),
-                    "artistCounts.$artistName" to FieldValue.increment(1),
-                    "genreCounts.$genre" to FieldValue.increment(1),
-                    "hourCounts.$hour" to FieldValue.increment(1)
+                    "week_key" to weekKey,
+                    "total_valid_plays" to FieldValue.increment(1),
+                    "total_listening_ms" to FieldValue.increment(actualPlayedMs),
+                    "artist_counts" to mapOf(artistName to FieldValue.increment(1)),
+                    "genre_counts" to mapOf(genre to FieldValue.increment(1)),
+                    "hour_counts" to mapOf(hour to FieldValue.increment(1))
                 ),
                 SetOptions.merge()
             )
@@ -79,12 +80,12 @@ internal class MusicDnaRepository(
         true
     }
 
-    suspend fun getWeeklyMusicDna(friendTopArtists: Set<String> = emptySet()): Result<WeeklyMusicDna> = runCatching {
+    suspend fun getWeeklyMusicDna(friendTopArtists: Set<String> = emptySet(), weekOffset: Int = 0): Result<WeeklyMusicDna> = runCatching {
         val myUid = currentUid ?: throw LocalizedSocialException(
             messageRes = R.string.social_err_not_signed_in,
             fallbackMessage = "Chưa đăng nhập"
         )
-        val weekKey = currentWeekKey()
+        val weekKey = currentWeekKey(weekOffset)
         val snap = db.collection("users").document(myUid)
             .collection("weeklyDna").document(weekKey).get().await()
 
@@ -92,18 +93,18 @@ internal class MusicDnaRepository(
             return@runCatching WeeklyMusicDna(weekKey = weekKey)
         }
 
-        val plays = (snap.getLong("totalValidPlays") ?: 0L).toInt()
-        val totalMin = ((snap.getLong("totalListeningMs") ?: 0L) / 60_000L).toInt()
+        val plays = (snap.getLong("total_valid_plays") ?: 0L).toInt()
+        val totalMin = ((snap.getLong("total_listening_ms") ?: 0L) / 60_000L).toInt()
 
-        val artistMap = (snap.get("artistCounts") as? Map<*, *>)
+        val artistMap = (snap.get("artist_counts") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
             ?.sortedByDescending { it.second }.orEmpty()
 
-        val genreMap = (snap.get("genreCounts") as? Map<*, *>)
+        val genreMap = (snap.get("genre_counts") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
             ?.sortedByDescending { it.second }.orEmpty()
 
-        val peakHour = (snap.get("hourCounts") as? Map<*, *>)
+        val peakHour = (snap.get("hour_counts") as? Map<*, *>)
             ?.mapNotNull { (k, v) -> (k as? String)?.let { it to ((v as? Number)?.toLong() ?: 0L) } }
             ?.maxByOrNull { it.second }?.first?.toIntOrNull() ?: 21
 
@@ -123,7 +124,11 @@ internal class MusicDnaRepository(
             topArtists = topArtists,
             topGenres = topGenres,
             peakHourLabel = String.format(Locale.US, "%02d:00 - %02d:00", peakHour, (peakHour + 2) % 24),
-            friendCompatibilityPercent = matchPercent
+            friendCompatibilityPercent = matchPercent,
+            genreShares = genreMap.sumOf { it.second }.let { total ->
+                if (total <= 0L) emptyList()
+                else genreMap.take(3).map { it.first to (it.second * 100 / total).toInt() }
+            }
         )
     }
 }
