@@ -131,6 +131,12 @@ service cloud.firestore {
         (hasUserDoc() && userHasEitherRoleField(userDoc(), 'admin', 'editor'));
     }
 
+    function isUidEditorOrAdmin(uid) {
+      return exists(userRolePath(uid, 'admin')) ||
+        exists(userRolePath(uid, 'editor')) ||
+        (exists(userPath(uid)) && userHasEitherRoleField(get(userPath(uid)).data, 'admin', 'editor'));
+    }
+
     function hasUserRole(role) {
       return isActiveAccount() && hasRoleRaw(role);
     }
@@ -328,14 +334,16 @@ service cloud.firestore {
       // Danh sách đang theo dõi của `uid`
       match /following/{targetUid} {
         allow read: if isSignedIn();
-        allow create: if isActiveAccount() && request.auth.uid == uid && targetUid != uid;
+        allow create: if isActiveAccount() && request.auth.uid == uid && targetUid != uid &&
+          !isEditorRaw() && !isUidEditorOrAdmin(targetUid);
         allow delete: if isActiveAccount() && (request.auth.uid == uid || isAdmin());
       }
 
       // Danh sách người theo dõi `uid` (chính người theo dõi tự ghi/xóa)
       match /followers/{followerUid} {
         allow read: if isSignedIn();
-        allow create: if isActiveAccount() && request.auth.uid == followerUid && uid != followerUid;
+        allow create: if isActiveAccount() && request.auth.uid == followerUid && uid != followerUid &&
+          !isEditorRaw() && !isUidEditorOrAdmin(uid);
         allow delete: if isActiveAccount() && (request.auth.uid == followerUid || request.auth.uid == uid || isAdmin());
       }
 
@@ -856,28 +864,28 @@ service cloud.firestore {
 
     match /user_following_artists/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isActiveAccount() && hasUserDoc() &&
+      allow create, update: if isActiveAccount() && hasUserDoc() && !isEditorRaw() &&
         request.resource.data.get('user_id', '') == request.auth.uid &&
         request.resource.data.get('artist_id', '') is string &&
         request.resource.data.get('artist_id', '') != '' &&
         exists(/databases/$(database)/documents/artists/$(request.resource.data.artist_id));
-      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
     }
 
     match /user_following_publishers/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isActiveAccount() && hasUserDoc() &&
+      allow create, update: if isActiveAccount() && hasUserDoc() && !isEditorRaw() &&
         request.resource.data.get('user_id', '') == request.auth.uid &&
         request.resource.data.get('publisher_id', '') is string &&
         request.resource.data.get('publisher_id', '') != '' &&
         exists(/databases/$(database)/documents/publishers/$(request.resource.data.publisher_id));
-      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
     }
 
     match /user_following_users/{docId} {
       allow read: if isSignedIn();
 
-      allow create: if isActiveAccount() && hasUserDoc() &&
+      allow create: if isActiveAccount() && hasUserDoc() && !isEditorRaw() &&
         request.resource.data.keys().hasOnly(['follower_uid', 'target_uid', 'created_at']) &&
         request.resource.data.follower_uid == request.auth.uid &&
         request.resource.data.target_uid is string &&
@@ -887,7 +895,8 @@ service cloud.firestore {
         !request.resource.data.target_uid.matches('.*~.*') &&
         docId == request.auth.uid + '~' + request.resource.data.target_uid &&
         request.resource.data.created_at == request.time &&
-        exists(/databases/$(database)/documents/users/$(request.resource.data.target_uid));
+        exists(/databases/$(database)/documents/users/$(request.resource.data.target_uid)) &&
+        !isUidEditorOrAdmin(request.resource.data.target_uid);
 
       allow delete: if isActiveAccount() && (
         resource.data.get('follower_uid', '') == request.auth.uid ||
@@ -977,31 +986,6 @@ service cloud.firestore {
           allow delete: if isActiveAccount() &&
             (resource.data.from_uid == request.auth.uid || resource.data.to_uid == request.auth.uid);
         }
-
-    function jamRoom(roomId) {
-      return /databases/$(database)/documents/listening_rooms/$(roomId);
-    }
-
-    function jamMember(roomId, uid) {
-      let id = roomId + '__' + uid;
-      return /databases/$(database)/documents/room_members/$(id);
-    }
-
-    function jamQueueItem(roomId, songId) {
-      let id = roomId + '__' + songId;
-      return /databases/$(database)/documents/room_queue/$(id);
-    }
-
-    function jamOpen(roomId, room) {
-      return room.is_active == true &&
-        get(jamMember(roomId, room.host_id)).data.last_seen > request.time - duration.value(60, 's');
-    }
-
-    function jamCanCleanClosedRoom(roomId) {
-      let room = get(jamRoom(roomId)).data;
-      return room.is_active == false &&
-        (room.host_id == request.auth.uid || isAdmin());
-    }
 
     function jamRoom(roomId) {
       return /databases/$(database)/documents/listening_rooms/$(roomId);

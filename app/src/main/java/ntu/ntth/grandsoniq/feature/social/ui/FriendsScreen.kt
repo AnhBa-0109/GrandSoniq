@@ -2865,11 +2865,13 @@ private fun FriendProfileContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                FollowActionButton(
-                    personId = person.id,
-                    connections = connections,
-                    onToggleFollow = { onToggleFollow() }
-                )
+                if (!person.isRestrictedFromFollow) {
+                    FollowActionButton(
+                        personId = person.id,
+                        connections = connections,
+                        onToggleFollow = { onToggleFollow() }
+                    )
+                }
                 val linkedPublisher = viewed?.overview?.user?.representedPublishers?.firstOrNull { it.id.isNotBlank() }
                 if (linkedPublisher != null) {
                     OutlinedButton(

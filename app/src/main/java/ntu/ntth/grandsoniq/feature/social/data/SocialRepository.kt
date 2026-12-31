@@ -62,7 +62,8 @@ internal data class FriendProfile(
     val recentReactionEmoji: String? = null,
     val topArtists: List<String> = emptyList(),
     val listenedTrackCount: Int = 0,
-    val publicPlaylists: List<FriendPlaylist> = emptyList()
+    val publicPlaylists: List<FriendPlaylist> = emptyList(),
+    val isRestrictedFromFollow: Boolean = false
 ) {
     val trendingScore: Double
         get() = (followerCount * 1.5) + (totalViews * 0.8)
@@ -369,6 +370,7 @@ internal class SocialRepository private constructor(
                 !isMeById && !isMeByEmail
             }
             .mapNotNull(::mapPerson)
+            .filterNot { it.isRestrictedFromFollow }
             .sortedWith(
                 compareByDescending<FriendProfile> { it.isNowPlaying }
                     .thenByDescending { it.id in mutualIds }
@@ -402,6 +404,12 @@ internal class SocialRepository private constructor(
             ?: ((doc.getLong("follower_count")
                 ?: doc.getLong("followerCount")
                 ?: doc.getLong("followersCount")) ?: 0L).toInt().coerceAtLeast(0)
+        val roleList = buildList<String> {
+            (doc.get("admin_roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            (doc.get("adminRoles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            (doc.get("roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+        }.map { it.trim().lowercase() }
+        val isRestrictedFromFollow = "admin" in roleList || "editor" in roleList
         return FriendProfile(
             id = doc.id,
             name = name,
@@ -416,13 +424,39 @@ internal class SocialRepository private constructor(
             currentSongCover = doc.getString("current_song_cover") ?: doc.getString("currentSongCover"),
             topArtists = (doc.get("top_artists") as? List<*>)?.filterIsInstance<String>().orEmpty(),
             recentReactionEmoji = doc.getString("recent_reaction_emoji") ?: doc.getString("recentReactionEmoji"),
-            listenedTrackCount = (doc.getLong("listened_track_count") ?: doc.getLong("listenedTrackCount") ?: 0L).toInt()
+            listenedTrackCount = (doc.getLong("listened_track_count") ?: doc.getLong("listenedTrackCount") ?: 0L).toInt(),
+            isRestrictedFromFollow = isRestrictedFromFollow
         )
+    }
+
+    private suspend fun isUidEditorOrAdmin(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        val userDoc = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+        val rolesFromUser = buildList<String> {
+            (userDoc?.get("admin_roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            (userDoc?.get("adminRoles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+            (userDoc?.get("roles") as? List<*>)?.filterIsInstance<String>()?.let(::addAll)
+        }.map { it.trim().lowercase() }
+        if ("admin" in rolesFromUser || "editor" in rolesFromUser) return true
+        val hasAdminDoc = runCatching {
+            db.collection("user_roles").document("${uid}__admin").get().await().exists()
+        }.getOrDefault(false)
+        if (hasAdminDoc) return true
+        val hasEditorDoc = runCatching {
+            db.collection("user_roles").document("${uid}__editor").get().await().exists()
+        }.getOrDefault(false)
+        return hasEditorDoc
     }
 
     suspend fun setFollowing(targetUid: String, following: Boolean): Result<Unit> = runCatching {
         val myUid = checkNotNull(currentUid)
         require(targetUid.isNotBlank() && myUid != targetUid && '~' !in myUid && '~' !in targetUid)
+        if (following) {
+            check(!isUidEditorOrAdmin(myUid) && !isUidEditorOrAdmin(targetUid)) {
+                appLocaleManager?.getString(R.string.social_err_follow_restricted)
+                    ?: "Không thể theo dõi hoặc sử dụng tính năng theo dõi với tài khoản quản trị/biên tập viên."
+            }
+        }
         val relation = db.collection(USER_FOLLOWING_USERS).document("$myUid~$targetUid")
         var didFollow = false
         db.runTransaction { transaction ->

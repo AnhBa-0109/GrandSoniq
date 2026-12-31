@@ -2798,4 +2798,21 @@
     <string name="offline_space_freed">Đã giải phóng %1$s</string>
     <string name="offline_read_failed">Không đọc được bản tải. Hãy thử lại hoặc tải lại bài hát.</string>
     <string name="download_account_loading">Đang cập nhật quyền tài khoản. Vui lòng thử lại.</string>
+    <string name="gov_editor_edit_artist_dialog_title">Chỉnh sửa thông tin nghệ sĩ</string>
+    <string name="gov_editor_save_changes_btn">Lưu thay đổi</string>
+    <string name="gov_banner_detail_or_file_hint">Nhập nội dung chi tiết hoặc tải tệp (PDF, Word, Excel, PowerPoint, ODT/ODS/ODP, EPUB, RTF, HTML, TXT, MD, CSV, JSON, XML, ZIP...) để tự động trích xuất nội dung.</string>
+    <string name="gov_banner_extract_success">Đã trích xuất %1$d ký tự nội dung từ tệp.</string>
+    <string name="gov_banner_apply_extracted_btn">Thay thế nội dung</string>
+    <string name="gov_banner_extract_fallback_hint">Tệp đã tải lên thành công (định dạng ảnh/nhạc/video hoặc PDF quét không có lớp chữ).</string>
+    <string name="gov_editor_ai_playlist_btn">Tạo playlist bằng AI</string>
+    <string name="gov_editor_ai_playlist_title">Tạo playlist công khai bằng AI</string>
+    <string name="gov_editor_playlist_owner_note">Playlist biên tập thuộc ứng dụng GrandSoniq, không gắn với nhà phát hành nào.</string>
+    <string name="gov_editor_ai_playlist_prompt_label">Mô tả chủ đề, tâm trạng, thể loại (vd: V-Pop ballad nhẹ nhàng, không rap)</string>
+    <string name="gov_editor_ai_playlist_count_label">Số bài gợi ý</string>
+    <string name="gov_editor_ai_playlist_generate_btn">Phân tích &amp; chọn bài</string>
+    <string name="gov_editor_ai_playlist_empty">Không tìm thấy bài hát phù hợp trong kho đã duyệt. Hãy thử mô tả khác.</string>
+    <string name="gov_editor_ai_playlist_selected_count">Đã chọn %1$d/%2$d bài hát</string>
+    <string name="gov_editor_ai_playlist_load_form_btn">Đưa vào biểu mẫu</string>
+    <string name="gov_editor_ai_playlist_publish_btn">Đăng công khai</string>
+    <string name="social_err_follow_restricted">Không thể theo dõi hoặc sử dụng tính năng theo dõi với tài khoản quản trị/biên tập viên.</string>
 </resources>

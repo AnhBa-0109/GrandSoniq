@@ -3376,8 +3376,10 @@ class AdminGovernanceService private constructor(
         runCatching {
             val cleanId = artistId.trim()
             require(cleanId.isNotBlank()) { appLocaleManager.getString(R.string.gov_err_artist_id_required) }
-            val actor = accessControlManager.requireFresh(AppPermission.EDIT_ARTIST_PROFILES)
-                ?: error(appLocaleManager.getString(R.string.gov_err_not_signed_in))
+            val actor = accessControlManager.requireSessionRoles(
+                setOf(AdminRole.ADMIN),
+                appLocaleManager.getString(R.string.gov_artist_delete_confirm_title)
+            )
 
             val payload = JSONObject().put("artistId", cleanId)
             when (val res = callCloudFunctionOrCheckNotDeployed("deleteArtistProfile", payload)) {
@@ -3946,14 +3948,43 @@ class AdminGovernanceService private constructor(
     suspend fun loadEditorialPlaylists(): Result<List<Playlist>> = withContext(Dispatchers.IO) {
         runCatching {
             accessControlManager.requireSessionFresh(AppPermission.MANAGE_EDITORIAL_PLAYLISTS)
-            firestore.collection("playlists")
-                .whereEqualTo("category", "editorial")
-                .limit(30)
+            val playlists = firestore.collection("playlists")
+                .whereIn("category", listOf("editorial", "curated", "official", "system"))
+                .limit(100)
                 .get()
                 .await()
                 .documents
                 .mapNotNull { it.toPlaylistSafe() }
                 .sortedByDescending { it.updatedAt }
+
+            if (playlists.isEmpty()) return@runCatching emptyList()
+
+            // Các playlist tạo bằng script lưu danh sách bài trong collection `playlist_songs`
+            val missingSongIdsPlaylists = playlists.filter { it.songIds.isEmpty() }
+            if (missingSongIdsPlaylists.isEmpty()) return@runCatching playlists
+
+            val hydratedMap = coroutineScope {
+                missingSongIdsPlaylists.map { pl ->
+                    async {
+                        val links = runCatching {
+                            firestore.collection("playlist_songs")
+                                .whereEqualTo("playlist_id", pl.id)
+                                .get()
+                                .await()
+                                .documents
+                                .sortedBy { (it.getLong("position") ?: Long.MAX_VALUE) }
+                                .mapNotNull { it.getString("song_id")?.trim()?.takeIf { sid -> sid.isNotBlank() } }
+                                .distinct()
+                        }.getOrDefault(emptyList())
+                        pl.id to links
+                    }
+                }.awaitAll().toMap()
+            }
+
+            playlists.map { pl ->
+                val resolvedSongIds = pl.songIds.ifEmpty { hydratedMap[pl.id].orEmpty() }
+                if (resolvedSongIds == pl.songIds) pl else pl.copy(songIds = resolvedSongIds)
+            }
         }
     }
 
@@ -4010,6 +4041,7 @@ class AdminGovernanceService private constructor(
                 "cover_url" to resolvedCoverUrl.ifBlank { null },
                 "category" to "editorial",
                 "owner_name" to appName,
+                "publisher_id" to null,
                 "is_public" to isPublic,
                 "is_collaborative" to false,
                 "last_edited_by" to actor.uid,
@@ -4224,7 +4256,7 @@ class AdminGovernanceService private constructor(
             val cleanAttachmentMime = if (normalizedType == HomeBanner.TARGET_NEWS) attachmentMimeType.trim() else ""
 
             val resolvedImageUrl = if (normalizedType == HomeBanner.TARGET_NEWS) {
-                require(cleanDetailContent.isNotBlank()) {
+                require(cleanDetailContent.isNotBlank() || cleanAttachmentUrl.isNotBlank()) {
                     appLocaleManager.getString(R.string.gov_err_banner_detail_required)
                 }
                 imageUrl.trim()

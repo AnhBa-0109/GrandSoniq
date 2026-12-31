@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.governance.ui
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -88,6 +90,10 @@ import ntu.ntth.grandsoniq.core.model.FeedbackReport
 import ntu.ntth.grandsoniq.core.model.GenreItem
 import ntu.ntth.grandsoniq.core.model.HomeBanner
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiMatchedSong
+import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiPlaylistCandidateMatcher
+import ntu.ntth.grandsoniq.feature.aiplaylist.domain.AiPlaylistPromptFallback
+import ntu.ntth.grandsoniq.feature.discover.data.BannerAttachmentLoader
 import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.ReportStatus
 import ntu.ntth.grandsoniq.core.model.Song
@@ -195,7 +201,7 @@ internal class EditorGovernanceState(
     var removeSongReason by mutableStateOf("")
     var inspectedSubmission by mutableStateOf<CatalogSubmission?>(null)
 
-    var artistSectionTab by mutableStateOf(if (initialInnerMode == "song_artists") "song_artists" else "profiles")
+    var artistSectionTab by mutableStateOf("profiles")
     var preselectedSongIdForArtists by mutableStateOf<String?>(null)
     var artistSearchQuery by mutableStateOf("")
     var artistManageTab by mutableStateOf(false)
@@ -216,6 +222,14 @@ internal class EditorGovernanceState(
     var selectedSongIds by mutableStateOf<List<String>>(emptyList())
     var playlistsPage by mutableIntStateOf(0)
     var pendingDeletePlaylist by mutableStateOf<Playlist?>(null)
+    var showAiPlaylistDialog by mutableStateOf(false)
+    var aiPlaylistPrompt by mutableStateOf("")
+    var aiPlaylistTargetCount by mutableIntStateOf(12)
+    var aiPlaylistMatches by mutableStateOf<List<AiMatchedSong>>(emptyList())
+    var aiPlaylistSelectedIds by mutableStateOf<Set<String>>(emptySet())
+    var aiPlaylistGeneratedTitle by mutableStateOf("")
+    var aiPlaylistGeneratedDesc by mutableStateOf("")
+    var aiPlaylistHasRun by mutableStateOf(false)
 
     var editingBannerId by mutableStateOf<String?>(null)
     var bannerTitle by mutableStateOf("")
@@ -225,6 +239,8 @@ internal class EditorGovernanceState(
     var bannerAttachmentUrl by mutableStateOf("")
     var bannerAttachmentName by mutableStateOf("")
     var bannerAttachmentMimeType by mutableStateOf("")
+    var bannerExtractedText by mutableStateOf("")
+    var bannerExtractFailed by mutableStateOf(false)
     var bannerTargetType by mutableStateOf(HomeBanner.TARGET_PLAYLIST)
     var bannerTargetId by mutableStateOf("")
     var bannerIsActive by mutableStateOf(true)
@@ -248,9 +264,20 @@ internal class EditorGovernanceState(
 
     fun applyInitialInnerMode(mode: String) {
         moderationTab = resolveInitialModerationTab(mode)
-        artistSectionTab = if (mode == "song_artists") "song_artists" else "profiles"
+        artistSectionTab = "profiles"
         curationTab = if (mode == "banners") "banners" else "playlists"
         operationsTab = if (mode == "tiers") "tiers" else "reports"
+    }
+
+    fun resetAiPlaylistDialog() {
+        showAiPlaylistDialog = false
+        aiPlaylistPrompt = ""
+        aiPlaylistTargetCount = 12
+        aiPlaylistMatches = emptyList()
+        aiPlaylistSelectedIds = emptySet()
+        aiPlaylistGeneratedTitle = ""
+        aiPlaylistGeneratedDesc = ""
+        aiPlaylistHasRun = false
     }
 
     fun resetArtistForm() {
@@ -279,6 +306,8 @@ internal class EditorGovernanceState(
         bannerAttachmentUrl = ""
         bannerAttachmentName = ""
         bannerAttachmentMimeType = ""
+        bannerExtractedText = ""
+        bannerExtractFailed = false
         bannerTargetType = HomeBanner.TARGET_PLAYLIST
         bannerTargetId = ""
         bannerIsActive = true
@@ -520,11 +549,33 @@ internal fun EditorGovernanceSection(
         if (uri != null) {
             scope.launch {
                 state.isUploadingAttachment = true
+                state.bannerExtractFailed = false
+                state.bannerExtractedText = ""
                 try {
+                    val mimeTypeHint = context.contentResolver.getType(uri).orEmpty()
+                    val displayNameHint = runCatching {
+                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        }
+                    }.getOrNull().orEmpty()
+                    val extracted = BannerAttachmentLoader.extractTextFromLocalUri(
+                        context = context,
+                        uri = uri,
+                        fileName = displayNameHint,
+                        mimeType = mimeTypeHint
+                    )
+                    if (!extracted.isNullOrBlank()) {
+                        state.bannerExtractedText = extracted
+                        if (state.bannerDetailContent.isBlank()) {
+                            state.bannerDetailContent = extracted
+                        }
+                    } else {
+                        state.bannerExtractFailed = true
+                    }
                     onUploadBannerAttachment(uri).onSuccess { uploaded ->
                         state.bannerAttachmentUrl = uploaded.url
-                        state.bannerAttachmentName = uploaded.displayName
-                        state.bannerAttachmentMimeType = uploaded.mimeType
+                        state.bannerAttachmentName = uploaded.displayName.ifBlank { displayNameHint }
+                        state.bannerAttachmentMimeType = uploaded.mimeType.ifBlank { mimeTypeHint }
                     }
                 } finally {
                     state.isUploadingAttachment = false
@@ -747,22 +798,12 @@ internal fun EditorGovernanceSection(
                 onTogglePreviewAudio = togglePreviewAudio,
                 onSeekPreviewAudio = seekPreviewAudio,
                 onPlaySong = onPlaySong,
-                onEditSongArtists = { songId ->
-                    state.preselectedSongIdForArtists = songId
-                    state.artistSectionTab = "song_artists"
-                    setSubSection(EditorSubSection.ARTISTS)
-                }
+                onEditSongArtists = { _ -> }
             )
 
             EditorSubSection.ARTISTS -> EditorArtistsTabContent(
                 state = state,
-                artists = artists,
-                catalogOptions = catalogOptions,
-                catalogSongs = catalogSongs,
-                onPickAvatar = { artistAvatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onPickCover = { artistCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onSaveArtist = onSaveArtist,
-                onUpdateSongArtists = onUpdateSongArtists
+                artists = artists
             )
 
             EditorSubSection.CURATION -> EditorCurationTabContent(
@@ -794,6 +835,11 @@ internal fun EditorGovernanceSection(
 
     EditorGovernanceConfirmDialogs(
         state = state,
+        catalogSongs = catalogSongs.ifEmpty { catalogOptions.songs },
+        onPickArtistAvatar = { artistAvatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onPickArtistCover = { artistCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onSaveArtist = onSaveArtist,
+        onSaveEditorialPlaylist = onSaveEditorialPlaylist,
         onDeleteArtist = onDeleteArtist,
         onDeleteEditorialPlaylist = onDeleteEditorialPlaylist,
         onDeleteBanner = onDeleteBanner,
@@ -1057,12 +1103,6 @@ private fun EditorModerationTabContent(
                             )
                         )
                     }
-                    add(
-                        EditorOverflowAction(
-                            label = stringResource(R.string.gov_edit_artists_btn),
-                            onClick = { onEditSongArtists(song.id) }
-                        )
-                    )
                     if (modStatus != ModerationStatus.REMOVED) {
                         add(
                             EditorOverflowAction(
@@ -1574,14 +1614,6 @@ private fun EditorQueueSubmissionCard(
                                         onClick = { state.inspectedSubmission = item }
                                     )
                                 )
-                                if (item.type == "song" && canModerateOwnOrAny) {
-                                    add(
-                                        EditorOverflowAction(
-                                            label = stringResource(R.string.gov_edit_artists_btn),
-                                            onClick = { onEditSongArtists(item.id) }
-                                        )
-                                    )
-                                }
                             }
                         )
                     }
@@ -1831,313 +1863,130 @@ private fun EditorQueueSubmissionCard(
 @Composable
 private fun EditorArtistsTabContent(
     state: EditorGovernanceState,
-    artists: List<Artist>,
-    catalogOptions: GovernanceCatalogOptions,
-    catalogSongs: List<Song>,
-    onPickAvatar: () -> Unit,
-    onPickCover: () -> Unit,
-    onSaveArtist: (id: String?, name: String, bio: String, avatarUrl: String, coverUrl: String, verified: Boolean) -> Unit,
-    onUpdateSongArtists: (songId: String, songTitle: String, artistIds: List<String>, artistCredits: List<SongArtistCredit>) -> Unit
+    artists: List<Artist>
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GovernanceChip(
-            label = stringResource(R.string.gov_editor_mode_artist_profiles_count, artists.size),
-            selected = state.artistSectionTab == "profiles",
-            onClick = { state.artistSectionTab = "profiles" }
-        )
-        GovernanceChip(
-            label = stringResource(R.string.gov_editor_sub_song_artists),
-            selected = state.artistSectionTab == "song_artists",
-            onClick = { state.artistSectionTab = "song_artists" }
-        )
-    }
-
-    if (state.artistSectionTab == "song_artists") {
-        SongParticipatingArtistsEditorCard(
-            songs = catalogSongs.ifEmpty { catalogOptions.songs },
-            artists = catalogOptions.artists,
-            preselectedSongId = state.preselectedSongIdForArtists,
-            onSaveSongArtists = onUpdateSongArtists
-        )
-    } else {
-        GovernanceSectionCard(title = stringResource(R.string.gov_artists_editor_header, artists.size)) {
-            if (state.showRestoredDraftBanner) {
-                GovernanceRestoredDraftBanner(
-                    onClearDraft = {
-                        state.resetArtistForm()
-                        state.showRestoredDraftBanner = false
-                    }
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GovernanceChip(
-                    label = stringResource(R.string.gov_artist_add_tab),
-                    selected = !state.artistManageTab,
-                    onClick = {
-                        state.artistManageTab = false
-                        state.resetArtistForm()
-                    }
-                )
-                GovernanceChip(
-                    label = stringResource(R.string.gov_artist_manage_tab),
-                    selected = state.artistManageTab,
-                    onClick = { state.artistManageTab = true }
-                )
-            }
-
-            if (!state.artistManageTab) {
-                ArtistProfilePreviewCard(
-                    name = state.artistName,
-                    bio = state.artistBio,
-                    avatarUrl = state.artistAvatar,
-                    coverUrl = state.artistCover,
-                    isVerified = state.artistVerified
-                )
-                GovernanceField(
-                    value = state.artistName,
-                    onValueChange = { state.artistName = it },
-                    label = stringResource(R.string.gov_artist_new_name)
-                )
-                GovernanceField(
-                    value = state.artistBio,
-                    onValueChange = { state.artistBio = it },
-                    label = stringResource(R.string.gov_artist_bio),
-                    singleLine = false
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onPickAvatar,
-                        enabled = !state.isUploadingImage,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                    }
-                    OutlinedButton(
-                        onClick = onPickCover,
-                        enabled = !state.isUploadingImage,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                    }
-                }
-                if (state.isUploadingImage) {
-                    Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
-                }
-                UploadedImageDemoCard(
-                    imageUrl = state.artistAvatar,
-                    label = stringResource(R.string.gov_pick_avatar_btn),
-                    isCircle = true,
-                    onClear = { state.artistAvatar = "" }
-                )
-                UploadedImageDemoCard(
-                    imageUrl = state.artistCover,
-                    label = stringResource(R.string.gov_pick_cover_btn),
-                    isWide = true,
-                    onClear = { state.artistCover = "" }
-                )
-                PrimaryActionButton(
-                    text = stringResource(R.string.gov_artist_add_btn),
-                    enabled = state.artistName.isNotBlank() && !state.isUploadingImage,
-                    onClick = {
-                        onSaveArtist(null, state.artistName, state.artistBio, state.artistAvatar, state.artistCover, state.artistVerified)
-                        state.resetArtistForm()
-                    }
-                )
+    GovernanceSectionCard(title = stringResource(R.string.gov_artists_editor_header, artists.size)) {
+        val filteredArtists = remember(artists, state.artistSearchQuery) {
+            val rawQuery = state.artistSearchQuery.trim().lowercase()
+            val normQuery = rawQuery.normalizeForMatching()
+            if (rawQuery.isEmpty()) {
+                artists
             } else {
-                if (state.editingArtistId != null) {
-                    ArtistProfilePreviewCard(
-                        name = state.artistName,
-                        bio = state.artistBio,
-                        avatarUrl = state.artistAvatar,
-                        coverUrl = state.artistCover,
-                        isVerified = state.artistVerified
-                    )
-                    GovernanceField(
-                        value = state.artistName,
-                        onValueChange = { state.artistName = it },
-                        label = stringResource(R.string.gov_artist_new_name)
-                    )
-                    GovernanceField(
-                        value = state.artistBio,
-                        onValueChange = { state.artistBio = it },
-                        label = stringResource(R.string.gov_artist_bio),
-                        singleLine = false
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = onPickAvatar,
-                            enabled = !state.isUploadingImage,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                        }
-                        OutlinedButton(
-                            onClick = onPickCover,
-                            enabled = !state.isUploadingImage,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-                        }
-                    }
-                    if (state.isUploadingImage) {
-                        Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
-                    }
-                    UploadedImageDemoCard(
-                        imageUrl = state.artistAvatar,
-                        label = stringResource(R.string.gov_pick_avatar_btn),
-                        isCircle = true,
-                        onClear = { state.artistAvatar = "" }
-                    )
-                    UploadedImageDemoCard(
-                        imageUrl = state.artistCover,
-                        label = stringResource(R.string.gov_pick_cover_btn),
-                        isWide = true,
-                        onClear = { state.artistCover = "" }
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        PrimaryActionButton(
-                            text = stringResource(R.string.gov_artist_add_btn),
-                            enabled = state.artistName.isNotBlank() && !state.isUploadingImage,
-                            onClick = {
-                                onSaveArtist(state.editingArtistId, state.artistName, state.artistBio, state.artistAvatar, state.artistCover, state.artistVerified)
-                                state.resetArtistForm()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = { state.resetArtistForm() },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(stringResource(R.string.gov_artist_cancel_edit), fontSize = 12.sp, color = GrandSoniqTextMuted)
-                        }
-                    }
-                    HorizontalDivider(color = GrandSoniqDivider)
+                artists.filter { art ->
+                    art.name.lowercase().contains(rawQuery) ||
+                        art.bio.lowercase().contains(rawQuery) ||
+                        art.id.lowercase().contains(rawQuery) ||
+                        (normQuery.isNotEmpty() && (
+                            art.name.normalizeForMatching().contains(normQuery) ||
+                                art.bio.normalizeForMatching().contains(normQuery)
+                            ))
                 }
+            }
+        }
+        LaunchedEffect(state.artistSearchQuery) { state.artistsPage = 0 }
+        val totalArtistPages = ((filteredArtists.size + EDITOR_PAGE_SIZE - 1) / EDITOR_PAGE_SIZE).coerceAtLeast(1)
+        val safeArtistsPage = state.artistsPage.coerceIn(0, totalArtistPages - 1)
+        val pagedArtists = remember(filteredArtists, safeArtistsPage) {
+            filteredArtists.drop(safeArtistsPage * EDITOR_PAGE_SIZE).take(EDITOR_PAGE_SIZE)
+        }
 
-                val filteredArtists = remember(artists, state.artistSearchQuery) {
-                    val rawQuery = state.artistSearchQuery.trim().lowercase()
-                    val normQuery = rawQuery.normalizeForMatching()
-                    if (rawQuery.isEmpty()) {
-                        artists
-                    } else {
-                        artists.filter { art ->
-                            art.name.lowercase().contains(rawQuery) ||
-                                art.bio.lowercase().contains(rawQuery) ||
-                                (normQuery.isNotEmpty() && (
-                                    art.name.normalizeForMatching().contains(normQuery) ||
-                                        art.bio.normalizeForMatching().contains(normQuery)
-                                    ))
-                        }
-                    }
-                }
-                LaunchedEffect(state.artistSearchQuery) { state.artistsPage = 0 }
-                val totalArtistPages = ((filteredArtists.size + EDITOR_PAGE_SIZE - 1) / EDITOR_PAGE_SIZE).coerceAtLeast(1)
-                val safeArtistsPage = state.artistsPage.coerceIn(0, totalArtistPages - 1)
-                val pagedArtists = remember(filteredArtists, safeArtistsPage) {
-                    filteredArtists.drop(safeArtistsPage * EDITOR_PAGE_SIZE).take(EDITOR_PAGE_SIZE)
-                }
-
-                GovernanceField(
-                    value = state.artistSearchQuery,
-                    onValueChange = { state.artistSearchQuery = it },
-                    label = stringResource(R.string.gov_artist_search_hint),
-                    leadingIcon = GrandSoniqIcons.Search,
-                    trailingIcon = if (state.artistSearchQuery.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { state.artistSearchQuery = "" }) {
-                                Icon(
-                                    imageVector = GrandSoniqIcons.Close,
-                                    contentDescription = null,
-                                    tint = GrandSoniqTextMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                )
-                if (filteredArtists.isEmpty()) {
-                    GovernanceItemCard {
-                        Text(
-                            text = stringResource(R.string.gov_search_no_results),
-                            fontSize = 12.sp,
-                            color = GrandSoniqTextMuted
+        GovernanceField(
+            value = state.artistSearchQuery,
+            onValueChange = { state.artistSearchQuery = it },
+            label = stringResource(R.string.gov_artist_search_hint),
+            leadingIcon = GrandSoniqIcons.Search,
+            trailingIcon = if (state.artistSearchQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { state.artistSearchQuery = "" }) {
+                        Icon(
+                            imageVector = GrandSoniqIcons.Close,
+                            contentDescription = null,
+                            tint = GrandSoniqTextMuted,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
-                pagedArtists.forEach { art ->
-                    GovernanceItemCard {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
-                                name = art.name,
-                                avatarUrl = art.avatarUrl,
-                                size = 44.dp
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = art.name,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = GrandSoniqTextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    if (art.isVerified) {
-                                        StatusBadge(label = stringResource(R.string.gov_editor_artist_verified_badge), isPositive = true)
-                                    }
-                                }
-                                Text(
-                                    art.bio.ifBlank { stringResource(R.string.gov_artist_bio) },
-                                    fontSize = 11.sp,
-                                    color = GrandSoniqTextMuted,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            EditorItemOverflowMenu(
-                                actions = listOf(
-                                    EditorOverflowAction(
-                                        label = stringResource(R.string.gov_edit_item),
-                                        onClick = {
-                                            state.editingArtistId = art.id
-                                            state.artistName = art.name
-                                            state.artistBio = art.bio
-                                            state.artistAvatar = art.avatarUrl
-                                            state.artistCover = art.coverUrl
-                                            state.artistVerified = art.isVerified
-                                        }
-                                    ),
-                                    EditorOverflowAction(
-                                        label = stringResource(R.string.gov_delete_item_btn),
-                                        isDestructive = true,
-                                        onClick = { state.pendingDeleteArtist = art }
-                                    )
-                                )
-                            )
-                        }
-                    }
-                }
-                GovernancePaginationBar(
-                    currentPage = safeArtistsPage,
-                    totalPages = totalArtistPages,
-                    totalItems = filteredArtists.size,
-                    onPageChange = { state.artistsPage = it }
+            } else {
+                null
+            }
+        )
+        if (filteredArtists.isEmpty()) {
+            GovernanceItemCard {
+                Text(
+                    text = stringResource(R.string.gov_search_no_results),
+                    fontSize = 12.sp,
+                    color = GrandSoniqTextMuted
                 )
             }
         }
+        pagedArtists.forEach { art ->
+            GovernanceItemCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ntu.ntth.grandsoniq.core.ui.ArtistInitialAvatar(
+                        name = art.name,
+                        avatarUrl = art.avatarUrl,
+                        size = 44.dp
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = art.name,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GrandSoniqTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (art.isVerified) {
+                                StatusBadge(label = stringResource(R.string.gov_editor_artist_verified_badge), isPositive = true)
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.gov_editor_detail_id_format, art.id),
+                            fontSize = 10.sp,
+                            color = GrandSoniqTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            art.bio.ifBlank { stringResource(R.string.gov_artist_bio) },
+                            fontSize = 11.sp,
+                            color = GrandSoniqTextMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    EditorItemOverflowMenu(
+                        actions = listOf(
+                            EditorOverflowAction(
+                                label = stringResource(R.string.gov_edit_item),
+                                onClick = {
+                                    state.editingArtistId = art.id
+                                    state.artistName = art.name
+                                    state.artistBio = art.bio
+                                    state.artistAvatar = art.avatarUrl
+                                    state.artistCover = art.coverUrl
+                                    state.artistVerified = art.isVerified
+                                }
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        GovernancePaginationBar(
+            currentPage = safeArtistsPage,
+            totalPages = totalArtistPages,
+            totalItems = filteredArtists.size,
+            onPageChange = { state.artistsPage = it }
+        )
     }
 }
 
@@ -2193,6 +2042,27 @@ private fun EditorCurationTabContent(
                     }
                 )
             }
+            OutlinedButton(
+                onClick = {
+                    state.resetAiPlaylistDialog()
+                    state.showAiPlaylistDialog = true
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.gov_editor_ai_playlist_btn),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GrandSoniqAccent
+                )
+            }
+            Text(
+                text = stringResource(R.string.gov_editor_playlist_owner_note),
+                fontSize = 11.sp,
+                color = GrandSoniqTextMuted
+            )
             EditorialPlaylistPreviewCard(
                 name = state.editorialName,
                 description = state.editorialDesc,
@@ -2269,6 +2139,7 @@ private fun EditorCurationTabContent(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(pl.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = GrandSoniqTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val plMeta = buildList {
+                                add(pl.ownerName.ifBlank { stringResource(R.string.app_name) })
                                 add(stringResource(R.string.gov_editor_playlist_tracks_count, pl.songIds.size))
                                 if (pl.description.isNotBlank()) add(pl.description)
                                 if (pl.updatedAt > 0L) add(editorDateFormatter.format(Date(pl.updatedAt)))
@@ -2357,8 +2228,9 @@ private fun EditorCurationTabContent(
         }
         val canSaveBanner = state.bannerTitle.isNotBlank() &&
             !state.isUploadingImage &&
+            !state.isUploadingAttachment &&
             when {
-                isNewsBanner -> state.bannerDetailContent.isNotBlank()
+                isNewsBanner -> state.bannerDetailContent.isNotBlank() || state.bannerAttachmentUrl.isNotBlank()
                 isPremiumBanner -> true
                 else -> state.bannerTargetId.isNotBlank()
             }
@@ -2552,12 +2424,51 @@ private fun EditorCurationTabContent(
                                 state.bannerAttachmentUrl = ""
                                 state.bannerAttachmentName = ""
                                 state.bannerAttachmentMimeType = ""
+                                state.bannerExtractedText = ""
+                                state.bannerExtractFailed = false
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(stringResource(R.string.gov_banner_clear_attachment_btn), fontSize = 11.sp, color = GrandSoniqTextMuted)
                         }
                     }
+                }
+                Text(
+                    text = stringResource(R.string.gov_banner_detail_or_file_hint),
+                    fontSize = 11.sp,
+                    color = GrandSoniqTextMuted
+                )
+                if (state.bannerExtractedText.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_banner_extract_success, state.bannerExtractedText.length),
+                            fontSize = 11.sp,
+                            color = GrandSoniqAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.bannerDetailContent != state.bannerExtractedText) {
+                            TextButton(
+                                onClick = { state.bannerDetailContent = state.bannerExtractedText },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.gov_banner_apply_extracted_btn),
+                                    fontSize = 11.sp,
+                                    color = GrandSoniqAccent
+                                )
+                            }
+                        }
+                    }
+                } else if (state.bannerExtractFailed && state.bannerAttachmentUrl.isNotBlank()) {
+                    Text(
+                        text = stringResource(R.string.gov_banner_extract_fallback_hint),
+                        fontSize = 11.sp,
+                        color = GrandSoniqTextMuted
+                    )
                 }
                 if (state.bannerAttachmentUrl.isNotBlank()) {
                     Text(
@@ -2808,15 +2719,16 @@ private fun EditorOperationsTabContent(
             }
         }
         "charts" -> GovernanceSectionCard(title = stringResource(R.string.gov_sub_charts)) {
-            if (chartSongs.isEmpty()) {
+            val topChartSongs = remember(chartSongs) { chartSongs.take(15) }
+            if (topChartSongs.isEmpty()) {
                 Text(stringResource(R.string.gov_queue_empty), fontSize = 12.sp, color = GrandSoniqTextMuted)
             }
-            chartSongs.forEachIndexed { idx, song ->
+            topChartSongs.forEachIndexed { idx, song ->
                 GovernanceItemCard {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = onPlaySong != null) { onPlaySong?.invoke(song, chartSongs) },
+                            .clickable(enabled = onPlaySong != null) { onPlaySong?.invoke(song, topChartSongs) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -2937,6 +2849,11 @@ private fun EditorOperationsTabContent(
 @Composable
 private fun EditorGovernanceConfirmDialogs(
     state: EditorGovernanceState,
+    catalogSongs: List<Song> = emptyList(),
+    onPickArtistAvatar: () -> Unit = {},
+    onPickArtistCover: () -> Unit = {},
+    onSaveArtist: (id: String?, name: String, bio: String, avatarUrl: String, coverUrl: String, verified: Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onSaveEditorialPlaylist: (id: String?, name: String, desc: String, coverUrl: String, songIds: List<String>) -> Unit = { _, _, _, _, _ -> },
     onDeleteArtist: (id: String, name: String) -> Unit,
     onDeleteEditorialPlaylist: (id: String) -> Unit,
     onDeleteBanner: (id: String) -> Unit,
@@ -3074,33 +2991,369 @@ private fun EditorGovernanceConfirmDialogs(
         )
     }
 
-    state.pendingDeleteArtist?.let { targetArtist ->
-        AlertDialog(
-            onDismissRequest = { state.pendingDeleteArtist = null },
-            containerColor = GrandSoniqPanel,
-            title = {
-                Text(stringResource(R.string.gov_artist_delete_confirm_title), color = GrandSoniqTextPrimary, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Text(stringResource(R.string.gov_artist_delete_confirm_body, targetArtist.name), color = GrandSoniqTextMuted, fontSize = 13.sp)
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDeleteArtist(targetArtist.id, targetArtist.name)
-                    if (state.editingArtistId == targetArtist.id) {
-                        state.resetArtistForm()
+    state.editingArtistId?.let { editArtistId ->
+        Dialog(
+            onDismissRequest = { state.resetArtistForm() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = GrandSoniqPanel,
+                border = BorderStroke(1.dp, GrandSoniqDivider)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 620.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.gov_editor_edit_artist_dialog_title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GrandSoniqTextPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.gov_editor_detail_id_format, editArtistId),
+                                fontSize = 11.sp,
+                                color = GrandSoniqTextMuted
+                            )
+                        }
+                        IconButton(onClick = { state.resetArtistForm() }) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Close,
+                                contentDescription = stringResource(R.string.common_cancel),
+                                tint = GrandSoniqTextMuted
+                            )
+                        }
                     }
-                    state.pendingDeleteArtist = null
-                }) {
-                    Text(stringResource(R.string.gov_remove_violation_btn), color = GrandSoniqError, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.pendingDeleteArtist = null }) {
-                    Text(stringResource(R.string.gov_artist_cancel_edit), color = GrandSoniqTextMuted)
+                    ArtistProfilePreviewCard(
+                        name = state.artistName,
+                        bio = state.artistBio,
+                        avatarUrl = state.artistAvatar,
+                        coverUrl = state.artistCover,
+                        isVerified = state.artistVerified
+                    )
+                    GovernanceField(
+                        value = state.artistName,
+                        onValueChange = { state.artistName = it },
+                        label = stringResource(R.string.gov_artist_new_name)
+                    )
+                    GovernanceField(
+                        value = state.artistBio,
+                        onValueChange = { state.artistBio = it },
+                        label = stringResource(R.string.gov_artist_bio),
+                        singleLine = false
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gov_editor_artist_verified_badge),
+                            fontSize = 13.sp,
+                            color = GrandSoniqTextPrimary
+                        )
+                        Switch(
+                            checked = state.artistVerified,
+                            onCheckedChange = { state.artistVerified = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = GrandSoniqOnAccent,
+                                checkedTrackColor = GrandSoniqAccent
+                            )
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = onPickArtistAvatar,
+                            enabled = !state.isUploadingImage,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.gov_pick_avatar_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                        }
+                        OutlinedButton(
+                            onClick = onPickArtistCover,
+                            enabled = !state.isUploadingImage,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                        }
+                    }
+                    if (state.isUploadingImage) {
+                        Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+                    }
+                    UploadedImageDemoCard(
+                        imageUrl = state.artistAvatar,
+                        label = stringResource(R.string.gov_pick_avatar_btn),
+                        isCircle = true,
+                        onClear = { state.artistAvatar = "" }
+                    )
+                    UploadedImageDemoCard(
+                        imageUrl = state.artistCover,
+                        label = stringResource(R.string.gov_pick_cover_btn),
+                        isWide = true,
+                        onClear = { state.artistCover = "" }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { state.resetArtistForm() },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.gov_artist_cancel_edit), fontSize = 12.sp, color = GrandSoniqTextMuted)
+                        }
+                        PrimaryActionButton(
+                            text = stringResource(R.string.gov_editor_save_changes_btn),
+                            enabled = state.artistName.isNotBlank() && !state.isUploadingImage,
+                            onClick = {
+                                onSaveArtist(
+                                    editArtistId,
+                                    state.artistName,
+                                    state.artistBio,
+                                    state.artistAvatar,
+                                    state.artistCover,
+                                    state.artistVerified
+                                )
+                                state.resetArtistForm()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
-        )
+        }
+    }
+
+    if (state.showAiPlaylistDialog) {
+        Dialog(
+            onDismissRequest = { state.resetAiPlaylistDialog() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = GrandSoniqPanel,
+                border = BorderStroke(1.dp, GrandSoniqDivider)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 640.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.gov_editor_ai_playlist_title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GrandSoniqTextPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.gov_editor_playlist_owner_note),
+                                fontSize = 11.sp,
+                                color = GrandSoniqTextMuted
+                            )
+                        }
+                        IconButton(onClick = { state.resetAiPlaylistDialog() }) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Close,
+                                contentDescription = stringResource(R.string.common_cancel),
+                                tint = GrandSoniqTextMuted
+                            )
+                        }
+                    }
+                    GovernanceField(
+                        value = state.aiPlaylistPrompt,
+                        onValueChange = { state.aiPlaylistPrompt = it },
+                        label = stringResource(R.string.gov_editor_ai_playlist_prompt_label),
+                        singleLine = false
+                    )
+                    PickerLabelText(stringResource(R.string.gov_editor_ai_playlist_count_label))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(8, 12, 15, 20).forEach { count ->
+                            GovernanceChip(
+                                label = "$count",
+                                selected = state.aiPlaylistTargetCount == count,
+                                onClick = { state.aiPlaylistTargetCount = count }
+                            )
+                        }
+                    }
+                    PrimaryActionButton(
+                        text = stringResource(R.string.gov_editor_ai_playlist_generate_btn),
+                        enabled = state.aiPlaylistPrompt.trim().length >= 3,
+                        onClick = {
+                            val prompt = state.aiPlaylistPrompt.trim()
+                            val parsed = AiPlaylistPromptFallback.parse(prompt).copy(
+                                targetCount = state.aiPlaylistTargetCount
+                            )
+                            val matches = AiPlaylistCandidateMatcher.match(
+                                catalogSongs = catalogSongs,
+                                filter = parsed,
+                                playableOnlyForFreeTier = false
+                            )
+                            state.aiPlaylistGeneratedTitle = parsed.suggestedTitle.ifBlank { prompt.take(56) }
+                            state.aiPlaylistGeneratedDesc = parsed.suggestedDescription.ifBlank { prompt }
+                            state.aiPlaylistMatches = matches
+                            state.aiPlaylistSelectedIds = matches.map { it.song.id }.toSet()
+                            state.aiPlaylistHasRun = true
+                        }
+                    )
+                    if (state.aiPlaylistHasRun) {
+                        HorizontalDivider(color = GrandSoniqDivider.copy(alpha = 0.6f))
+                        if (state.aiPlaylistMatches.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.gov_editor_ai_playlist_empty),
+                                fontSize = 12.sp,
+                                color = GrandSoniqTextMuted
+                            )
+                        } else {
+                            GovernanceField(
+                                value = state.aiPlaylistGeneratedTitle,
+                                onValueChange = { state.aiPlaylistGeneratedTitle = it },
+                                label = stringResource(R.string.gov_editorial_name_label)
+                            )
+                            GovernanceField(
+                                value = state.aiPlaylistGeneratedDesc,
+                                onValueChange = { state.aiPlaylistGeneratedDesc = it },
+                                label = stringResource(R.string.gov_editorial_desc_label),
+                                singleLine = false
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.gov_editor_ai_playlist_selected_count,
+                                    state.aiPlaylistSelectedIds.size,
+                                    state.aiPlaylistMatches.size
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GrandSoniqAccent
+                            )
+                            state.aiPlaylistMatches.forEach { matched ->
+                                val song = matched.song
+                                val checked = song.id in state.aiPlaylistSelectedIds
+                                GovernanceItemCard {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                state.aiPlaylistSelectedIds = if (checked) {
+                                                    state.aiPlaylistSelectedIds - song.id
+                                                } else {
+                                                    state.aiPlaylistSelectedIds + song.id
+                                                }
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = { isChecked ->
+                                                state.aiPlaylistSelectedIds = if (isChecked) {
+                                                    state.aiPlaylistSelectedIds + song.id
+                                                } else {
+                                                    state.aiPlaylistSelectedIds - song.id
+                                                }
+                                            }
+                                        )
+                                        GrandSoniqArtwork(
+                                            url = song.coverUrl,
+                                            modifier = Modifier.size(38.dp),
+                                            shape = RoundedCornerShape(6.dp),
+                                            fallbackIcon = GrandSoniqIcons.MusicNote
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = song.title,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = GrandSoniqTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${song.artistName} · ${song.genre.ifBlank { song.genreID }.uppercase()}",
+                                                fontSize = 10.sp,
+                                                color = GrandSoniqTextMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val pickedIds = state.aiPlaylistMatches
+                                            .map { it.song.id }
+                                            .filter { it in state.aiPlaylistSelectedIds }
+                                        state.editingPlaylistId = null
+                                        state.editorialName = state.aiPlaylistGeneratedTitle.trim()
+                                        state.editorialDesc = state.aiPlaylistGeneratedDesc.trim()
+                                        state.editorialCoverUrl = ""
+                                        state.selectedSongIds = pickedIds
+                                        state.resetAiPlaylistDialog()
+                                    },
+                                    enabled = state.aiPlaylistSelectedIds.isNotEmpty() && state.aiPlaylistGeneratedTitle.isNotBlank(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.gov_editor_ai_playlist_load_form_btn),
+                                        fontSize = 12.sp,
+                                        color = GrandSoniqAccent
+                                    )
+                                }
+                                PrimaryActionButton(
+                                    text = stringResource(R.string.gov_editor_ai_playlist_publish_btn),
+                                    enabled = state.aiPlaylistSelectedIds.isNotEmpty() && state.aiPlaylistGeneratedTitle.isNotBlank(),
+                                    onClick = {
+                                        val pickedIds = state.aiPlaylistMatches
+                                            .map { it.song.id }
+                                            .filter { it in state.aiPlaylistSelectedIds }
+                                        onSaveEditorialPlaylist(
+                                            null,
+                                            state.aiPlaylistGeneratedTitle.trim(),
+                                            state.aiPlaylistGeneratedDesc.trim(),
+                                            "",
+                                            pickedIds
+                                        )
+                                        state.resetAiPlaylistDialog()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     val songToRemove = state.pendingRemoveSong

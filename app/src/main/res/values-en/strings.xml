@@ -2798,4 +2798,21 @@
     <string name="offline_space_freed">Freed %1$s</string>
     <string name="offline_read_failed">Cannot read this download. Try again or download the song again.</string>
     <string name="download_account_loading">Loading account permissions. Please try again.</string>
+    <string name="gov_editor_edit_artist_dialog_title">Edit artist profile</string>
+    <string name="gov_editor_save_changes_btn">Save changes</string>
+    <string name="gov_banner_detail_or_file_hint">Enter detailed content or upload a file (PDF, Word, Excel, PowerPoint, ODT/ODS/ODP, EPUB, RTF, HTML, TXT, MD, CSV, JSON, XML, ZIP...) to extract content automatically.</string>
+    <string name="gov_banner_extract_success">Extracted %1$d characters from file.</string>
+    <string name="gov_banner_apply_extracted_btn">Replace content</string>
+    <string name="gov_banner_extract_fallback_hint">File uploaded successfully (media format or scanned PDF without text layer).</string>
+    <string name="gov_editor_ai_playlist_btn">Create playlist with AI</string>
+    <string name="gov_editor_ai_playlist_title">Create public AI playlist</string>
+    <string name="gov_editor_playlist_owner_note">Editorial playlists belong to GrandSoniq and are not tied to any publisher.</string>
+    <string name="gov_editor_ai_playlist_prompt_label">Describe theme, mood, or genre (e.g. mellow V-Pop ballad, no rap)</string>
+    <string name="gov_editor_ai_playlist_count_label">Target track count</string>
+    <string name="gov_editor_ai_playlist_generate_btn">Analyze &amp; pick tracks</string>
+    <string name="gov_editor_ai_playlist_empty">No matching songs found in the approved catalog. Try another prompt.</string>
+    <string name="gov_editor_ai_playlist_selected_count">Selected %1$d/%2$d tracks</string>
+    <string name="gov_editor_ai_playlist_load_form_btn">Load into form</string>
+    <string name="gov_editor_ai_playlist_publish_btn">Publish now</string>
+    <string name="social_err_follow_restricted">Following is not allowed for admin or editor accounts.</string>
 </resources>
