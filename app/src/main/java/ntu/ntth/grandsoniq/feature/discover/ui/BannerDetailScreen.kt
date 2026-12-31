@@ -549,6 +549,20 @@ private fun BannerInlineAttachmentPresenter(
                 )
             }
         }
+        is BannerAttachmentContentState.BlockedByHost -> {
+            Text(
+                text = stringResource(R.string.gov_banner_attachment_blocked_host, state.statusCode),
+                color = GrandSoniqTextMuted,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(GrandSoniqPanel)
+                    .border(1.dp, GrandSoniqDivider, RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+            )
+        }
         BannerAttachmentContentState.Error -> {
             Text(
                 text = stringResource(R.string.gov_banner_attachment_error),

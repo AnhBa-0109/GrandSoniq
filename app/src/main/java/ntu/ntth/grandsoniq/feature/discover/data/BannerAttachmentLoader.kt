@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.text.Html
 import android.util.Xml
@@ -23,6 +24,7 @@ import java.io.File
 import java.nio.charset.Charset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.zip.Inflater
 import java.util.zip.ZipInputStream
 
 data class BannerDocumentSection(
@@ -48,8 +50,11 @@ sealed interface BannerAttachmentContentState {
         val mimeType: String,
         val sizeBytes: Long
     ) : BannerAttachmentContentState
+    data class BlockedByHost(val statusCode: Int) : BannerAttachmentContentState
     data object Error : BannerAttachmentContentState
 }
+
+private class HttpBlockedException(val statusCode: Int) : IllegalStateException("HTTP $statusCode")
 
 internal object BannerAttachmentLoader {
     private const val MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
@@ -78,6 +83,230 @@ internal object BannerAttachmentLoader {
         "go", "rs", "c", "cpp", "h", "hpp", "cs", "php", "css", "scss", "sh", "bat", "gradle"
     )
 
+    suspend fun extractTextFromLocalUri(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+        mimeType: String
+    ): String? = withContext(Dispatchers.IO) {
+        val bytes = runCatching { readLocalUriBytes(context, uri) }.getOrNull()
+            ?: return@withContext null
+        if (bytes.isEmpty()) return@withContext null
+        currentCoroutineContext().ensureActive()
+
+        val hintedKind = detectHintedKind("", fileName, mimeType)
+        val resolvedKind = resolveKindWithSniffing(hintedKind, bytes)
+        val extracted = runCatching {
+            when (resolvedKind) {
+                AttachmentKind.IMAGE,
+                AttachmentKind.AUDIO,
+                AttachmentKind.VIDEO -> null
+                AttachmentKind.PDF -> extractPdfTextBestEffort(bytes)
+                AttachmentKind.DOCX -> contentStateToPlainText(extractDocx(bytes))
+                AttachmentKind.PPTX -> contentStateToPlainText(extractPptx(bytes))
+                AttachmentKind.XLSX -> contentStateToPlainText(extractXlsx(bytes))
+                AttachmentKind.ODT -> contentStateToPlainText(extractOdt(bytes))
+                AttachmentKind.ODS -> contentStateToPlainText(extractOds(bytes))
+                AttachmentKind.ODP -> contentStateToPlainText(extractOdp(bytes))
+                AttachmentKind.EPUB -> contentStateToPlainText(extractEpub(bytes))
+                AttachmentKind.ZIP -> contentStateToPlainText(inspectZipArchive(bytes, fileName, mimeType))
+                AttachmentKind.RTF -> contentStateToPlainText(extractRtf(bytes))
+                AttachmentKind.HTML -> contentStateToPlainText(extractHtml(bytes))
+                AttachmentKind.TEXT -> contentStateToPlainText(extractPlainText(bytes, fileName, mimeType))
+                AttachmentKind.UNKNOWN -> contentStateToPlainText(extractFallbackReadableOrInfo(bytes, fileName, mimeType))
+            }
+        }.getOrNull()
+
+        extracted?.trim()?.takeIf { it.isNotBlank() }?.take(MAX_TEXT_CHARS)
+    }
+
+    private fun readLocalUriBytes(context: Context, uri: Uri): ByteArray {
+        val input = context.contentResolver.openInputStream(uri) ?: error("Cannot open URI")
+        return input.use { stream ->
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(chunk)
+                if (read == -1) break
+                total += read
+                check(total <= MAX_DOCUMENT_BYTES) { "Attachment exceeds limit" }
+                buffer.write(chunk, 0, read)
+            }
+            buffer.toByteArray()
+        }
+    }
+
+    private fun contentStateToPlainText(state: BannerAttachmentContentState): String? = when (state) {
+        is BannerAttachmentContentState.TextDocument -> state.text
+        is BannerAttachmentContentState.StructuredDocument -> state.sections.joinToString("\n\n") { section ->
+            if (section.title.isNotBlank()) "### ${section.title}\n${section.content}" else section.content
+        }
+        else -> null
+    }
+
+    /**
+     * Best-effort pure-Kotlin PDF text extractor for common uncompressed and FlateDecode text streams.
+     * Falls back cleanly to null for image-only/scanned PDFs or custom font encodings.
+     */
+    private fun extractPdfTextBestEffort(bytes: ByteArray): String? {
+        val rawLatin = String(bytes, Charsets.ISO_8859_1)
+        val chunks = mutableListOf<String>()
+        var searchFrom = 0
+        while (searchFrom < rawLatin.length && chunks.sumOf { it.length } < MAX_TEXT_CHARS) {
+            val streamMarker = rawLatin.indexOf("stream", startIndex = searchFrom)
+            if (streamMarker < 0) break
+            var dataStart = streamMarker + 6
+            if (dataStart < rawLatin.length && rawLatin[dataStart] == '\r') dataStart++
+            if (dataStart < rawLatin.length && rawLatin[dataStart] == '\n') dataStart++
+            val endMarker = rawLatin.indexOf("endstream", startIndex = dataStart)
+            if (endMarker < 0) break
+            var dataEnd = endMarker
+            while (dataEnd > dataStart && (rawLatin[dataEnd - 1] == '\n' || rawLatin[dataEnd - 1] == '\r')) {
+                dataEnd--
+            }
+            val dictWindowStart = (streamMarker - 512).coerceAtLeast(0)
+            val dictWindow = rawLatin.substring(dictWindowStart, streamMarker)
+            if (dataEnd > dataStart && dataEnd - dataStart <= MAX_ZIP_ENTRY_BYTES) {
+                val slice = bytes.copyOfRange(dataStart, dataEnd)
+                val decodedStreamBytes = if (dictWindow.contains("/FlateDecode")) {
+                    inflatePdfStream(slice) ?: slice
+                } else {
+                    slice
+                }
+                val streamText = String(decodedStreamBytes, Charsets.ISO_8859_1)
+                if (streamText.contains("BT") && streamText.contains("ET")) {
+                    extractPdfTextOperators(streamText, chunks)
+                }
+            }
+            searchFrom = endMarker + 9
+        }
+        val combined = chunks.joinToString("\n")
+            .replace(Regex("[ \\t]{2,}"), " ")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+        return combined.takeIf { it.length >= 2 }
+    }
+
+    private fun inflatePdfStream(data: ByteArray): ByteArray? = runCatching {
+        val inflater = Inflater()
+        try {
+            inflater.setInput(data)
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (!inflater.finished() && total < MAX_ZIP_ENTRY_BYTES) {
+                val count = inflater.inflate(buf)
+                if (count == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) break
+                } else {
+                    total += count
+                    out.write(buf, 0, count)
+                }
+            }
+            out.toByteArray()
+        } finally {
+            inflater.end()
+        }
+    }.getOrNull()
+
+    private fun extractPdfTextOperators(content: String, out: MutableList<String>) {
+        val btRegex = Regex("BT(.*?)ET", setOf(RegexOption.DOT_MATCHES_ALL))
+        val literalRegex = Regex("\\((?:\\\\.|[^\\\\()])*\\)\\s*(?:Tj|'|\\\")")
+        val arrayRegex = Regex("\\[(.*?)\\]\\s*TJ", setOf(RegexOption.DOT_MATCHES_ALL))
+        val innerLiteral = Regex("\\((?:\\\\.|[^\\\\()])*\\)")
+        val innerHex = Regex("<([0-9A-Fa-f\\s]+)>")
+
+        btRegex.findAll(content).forEach { blockMatch ->
+            val block = blockMatch.groupValues[1]
+            val lineBuilder = StringBuilder()
+
+            arrayRegex.findAll(block).forEach { arrMatch ->
+                val arrBody = arrMatch.groupValues[1]
+                innerLiteral.findAll(arrBody).forEach { lit ->
+                    val decoded = decodePdfLiteralString(lit.value.substring(1, lit.value.length - 1))
+                    if (decoded.isNotEmpty()) lineBuilder.append(decoded)
+                }
+                if (lineBuilder.isNotEmpty() && !lineBuilder.endsWith(" ")) {
+                    lineBuilder.append(' ')
+                }
+                if (innerLiteral.find(arrBody) == null) {
+                    innerHex.findAll(arrBody).forEach { hex ->
+                        val decoded = decodePdfHexString(hex.groupValues[1])
+                        if (decoded.isNotEmpty()) lineBuilder.append(decoded)
+                    }
+                }
+            }
+
+            literalRegex.findAll(block).forEach { litMatch ->
+                val raw = litMatch.value
+                val closeIdx = raw.lastIndexOf(')')
+                if (closeIdx > 1) {
+                    val decoded = decodePdfLiteralString(raw.substring(1, closeIdx))
+                    if (decoded.isNotEmpty()) {
+                        if (lineBuilder.isNotEmpty() && !lineBuilder.endsWith(" ")) lineBuilder.append(' ')
+                        lineBuilder.append(decoded)
+                    }
+                }
+            }
+
+            val line = lineBuilder.toString().trim()
+            if (line.isNotBlank() && line.any { it.isLetterOrDigit() }) {
+                out.add(line)
+            }
+        }
+    }
+
+    private fun decodePdfLiteralString(raw: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (ch == '\\' && i + 1 < raw.length) {
+                when (val next = raw[i + 1]) {
+                    'n' -> { sb.append('\n'); i += 2 }
+                    'r' -> { sb.append('\r'); i += 2 }
+                    't' -> { sb.append('\t'); i += 2 }
+                    'b' -> { sb.append('\b'); i += 2 }
+                    'f' -> { sb.append('\u000C'); i += 2 }
+                    '(', ')', '\\' -> { sb.append(next); i += 2 }
+                    '\r', '\n' -> {
+                        i += 2
+                        if (next == '\r' && i < raw.length && raw[i] == '\n') i++
+                    }
+                    in '0'..'7' -> {
+                        var octEnd = i + 2
+                        while (octEnd < raw.length && octEnd < i + 4 && raw[octEnd] in '0'..'7') octEnd++
+                        val code = raw.substring(i + 1, octEnd).toIntOrNull(8)
+                        if (code != null) sb.append(code.toChar())
+                        i = octEnd
+                    }
+                    else -> { sb.append(next); i += 2 }
+                }
+            } else {
+                sb.append(ch)
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun decodePdfHexString(rawHex: String): String {
+        val clean = rawHex.filter { !it.isWhitespace() }
+        if (clean.length < 2) return ""
+        val padded = if (clean.length % 2 == 1) "${clean}0" else clean
+        val bytes = ByteArray(padded.length / 2) { idx ->
+            padded.substring(idx * 2, idx * 2 + 2).toIntOrNull(16)?.toByte() ?: 0
+        }
+        return when {
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            else -> String(bytes, Charsets.UTF_8).replace("\uFFFD", "")
+        }
+    }
+
     suspend fun load(
         context: Context,
         url: String,
@@ -95,8 +324,13 @@ internal object BannerAttachmentLoader {
             else -> Unit
         }
 
-        val downloaded = runCatching { downloadBytes(cleanUrl) }.getOrNull()
-            ?: return@withContext BannerAttachmentContentState.Error
+        val downloaded = try {
+            downloadBytes(cleanUrl)
+        } catch (blocked: HttpBlockedException) {
+            return@withContext BannerAttachmentContentState.BlockedByHost(blocked.statusCode)
+        } catch (_: Throwable) {
+            return@withContext BannerAttachmentContentState.Error
+        }
         currentCoroutineContext().ensureActive()
 
         val resolvedKind = resolveKindWithSniffing(hintedKind, downloaded)
@@ -279,6 +513,9 @@ internal object BannerAttachmentLoader {
     private fun downloadBytes(url: String): ByteArray {
         val request = Request.Builder().url(url).get().build()
         httpClient.newCall(request).execute().use { response ->
+            if (response.code == 401 || response.code == 403) {
+                throw HttpBlockedException(response.code)
+            }
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body ?: error("Empty response body")
             val contentLength = body.contentLength()
