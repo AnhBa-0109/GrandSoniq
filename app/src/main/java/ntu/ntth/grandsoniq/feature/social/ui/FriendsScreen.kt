@@ -118,6 +118,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import ntu.ntth.grandsoniq.core.model.ProfilePrivacy
 import ntu.ntth.grandsoniq.core.model.ProfileVisibility
 import ntu.ntth.grandsoniq.core.model.Song
+import ntu.ntth.grandsoniq.core.model.PlaylistAccessChange
 import ntu.ntth.grandsoniq.feature.auth.ui.profileRecentSection
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileRecentTab
 import ntu.ntth.grandsoniq.feature.auth.viewmodel.ProfileUiState
@@ -212,6 +213,10 @@ internal fun FriendsScreen(
     var resolvedBlendSongs by remember(blendSession?.id, blendSession?.blendedSongIds) {
         mutableStateOf<List<Song>>(emptyList())
     }
+    var resolvedActiveTrack by remember { mutableStateOf<Song?>(null) }
+    var isDraggingJamQueue by remember { mutableStateOf(false) }
+    var isAddSongSheetOpen by remember { mutableStateOf(false) }
+    var jamQueueCoverCache by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val weeklyDna by viewModel.weeklyDna.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val resources = LocalResources.current
@@ -1094,8 +1099,15 @@ private fun AccountDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CreateRoomDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
+private fun CreateRoomDialog(
+    friends: List<FriendProfile> = emptyList(),
+    suggestedSongs: List<Song> = emptyList(),
+    onSearchSongs: suspend (String) -> List<Song> = { emptyList() },
+    onCreate: (String, List<Song>, List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
     var name by rememberSaveable { mutableStateOf("") }
     val validRoomName = name.trim().length in 1..40
     var activeTab by rememberSaveable { mutableStateOf(0) } // 0: Thêm nhạc, 1: Bạn bè
