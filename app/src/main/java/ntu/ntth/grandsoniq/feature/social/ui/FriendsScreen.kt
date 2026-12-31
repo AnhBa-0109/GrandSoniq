@@ -1114,7 +1114,7 @@ private fun CreateRoomDialog(
     friends: List<FriendProfile> = emptyList(),
     suggestedSongs: List<Song> = emptyList(),
     onSearchSongs: suspend (String) -> List<Song> = { emptyList() },
-    onCreate: (String, List<Song>, List<String>) -> Unit,
+    onCreate: (name: String, isDiscoverable: Boolean, songs: List<Song>, invitedIds: List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf("") }
