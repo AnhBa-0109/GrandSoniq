@@ -95,6 +95,7 @@ class GovernanceViewModel @Inject constructor(
     var feedbackReports by mutableStateOf<List<FeedbackReport>>(emptyList())
     var managedUsers by mutableStateOf<List<User>>(emptyList())
     var allPublishers by mutableStateOf<List<Publisher>>(emptyList())
+    var allArtists by mutableStateOf<List<Artist>>(emptyList())
     var genresWithUsage by mutableStateOf<List<GenreItem>>(emptyList())
     var chartSongs by mutableStateOf<List<Song>>(emptyList())
     var openLiveJamRooms by mutableStateOf<List<OpenLiveJamSummary>>(emptyList())
@@ -102,6 +103,7 @@ class GovernanceViewModel @Inject constructor(
     var subscriptions by mutableStateOf<List<Subscription>>(emptyList())
     var paymentOrders by mutableStateOf<List<PaymentOrderRecord>>(emptyList())
     var auditLogs by mutableStateOf<List<AuditLogEntry>>(emptyList())
+    var auditLogTotalCount by mutableStateOf<Int?>(null)
     var auditLogPageIndex by mutableIntStateOf(0)
     var auditLogPages by mutableStateOf<Map<Int, List<AuditLogEntry>>>(emptyMap())
     var auditLogCursors by mutableStateOf<Map<Int, DocumentSnapshot>>(emptyMap())
@@ -142,6 +144,7 @@ class GovernanceViewModel @Inject constructor(
         feedbackReports = emptyList()
         managedUsers = emptyList()
         allPublishers = emptyList()
+        allArtists = emptyList()
         genresWithUsage = emptyList()
         chartSongs = emptyList()
         openLiveJamRooms = emptyList()
@@ -149,6 +152,7 @@ class GovernanceViewModel @Inject constructor(
         subscriptions = emptyList()
         paymentOrders = emptyList()
         auditLogs = emptyList()
+        auditLogTotalCount = null
         auditLogPageIndex = 0
         auditLogPages = emptyMap()
         auditLogCursors = emptyMap()
@@ -349,6 +353,11 @@ class GovernanceViewModel @Inject constructor(
         if (pageIndex > 0 && cursor == null) return
         viewModelScope.launch {
             isAuditLogPageLoading = true
+            if (pageIndex == 0 || forceReload || auditLogTotalCount == null) {
+                governanceService.countAuditLogs().onSuccess { count ->
+                    auditLogTotalCount = count
+                }
+            }
             governanceService.loadAuditLogsPage(
                 pageSize = AdminGovernanceService.AUDIT_LOG_PAGE_SIZE,
                 cursor = cursor
@@ -617,8 +626,10 @@ class GovernanceViewModel @Inject constructor(
             AdminSubSection.USERS -> coroutineScope {
                 val usersTask = async { governanceService.loadManagedUsers() }
                 val publishersTask = async { governanceService.loadAllPublishers() }
+                val artistsTask = async { governanceService.loadArtists() }
                 usersTask.await().onSuccess { managedUsers = it }
                 publishersTask.await().onSuccess { allPublishers = it }
+                artistsTask.await().onSuccess { allArtists = it }
                 markCacheFresh(cacheKey)
             }
 

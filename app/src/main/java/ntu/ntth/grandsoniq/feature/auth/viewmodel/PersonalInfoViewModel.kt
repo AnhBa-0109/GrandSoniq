@@ -76,7 +76,7 @@ class PersonalInfoViewModel @Inject constructor(
 
     fun savePersonalInfo(
         displayName: String,
-        gender: String,
+        gender: String?,
         birthDateIso: String?,
         photo: Uri?,
         crop: Rect?
@@ -89,9 +89,14 @@ class PersonalInfoViewModel @Inject constructor(
             authRepository.currentUserUid != user.uid
         ) return
 
+        val skipDemographics = user.adminRoles.any {
+            it == ntu.ntth.grandsoniq.core.auth.AdminRole.PUBLISHER ||
+                it == ntu.ntth.grandsoniq.core.auth.AdminRole.EDITOR ||
+                it == ntu.ntth.grandsoniq.core.auth.AdminRole.ADMIN
+        }
         val changedName = cleanName.takeUnless { it == user.displayName.trim() }
-        val changedGender = gender.takeUnless { it == user.gender }
-        val changedBirthDate = birthDateIso?.takeIf { it.isNotBlank() }
+        val changedGender = if (skipDemographics) null else gender?.takeUnless { it == user.gender }
+        val changedBirthDate = if (skipDemographics) null else birthDateIso?.takeIf { it.isNotBlank() }
 
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {
