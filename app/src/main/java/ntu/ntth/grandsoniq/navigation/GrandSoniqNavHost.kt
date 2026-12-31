@@ -922,7 +922,7 @@ internal fun GrandSoniqNavHost(
             }
         }
     }
-     LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
+    LaunchedEffect(playbackSnapshot.errorMessage, isFullScreenPlayerRoute) {
         val errorMsg = playbackSnapshot.errorMessage ?: return@LaunchedEffect
         if (!isFullScreenPlayerRoute) {
             snackbarHostState.showFeedback(errorMsg)
@@ -1038,832 +1038,862 @@ internal fun GrandSoniqNavHost(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-        if (!isFullScreenPlayerRoute) {
-            SpotifyOfflineBanner(
-                isOnline = playerUiState.isOnline,
-                onOpenDownloads = openOfflineScreen
-            )
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(
-                LocalSongPlaybackEnvironment provides SongPlaybackEnvironment(
-                    isOnline = playerUiState.isOnline,
-                    downloadedSongIds = playerUiState.downloadedSongIds,
-                    offlinePlaybackAccess = playerUiState.offlinePlaybackAccess
-                ),
-                LocalSongPlaybackActions provides SongPlaybackActions(
-                    onPermissionLocked = {
-                        lockedSongNotice = playerUiState.offlinePlaybackAccess?.let(::offlinePlaybackNotice)
-                            ?: OfflinePlaybackNotice.REAUTHENTICATE
-                    },
-                    onNeedsNetwork = {
-                        coroutineScope.launch {
-                            snackbarHostState.showFeedback(songNeedsNetworkMessage)
-                        }
+                    if (!isFullScreenPlayerRoute) {
+                        SpotifyOfflineBanner(
+                            isOnline = playerUiState.isOnline,
+                            onOpenDownloads = openOfflineScreen
+                        )
                     }
-                )
-            ) {
-            NavHost(
-                navController = navController,
-                startDestination = AppDestination.Home.route,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                composable(AppDestination.Home.route) {
-                    HomeScreen(
-                        state = home.state,
-                        onRetry = home::reload,
-                        currentSongId = playbackSnapshot.currentSong?.id,
-                        isPlaying = playbackSnapshot.isPlaying,
-                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
-                        userName = sessionUser?.displayName.orEmpty(),
-                        onAvatarClick = openUserDrawer,
-                        unreadNotificationCount = unreadNotificationCount,
-                        onNotificationsClick = openNotificationsScreen,
-                        hidePremiumBanners = isPremiumRoleExempt,
-                        onPlaySong = { song ->
-                            playerViewModel.playSong(song = song)
-                        },
-                        onMoreClick = { song ->
-                            songMenuRequest = SongMenuRequest(song)
-                        },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onArtistClick = openArtistProfile,
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        },
-                        onBannerClick = { banner ->
-                            home.onBannerClick(
-                                banner = banner,
-                                onNavigatePlaylist = { playlistId ->
-                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        CompositionLocalProvider(
+                            LocalSongPlaybackEnvironment provides SongPlaybackEnvironment(
+                                isOnline = playerUiState.isOnline,
+                                downloadedSongIds = playerUiState.downloadedSongIds,
+                                offlinePlaybackAccess = playerUiState.offlinePlaybackAccess
+                            ),
+                            LocalSongPlaybackActions provides SongPlaybackActions(
+                                onPermissionLocked = {
+                                    lockedSongNotice = playerUiState.offlinePlaybackAccess?.let(::offlinePlaybackNotice)
+                                        ?: OfflinePlaybackNotice.REAUTHENTICATE
                                 },
-                                onNavigateAlbum = { albumId ->
-                                    navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                                },
-                                onNavigateArtist = openArtistProfile,
-                                onPlaySong = { song ->
-                                    playerViewModel.playSong(song = song)
-                                },
-                                onTargetUnavailable = { message ->
+                                onNeedsNetwork = {
                                     coroutineScope.launch {
-                                        snackbarHostState.showFeedback(message)
-                                    }
-                                },
-                                onNavigatePremium = ::openPremiumForAccount,
-                                onNavigateNews = { newsBanner ->
-                                    navController.navigate(AppDestination.BannerDetail.createRoute(newsBanner.id)) {
-                                        launchSingleTop = true
+                                        snackbarHostState.showFeedback(songNeedsNetworkMessage)
                                     }
                                 }
                             )
-                        },
-                        onDismissNewsBanner = home::dismissNewsBanner,
-                        resetTrigger = homeResetTrigger,
-                        onOpenOffline = openOfflineScreen,
-                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
-                            null
-                        } else {
-                            {
-                                navController.navigate(AppDestination.MusicDna.route) {
-                                    launchSingleTop = true
+                        ) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = AppDestination.Home.route,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                composable(AppDestination.Home.route) {
+                                    HomeScreen(
+                                        state = home.state,
+                                        onRetry = home::reload,
+                                        currentSongId = playbackSnapshot.currentSong?.id,
+                                        isPlaying = playbackSnapshot.isPlaying,
+                                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
+                                        onAvatarClick = openUserDrawer,
+                                        unreadNotificationCount = unreadNotificationCount,
+                                        onNotificationsClick = openNotificationsScreen,
+                                        hidePremiumBanners = isPremiumRoleExempt,
+                                        onPlaySong = { song ->
+                                            playerViewModel.playSong(song = song)
+                                        },
+                                        onMoreClick = { song ->
+                                            songMenuRequest = SongMenuRequest(song)
+                                        },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onArtistClick = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                        },
+                                        onBannerClick = { banner ->
+                                            home.onBannerClick(
+                                                banner = banner,
+                                                onNavigatePlaylist = { playlistId ->
+                                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                                },
+                                                onNavigateAlbum = { albumId ->
+                                                    navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                                },
+                                                onNavigateArtist = { artistId ->
+                                                    navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                                },
+                                                onPlaySong = { song ->
+                                                    playerViewModel.playSong(song = song)
+                                                },
+                                                onTargetUnavailable = { message ->
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showFeedback(message)
+                                                    }
+                                                },
+                                                onNavigatePremium = ::openPremiumForAccount,
+                                                onNavigateNews = { newsBanner ->
+                                                    navController.navigate(AppDestination.BannerDetail.createRoute(newsBanner.id)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                            )
+                                        },
+                                        onDismissNewsBanner = home::dismissNewsBanner,
+                                        resetTrigger = homeResetTrigger,
+                                        onOpenOffline = openOfflineScreen,
+                                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
+                                            null
+                                        } else {
+                                            {
+                                                navController.navigate(AppDestination.MusicDna.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        },
+                                        onAddToQueue = { song ->
+                                            val result = playbackController.enqueueSong(song)
+                                            coroutineScope.launch {
+                                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
+                                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                                }
+                                            }
+                                        }
+                                    )
                                 }
-                            }
-                        },
-                        onAddToQueue = { song ->
-                            val result = playbackController.enqueueSong(song)
-                            coroutineScope.launch {
-                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
-                                    playbackController.removeLastFromQueueIfMatches(song.id)
+
+                                composable(AppDestination.Discover.route) {
+                                    val discoverVm = discover()
+                                    LaunchedEffect(
+                                        playerUiState.favoriteSongIds,
+                                        playbackSnapshot.currentSong,
+                                        playbackSnapshot.queue
+                                    ) {
+                                        discoverVm.syncFromPlayer(
+                                            playerFavoriteIds = playerUiState.favoriteSongIds,
+                                            knownSongs = listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue
+                                        )
+                                    }
+                                    DiscoverScreen(
+                                        viewModel = discoverVm,
+                                        onPlaySong = { song, queue ->
+                                            playbackController.playSong(song, queue)
+                                        },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onArtistClick = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                        },
+                                        onPublisherClick = { publisherId ->
+                                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                                        },
+                                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
+                                        onAvatarClick = openUserDrawer,
+                                        unreadNotificationCount = unreadNotificationCount,
+                                        onNotificationsClick = openNotificationsScreen,
+                                        resetTrigger = discoverResetTrigger,
+                                        onOpenOffline = openOfflineScreen,
+                                        onOpenAiPlaylist = if (isRestrictedFromPersonalDiscoveryAndLibrary) null else openAiPlaylistScreen,
+                                        openRecognitionTrigger = discoverRecognitionTrigger,
+                                        onQueueChart = { songs ->
+                                            val added = songs.count {
+                                                playbackController.enqueueSong(it) != QueueAddResult.ALREADY_IN_QUEUE
+                                            }
+                                            val message = if (added > 0) resources.getString(R.string.weekly_chart_queued, added)
+                                            else resources.getString(R.string.weekly_chart_in_queue)
+                                            coroutineScope.launch { snackbarHostState.showFeedback(message) }
+                                        },
+                                        onOpenPlayer = {
+                                            navController.navigate(AppDestination.Player.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onAddToQueue = { song ->
+                                            val result = playbackController.enqueueSong(song)
+                                            coroutineScope.launch {
+                                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
+                                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                                }
+                                            }
+                                        },
+                                        onToggleFavorite = { song ->
+                                            playerViewModel.toggleFavorite(song)
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.Library.route) {
+                                    val libraryViewModel: LibraryViewModel = hiltViewModel()
+                                    LaunchedEffect(
+                                        playerUiState.favoriteSongIds,
+                                        playbackSnapshot.currentSong,
+                                        playbackSnapshot.queue
+                                    ) {
+                                        libraryViewModel.syncFromPlayer(
+                                            playerFavoriteIds = playerUiState.favoriteSongIds,
+                                            knownSongs = listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue
+                                        )
+                                    }
+                                    LibraryScreen(
+                                        viewModel = libraryViewModel,
+                                        playbackSnapshot = playbackSnapshot,
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onArtistClick = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onOpenOffline = {
+                                            navController.navigate(AppDestination.Offline.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onAvatarClick = openUserDrawer,
+                                        onAddToQueue = { song ->
+                                            val result = playbackController.enqueueSong(song)
+                                            coroutineScope.launch {
+                                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
+                                                    playbackController.removeLastFromQueueIfMatches(song.id)
+                                                }
+                                            }
+                                        },
+                                        onSongMoreClick = { song ->
+                                            songMenuRequest = SongMenuRequest(song)
+                                        },
+                                        resetTrigger = libraryResetTrigger
+                                    )
+                                }
+
+                                composable(AppDestination.Friends.route) {
+                                    FriendsScreen(
+                                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
+                                        onAvatarClick = openUserDrawer,
+                                        resetTrigger = friendsResetTrigger,
+                                        onOpenFollowList = openFollowLists,
+                                        pendingLiveJamRoomId = pendingLiveJamRoomId,
+                                        onPendingLiveJamHandled = { pendingLiveJamRoomId = null },
+                                        currentPlaybackSong = playbackSnapshot.currentSong,
+                                        isPlaybackPlaying = playbackSnapshot.isPlaying,
+                                        playbackPositionMs = playbackSnapshot.currentPositionMs,
+                                        playbackDurationMs = playbackSnapshot.durationMs,
+                                        playbackQueue = playbackSnapshot.queue,
+                                        unreadNotificationCount = unreadNotificationCount,
+                                        myUsername = sessionUser?.email?.substringBefore('@').orEmpty(),
+                                        onPlaySongById = playerViewModel::playSongById,
+                                        onPlaySongIds = playerViewModel::playSongIds,
+                                        onTogglePlayback = playerViewModel::togglePlayPause,
+                                        onSaveBlendPlaylist = playerViewModel::savePlaylistFromSongIds,
+                                        onResolveSongsByIds = playerViewModel::resolveSongsByIds,
+                                        onOpenOwnProfile = {
+                                            if (accountUid != null) {
+                                                navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                                            } else {
+                                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                            }
+                                        },
+                                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
+                                            null
+                                        } else {
+                                            {
+                                                navController.navigate(AppDestination.MusicDna.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        },
+                                        onOpenNotifications = openNotificationsScreen,
+                                        onOpenCollabPlaylists = {
+                                            navigateToMainTab(navController, AppDestination.Library.route)
+                                        },
+                                        onArtistClick = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onPublisherClick = { publisherId ->
+                                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                                        },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                        },
+                                        onPlayRecentSong = { song, songs ->
+                                            playerViewModel.playQueue(
+                                                songs = songs.ifEmpty { listOf(song) },
+                                                startSong = song,
+                                                sourceTitle = resources.getString(R.string.profile_recent_source)
+                                            )
+                                        }
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.UserProfile.route,
+                                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
+                                ) { entry ->
+                                    FriendsScreen(
+                                        profileUid = entry.arguments?.getString("uid").orEmpty(),
+                                        onProfileBack = { navController.popBackStack() },
+                                        onOpenFollowList = openFollowLists,
+                                        showCollabActions = !isArtistRestrictedFromFriendsAndLiveJam,
+                                        currentPlaybackSong = playbackSnapshot.currentSong,
+                                        isPlaybackPlaying = playbackSnapshot.isPlaying,
+                                        playbackPositionMs = playbackSnapshot.currentPositionMs,
+                                        playbackDurationMs = playbackSnapshot.durationMs,
+                                        playbackQueue = playbackSnapshot.queue,
+                                        unreadNotificationCount = unreadNotificationCount,
+                                        myUsername = sessionUser?.email?.substringBefore('@').orEmpty(),
+                                        onPlaySongById = playerViewModel::playSongById,
+                                        onPlaySongIds = playerViewModel::playSongIds,
+                                        onTogglePlayback = playerViewModel::togglePlayPause,
+                                        onSaveBlendPlaylist = playerViewModel::savePlaylistFromSongIds,
+                                        onResolveSongsByIds = playerViewModel::resolveSongsByIds,
+                                        onArtistClick = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onPublisherClick = { publisherId ->
+                                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                                        },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                        },
+                                        onPlayRecentSong = { song, songs ->
+                                            playerViewModel.playQueue(
+                                                songs = songs.ifEmpty { listOf(song) },
+                                                startSong = song,
+                                                sourceTitle = resources.getString(R.string.profile_recent_source)
+                                            )
+                                        }
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.FollowLists.route,
+                                    arguments = listOf(
+                                        navArgument("uid") { type = NavType.StringType },
+                                        navArgument("followers") { type = NavType.BoolType },
+                                        navArgument("name") {
+                                            type = NavType.StringType
+                                            defaultValue = ""
+                                        }
+                                    )
+                                ) { entry ->
+                                    FollowListsRoute(
+                                        ownerUid = entry.arguments?.getString("uid").orEmpty(),
+                                        ownerName = entry.arguments?.getString("name").orEmpty(),
+                                        initialFollowers = entry.arguments?.getBoolean("followers") ?: true,
+                                        onBack = { navController.popBackStack() },
+                                        onOpenUser = { uid ->
+                                            val target = if (uid == accountUid) AppDestination.Profile.route
+                                            else AppDestination.UserProfile.createRoute(uid)
+                                            navController.navigate(target)
+                                        },
+                                        onOpenArtist = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.Profile.route) {
+                                    ProfileRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenFollowList = { user, followers ->
+                                            openFollowLists(user.uid, user.displayName, followers)
+                                        },
+                                        onOpenPlaylist = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenArtist = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onOpenBanner = { banner ->
+                                            when {
+                                                banner.isPremiumBanner -> openPremiumForAccount()
+                                                banner.isNewsBanner || banner.targetId.isBlank() -> {
+                                                    navController.navigate(AppDestination.BannerDetail.createRoute(banner.id)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ALBUM -> {
+                                                    navController.navigate(AppDestination.AlbumDetail.createRoute(banner.targetId)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ARTIST -> {
+                                                    navController.navigate(AppDestination.ArtistDetail.createRoute(banner.targetId)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                                else -> {
+                                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(banner.targetId)) {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
+                                            {}
+                                        } else {
+                                            {
+                                                navController.navigate(AppDestination.MusicDna.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        },
+                                        onOpenAppSettings = {
+                                            navController.navigate(AppDestination.Settings.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenAlbum = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId)) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.PlaylistDetail.route,
+                                    arguments = listOf(
+                                        navArgument("playlistId") { type = NavType.StringType },
+                                        navArgument("collab") {
+                                            type = NavType.BoolType
+                                            defaultValue = false
+                                        }
+                                    )
+                                ) {
+                                    PlaylistDetailScreen(
+                                        onOpenSongMenu = { songMenuRequest = it },
+                                        playbackSnapshot = playbackSnapshot,
+                                        onPremiumRequired = openPremium,
+                                        onBack = { navController.popBackStack() },
+                                        onOpenPlaylist = { newPlaylistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(newPlaylistId)) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.AlbumDetail.route,
+                                    arguments = listOf(navArgument("albumId") { type = NavType.StringType })
+                                ) {
+                                    AlbumDetailScreen(
+                                        onOpenSongMenu = { songMenuRequest = it },
+                                        playbackSnapshot = playbackSnapshot,
+                                        onPremiumRequired = openPremium,
+                                        onBack = { navController.popBackStack() },
+                                        onArtistClick = openArtistProfile,
+                                        onNavigatePublisher = openPublisherProfile
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.ArtistDetail.route,
+                                    arguments = listOf(navArgument("artistId") { type = NavType.StringType })
+                                ) { entry ->
+                                    val targetArtistId = entry.arguments?.getString("artistId").orEmpty().trim()
+                                    ArtistDetailScreen(
+                                        onOpenSongMenu = { songMenuRequest = it },
+                                        playbackSnapshot = playbackSnapshot,
+                                        onPremiumRequired = openPremium,
+                                        onBack = { navController.popBackStack() },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                        },
+                                        allowFollow = !isRestrictedFromPersonalSocial && targetArtistId !in ownArtistIds
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.PublisherDetail.route,
+                                    arguments = listOf(navArgument("publisherId") { type = NavType.StringType })
+                                ) { entry ->
+                                    val targetPublisherId = entry.arguments?.getString("publisherId").orEmpty().trim()
+                                    PublisherDetailScreen(
+                                        onOpenSongMenu = { songMenuRequest = it },
+                                        playbackSnapshot = playbackSnapshot,
+                                        onPremiumRequired = openPremium,
+                                        onBack = { navController.popBackStack() },
+                                        onAlbumClick = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onPlaylistClick = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
+                                        },
+                                        allowFollow = !isRestrictedFromPersonalSocial && targetPublisherId !in ownPublisherIds
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.BannerDetail.route,
+                                    arguments = listOf(navArgument("bannerId") { type = NavType.StringType })
+                                ) { entry ->
+                                    val bannerId = entry.arguments?.getString("bannerId").orEmpty()
+                                    BannerDetailRoute(
+                                        bannerId = bannerId,
+                                        cachedBanners = home.state.banners,
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+
+                                composable(AppDestination.Premium.route) {
+                                    SubscriptionScreen(
+                                        accountId = accountUid,
+                                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.Premium },
+                                        onPaymentReturnHandled = onPaymentReturnHandled,
+                                        onOpenOrderOrigin = openPaymentOrigin,
+                                        onBack = { navController.popBackStack() },
+                                        onSignIn = {
+                                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.PremiumManagement.route) {
+                                    PremiumManagementScreen(
+                                        accountId = accountUid,
+                                        isOnline = playerUiState.isOnline,
+                                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.PremiumManagement },
+                                        onPaymentReturnHandled = onPaymentReturnHandled,
+                                        onOpenOrderOrigin = openPaymentOrigin,
+                                        onBack = { navController.popBackStack() },
+                                        onSignIn = {
+                                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                        }
+                                    )
+                                }
+
+                                composable(
+                                    route = AppDestination.Player.route,
+                                    enterTransition = { fadeIn(tween(320)) },
+                                    exitTransition = { fadeOut(tween(260)) },
+                                    popEnterTransition = { fadeIn(tween(320)) },
+                                    popExitTransition = { fadeOut(tween(260)) }
+                                ) {
+                                    val handlePlayerBack: () -> Unit = {
+                                        if (stopPlaybackOnPlayerBack) {
+                                            stopPlaybackOnPlayerBack = false
+                                            playbackController.stopPlayback()
+                                        }
+                                        navController.popBackStack()
+                                    }
+                                    BackHandler(onBack = handlePlayerBack)
+                                    PlayerRoute(
+                                        viewModel = playerViewModel,
+                                        onCollapse = handlePlayerBack,
+                                        onOpenLyrics = {
+                                            navController.navigate(AppDestination.Lyrics.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onNavigateArtist = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onNavigateAlbum = { albumId ->
+                                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
+                                        },
+                                        onNavigatePublisher = { publisherId ->
+                                            navController.navigate(AppDestination.PublisherDetail.createRoute(publisherId))
+                                        },
+                                        allowFollow = !isRestrictedFromPersonalSocial,
+                                        sharedTransitionScope = this@SharedTransitionLayout,
+                                        animatedVisibilityScope = this
+                                    )
+                                }
+
+                                composable(AppDestination.Lyrics.route) {
+                                    KaraokeLyricsRoute(
+                                        viewModel = playerViewModel,
+                                        onBack = { navController.popBackStack() },
+                                        onNavigateArtist = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.Auth.route) {
+                                    AuthRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onAuthSuccess = { displayName, email ->
+                                            pendingAuthMessage = if (email.isBlank()) {
+                                                resources.getString(R.string.nav_auth_guest_mode, displayName)
+                                            } else {
+                                                resources.getString(R.string.nav_auth_signed_in, displayName, email)
+                                            }
+                                            if (navController.currentDestination?.route == AppDestination.Auth.route) {
+                                                navController.popBackStack()
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.Offline.route) {
+                                    OfflineRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenPremiumManagement = {
+                                            if (!isPremiumRoleExempt) {
+                                                navController.navigate(AppDestination.PremiumManagement.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.MusicDna.route) {
+                                    MusicDnaStoryRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenArtist = { artistId ->
+                                            navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                        },
+                                        onPlaySong = { song, _ ->
+                                            playerViewModel.playSong(
+                                                song = song,
+                                                sourceTitle = resources.getString(R.string.nav_source_music_dna)
+                                            )
+                                        },
+                                        onExploreMusic = {
+                                            navController.popBackStack(AppDestination.Home.route, inclusive = false)
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.AiPlaylist.route) {
+                                    AiPlaylistRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenPlaylistDetail = { playlistId ->
+                                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onPlaylistSavedMessage = { message ->
+                                            coroutineScope.launch {
+                                                snackbarHostState.showFeedback(message)
+                                            }
+                                        },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenPremium = openPremium,
+                                        onPlaySongs = { songs, sourceTitle ->
+                                            songs.firstOrNull()?.let { firstSong ->
+                                                playerViewModel.playQueue(
+                                                    songs = songs,
+                                                    startSong = firstSong,
+                                                    sourceTitle = sourceTitle
+                                                )
+                                                navController.navigate(AppDestination.Player.route) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        },
+                                        onPlaySingleSong = { song, queue ->
+                                            playerViewModel.playQueue(
+                                                songs = queue,
+                                                startSong = song,
+                                                sourceTitle = resources.getString(R.string.ai_playlist_title)
+                                            )
+                                            navController.navigate(AppDestination.Player.route) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.Notifications.route) {
+                                    NotificationsRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onNavigateToTarget = navigateFromPush
+                                    )
+                                }
+
+                                composable(AppDestination.Settings.route) {
+                                    SettingsRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                        },
+                                        onOpenPersonalInfo = {
+                                            if (accountUid == null) {
+                                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                            } else {
+                                                navController.navigate(AppDestination.PersonalInfo.route) { launchSingleTop = true }
+                                            }
+                                        },
+                                        onOpenPersonalData = {
+                                            if (isStrictGovernanceWorkspace) {
+                                                navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
+                                            } else if (accountUid == null) {
+                                                askGuestToSignIn(resources.getString(R.string.nav_guest_personal_data_prompt))
+                                            } else {
+                                                navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.DeviceSessions.route) {
+                                    DeviceSessionsRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.PersonalInfo.route) {
+                                    PersonalInfoRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
+                                        },
+                                        onOpenChangeEmail = {
+                                            navController.navigate(AppDestination.ChangeEmail.route) { launchSingleTop = true }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.ChangeEmail.route) {
+                                    ChangeEmailRoute(
+                                        profileEmail = sessionUser?.email.orEmpty(),
+                                        onExit = { navController.popBackStack() }
+                                    )
+                                }
+
+                                composable(AppDestination.Widgets.route) {
+                                    WidgetManagerRoute(
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+
+                                composable(AppDestination.Governance.route) {
+                                    GovernanceScreen(
+                                        user = sessionUser,
+                                        tierConfig = tierConfig,
+                                        governanceService = authViewModel.governanceService,
+                                        isDedicatedWorkspace = true,
+                                        onBack = {
+                                            if (!isStrictGovernanceWorkspace) {
+                                                navController.popBackStack()
+                                            }
+                                        },
+                                        onGoHome = {
+                                            if (!isAdminWorkspace) {
+                                                navigateToMainTab(navController, AppDestination.Home.route)
+                                            }
+                                        },
+                                        onOpenArtistProfile = { artistId ->
+                                            if (!isAdminWorkspace) {
+                                                navController.navigate(AppDestination.ArtistDetail.createRoute(artistId))
+                                            }
+                                        },
+                                        onPlaySong = { song, queue ->
+                                            if (!isAdminWorkspace) {
+                                                val title = if (isPublisherWorkspace) {
+                                                    resources.getString(R.string.gov_tab_publisher)
+                                                } else {
+                                                    resources.getString(R.string.gov_workspace_editor_title)
+                                                }
+                                                playbackController.playSong(
+                                                    song = song,
+                                                    queue = queue,
+                                                    sourceTitle = title
+                                                )
+                                                if (isPublisherWorkspace) {
+                                                    stopPlaybackOnPlayerBack = true
+                                                    navController.navigate(AppDestination.Player.route) {
+                                                        launchSingleTop = true
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onStopSongPlayback = { targetId ->
+                                            val current = playbackSnapshot.currentSong
+                                            if (current != null && (current.id == targetId || current.albumId == targetId)) {
+                                                playbackController.stopPlayback()
+                                            }
+                                        },
+                                        onOpenAccountDrawer = openUserDrawer,
+                                        onOpenNotifications = openNotificationsScreen,
+                                        onOpenSettings = {
+                                            navController.navigate(AppDestination.Settings.route) { launchSingleTop = true }
+                                        },
+                                        onOpenProfile = {
+                                            navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
+                                        },
+                                        onSignOut = {
+                                            AppSessionStateStore.clearSession(context, accountUid)
+                                            playbackController.stopPlayback()
+                                            authViewModel.signOut()
+                                        },
+                                        unreadNotificationCount = unreadNotificationCount
+                                    )
+                                }
+
+                                composable(AppDestination.PersonalData.route) {
+                                    PersonalDataRoute(
+                                        onBack = { navController.popBackStack() },
+                                        onOpenAuth = {
+                                            navController.navigate(AppDestination.Auth.route) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onAccountDeletedDone = {
+                                            navController.navigate(AppDestination.Auth.route) {
+                                                popUpTo(navController.graph.startDestinationId) {
+                                                    inclusive = false
+                                                }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    )
+                                }
+
+                                composable(AppDestination.Forbidden.route) {
+                                    val safeDest = if (isStrictGovernanceWorkspace) {
+                                        AppDestination.Governance.route
+                                    } else {
+                                        AppDestination.Home.route
+                                    }
+                                    ForbiddenScreen(
+                                        onBackToSafeHome = {
+                                            navController.navigate(safeDest) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    inclusive = true
+                                                }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
-                    )
-                }
 
-                composable(AppDestination.Discover.route) {
-                    val discoverVm = discover()
-                    LaunchedEffect(
-                        playerUiState.favoriteSongIds,
-                        playbackSnapshot.currentSong,
-                        playbackSnapshot.queue
-                    ) {
-                        discoverVm.syncFromPlayer(
-                            playerFavoriteIds = playerUiState.favoriteSongIds,
-                            knownSongs = listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue
-                        )
+                        if (!isFullScreenPlayerRoute) {
+                            GrandSoniqSnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = if (usesOverlayDock) {
+                                        if (playbackSnapshot.currentSong != null) 142.dp else 74.dp
+                                    } else 8.dp)
+                            )
+                        }
                     }
-                    DiscoverScreen(
-                        viewModel = discoverVm,
-                        onPlaySong = { song, queue ->
-                            playbackController.playSong(song, queue)
-                        },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onArtistClick = openArtistProfile,
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        },
-                        onPublisherClick = openPublisherProfile,
-                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
-                        userName = sessionUser?.displayName.orEmpty(),
-                        onAvatarClick = openUserDrawer,
-                        unreadNotificationCount = unreadNotificationCount,
-                        onNotificationsClick = openNotificationsScreen,
-                        resetTrigger = discoverResetTrigger,
-                        onOpenOffline = openOfflineScreen,
-                        onOpenAiPlaylist = if (isRestrictedFromPersonalDiscoveryAndLibrary) null else openAiPlaylistScreen,
-                        openRecognitionTrigger = discoverRecognitionTrigger,
-                        onQueueChart = { songs ->
-                            val added = songs.count {
-                                playbackController.enqueueSong(it) != QueueAddResult.ALREADY_IN_QUEUE
-                            }
-                            val message = if (added > 0) resources.getString(R.string.weekly_chart_queued, added)
-                                else resources.getString(R.string.weekly_chart_in_queue)
-                            coroutineScope.launch { snackbarHostState.showFeedback(message) }
-                        },
-                        onOpenPlayer = {
-                            navController.navigate(AppDestination.Player.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onAddToQueue = { song ->
-                            val result = playbackController.enqueueSong(song)
-                            coroutineScope.launch {
-                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
-                                    playbackController.removeLastFromQueueIfMatches(song.id)
-                                }
-                            }
-                        },
-                        onToggleFavorite = { song ->
-                            playerViewModel.toggleFavorite(song)
-                        }
-                    )
-                }
-
-                composable(AppDestination.Library.route) {
-                    val libraryViewModel: LibraryViewModel = hiltViewModel()
-                    LaunchedEffect(
-                        playerUiState.favoriteSongIds,
-                        playbackSnapshot.currentSong,
-                        playbackSnapshot.queue
-                    ) {
-                        libraryViewModel.syncFromPlayer(
-                            playerFavoriteIds = playerUiState.favoriteSongIds,
-                            knownSongs = listOfNotNull(playbackSnapshot.currentSong) + playbackSnapshot.queue
-                        )
-                    }
-                    LibraryScreen(
-                        viewModel = libraryViewModel,
-                        playbackSnapshot = playbackSnapshot,
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onArtistClick = openArtistProfile,
-                        onOpenOffline = {
-                            navController.navigate(AppDestination.Offline.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onAvatarClick = openUserDrawer,
-                        onAddToQueue = { song ->
-                            val result = playbackController.enqueueSong(song)
-                            coroutineScope.launch {
-                                showQueueAddedSnackbar(context, snackbarHostState, song, result) {
-                                    playbackController.removeLastFromQueueIfMatches(song.id)
-                                }
-                            }
-                        },
-                        onSongMoreClick = { song ->
-                            songMenuRequest = SongMenuRequest(song)
-                        },
-                        resetTrigger = libraryResetTrigger
-                    )
-                }
-
-                composable(AppDestination.Friends.route) {
-                    FriendsScreen(
-                        userAvatarUrl = sessionUser?.effectiveAvatarUrl.orEmpty(),
-                        onAvatarClick = openUserDrawer,
-                        resetTrigger = friendsResetTrigger,
-                        onOpenFollowList = openFollowLists,
-                        pendingLiveJamRoomId = pendingLiveJamRoomId,
-                        onPendingLiveJamHandled = { pendingLiveJamRoomId = null },
-                        currentPlaybackSong = playbackSnapshot.currentSong,
-                        isPlaybackPlaying = playbackSnapshot.isPlaying,
-                        playbackPositionMs = playbackSnapshot.currentPositionMs,
-                        playbackDurationMs = playbackSnapshot.durationMs,
-                        playbackQueue = playbackSnapshot.queue,
-                        unreadNotificationCount = unreadNotificationCount,
-                        myUsername = sessionUser?.email?.substringBefore('@').orEmpty(),
-                        onPlaySongById = playerViewModel::playSongById,
-                        onPlaySongIds = playerViewModel::playSongIds,
-                        onTogglePlayback = playerViewModel::togglePlayPause,
-                        onSaveBlendPlaylist = playerViewModel::savePlaylistFromSongIds,
-                        onResolveSongsByIds = playerViewModel::resolveSongsByIds,
-                        onOpenOwnProfile = {
-                            if (accountUid != null) {
-                                navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
-                            } else {
-                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                            }
-                        },
-                        onOpenNotifications = openNotificationsScreen,
-                        onOpenCollabPlaylists = {
-                            navigateToMainTab(navController, AppDestination.Library.route)
-                        },
-                        onArtistClick = openArtistProfile,
-                        onPublisherClick = openPublisherProfile,
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        },
-                        onPlayRecentSong = { song, songs ->
-                            playerViewModel.playQueue(
-                                songs = songs.ifEmpty { listOf(song) },
-                                startSong = song,
-                                sourceTitle = resources.getString(R.string.profile_recent_source)
-                            )
-                        }
-                    )
-                }
-
-                composable(
-                    route = AppDestination.UserProfile.route,
-                    arguments = listOf(navArgument("uid") { type = NavType.StringType })
-                ) { entry ->
-                    FriendsScreen(
-                        profileUid = entry.arguments?.getString("uid").orEmpty(),
-                        onProfileBack = { navController.popBackStack() },
-                        onOpenFollowList = openFollowLists,
-                        showCollabActions = !isArtistRestrictedFromFriendsAndLiveJam,
-                        currentPlaybackSong = playbackSnapshot.currentSong,
-                        isPlaybackPlaying = playbackSnapshot.isPlaying,
-                        playbackPositionMs = playbackSnapshot.currentPositionMs,
-                        playbackDurationMs = playbackSnapshot.durationMs,
-                        playbackQueue = playbackSnapshot.queue,
-                        unreadNotificationCount = unreadNotificationCount,
-                        myUsername = sessionUser?.email?.substringBefore('@').orEmpty(),
-                        onPlaySongById = playerViewModel::playSongById,
-                        onPlaySongIds = playerViewModel::playSongIds,
-                        onTogglePlayback = playerViewModel::togglePlayPause,
-                        onSaveBlendPlaylist = playerViewModel::savePlaylistFromSongIds,
-                        onResolveSongsByIds = playerViewModel::resolveSongsByIds,
-                        onArtistClick = openArtistProfile,
-                        onPublisherClick = openPublisherProfile,
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        },
-                        onPlayRecentSong = { song, songs ->
-                            playerViewModel.playQueue(
-                                songs = songs.ifEmpty { listOf(song) },
-                                startSong = song,
-                                sourceTitle = resources.getString(R.string.profile_recent_source)
-                            )
-                        }
-                    )
-                }
-
-                composable(
-                    route = AppDestination.FollowLists.route,
-                    arguments = listOf(
-                        navArgument("uid") { type = NavType.StringType },
-                        navArgument("followers") { type = NavType.BoolType },
-                        navArgument("name") {
-                            type = NavType.StringType
-                            defaultValue = ""
-                        }
-                    )
-                ) { entry ->
-                    FollowListsRoute(
-                        ownerUid = entry.arguments?.getString("uid").orEmpty(),
-                        ownerName = entry.arguments?.getString("name").orEmpty(),
-                        initialFollowers = entry.arguments?.getBoolean("followers") ?: true,
-                        onBack = { navController.popBackStack() },
-                        onOpenUser = { uid ->
-                            val target = if (uid == accountUid) AppDestination.Profile.route
-                            else AppDestination.UserProfile.createRoute(uid)
-                            navController.navigate(target)
-                        },
-                        onOpenArtist = openArtistProfile
-                    )
-                }
-
-                composable(AppDestination.Profile.route) {
-                    ProfileRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenFollowList = { user, followers ->
-                            openFollowLists(user.uid, user.displayName, followers)
-                        },
-                        onOpenPlaylist = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenArtist = openArtistProfile,
-                        onOpenBanner = { banner ->
-                            when {
-                                banner.isPremiumBanner -> openPremiumForAccount()
-                                banner.isNewsBanner || banner.targetId.isBlank() -> {
-                                    navController.navigate(AppDestination.BannerDetail.createRoute(banner.id)) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ALBUM -> {
-                                    navController.navigate(AppDestination.AlbumDetail.createRoute(banner.targetId)) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                                banner.normalizedTargetType == ntu.ntth.grandsoniq.core.model.HomeBanner.TARGET_ARTIST -> {
-                                    openArtistProfile(banner.targetId)
-                                }
-                                else -> {
-                                    navController.navigate(AppDestination.PlaylistDetail.createRoute(banner.targetId)) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                            }
-                        },
-                        onOpenMusicDna = if (isRestrictedFromPersonalDiscoveryAndLibrary) {
-                            {}
-                        } else {
-                            {
-                                navController.navigate(AppDestination.MusicDna.route) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        onOpenAppSettings = {
-                            navController.navigate(AppDestination.Settings.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenAlbum = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId)) {
-                                launchSingleTop = true
-                            }
-                        }
-                    )
-                }
-
-                composable(
-                    route = AppDestination.PlaylistDetail.route,
-                    arguments = listOf(
-                        navArgument("playlistId") { type = NavType.StringType },
-                        navArgument("collab") {
-                            type = NavType.BoolType
-                            defaultValue = false
-                        }
-                    )
-                ) {
-                    PlaylistDetailScreen(
-                        onOpenSongMenu = { songMenuRequest = it },
-                        playbackSnapshot = playbackSnapshot,
-                        onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() },
-                        onOpenPlaylist = { newPlaylistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(newPlaylistId)) {
-                                launchSingleTop = true
-                            }
-                        }
-                    )
-                }
-
-                composable(
-                    route = AppDestination.AlbumDetail.route,
-                    arguments = listOf(navArgument("albumId") { type = NavType.StringType })
-                ) {
-                    AlbumDetailScreen(
-                        onOpenSongMenu = { songMenuRequest = it },
-                        playbackSnapshot = playbackSnapshot,
-                        onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() },
-                        onArtistClick = openArtistProfile,
-                        onNavigatePublisher = openPublisherProfile
-                    )
-                }
-
-                composable(
-                    route = AppDestination.ArtistDetail.route,
-                    arguments = listOf(navArgument("artistId") { type = NavType.StringType })
-                ) { entry ->
-                    val targetArtistId = entry.arguments?.getString("artistId").orEmpty().trim()
-                    ArtistDetailScreen(
-                        onOpenSongMenu = { songMenuRequest = it },
-                        playbackSnapshot = playbackSnapshot,
-                        onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        },
-                        allowFollow = !isRestrictedFromPersonalSocial && targetArtistId !in ownArtistIds
-                    )
-                }
-
-                composable(
-                    route = AppDestination.PublisherDetail.route,
-                    arguments = listOf(navArgument("publisherId") { type = NavType.StringType })
-                ) { entry ->
-                    val targetPublisherId = entry.arguments?.getString("publisherId").orEmpty().trim()
-                    PublisherDetailScreen(
-                        onOpenSongMenu = { songMenuRequest = it },
-                        playbackSnapshot = playbackSnapshot,
-                        onPremiumRequired = openPremium,
-                        onBack = { navController.popBackStack() },
-                        onAlbumClick = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onPlaylistClick = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId))
-                        },
-                        allowFollow = !isRestrictedFromPersonalSocial && targetPublisherId !in ownPublisherIds
-                    )
-                }
-
-                composable(
-                    route = AppDestination.BannerDetail.route,
-                    arguments = listOf(navArgument("bannerId") { type = NavType.StringType })
-                ) { entry ->
-                    val bannerId = entry.arguments?.getString("bannerId").orEmpty()
-                    BannerDetailRoute(
-                        bannerId = bannerId,
-                        cachedBanners = home.state.banners,
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-
-                composable(AppDestination.Premium.route) {
-                    SubscriptionScreen(
-                        accountId = accountUid,
-                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.Premium },
-                        onPaymentReturnHandled = onPaymentReturnHandled,
-                        onOpenOrderOrigin = openPaymentOrigin,
-                        onBack = { navController.popBackStack() },
-                        onSignIn = {
-                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                        }
-                    )
-                }
-
-                composable(AppDestination.PremiumManagement.route) {
-                    PremiumManagementScreen(
-                        accountId = accountUid,
-                        isOnline = playerUiState.isOnline,
-                        paymentReturnRequest = paymentReturnRequest.takeIf { paymentDestination == AppDestination.PremiumManagement },
-                        onPaymentReturnHandled = onPaymentReturnHandled,
-                        onOpenOrderOrigin = openPaymentOrigin,
-                        onBack = { navController.popBackStack() },
-                        onSignIn = {
-                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                        }
-                    )
-                }
-
-                composable(
-                    route = AppDestination.Player.route,
-                    enterTransition = { fadeIn(tween(320)) },
-                    exitTransition = { fadeOut(tween(260)) },
-                    popEnterTransition = { fadeIn(tween(320)) },
-                    popExitTransition = { fadeOut(tween(260)) }
-                ) {
-                    val handlePlayerBack: () -> Unit = {
-                        if (stopPlaybackOnPlayerBack) {
-                            stopPlaybackOnPlayerBack = false
-                            playbackController.stopPlayback()
-                        }
-                        navController.popBackStack()
-                    }
-                    BackHandler(onBack = handlePlayerBack)
-                    PlayerRoute(
-                        viewModel = playerViewModel,
-                        onCollapse = handlePlayerBack,
-                        onOpenLyrics = {
-                            navController.navigate(AppDestination.Lyrics.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onNavigateArtist = openArtistProfile,
-                        onNavigateAlbum = { albumId ->
-                            navController.navigate(AppDestination.AlbumDetail.createRoute(albumId))
-                        },
-                        onNavigatePublisher = openPublisherProfile,
-                        allowFollow = !isRestrictedFromPersonalSocial,
-                        ownArtistIds = ownArtistIds,
-                        ownPublisherIds = ownPublisherIds,
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this
-                    )
-                }
-
-                composable(AppDestination.Lyrics.route) {
-                    KaraokeLyricsRoute(
-                        viewModel = playerViewModel,
-                        onBack = { navController.popBackStack() },
-                        onNavigateArtist = openArtistProfile
-                    )
-                }
-
-                composable(AppDestination.Auth.route) {
-                    AuthRoute(
-                        onBack = { navController.popBackStack() },
-                        onAuthSuccess = { displayName, email ->
-                            pendingAuthMessage = if (email.isBlank()) {
-                                resources.getString(R.string.nav_auth_guest_mode, displayName)
-                            } else {
-                                resources.getString(R.string.nav_auth_signed_in, displayName, email)
-                            }
-                            if (navController.currentDestination?.route == AppDestination.Auth.route) {
-                                navController.popBackStack()
-                            }
-                        }
-                    )
-                }
-
-                composable(AppDestination.Offline.route) {
-                    OfflineRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenPremiumManagement = {
-                            if (!isPremiumRoleExempt) {
-                                navController.navigate(AppDestination.PremiumManagement.route) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        }
-                    )
-                }
-
-                composable(AppDestination.MusicDna.route) {
-                    MusicDnaStoryRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenArtist = openArtistProfile,
-                        onPlaySong = { song, _ ->
-                            playerViewModel.playSong(
-                                song = song,
-                                sourceTitle = resources.getString(R.string.nav_source_music_dna)
-                            )
-                        },
-                        onExploreMusic = {
-                            navController.popBackStack(AppDestination.Home.route, inclusive = false)
-                        }
-                    )
-                }
-
-                composable(AppDestination.AiPlaylist.route) {
-                    AiPlaylistRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenPlaylistDetail = { playlistId ->
-                            navController.navigate(AppDestination.PlaylistDetail.createRoute(playlistId)) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onPlaylistSavedMessage = { message ->
-                            coroutineScope.launch {
-                                snackbarHostState.showFeedback(message)
-                            }
-                        },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onOpenPremium = openPremium,
-                        onPlaySongs = { songs, sourceTitle ->
-                            songs.firstOrNull()?.let { firstSong ->
-                                playerViewModel.playQueue(
-                                    songs = songs,
-                                    startSong = firstSong,
-                                    sourceTitle = sourceTitle
-                                )
-                                navController.navigate(AppDestination.Player.route) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        },
-                        onPlaySingleSong = { song, queue ->
-                            playerViewModel.playQueue(
-                                songs = queue,
-                                startSong = song,
-                                sourceTitle = resources.getString(R.string.ai_playlist_title)
-                            )
-                            navController.navigate(AppDestination.Player.route) {
-                                launchSingleTop = true
-                            }
-                        }
-                    )
-                }
-
-                composable(AppDestination.Notifications.route) {
-                    NotificationsRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onNavigateToTarget = navigateFromPush
-                    )
-                }
-
-                composable(AppDestination.Settings.route) {
-                    SettingsRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                        },
-                        onOpenPersonalInfo = {
-                            if (accountUid == null) {
-                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                            } else {
-                                navController.navigate(AppDestination.PersonalInfo.route) { launchSingleTop = true }
-                            }
-                        },
-                        onOpenPersonalData = {
-                            if (isStrictGovernanceWorkspace) {
-                                navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
-                            } else if (accountUid == null) {
-                                askGuestToSignIn(resources.getString(R.string.nav_guest_personal_data_prompt))
-                            } else {
-                                navController.navigate(AppDestination.PersonalData.route) { launchSingleTop = true }
-                            }
-                        },
-                        onOpenDevices = {
-                            if (accountUid == null) {
-                                navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                            } else {
-                                navController.navigate(AppDestination.DeviceSessions.route) { launchSingleTop = true }
-                            }
-                        }
-                    )
-                }
-
-                composable(AppDestination.DeviceSessions.route) {
-                    DeviceSessionsRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                        }
-                    )
-                }
-
-                composable(AppDestination.PersonalInfo.route) {
-                    PersonalInfoRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) { launchSingleTop = true }
-                        },
-                        onOpenChangeEmail = {
-                            navController.navigate(AppDestination.ChangeEmail.route) { launchSingleTop = true }
-                        }
-                    )
-                }
-
-                composable(AppDestination.ChangeEmail.route) {
-                    ChangeEmailRoute(
-                        profileEmail = sessionUser?.email.orEmpty(),
-                        onExit = { navController.popBackStack() }
-                    )
-                }
-
-                composable(AppDestination.Widgets.route) {
-                    WidgetManagerRoute(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-
-                composable(AppDestination.Governance.route) {
-                    GovernanceScreen(
-                        user = sessionUser,
-                        tierConfig = tierConfig,
-                        governanceService = authViewModel.governanceService,
-                        isDedicatedWorkspace = true,
-                        onBack = {
-                            if (!isStrictGovernanceWorkspace) {
-                                navController.popBackStack()
-                            }
-                        },
-                        onGoHome = {
-                            if (!isAdminWorkspace) {
-                                navigateToMainTab(navController, AppDestination.Home.route)
-                            }
-                        },
-                        onOpenArtistProfile = { artistId ->
-                            if (!isAdminWorkspace) {
-                                openArtistProfile(artistId)
-                            }
-                        },
-                        onPlaySong = { song, queue ->
-                            if (!isAdminWorkspace) {
-                                val title = if (isPublisherWorkspace) {
-                                    resources.getString(R.string.gov_tab_publisher)
-                                } else {
-                                    resources.getString(R.string.gov_workspace_editor_title)
-                                }
-                                playbackController.playSong(
-                                    song = song,
-                                    queue = queue,
-                                    sourceTitle = title
-                                )
-                                if (isPublisherWorkspace) {
-                                    stopPlaybackOnPlayerBack = true
-                                    navController.navigate(AppDestination.Player.route) {
-                                        launchSingleTop = true
-                                    }
-                                }
-                            }
-                        },
-                        onStopSongPlayback = { targetId ->
-                            val current = playbackSnapshot.currentSong
-                            if (current != null && (current.id == targetId || current.albumId == targetId)) {
-                                playbackController.stopPlayback()
-                            }
-                        },
-                        onOpenAccountDrawer = openUserDrawer,
-                        onOpenNotifications = openNotificationsScreen,
-                        onOpenSettings = {
-                            navController.navigate(AppDestination.Settings.route) { launchSingleTop = true }
-                        },
-                        onOpenProfile = {
-                            navController.navigate(AppDestination.Profile.route) { launchSingleTop = true }
-                        },
-                        onSignOut = {
-                            AppSessionStateStore.clearSession(context, accountUid)
-                            playbackController.stopPlayback()
-                            authViewModel.signOut()
-                        },
-                        unreadNotificationCount = unreadNotificationCount
-                    )
-                }
-
-                composable(AppDestination.PersonalData.route) {
-                    PersonalDataRoute(
-                        onBack = { navController.popBackStack() },
-                        onOpenAuth = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onAccountDeletedDone = {
-                            navController.navigate(AppDestination.Auth.route) {
-                                popUpTo(navController.graph.startDestinationId) {
-                                    inclusive = false
-                                }
-                                launchSingleTop = true
-                            }
-                        }
-                    )
-                }
-
-                composable(AppDestination.Forbidden.route) {
-                    val safeDest = if (isStrictGovernanceWorkspace) {
-                        AppDestination.Governance.route
-                    } else {
-                        AppDestination.Home.route
-                    }
-                    ForbiddenScreen(
-                        onBackToSafeHome = {
-                            navController.navigate(safeDest) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    inclusive = true
-                                }
-                                launchSingleTop = true
-                            }
-                        }
-                    )
-                }
-            }
-            }
-
-            if (!isFullScreenPlayerRoute) {
-                GrandSoniqSnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = if (usesOverlayDock) {
-                            if (playbackSnapshot.currentSong != null) 142.dp else 74.dp
-                        } else 8.dp)
-                )
-            }
-        }
                 }
             }, dock = {
                 Column(
@@ -1872,18 +1902,18 @@ internal fun GrandSoniqNavHost(
                     } else Modifier,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-        var lastMiniPlayerSong by remember(accountUid) { mutableStateOf<Song?>(null) }
-        if (playbackSnapshot.currentSong != null) {
-            lastMiniPlayerSong = playbackSnapshot.currentSong
-        } else {
-            lastMiniPlayerSong = null
-        }
+                    var lastMiniPlayerSong by remember(accountUid) { mutableStateOf<Song?>(null) }
+                    if (playbackSnapshot.currentSong != null) {
+                        lastMiniPlayerSong = playbackSnapshot.currentSong
+                    } else {
+                        lastMiniPlayerSong = null
+                    }
 
         val showMinimizedLiveJamBanner = activeLiveJamRoom != null &&
             !isAdminWorkspace &&
             !isFullScreenPlayerRoute &&
             currentRoute != AppDestination.Premium.route &&
-            (activeLiveJamRoom.roomId == liveJamViewModel.minimizedLiveJamId ||
+            (activeLiveJamRoom.roomId == liveJamViewModel?.minimizedLiveJamId ||
                 currentRoute != AppDestination.Friends.route)
 
         val isJamHost = activeLiveJamRoom != null && activeLiveJamRoom.hostId == accountUid
@@ -1991,43 +2021,43 @@ internal fun GrandSoniqNavHost(
         }
 
         AnimatedVisibility(
-            visible = (!isStrictGovernanceWorkspace || isPublisherWorkspace) &&
-                !isFullScreenPlayerRoute &&
-                currentRoute != AppDestination.Premium.route,
-            enter = expandVertically(tween(280)) + fadeIn(tween(240)),
-            exit = shrinkVertically(tween(240)) + fadeOut(tween(180))
-        ) {
-            GrandSoniqBottomBar(
-                selectedTab = selectedTab,
-                enabledTabs = when {
-                    isAdminWorkspace -> emptySet()
-                    isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
-                    isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace ->
-                        (AvailableTabs - MainTab.Library - MainTab.Friends) + MainTab.Profile
-                    else -> AvailableTabs
-                },
-                selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
-                unselectedColor = if (usesBrowsePalette) BrowseDesign.Muted else HomeDesign.Muted,
-                onTabSelected = { tab ->
-                    if (tab == MainTab.Friends && accountUid == null) {
-                        askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
-                        return@GrandSoniqBottomBar
+                        visible = (!isStrictGovernanceWorkspace || isPublisherWorkspace) &&
+                            !isFullScreenPlayerRoute &&
+                            currentRoute != AppDestination.Premium.route,
+                        enter = expandVertically(tween(280)) + fadeIn(tween(240)),
+                        exit = shrinkVertically(tween(240)) + fadeOut(tween(180))
+                    ) {
+                        GrandSoniqBottomBar(
+                            selectedTab = selectedTab,
+                            enabledTabs = when {
+                                isAdminWorkspace -> emptySet()
+                                isEditorWorkspace -> AvailableTabs - MainTab.Library - MainTab.Friends
+                                isArtistRestrictedFromFriendsAndLiveJam || isPublisherWorkspace ->
+                                    (AvailableTabs - MainTab.Library - MainTab.Friends) + MainTab.Profile
+                                else -> AvailableTabs
+                            },
+                            selectedColor = if (usesBrowsePalette) BrowseDesign.Lime else HomeDesign.Lime,
+                            unselectedColor = if (usesBrowsePalette) BrowseDesign.Muted else HomeDesign.Muted,
+                            onTabSelected = { tab ->
+                                if (tab == MainTab.Friends && accountUid == null) {
+                                    askGuestToSignIn(resources.getString(R.string.nav_guest_friends_prompt))
+                                    return@GrandSoniqBottomBar
+                                }
+                                val targetRoute = tab.route()
+                                if (currentRoute == targetRoute) {
+                                    when (tab) {
+                                        MainTab.Home -> homeResetTrigger++
+                                        MainTab.Discover -> discoverResetTrigger++
+                                        MainTab.Library -> libraryResetTrigger++
+                                        MainTab.Friends -> friendsResetTrigger++
+                                        MainTab.Profile -> Unit
+                                    }
+                                } else {
+                                    navigateToMainTab(navController, targetRoute)
+                                }
+                            }
+                        )
                     }
-                    val targetRoute = tab.route()
-                    if (currentRoute == targetRoute) {
-                        when (tab) {
-                            MainTab.Home -> homeResetTrigger++
-                            MainTab.Discover -> discoverResetTrigger++
-                            MainTab.Library -> libraryResetTrigger++
-                            MainTab.Friends -> friendsResetTrigger++
-                            MainTab.Profile -> Unit
-                        }
-                    } else {
-                        navigateToMainTab(navController, targetRoute)
-                    }
-                }
-            )
-        }
                 }
             })
         }
