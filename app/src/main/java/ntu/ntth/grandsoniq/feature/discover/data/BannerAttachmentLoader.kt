@@ -50,8 +50,11 @@ sealed interface BannerAttachmentContentState {
         val mimeType: String,
         val sizeBytes: Long
     ) : BannerAttachmentContentState
+    data class BlockedByHost(val statusCode: Int) : BannerAttachmentContentState
     data object Error : BannerAttachmentContentState
 }
+
+private class HttpBlockedException(val statusCode: Int) : IllegalStateException("HTTP $statusCode")
 
 internal object BannerAttachmentLoader {
     private const val MAX_DOCUMENT_BYTES = 25 * 1024 * 1024
@@ -321,8 +324,13 @@ internal object BannerAttachmentLoader {
             else -> Unit
         }
 
-        val downloaded = runCatching { downloadBytes(cleanUrl) }.getOrNull()
-            ?: return@withContext BannerAttachmentContentState.Error
+        val downloaded = try {
+            downloadBytes(cleanUrl)
+        } catch (blocked: HttpBlockedException) {
+            return@withContext BannerAttachmentContentState.BlockedByHost(blocked.statusCode)
+        } catch (_: Throwable) {
+            return@withContext BannerAttachmentContentState.Error
+        }
         currentCoroutineContext().ensureActive()
 
         val resolvedKind = resolveKindWithSniffing(hintedKind, downloaded)
@@ -505,6 +513,9 @@ internal object BannerAttachmentLoader {
     private fun downloadBytes(url: String): ByteArray {
         val request = Request.Builder().url(url).get().build()
         httpClient.newCall(request).execute().use { response ->
+            if (response.code == 401 || response.code == 403) {
+                throw HttpBlockedException(response.code)
+            }
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body ?: error("Empty response body")
             val contentLength = body.contentLength()

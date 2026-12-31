@@ -222,6 +222,7 @@ internal class EditorGovernanceState(
     var selectedSongIds by mutableStateOf<List<String>>(emptyList())
     var playlistsPage by mutableIntStateOf(0)
     var pendingDeletePlaylist by mutableStateOf<Playlist?>(null)
+    var showManualPlaylistDialog by mutableStateOf(false)
     var showAiPlaylistDialog by mutableStateOf(false)
     var aiPlaylistPrompt by mutableStateOf("")
     var aiPlaylistTargetCount by mutableIntStateOf(12)
@@ -290,6 +291,7 @@ internal class EditorGovernanceState(
     }
 
     fun resetPlaylistForm() {
+        showManualPlaylistDialog = false
         editingPlaylistId = null
         editorialName = ""
         editorialDesc = ""
@@ -754,6 +756,7 @@ internal fun EditorGovernanceSection(
                                     state.editorialDesc = pl.description
                                     state.editorialCoverUrl = pl.coverUrl
                                     state.selectedSongIds = pl.songIds
+                                    state.showManualPlaylistDialog = true
                                     setSubSection(EditorSubSection.CURATION)
                                 }
                             )
@@ -838,6 +841,7 @@ internal fun EditorGovernanceSection(
         catalogSongs = catalogSongs.ifEmpty { catalogOptions.songs },
         onPickArtistAvatar = { artistAvatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onPickArtistCover = { artistCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onPickPlaylistCover = { editorialCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onSaveArtist = onSaveArtist,
         onSaveEditorialPlaylist = onSaveEditorialPlaylist,
         onDeleteArtist = onDeleteArtist,
@@ -2019,14 +2023,6 @@ private fun EditorCurationTabContent(
     }
 
     if (state.curationTab == "playlists") {
-        val selectedSongs = remember(catalogOptions.songs, state.selectedSongIds) {
-            state.selectedSongIds.mapNotNull { sid -> catalogOptions.songs.firstOrNull { it.id == sid } }
-        }
-        val autoPlaylistCover = remember(state.editorialCoverUrl, selectedSongs) {
-            state.editorialCoverUrl.ifBlank {
-                selectedSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
-            }
-        }
         val totalPlaylistPages = ((editorialPlaylists.size + EDITOR_PAGE_SIZE - 1) / EDITOR_PAGE_SIZE).coerceAtLeast(1)
         val safePlaylistsPage = state.playlistsPage.coerceIn(0, totalPlaylistPages - 1)
         val pagedPlaylists = remember(editorialPlaylists, safePlaylistsPage) {
@@ -2042,20 +2038,35 @@ private fun EditorCurationTabContent(
                     }
                 )
             }
-            OutlinedButton(
-                onClick = {
-                    state.resetAiPlaylistDialog()
-                    state.showAiPlaylistDialog = true
-                },
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.7f)),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.gov_editor_ai_playlist_btn),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = GrandSoniqAccent
+                OutlinedButton(
+                    onClick = {
+                        state.resetAiPlaylistDialog()
+                        state.showAiPlaylistDialog = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GrandSoniqAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.gov_editor_ai_playlist_btn),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GrandSoniqAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                PrimaryActionButton(
+                    text = stringResource(R.string.gov_editor_manual_playlist_btn),
+                    onClick = {
+                        state.resetPlaylistForm()
+                        state.showManualPlaylistDialog = true
+                    },
+                    modifier = Modifier.weight(1f)
                 )
             }
             Text(
@@ -2063,69 +2074,12 @@ private fun EditorCurationTabContent(
                 fontSize = 11.sp,
                 color = GrandSoniqTextMuted
             )
-            EditorialPlaylistPreviewCard(
-                name = state.editorialName,
-                description = state.editorialDesc,
-                coverUrl = autoPlaylistCover,
-                selectedSongs = selectedSongs
-            )
-            GovernanceField(
-                value = state.editorialName,
-                onValueChange = { state.editorialName = it },
-                label = stringResource(R.string.gov_editorial_name_label)
-            )
-            GovernanceField(
-                value = state.editorialDesc,
-                onValueChange = { state.editorialDesc = it },
-                label = stringResource(R.string.gov_editorial_desc_label)
-            )
-            OutlinedButton(
-                onClick = onPickPlaylistCover,
-                enabled = !state.isUploadingImage,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
-            }
-            UploadedImageDemoCard(
-                imageUrl = state.editorialCoverUrl,
-                label = stringResource(R.string.gov_pick_cover_btn),
-                onClear = { state.editorialCoverUrl = "" }
-            )
-            SongMultiPickerBlock(
-                label = stringResource(R.string.gov_song_picker_label, state.selectedSongIds.size),
-                songs = catalogOptions.songs,
-                selectedSongIds = state.selectedSongIds,
-                onSelectedSongIdsChange = { state.selectedSongIds = it },
-                allowReorder = true
-            )
-            if (state.isUploadingImage) {
-                Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                PrimaryActionButton(
-                    text = stringResource(R.string.gov_editorial_save_btn),
-                    enabled = state.editorialName.isNotBlank() && !state.isUploadingImage,
-                    onClick = {
-                        onSaveEditorialPlaylist(
-                            state.editingPlaylistId,
-                            state.editorialName,
-                            state.editorialDesc,
-                            state.editorialCoverUrl,
-                            state.selectedSongIds
-                        )
-                        state.resetPlaylistForm()
-                    },
-                    modifier = Modifier.weight(1f)
+            if (editorialPlaylists.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.gov_queue_empty),
+                    fontSize = 12.sp,
+                    color = GrandSoniqTextMuted
                 )
-                if (state.editingPlaylistId != null) {
-                    OutlinedButton(
-                        onClick = { state.resetPlaylistForm() },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(stringResource(R.string.gov_artist_cancel_edit), fontSize = 12.sp, color = GrandSoniqTextMuted)
-                    }
-                }
             }
             pagedPlaylists.forEach { pl ->
                 GovernanceItemCard {
@@ -2162,6 +2116,7 @@ private fun EditorCurationTabContent(
                                         state.editorialDesc = pl.description
                                         state.editorialCoverUrl = pl.coverUrl
                                         state.selectedSongIds = pl.songIds
+                                        state.showManualPlaylistDialog = true
                                     }
                                 ),
                                 EditorOverflowAction(
@@ -2852,6 +2807,7 @@ private fun EditorGovernanceConfirmDialogs(
     catalogSongs: List<Song> = emptyList(),
     onPickArtistAvatar: () -> Unit = {},
     onPickArtistCover: () -> Unit = {},
+    onPickPlaylistCover: () -> Unit = {},
     onSaveArtist: (id: String?, name: String, bio: String, avatarUrl: String, coverUrl: String, verified: Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onSaveEditorialPlaylist: (id: String?, name: String, desc: String, coverUrl: String, songIds: List<String>) -> Unit = { _, _, _, _, _ -> },
     onDeleteArtist: (id: String, name: String) -> Unit,
@@ -3138,6 +3094,133 @@ private fun EditorGovernanceConfirmDialogs(
         }
     }
 
+    if (state.showManualPlaylistDialog) {
+        val selectedSongs = remember(catalogSongs, state.selectedSongIds) {
+            state.selectedSongIds.mapNotNull { sid -> catalogSongs.firstOrNull { it.id == sid } }
+        }
+        val autoPlaylistCover = remember(state.editorialCoverUrl, selectedSongs) {
+            state.editorialCoverUrl.ifBlank {
+                selectedSongs.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
+            }
+        }
+        Dialog(
+            onDismissRequest = { state.resetPlaylistForm() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = GrandSoniqPanel,
+                border = BorderStroke(1.dp, GrandSoniqDivider)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 650.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    if (state.editingPlaylistId != null) R.string.gov_editor_edit_playlist_title
+                                    else R.string.gov_editor_manual_playlist_title
+                                ),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GrandSoniqTextPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.gov_editor_playlist_owner_note),
+                                fontSize = 11.sp,
+                                color = GrandSoniqTextMuted
+                            )
+                        }
+                        IconButton(onClick = { state.resetPlaylistForm() }) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Close,
+                                contentDescription = stringResource(R.string.common_cancel),
+                                tint = GrandSoniqTextMuted
+                            )
+                        }
+                    }
+                    EditorialPlaylistPreviewCard(
+                        name = state.editorialName,
+                        description = state.editorialDesc,
+                        coverUrl = autoPlaylistCover,
+                        selectedSongs = selectedSongs
+                    )
+                    GovernanceField(
+                        value = state.editorialName,
+                        onValueChange = { state.editorialName = it },
+                        label = stringResource(R.string.gov_editorial_name_label)
+                    )
+                    GovernanceField(
+                        value = state.editorialDesc,
+                        onValueChange = { state.editorialDesc = it },
+                        label = stringResource(R.string.gov_editorial_desc_label),
+                        singleLine = false
+                    )
+                    OutlinedButton(
+                        onClick = onPickPlaylistCover,
+                        enabled = !state.isUploadingImage,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.gov_pick_cover_btn), fontSize = 12.sp, color = GrandSoniqAccent)
+                    }
+                    if (state.isUploadingImage) {
+                        Text(stringResource(R.string.gov_uploading_media), fontSize = 11.sp, color = GrandSoniqAccent)
+                    }
+                    UploadedImageDemoCard(
+                        imageUrl = state.editorialCoverUrl,
+                        label = stringResource(R.string.gov_pick_cover_btn),
+                        onClear = { state.editorialCoverUrl = "" }
+                    )
+                    SongMultiPickerBlock(
+                        label = stringResource(R.string.gov_song_picker_label, state.selectedSongIds.size),
+                        songs = catalogSongs,
+                        selectedSongIds = state.selectedSongIds,
+                        onSelectedSongIdsChange = { state.selectedSongIds = it },
+                        allowReorder = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { state.resetPlaylistForm() },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.gov_artist_cancel_edit), fontSize = 12.sp, color = GrandSoniqTextMuted)
+                        }
+                        PrimaryActionButton(
+                            text = stringResource(R.string.gov_editorial_save_btn),
+                            enabled = state.editorialName.isNotBlank() && !state.isUploadingImage,
+                            onClick = {
+                                onSaveEditorialPlaylist(
+                                    state.editingPlaylistId,
+                                    state.editorialName,
+                                    state.editorialDesc,
+                                    state.editorialCoverUrl,
+                                    state.selectedSongIds
+                                )
+                                state.resetPlaylistForm()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (state.showAiPlaylistDialog) {
         Dialog(
             onDismissRequest = { state.resetAiPlaylistDialog() },
@@ -3319,6 +3402,7 @@ private fun EditorGovernanceConfirmDialogs(
                                         state.editorialCoverUrl = ""
                                         state.selectedSongIds = pickedIds
                                         state.resetAiPlaylistDialog()
+                                        state.showManualPlaylistDialog = true
                                     },
                                     enabled = state.aiPlaylistSelectedIds.isNotEmpty() && state.aiPlaylistGeneratedTitle.isNotBlank(),
                                     shape = RoundedCornerShape(12.dp),

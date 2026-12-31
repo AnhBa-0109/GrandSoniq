@@ -2,12 +2,16 @@ package ntu.ntth.grandsoniq.core.network
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.graphics.Rect
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.pdf.PdfRenderer
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -486,6 +490,7 @@ class CloudinaryImageUploader @Inject constructor(
                 unreadableMessageRes = R.string.cloudinary_err_generic
             ).getOrElse { return@withContext Result.failure(it) }
             try {
+                val isPdf = detectedMime == "application/pdf" || ext == "pdf"
                 val resourcePath = if (detectedMime.startsWith("image/")) "image" else "raw"
                 val endpoint = "https://api.cloudinary.com/v1_1/$cloudName/$resourcePath/upload"
                 val requestBody = MultipartBody.Builder()
@@ -496,7 +501,7 @@ class CloudinaryImageUploader @Inject constructor(
                     .build()
                 val request = Request.Builder().url(endpoint).post(requestBody).build()
                 val (statusCode, responseBody) = executeRequest(request)
-                parseCloudinaryUploadResponse(
+                val uploadedResult = parseCloudinaryUploadResponse(
                     statusCode = statusCode,
                     body = responseBody,
                     uploadPreset = uploadPreset,
@@ -504,9 +509,58 @@ class CloudinaryImageUploader @Inject constructor(
                     presetMissingMessage = appLocaleManager.getString(R.string.cloudinary_err_preset, uploadPreset),
                     failedReasonProvider = { reason -> appLocaleManager.getString(R.string.cloudinary_err_failed_reason, reason) },
                     failedCodeMessage = appLocaleManager.getString(R.string.cloudinary_err_failed_code, statusCode)
-                ).map { url ->
-                    UploadedAttachmentMedia(url = url, displayName = displayName, mimeType = detectedMime)
+                )
+                val rawUrl = uploadedResult.getOrElse { return@withContext Result.failure(it) }
+
+                // Cloudinary free plans block delivery of raw/image PDFs with HTTP 401/403 unless
+                // "Allow delivery of PDF and ZIP files" is enabled in Console → Settings → Security.
+                // Probe immediately and fall back to a stitched high-res JPEG so the banner stays readable.
+                if (isPdf && isBlockedByHost(rawUrl)) {
+                    val renderedJpeg = renderPdfToStitchedJpeg(tempFile)
+                    if (renderedJpeg != null) {
+                        try {
+                            val jpegName = displayName.substringBeforeLast('.', displayName) + ".jpg"
+                            val imageEndpoint = "https://api.cloudinary.com/v1_1/$cloudName/image/upload"
+                            val imageBody = MultipartBody.Builder()
+                                .setType(MultipartBody.FORM)
+                                .addFormDataPart("upload_preset", uploadPreset)
+                                .addFormDataPart("folder", folder)
+                                .addFormDataPart("file", jpegName, renderedJpeg.asRequestBody("image/jpeg".toMediaType()))
+                                .build()
+                            val (imgStatus, imgResponse) = executeRequest(
+                                Request.Builder().url(imageEndpoint).post(imageBody).build()
+                            )
+                            val imageUrl = parseCloudinaryUploadResponse(
+                                statusCode = imgStatus,
+                                body = imgResponse,
+                                uploadPreset = uploadPreset,
+                                invalidResponseMessage = appLocaleManager.getString(R.string.cloudinary_err_invalid_response),
+                                presetMissingMessage = appLocaleManager.getString(R.string.cloudinary_err_preset, uploadPreset),
+                                failedReasonProvider = { reason -> appLocaleManager.getString(R.string.cloudinary_err_failed_reason, reason) },
+                                failedCodeMessage = appLocaleManager.getString(R.string.cloudinary_err_failed_code, imgStatus)
+                            ).getOrNull()
+                            if (!imageUrl.isNullOrBlank()) {
+                                return@withContext Result.success(
+                                    UploadedAttachmentMedia(
+                                        url = imageUrl,
+                                        displayName = displayName,
+                                        mimeType = "image/jpeg"
+                                    )
+                                )
+                            }
+                        } finally {
+                            runCatching { renderedJpeg.delete() }
+                        }
+                    }
                 }
+
+                Result.success(
+                    UploadedAttachmentMedia(
+                        url = rawUrl,
+                        displayName = displayName,
+                        mimeType = detectedMime
+                    )
+                )
             } finally {
                 runCatching { tempFile.delete() }
             }
@@ -520,6 +574,70 @@ class CloudinaryImageUploader @Inject constructor(
                 error.localizedMessage ?: appLocaleManager.getString(R.string.cloudinary_err_generic)
             }
             Result.failure(IllegalStateException(message, error))
+        }
+    }
+
+    private fun isBlockedByHost(url: String): Boolean = runCatching {
+        val probeReq = Request.Builder().url(url).head().build()
+        client.newCall(probeReq).execute().use { resp ->
+            resp.code == 401 || resp.code == 403
+        }
+    }.getOrDefault(false)
+
+    private fun renderPdfToStitchedJpeg(pdfFile: File): File? {
+        val maxPages = 10
+        val targetWidth = 1080
+        val gapPx = 12
+        val maxTotalHeight = 12_000
+        var descriptor: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        val renderedPages = mutableListOf<Bitmap>()
+        return runCatching {
+            descriptor = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            renderer = PdfRenderer(descriptor!!)
+            val pageCount = renderer!!.pageCount.coerceAtMost(maxPages)
+            if (pageCount <= 0) return@runCatching null
+            var totalHeight = 0
+            for (i in 0 until pageCount) {
+                val page = renderer!!.openPage(i)
+                try {
+                    val safeW = page.width.coerceAtLeast(1)
+                    val safeH = page.height.coerceAtLeast(1)
+                    val scale = targetWidth.toFloat() / safeW.toFloat()
+                    val pageH = (safeH * scale).roundToInt().coerceAtLeast(1)
+                    if (renderedPages.isNotEmpty() && totalHeight + gapPx + pageH > maxTotalHeight) {
+                        break
+                    }
+                    val pageBitmap = Bitmap.createBitmap(targetWidth, pageH, Bitmap.Config.ARGB_8888)
+                    pageBitmap.eraseColor(AndroidColor.WHITE)
+                    page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    if (renderedPages.isNotEmpty()) totalHeight += gapPx
+                    totalHeight += pageH
+                    renderedPages.add(pageBitmap)
+                } finally {
+                    page.close()
+                }
+            }
+            if (renderedPages.isEmpty() || totalHeight <= 0) return@runCatching null
+            val stitched = Bitmap.createBitmap(targetWidth, totalHeight, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(stitched)
+            canvas.drawColor(AndroidColor.rgb(235, 235, 240))
+            var y = 0f
+            renderedPages.forEachIndexed { idx, bmp ->
+                if (idx > 0) y += gapPx
+                canvas.drawBitmap(bmp, 0f, y, null)
+                y += bmp.height
+            }
+            val outFile = File.createTempFile("gs_pdf_img_", ".jpg", context.cacheDir)
+            FileOutputStream(outFile).use { fos ->
+                stitched.compress(Bitmap.CompressFormat.JPEG, 88, fos)
+            }
+            stitched.recycle()
+            outFile
+        }.getOrNull().also {
+            renderedPages.forEach { bmp -> runCatching { if (!bmp.isRecycled) bmp.recycle() } }
+            runCatching { renderer?.close() }
+            runCatching { descriptor?.close() }
         }
     }
 

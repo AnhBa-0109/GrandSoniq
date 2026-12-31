@@ -2696,6 +2696,7 @@
     <string name="gov_banner_attachment_unsupported">This file format is not supported for inline presentation yet.</string>
     <string name="gov_banner_attachment_binary_meta">%1$s · %2$s</string>
     <string name="gov_banner_attachment_error">Unable to read the attached document content.</string>
+    <string name="gov_banner_attachment_blocked_host">The file host is blocking access to this attachment (HTTP %1$d). Enable “Allow delivery of PDF and ZIP files” in Cloudinary or re-upload the file.</string>
     <string name="gov_banner_cta_label">View details</string>
     <string name="gov_banner_detail_title">Content</string>
     <string name="gov_banner_auto_art_hint">If no image is uploaded, a vibrant banner is generated automatically from the title.</string>
@@ -2804,7 +2805,10 @@
     <string name="gov_banner_extract_success">Extracted %1$d characters from file.</string>
     <string name="gov_banner_apply_extracted_btn">Replace content</string>
     <string name="gov_banner_extract_fallback_hint">File uploaded successfully (media format or scanned PDF without text layer).</string>
-    <string name="gov_editor_ai_playlist_btn">Create playlist with AI</string>
+    <string name="gov_editor_ai_playlist_btn">AI Playlist</string>
+    <string name="gov_editor_manual_playlist_btn">Create manually</string>
+    <string name="gov_editor_manual_playlist_title">Create playlist manually</string>
+    <string name="gov_editor_edit_playlist_title">Edit playlist</string>
     <string name="gov_editor_ai_playlist_title">Create public AI playlist</string>
     <string name="gov_editor_playlist_owner_note">Editorial playlists belong to GrandSoniq and are not tied to any publisher.</string>
     <string name="gov_editor_ai_playlist_prompt_label">Describe theme, mood, or genre (e.g. mellow V-Pop ballad, no rap)</string>

@@ -2703,6 +2703,7 @@
     <string name="gov_banner_attachment_unsupported">Định dạng tệp này chưa hỗ trợ trình chiếu trực tiếp.</string>
     <string name="gov_banner_attachment_binary_meta">%1$s · %2$s</string>
     <string name="gov_banner_attachment_error">Không thể đọc nội dung tệp đính kèm.</string>
+    <string name="gov_banner_attachment_blocked_host">Máy chủ lưu trữ đang chặn truy cập tệp này (HTTP %1$d). Hãy bật “Allow delivery of PDF and ZIP files” trên Cloudinary hoặc tải lại tệp.</string>
     <string name="gov_banner_cta_label">Xem chi tiết</string>
     <string name="gov_banner_detail_title">Nội dung</string>
     <string name="gov_banner_auto_art_hint">Nếu không tải ảnh, hệ thống sẽ tự tạo banner sinh động theo tiêu đề.</string>
@@ -2811,7 +2812,10 @@
     <string name="gov_banner_extract_success">Đã trích xuất %1$d ký tự nội dung từ tệp.</string>
     <string name="gov_banner_apply_extracted_btn">Thay thế nội dung</string>
     <string name="gov_banner_extract_fallback_hint">Tệp đã tải lên thành công (định dạng ảnh/nhạc/video hoặc PDF quét không có lớp chữ).</string>
-    <string name="gov_editor_ai_playlist_btn">Tạo playlist bằng AI</string>
+    <string name="gov_editor_ai_playlist_btn">Playlist AI</string>
+    <string name="gov_editor_manual_playlist_btn">Tạo thủ công</string>
+    <string name="gov_editor_manual_playlist_title">Tạo playlist thủ công</string>
+    <string name="gov_editor_edit_playlist_title">Chỉnh sửa playlist</string>
     <string name="gov_editor_ai_playlist_title">Tạo playlist công khai bằng AI</string>
     <string name="gov_editor_playlist_owner_note">Playlist biên tập thuộc ứng dụng GrandSoniq, không gắn với nhà phát hành nào.</string>
     <string name="gov_editor_ai_playlist_prompt_label">Mô tả chủ đề, tâm trạng, thể loại (vd: V-Pop ballad nhẹ nhàng, không rap)</string>
