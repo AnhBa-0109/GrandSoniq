@@ -2806,7 +2806,7 @@
     <string name="gov_banner_apply_extracted_btn">Replace content</string>
     <string name="gov_banner_extract_fallback_hint">File uploaded successfully (media format or scanned PDF without text layer).</string>
     <string name="gov_editor_ai_playlist_btn">AI Playlist</string>
-    <string name="gov_editor_manual_playlist_btn">Create manually</string>
+    <string name="gov_editor_manual_playlist_btn">Create Playlist</string>
     <string name="gov_editor_manual_playlist_title">Create playlist manually</string>
     <string name="gov_editor_edit_playlist_title">Edit playlist</string>
     <string name="gov_editor_ai_playlist_title">Create public AI playlist</string>

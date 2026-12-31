@@ -2806,7 +2806,7 @@
     <string name="gov_banner_apply_extracted_btn">Thay thế nội dung</string>
     <string name="gov_banner_extract_fallback_hint">Tệp đã tải lên thành công (định dạng ảnh/nhạc/video hoặc PDF quét không có lớp chữ).</string>
     <string name="gov_editor_ai_playlist_btn">Playlist AI</string>
-    <string name="gov_editor_manual_playlist_btn">Tạo thủ công</string>
+    <string name="gov_editor_manual_playlist_btn">Tạo Playlist</string>
     <string name="gov_editor_manual_playlist_title">Tạo playlist thủ công</string>
     <string name="gov_editor_edit_playlist_title">Chỉnh sửa playlist</string>
     <string name="gov_editor_ai_playlist_title">Tạo playlist công khai bằng AI</string>
