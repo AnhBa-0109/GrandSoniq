@@ -59,6 +59,7 @@ data class Publisher(
     val name: String = "",
     val representativeUid: String = "",
     val logoUrl: String = "",
+    val coverUrl: String = "",
     val isVerified: Boolean = false,
     val status: PublisherStatus = PublisherStatus.ACTIVE,
     val createdAt: Long = 0L,
