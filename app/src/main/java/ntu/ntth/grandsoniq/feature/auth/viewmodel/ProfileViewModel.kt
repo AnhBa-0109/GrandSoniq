@@ -617,6 +617,48 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    suspend fun uploadPublisherLogo(uri: Uri, publisherId: String): Result<String> =
+        governanceService.uploadAvatarMedia(uri, AvatarScope.PUBLISHER, publisherId)
+
+    suspend fun uploadPublisherCover(uri: Uri): Result<String> =
+        governanceService.uploadImageMedia(uri, CloudinaryMediaFolders.ARTIST_COVERS)
+
+    fun savePublisherProfile(
+        publisherId: String,
+        name: String,
+        logoUrl: String,
+        coverUrl: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        if (_uiState.value.isSavingProfile) return
+        _uiState.update { it.copy(isSavingProfile = true, profileSaveError = null) }
+        viewModelScope.launch {
+            governanceService.updatePublisherProfile(
+                publisherId = publisherId,
+                name = name,
+                logoUrl = logoUrl,
+                coverUrl = coverUrl
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSavingProfile = false,
+                        feedbackMessage = appLocaleManager.getString(R.string.gov_pub_updated)
+                    )
+                }
+                refresh()
+                onComplete(true)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProfile = false,
+                        profileSaveError = err.localizedMessage ?: appLocaleManager.getString(R.string.gov_update_failed)
+                    )
+                }
+                onComplete(false)
+            }
+        }
+    }
+
     fun reportPublisherSongRevision(song: Song, reason: String) {
         val cleanReason = reason.trim()
         if (cleanReason.isBlank() || song.publisherId.isBlank()) return
