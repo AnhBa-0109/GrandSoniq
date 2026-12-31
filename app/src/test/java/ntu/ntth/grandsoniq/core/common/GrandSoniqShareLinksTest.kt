@@ -1,6 +1,7 @@
 package ntu.ntth.grandsoniq.core.common
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +23,26 @@ class GrandSoniqShareLinksTest {
 
         val songText = GrandSoniqShareLinks.songShareText("Có Chắc Yêu Là Đây", "Sơn Tùng M-TP", "song_77")
         assertTrue(songText.contains("https://grandsoniq.web.app/song/song_77"))
+    }
+
+    @Test
+    fun `Live Jam invite opens from its shared HTTPS link and the browser fallback`() {
+        val url = GrandSoniqShareLinks.liveJamUrl("T482913")
+        assertEquals("https://grandsoniq.web.app/livejam/T482913", url)
+        assertEquals(ParsedShareLink.LiveJam("T482913"), GrandSoniqShareLinks.parseDeepLink(url))
+        assertEquals(
+            ParsedShareLink.LiveJam("T482913"),
+            GrandSoniqShareLinks.parseDeepLink("grandsoniq://livejam/T482913?lang=vi")
+        )
+        assertTrue(GrandSoniqQrCode.encode(url).size > 0)
+    }
+
+    @Test
+    fun `Live Jam rejects invalid room links`() {
+        assertNull(GrandSoniqShareLinks.parseDeepLink("https://example.com/livejam/T482913"))
+        assertNull(GrandSoniqShareLinks.parseDeepLink("grandsoniq://livejam/"))
+        assertNull(GrandSoniqShareLinks.parseDeepLink("grandsoniq://livejam/T482913/extra"))
+        assertNull(GrandSoniqShareLinks.parseDeepLink("grandsoniq://livejam/T482913%2Fextra"))
     }
 
     @Test

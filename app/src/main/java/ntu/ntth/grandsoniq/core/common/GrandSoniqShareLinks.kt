@@ -13,6 +13,7 @@ sealed interface ParsedShareLink {
     data class Album(val albumId: String) : ParsedShareLink
     data class Artist(val artistId: String) : ParsedShareLink
     data class Song(val songId: String) : ParsedShareLink
+    data class LiveJam(val roomId: String) : ParsedShareLink
 }
 
 /**
@@ -166,6 +167,10 @@ object GrandSoniqShareLinks {
         return "Nghe \"${title.ifBlank { "Bài hát" }}\"$artistPart trên GrandSoniq:\n$url"
     }
 
+    private val liveJamRoomIdPattern = Regex("[A-Za-z0-9_-]{1,128}")
+
+    fun liveJamUrl(roomId: String): String = "$BASE_HTTPS_URL/livejam/${encode(roomId)}"
+
     fun parseDeepLink(rawUri: String?): ParsedShareLink? {
         if (rawUri.isNullOrBlank()) return null
         return runCatching {
@@ -192,6 +197,11 @@ object GrandSoniqShareLinks {
                 "album" -> ParsedShareLink.Album(id)
                 "artist" -> ParsedShareLink.Artist(id)
                 "song" -> ParsedShareLink.Song(id)
+                "livejam" -> if (segments.size == 2 && liveJamRoomIdPattern.matches(id)) {
+                    ParsedShareLink.LiveJam(id)
+                } else {
+                    null
+                }
                 else -> null
             }
         }.getOrNull()

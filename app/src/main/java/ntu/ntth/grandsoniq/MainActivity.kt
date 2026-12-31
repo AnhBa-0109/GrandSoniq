@@ -6,13 +6,17 @@ import ntu.ntth.grandsoniq.feature.player.ui.LocalSongSheetOverlay
 import ntu.ntth.grandsoniq.feature.player.ui.SongSheetOverlay
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,11 +34,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import android.app.SearchManager
 import android.provider.MediaStore
+import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import ntu.ntth.grandsoniq.core.common.ParsedShareLink
@@ -53,6 +61,7 @@ import ntu.ntth.grandsoniq.feature.discover.viewmodel.DiscoverViewModel
 import ntu.ntth.grandsoniq.feature.discover.viewmodel.HomeViewModel
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.service.PlaybackService
+import ntu.ntth.grandsoniq.feature.social.data.LiveJamSessionStore
 import ntu.ntth.grandsoniq.integration.auto.AutoMediaLibraryManager
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 import ntu.ntth.grandsoniq.navigation.AppSessionStateStore
@@ -98,6 +107,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var appLocaleManager: AppLocaleManager
 
+    @Inject
+    internal lateinit var liveJamSessionStore: LiveJamSessionStore
+
     private var paymentReturnRequest by mutableStateOf<Long?>(null)
     private var openPlayerTrigger by mutableIntStateOf(0)
     private var widgetNavigationRequest by mutableStateOf<WidgetNavigationRequest?>(null)
@@ -107,6 +119,9 @@ class MainActivity : ComponentActivity() {
     private var pushNavigationRequest by mutableStateOf<PushNavigationRequest?>(null)
     private var pushRequestSeq = 0L
 
+    private val liveJamNotificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocaleManager.wrapBaseContext(newBase))
     }
@@ -114,7 +129,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         paymentReturnRequest = savedInstanceState?.getLong("paymentReturnRequest")?.takeIf { it != 0L }
+        savedInstanceState?.getString("pendingLiveJamRoomId")?.let { roomId ->
+            shareDeepLinkRequest = ShareDeepLinkRequest(++shareDeepLinkSeq, ParsedShareLink.LiveJam(roomId))
+        }
         handleIntent(intent)
+        requestLiveJamNotificationPermission()
         val restorePendingPayment = savedInstanceState != null && lastNonConfigurationInstance == null &&
             paymentReturnRequest == null && widgetNavigationRequest == null &&
             shareDeepLinkRequest == null && pushNavigationRequest == null && openPlayerTrigger == 0
@@ -175,6 +194,9 @@ class MainActivity : ComponentActivity() {
                                         openPlayerTrigger = openPlayerTrigger,
                                         widgetNavigationRequest = widgetNavigationRequest,
                                         shareDeepLinkRequest = shareDeepLinkRequest,
+                                        onLiveJamLinkHandled = { seq ->
+                                            if (shareDeepLinkRequest?.seq == seq) shareDeepLinkRequest = null
+                                        },
                                         pushNavigationRequest = pushNavigationRequest,
                                         fcmTokenManager = fcmTokenManager,
                                         deviceSessionRepository = deviceSessionRepository,
@@ -202,12 +224,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         paymentReturnRequest?.let { outState.putLong("paymentReturnRequest", it) }
+        (shareDeepLinkRequest?.target as? ParsedShareLink.LiveJam)?.let { link ->
+            outState.putString("pendingLiveJamRoomId", link.roomId)
+        }
         super.onSaveInstanceState(outState)
+    }
+
+    private fun requestLiveJamNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val preferences = getPreferences(MODE_PRIVATE)
+        val requestedKey = "live_jam_notification_permission_requested"
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (preferences.getBoolean(requestedKey, false) ||
+                    checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                ) return@repeatOnLifecycle
+
+                liveJamSessionStore.room.first { it != null && !it.isHostDisconnected() }
+                if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                    preferences.edit { putBoolean(requestedKey, true) }
+                    liveJamNotificationPermission.launch(permission)
+                }
+            }
+        }
     }
 
     override fun onStart() {
         super.onStart()
+        liveJamSessionStore.setAppInForeground(true)
         billingRepository.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) liveJamSessionStore.setAppInForeground(false)
     }
 
     override fun onNewIntent(intent: Intent) {

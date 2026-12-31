@@ -1,9 +1,16 @@
 package ntu.ntth.grandsoniq.feature.social.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.feature.social.data.LyricLine
+import ntu.ntth.grandsoniq.feature.social.data.MusicDnaRepository
 import ntu.ntth.grandsoniq.feature.social.data.WeeklyMusicDna
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 
@@ -45,68 +53,98 @@ internal fun MusicDnaCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val resources = LocalResources.current
-    val weekLabel = dna.weekKey.ifBlank { stringResource(R.string.social_this_week) }
+    var lastWeek by remember { mutableStateOf(false) }
+    val previous by produceState<WeeklyMusicDna?>(null) {
+        value = MusicDnaRepository().getWeeklyMusicDna(weekOffset = -1).getOrNull()
+    }
+    val shown = if (lastWeek) previous ?: WeeklyMusicDna(weekKey = "") else dna
+    val hasData = shown.totalValidPlays > 0
+    val panel = RoundedCornerShape(18.dp)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(BrowseDesign.Surface1)
-            .border(1.dp, BrowseDesign.Border, RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text(stringResource(R.string.social_dna_card_header, weekLabel), color = NeonAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.social_dna_card_title), color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Music DNA", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Tuần này", true to "Tuần trước").forEach { (value, label) ->
+                val on = lastWeek == value
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .background(if (on) NeonAccent else BrowseDesign.Surface2)
+                        .selectable(selected = on, onClick = { lastWeek = value })
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = if (on) BgDark else TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            OutlinedButton(
-                onClick = {
-                    val shareText = buildString {
-                        appendLine(resources.getString(R.string.social_dna_share_title, weekLabel))
-                        appendLine(
-                            resources.getString(
-                                R.string.social_dna_share_top_artists,
-                                dna.topArtists.joinToString().ifBlank { resources.getString(R.string.social_dna_updating) }
-                            )
+        }
+        // Khối chính: số phút nghe, vân sóng gợi rãnh đĩa than
+        Column(
+            Modifier.fillMaxWidth().clip(panel).background(Color(0xFF2B3324))
+                .drawBehind {
+                    repeat(9) {
+                        drawCircle(
+                            NeonAccent.copy(alpha = 0.14f),
+                            radius = (it + 1) * 14.dp.toPx(),
+                            center = Offset(size.width * 0.9f, size.height * 0.42f),
+                            style = Stroke(1.dp.toPx())
                         )
-                        appendLine(resources.getString(R.string.social_dna_share_peak_hour, dna.peakHourLabel))
-                        appendLine(resources.getString(R.string.social_dna_share_compat, dna.friendCompatibilityPercent))
                     }
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                    context.startActivity(Intent.createChooser(intent, resources.getString(R.string.social_dna_share_chooser)))
-                },
-                border = BorderStroke(1.dp, NeonAccent),
-                shape = RoundedCornerShape(50),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(stringResource(R.string.social_share), color = NeonAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DnaStatBox(stringResource(R.string.social_dna_stat_peak), dna.peakHourLabel, Modifier.weight(1f))
-            DnaStatBox(stringResource(R.string.social_dna_stat_compat), "${dna.friendCompatibilityPercent}%", Modifier.weight(1f))
-            DnaStatBox(stringResource(R.string.social_dna_stat_plays), stringResource(R.string.social_dna_stat_plays_value, dna.totalValidPlays), Modifier.weight(1f))
-        }
-
-        Text(
-            text = stringResource(
-                R.string.social_dna_top_artists_line,
-                dna.topArtists.joinToString(" • ").ifBlank { stringResource(R.string.social_dna_unlock_hint) }
-            ),
-            color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium
-        )
-        if (dna.topGenres.isNotEmpty()) {
+                }
+                .padding(18.dp)
+        ) {
+            Text("Nhịp điệu của bạn", color = NeonAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("${shown.totalListeningMinutes}", color = NeonAccent, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold)
+            Text("phút nghe nhạc", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = stringResource(R.string.social_dna_top_genres_line, dna.topGenres.joinToString(" • ")),
+                if (hasData) "${shown.totalValidPlays} lượt nghe" else "Nghe một bài ít nhất 30 giây để bắt đầu thống kê.",
                 color = TextSub, fontSize = 12.sp
             )
+        }
+        if (!hasData) return@Column
+        val before = previous
+        if (!lastWeek && before != null && before.totalValidPlays > 0) {
+            val diff = shown.totalListeningMinutes - before.totalListeningMinutes
+            val fresh = shown.topArtists - before.topArtists.toSet()
+            Text(
+                (if (diff >= 0) "Nhiều hơn tuần trước $diff phút." else "Ít hơn tuần trước ${-diff} phút.") +
+                    if (fresh.isEmpty()) "" else " Mới trong top: ${fresh.joinToString()}.",
+                color = TextMain, fontSize = 13.sp
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DnaStatBox("Nghệ sĩ", shown.topArtists.firstOrNull() ?: "Chưa có", Modifier.weight(1f))
+            DnaStatBox("Thể loại", shown.topGenres.firstOrNull() ?: "Chưa có", Modifier.weight(1f))
+            DnaStatBox("Giờ nghe", shown.peakHourLabel, Modifier.weight(1f))
+        }
+        Button(
+            onClick = {
+                val text = "Music DNA của mình: ${shown.totalListeningMinutes} phút nghe, " +
+                    "nghệ sĩ ${shown.topArtists.joinToString()}, giờ nghe ${shown.peakHourLabel}."
+                val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                context.startActivity(Intent.createChooser(intent, "Chia sẻ tổng kết"))
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = NeonAccent, contentColor = BgDark),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Chia sẻ tổng kết", fontWeight = FontWeight.Bold) }
+        if (shown.genreShares.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().clip(panel).background(BrowseDesign.Surface1).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Thể loại đã nghe", color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                shown.genreShares.forEach { (genre, percent) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(genre, color = TextMain, fontSize = 12.sp)
+                            Text("$percent%", color = TextMain, fontSize = 12.sp)
+                        }
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(BrowseDesign.Surface2)) {
+                            Box(Modifier.fillMaxWidth(percent / 100f).fillMaxHeight().background(NeonAccent))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -121,6 +159,30 @@ private fun DnaStatBox(label: String, value: String, modifier: Modifier = Modifi
     ) {
         Text(label, color = TextSub, fontSize = 11.sp)
         Text(value, color = NeonAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MusicDnaSheet(dna: WeeklyMusicDna, onDismiss: () -> Unit) {
+    // Lấy số liệu mới mỗi lần mở
+    val latest by produceState(dna) {
+        value = MusicDnaRepository().getWeeklyMusicDna().getOrNull() ?: dna
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = BrowseDesign.Background,
+        dragHandle = null,
+        shape = RoundedCornerShape(0.dp)
+    ) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp).navigationBarsPadding()
+        ) {
+            JamTopBar("Âm nhạc kết nối", onDismiss, showMore = false)
+            MusicDnaCard(latest)
+        }
     }
 }
 

@@ -3,6 +3,7 @@ package ntu.ntth.grandsoniq.feature.governance.data
 import ntu.ntth.grandsoniq.core.network.traceFirestoreRead
 import android.net.Uri
 import com.google.firebase.FirebaseApp
+import ntu.ntth.grandsoniq.feature.social.data.LIVE_JAM_MAX_MEMBERS
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -5775,7 +5776,7 @@ class AdminGovernanceService private constructor(
                 .get()
                 .await()
                 .documents
-            val hostIds = docs.mapNotNull { (it.getString("host_id") ?: it.getString("hostId"))?.trim() }
+            val hostIds = docs.mapNotNull { it.getString("host_id")?.trim() }
                 .filter { it.isNotBlank() }.distinct()
             val hostNames = if (hostIds.isNotEmpty()) {
                 hostIds.chunked(10).flatMap { chunk ->
@@ -5786,19 +5787,23 @@ class AdminGovernanceService private constructor(
                     d.id to (d.getString("display_name") ?: d.getString("displayName") ?: d.id)
                 }
             } else emptyMap()
+            val trackTitles = docs.mapNotNull { it.getString("current_song_id") }
+                .distinct().chunked(10).flatMap { ids ->
+                    firestore.collection("songs").whereIn(FieldPath.documentId(), ids).get().await().documents
+                }.associate { it.id to it.getString("title").orEmpty() }
             docs.map { doc ->
-                val hostId = (doc.getString("host_id") ?: doc.getString("hostId")).orEmpty()
-                val members = (doc.get("member_ids") as? List<*>) ?: (doc.get("memberIds") as? List<*>) ?: emptyList<Any>()
+                val hostId = doc.getString("host_id").orEmpty()
+                val memberCount = doc.getLong("member_count")?.toInt() ?: 0
                 OpenLiveJamSummary(
                     roomId = doc.id,
-                    title = doc.getString("name").orEmpty().ifBlank { "Live Jam" },
+                    title = doc.getString("room_name").orEmpty().ifBlank { "Live Jam" },
                     hostId = hostId,
                     hostName = hostNames[hostId].orEmpty().ifBlank { hostId },
-                    memberCount = members.size,
-                    maxMembers = (doc.getLong("max_members") ?: 6L).toInt(),
-                    trackTitle = (doc.getString("track_title") ?: doc.getString("trackTitle")).orEmpty(),
-                    isPlaying = doc.getBoolean("is_playing") ?: false,
-                    updatedAtMs = doc.getLong("updated_at_ms") ?: doc.getLong("updatedAtMs") ?: 0L
+                    memberCount = memberCount,
+                    maxMembers = LIVE_JAM_MAX_MEMBERS,
+                    trackTitle = doc.getString("current_song_id")?.let(trackTitles::get).orEmpty(),
+                    isPlaying = doc.getBoolean("is_playing") == true,
+                    updatedAtMs = doc.getTimestamp("updated_at")?.toDate()?.time ?: 0L
                 )
             }.sortedByDescending { it.updatedAtMs }
         }
@@ -5837,7 +5842,7 @@ class AdminGovernanceService private constructor(
                     mapOf(
                         "is_active" to false,
                         "is_playing" to false,
-                        "updated_at_ms" to System.currentTimeMillis()
+                        "updated_at" to FieldValue.serverTimestamp()
                     ),
                     "listening_rooms/$cleanRoomId"
                 )

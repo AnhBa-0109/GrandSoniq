@@ -541,9 +541,15 @@ class ProfileViewModel @Inject constructor(
                 libraryRepository.createPlaylist(name = cleanName, accessChoice = accessChoice)
             }.onSuccess { created ->
                 _uiState.update {
+                    val canShowPlaylists = it.visibility.playlists ||
+                        PermissionChecker.summarize(it.user).isStrictGovernanceWorkspace
                     it.copy(
                         isSaving = false,
-                        myPlaylists = if (created.isPublic && it.visibility.playlists) listOf(created) + it.myPlaylists else it.myPlaylists,
+                        myPlaylists = if (canShowPlaylists) {
+                            (listOf(created) + it.myPlaylists).distinctBy { playlist -> playlist.id }
+                        } else {
+                            it.myPlaylists
+                        },
                         showCreatePlaylistDialog = false
                     )
                 }

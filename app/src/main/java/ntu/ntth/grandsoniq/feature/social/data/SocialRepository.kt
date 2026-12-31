@@ -26,6 +26,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.core.locale.AppLocaleManager
+import ntu.ntth.grandsoniq.core.model.Playlist
+import ntu.ntth.grandsoniq.core.model.PlaylistAccess
+import ntu.ntth.grandsoniq.core.model.PlaylistPermissionChecker
+import ntu.ntth.grandsoniq.core.model.PlaylistRole
+import ntu.ntth.grandsoniq.core.model.access
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.Collections.USER_FOLLOWING_USERS
 import ntu.ntth.grandsoniq.core.network.FirestoreSchema.LibraryRelationFields.CREATED_AT
@@ -55,6 +60,7 @@ internal data class FriendProfile(
     val currentSongArtist: String? = null,
     val currentSongCover: String? = null,
     val recentReactionEmoji: String? = null,
+    val topArtists: List<String> = emptyList(),
     val listenedTrackCount: Int = 0,
     val publicPlaylists: List<FriendPlaylist> = emptyList()
 ) {
@@ -70,9 +76,48 @@ internal data class FriendProfile(
 
 
 internal data class FriendPlaylist(
-    val title: String, val songCount: Int, val coverUrl: String,
-    val id: String = "", val friendsOnly: Boolean = false
+    val title: String,
+    val songCount: Int,
+    val coverUrl: String,
+    val id: String = "",
+    val friendsOnly: Boolean = false,
+    val access: PlaylistAccess = if (friendsOnly) PlaylistAccess.FRIENDS else PlaylistAccess.PUBLIC
 )
+
+internal fun filterProfilePlaylistsForViewer(
+    playlists: List<Playlist>,
+    viewerUid: String,
+    isMutualFriend: Boolean
+): List<Playlist> {
+    return playlists.filter { playlist ->
+        when (playlist.access) {
+            PlaylistAccess.PUBLIC -> true
+            PlaylistAccess.FRIENDS -> isMutualFriend || playlist.ownerId == viewerUid
+            PlaylistAccess.LIMITED -> {
+                if (playlist.ownerId == viewerUid) {
+                    true
+                } else if (viewerUid.isNotBlank()) {
+                    PlaylistPermissionChecker.resolveRole(playlist, viewerUid) in
+                        setOf(PlaylistRole.OWNER, PlaylistRole.EDITOR, PlaylistRole.LISTENER)
+                } else {
+                    false
+                }
+            }
+            PlaylistAccess.PRIVATE -> false
+        }
+    }
+}
+
+internal fun Playlist.toFriendPlaylist(): FriendPlaylist {
+    return FriendPlaylist(
+        title = name,
+        songCount = songIds.size,
+        coverUrl = coverUrl,
+        id = id,
+        friendsOnly = friendsOnly,
+        access = access
+    )
+}
 
 internal data class FriendConnections(
     val following: Set<String> = emptySet(),
@@ -369,6 +414,7 @@ internal class SocialRepository private constructor(
             currentSongTitle = doc.getString("current_song_title") ?: doc.getString("currentSongTitle"),
             currentSongArtist = doc.getString("current_song_artist") ?: doc.getString("currentSongArtist"),
             currentSongCover = doc.getString("current_song_cover") ?: doc.getString("currentSongCover"),
+            topArtists = (doc.get("top_artists") as? List<*>)?.filterIsInstance<String>().orEmpty(),
             recentReactionEmoji = doc.getString("recent_reaction_emoji") ?: doc.getString("recentReactionEmoji"),
             listenedTrackCount = (doc.getLong("listened_track_count") ?: doc.getLong("listenedTrackCount") ?: 0L).toInt()
         )
@@ -414,13 +460,14 @@ internal class SocialRepository private constructor(
         }
     }
 
-    suspend fun sendOneTapReaction(targetUid: String, emoji: String): Result<Unit> = runCatching {
+    suspend fun sendOneTapReaction(targetUid: String, emoji: String, songTitle: String = ""): Result<Unit> = runCatching {
         val myUid = currentUid ?: return@runCatching
         require(targetUid.isNotBlank() && myUid != targetUid && '~' !in myUid && '~' !in targetUid)
         val reactionData = mapOf(
             "from_uid" to myUid,
             "to_uid" to targetUid,
             "emoji" to emoji,
+            "song_title" to songTitle,
             "created_at" to FieldValue.serverTimestamp()
         )
         db.collection("user_reactions")
@@ -452,6 +499,31 @@ internal class SocialRepository private constructor(
         return profileName.ifBlank {
             appLocaleManager?.getString(R.string.notif_user_follow_fallback) ?: "Một người dùng"
         }
+    }
+
+    /** Cảm xúc bạn bè gửi cho mình, mới nhất trước. */
+    fun observeIncomingReactions(): Flow<List<IncomingReaction>> = callbackFlow {
+        val myUid = currentUid
+        if (myUid == null) {
+            trySend(emptyList())
+            awaitClose { }
+            return@callbackFlow
+        }
+        val registration = db.collection("user_reactions").whereEqualTo("to_uid", myUid)
+            .addSnapshotListener { snap, error ->
+                if (error != null) android.util.Log.w("SocialRepository", "Reactions failed", error)
+                if (snap != null) trySend(
+                    snap.documents.mapNotNull { doc ->
+                        IncomingReaction(
+                            fromUid = doc.getString("from_uid") ?: return@mapNotNull null,
+                            emoji = doc.getString("emoji") ?: return@mapNotNull null,
+                            songTitle = doc.getString("song_title").orEmpty(),
+                            atMs = doc.getTimestamp("created_at")?.toDate()?.time ?: System.currentTimeMillis()
+                        )
+                    }.sortedByDescending { it.atMs }
+                )
+            }
+        awaitClose { registration.remove() }
     }
 
     suspend fun setPrivateListening(enabled: Boolean): Result<Unit> = runCatching {
@@ -522,3 +594,5 @@ internal class SocialRepository private constructor(
     }
 
 }
+
+internal data class IncomingReaction(val fromUid: String, val emoji: String, val songTitle: String, val atMs: Long)

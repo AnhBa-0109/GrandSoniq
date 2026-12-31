@@ -1,6 +1,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { beforeUserCreated, beforeUserSignedIn } = require("firebase-functions/v2/identity");
 const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const crypto = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
@@ -18,6 +19,69 @@ initializeApp();
 
 const db = getFirestore();
 const auth = getAuth();
+const LIVE_JAM_HOST_TIMEOUT_MS = 60_000;
+const LIVE_JAM_MEMBER_TIMEOUT_MS = 90_000;
+
+function liveJamMemberRef(roomId, uid) {
+  return db.collection("room_members").doc(`${roomId}__${uid}`);
+}
+
+exports.closeExpiredLiveJamRooms = onSchedule("* * * * *", async () => {
+  const cutoff = Timestamp.fromMillis(Date.now() - LIVE_JAM_HOST_TIMEOUT_MS);
+  const candidates = db.collection("room_members").where("last_seen", "<=", cutoff)
+    .orderBy("last_seen").limit(100);
+  let cursor = null;
+  while (true) {
+    const page = await (cursor ? candidates.startAfter(cursor) : candidates).get();
+    if (page.empty) return;
+    for (const member of page.docs) {
+      const roomId = member.get("room_id");
+      if (!roomId) continue;
+      const roomRef = db.collection("listening_rooms").doc(roomId);
+      await db.runTransaction(async (tx) => {
+        const [room, current] = await tx.getAll(roomRef, member.ref);
+        if (!room.exists || !current.exists || room.get("is_active") !== true) return;
+        const isHost = room.get("host_id") === current.get("user_id");
+        const lastSeen = current.get("last_seen")?.toMillis();
+        const timeout = isHost ? LIVE_JAM_HOST_TIMEOUT_MS : LIVE_JAM_MEMBER_TIMEOUT_MS;
+        if (lastSeen == null || Date.now() - lastSeen < timeout) return;
+        if (isHost) {
+          tx.delete(roomRef);
+        } else if (Number.isInteger(room.get("member_count")) && room.get("member_count") > 1) {
+          tx.delete(member.ref);
+          tx.update(roomRef, { member_count: FieldValue.increment(-1), member_change_uid: current.get("user_id") });
+        }
+      });
+    }
+    if (page.size < 100) return;
+    cursor = page.docs[page.docs.length - 1];
+  }
+});
+
+// Firestore does not cascade deletes to the room's top-level collections.
+exports.cleanupClosedLiveJamRoom = onDocumentWritten({
+  document: "listening_rooms/{roomId}",
+  retry: true
+}, async (event) => {
+  const before = event.data?.before;
+  const after = event.data?.after;
+  if (!before?.exists || (after?.exists &&
+      (after.get("is_active") !== false || before.get("is_active") === false))) return;
+  const roomId = event.params.roomId;
+  const closedAt = after?.updateTime?.toMillis() ?? Date.parse(event.time);
+  await db.runTransaction(async (tx) => {
+    const [members, queue] = await Promise.all([
+      tx.get(db.collection("room_members").where("room_id", "==", roomId)),
+      tx.get(db.collection("room_queue").where("room_id", "==", roomId))
+    ]);
+    for (const row of members.docs) {
+      if (row.get("joined_at")?.toMillis() <= closedAt) tx.delete(row.ref);
+    }
+    for (const row of queue.docs) {
+      if (row.get("added_at")?.toMillis() <= closedAt) tx.delete(row.ref);
+    }
+  });
+});
 
 async function findAccountByEmail(email) {
   if (!email) return null;
@@ -938,22 +1002,35 @@ exports.createLiveJamRoom = onCall(async (request) => {
     );
   }
 
-  const roomName = String(request.data?.name || "Phòng Live Jam").trim().slice(0, 60);
+  const roomName = String(request.data?.name || "Phòng Live Jam").trim();
+  if (!roomName || roomName.length > 40) throw new HttpsError("invalid-argument", "Tên phòng phải có từ 1 đến 40 ký tự.");
   const roomRef = db.collection("listening_rooms").doc();
-  const roomPayload = assertSnakeCaseDocumentKeys({
-    id: roomRef.id,
-    name: roomName,
+  const batch = db.batch();
+  batch.set(roomRef, {
+    room_name: roomName,
     host_id: uid,
-    member_ids: [uid],
-    max_members: 6,
+    member_count: 1,
+    queue_revision: 0,
+    current_song_id: null,
     is_active: true,
+    is_discoverable: true,
+    is_playing: false,
+    play_requested: false,
+    position_ms: 0,
     created_at: FieldValue.serverTimestamp(),
-    updated_at_ms: Date.now()
-  }, `listening_rooms/${roomRef.id}`);
-  await roomRef.set(roomPayload);
-
+    updated_at: FieldValue.serverTimestamp()
+  });
+  batch.set(liveJamMemberRef(roomRef.id, uid), {
+    room_id: roomRef.id,
+    user_id: uid,
+    joined_at: FieldValue.serverTimestamp(),
+    last_seen: FieldValue.serverTimestamp()
+  });
+  await batch.commit();
   return { ok: true, roomId: roomRef.id, name: roomName };
 });
+
+
 
 function hasRole(callerData, role) {
   const roles = Array.isArray(callerData?.roles) ? callerData.roles : [];
@@ -3393,6 +3470,23 @@ exports.requestAccountDeletion = onCall(async (request) => {
     await ref.delete();
   }
 
+  const memberships = await db.collection("room_members").where("user_id", "==", uid).get();
+  for (const membership of memberships.docs) {
+    const roomId = membership.get("room_id");
+    if (!roomId) continue;
+    const roomRef = db.collection("listening_rooms").doc(roomId);
+    await db.runTransaction(async (tx) => {
+      const [current, room] = await tx.getAll(membership.ref, roomRef);
+      if (!current.exists) return;
+      tx.delete(membership.ref);
+      if (room.exists && room.get("host_id") === uid) {
+        tx.delete(roomRef);
+      } else if (room.exists && Number.isInteger(room.get("member_count")) && room.get("member_count") > 1) {
+        tx.update(roomRef, { member_count: FieldValue.increment(-1), member_change_uid: uid });
+      }
+    });
+  }
+
   const reportsSnap = await db.collection("feedback_reports").where("user_id", "==", uid).get();
   if (!reportsSnap.empty) {
     const batch = db.batch();
@@ -3829,7 +3923,7 @@ exports.adminCloseLiveJamRoom = onCall(async (request) => {
   await roomRef.update(assertSnakeCaseDocumentKeys({
     is_active: false,
     is_playing: false,
-    updated_at_ms: Date.now()
+    updated_at: FieldValue.serverTimestamp()
   }, `listening_rooms/${cleanRoomId}`));
 
   if (lockHost && hostId && hostId !== uid) {

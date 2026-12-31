@@ -2,6 +2,7 @@ package ntu.ntth.grandsoniq.feature.social.data
 
 import androidx.annotation.StringRes
 import ntu.ntth.grandsoniq.R
+import ntu.ntth.grandsoniq.core.common.GrandSoniqShareLinks
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.random.Random
@@ -47,7 +48,9 @@ internal data class BlendSession(
     val memberIds: List<String>,
     val matchPercent: Int,
     val blendedSongIds: List<String>,
-    val dateKey: String // Định dạng yyyy-MM-dd để tự động làm mới hằng ngày
+    val dateKey: String, // Định dạng yyyy-MM-dd để tự động làm mới hằng ngày
+    val commonArtists: List<String> = emptyList(),
+    val songOwners: Map<String, String> = emptyMap() // songId -> uid hoặc "both"
 )
 
 internal data class LiveJamTrack(
@@ -79,11 +82,12 @@ internal data class LiveJamRoom(
     val allowReorder: Boolean = false,
     val allowSkip: Boolean = false,
     val playRequested: Boolean = false,
-    val hostLastSeenMs: Long? = null
+    val hostLastSeenMs: Long? = null,
+    val staleMemberIds: List<String> = emptyList()
 ) {
     fun isHostDisconnected(nowMs: Long = System.currentTimeMillis()): Boolean =
-        hostLastSeenMs?.let { nowMs - it >= 60_000L } ?: false
-    val inviteLink: String get() = "grandsoniq://livejam/$roomId"
+        hostLastSeenMs?.let { nowMs - it >= LIVE_JAM_HOST_TIMEOUT_MS } ?: false
+    val inviteLink: String get() = GrandSoniqShareLinks.liveJamUrl(roomId)
 
     /**
      * Tính vị trí phát chuẩn tại thời điểm hiện tại và kiểm tra độ lệch > 1.5 giây
@@ -100,6 +104,7 @@ internal data class LiveJamRoom(
 }
 
 internal const val LIVE_JAM_MAX_DRIFT_MS = 1_500L
+internal const val LIVE_JAM_HOST_TIMEOUT_MS = 60_000L
 internal const val LIVE_JAM_HOST_DRIFT_MS = 1_000L
 
 /** Mã phòng Live Jam: chữ cái đầu của tên người tạo + 6 chữ số, ví dụ T482913. */

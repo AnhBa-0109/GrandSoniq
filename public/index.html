@@ -617,6 +617,7 @@
                 <div class="actions">
                     <a class="btn" id="open-app" hidden></a>
                     <a class="btn" id="download-apk"></a>
+                    <button class="btn" id="copy-room-code" type="button" hidden></button>
                 </div>
 
                 <details id="install">
@@ -660,6 +661,12 @@
                     openBrowser: "Mở bằng trình duyệt để tải APK",
                     downloadApk: "Tải GrandSoniq APK",
                     openApp: "Mở trong ứng dụng GrandSoniq",
+                    liveJamDesc:
+                        "Mở GrandSoniq để tham gia phòng. Nếu cần cài APK, hãy quay lại liên kết này sau khi cài xong.",
+                    liveJamFallback:
+                        "Nếu chưa mở được phòng, hãy cài hoặc cập nhật GrandSoniq rồi mở lại liên kết này. Bạn cũng có thể nhập mã phòng trong ứng dụng.",
+                    copyRoomCode: "Sao chép mã phòng",
+                    roomCodeCopied: "Đã sao chép mã phòng",
                     guideTitle: "Hướng dẫn cài đặt",
                     guideSteps: [
                         "Chạm “Tải GrandSoniq APK” và chờ tệp tải xong.",
@@ -690,6 +697,10 @@
                             badge: "Nghệ sĩ trên GrandSoniq",
                             title: "Xem hồ sơ nghệ sĩ trên GrandSoniq",
                         },
+                        livejam: {
+                            badge: "Lời mời Live Jam",
+                            title: "Tham gia phòng Live Jam",
+                        },
                     },
                 },
                 en: {
@@ -712,6 +723,12 @@
                     openBrowser: "Open in browser to download APK",
                     downloadApk: "Download GrandSoniq APK",
                     openApp: "Open in GrandSoniq app",
+                    liveJamDesc:
+                        "Open GrandSoniq to join the room. If you need to install the APK, come back to this link after installation.",
+                    liveJamFallback:
+                        "If the room did not open, install or update GrandSoniq and reopen this link. You can also enter the room code in the app.",
+                    copyRoomCode: "Copy room code",
+                    roomCodeCopied: "Room code copied",
                     guideTitle: "Quick install guide",
                     guideSteps: [
                         "Tap “Download GrandSoniq APK” and wait for the file to finish.",
@@ -741,6 +758,10 @@
                         artist: {
                             badge: "Artist on GrandSoniq",
                             title: "View artist profile on GrandSoniq",
+                        },
+                        livejam: {
+                            badge: "Live Jam invite",
+                            title: "Join a Live Jam room",
                         },
                     },
                 },
@@ -777,7 +798,19 @@
             const cleanPath = currentUrl.pathname.replace(/^\/+/, "");
             const cleanPathAndQuery =
                 cleanPath + (cleanSearch ? "?" + cleanSearch : "");
-            const firstSegment = cleanPath.split("/").filter(Boolean)[0] || "";
+            const pathSegments = cleanPath.split("/").filter(Boolean);
+            const firstSegment = pathSegments[0] || "";
+            const isLiveJamPath = firstSegment.toLowerCase() === "livejam";
+            const roomCode = (() => {
+                if (!isLiveJamPath || pathSegments.length !== 2) return "";
+                try {
+                    const code = decodeURIComponent(pathSegments[1]);
+                    return /^[A-Za-z0-9_-]{1,128}$/.test(code) ? code : "";
+                } catch (_) {
+                    return "";
+                }
+            })();
+            const canOpenApp = isLiveJamPath ? Boolean(roomCode) : Boolean(cleanPath);
             const isCollab = cleanParams.get("collab") === "1";
 
             const badgeEl = document.getElementById("context-badge");
@@ -786,6 +819,17 @@
             const noticeEl = document.getElementById("fallback-notice");
             const browserNoticeEl = document.getElementById("browser-notice");
             const openBtn = document.getElementById("open-app");
+            const copyRoomCodeBtn = document.getElementById("copy-room-code");
+            copyRoomCodeBtn.hidden = !roomCode;
+            copyRoomCodeBtn.addEventListener("click", async () => {
+                const copy = I18N[document.documentElement.lang];
+                try {
+                    await navigator.clipboard.writeText(roomCode);
+                    copyRoomCodeBtn.textContent = `${copy.roomCodeCopied} · ${roomCode}`;
+                } catch (_) {
+                    window.prompt(copy.copyRoomCode, roomCode);
+                }
+            });
             const downloadBtn = document.getElementById("download-apk");
             const guideTitleEl = document.getElementById("guide-title");
             const guideStepsEl = document.getElementById("guide-steps");
@@ -827,7 +871,7 @@
                 );
 
             const safeApkUrl = (() => {
-                if (!customApkParam) return APK_DOWNLOAD_URL;
+                if (isLiveJamPath || !customApkParam) return APK_DOWNLOAD_URL;
                 if (customApkParam.startsWith("/")) return customApkParam;
                 try {
                     const parsed = new URL(customApkParam);
@@ -843,9 +887,9 @@
             install.open =
                 (isAndroid && isFallback) || currentUrl.hash === "#install";
             const needsBrowser = isAndroid && isInAppBrowser;
-            openBtn.hidden = !cleanPath;
+            openBtn.hidden = !canOpenApp;
             browserNoticeEl.hidden = isAndroid && !needsBrowser;
-            (cleanPath && !(isAndroid && isFallback)
+            (canOpenApp && !(isAndroid && isFallback)
                 ? openBtn
                 : downloadBtn
             ).classList.add("btn--main");
@@ -873,7 +917,8 @@
                 }
 
                 let typeCopy = null;
-                if (firstSegment === "song") typeCopy = copy.types.song;
+                if (roomCode) typeCopy = copy.types.livejam;
+                else if (firstSegment === "song") typeCopy = copy.types.song;
                 else if (firstSegment === "playlist")
                     typeCopy = isCollab
                         ? copy.types.playlistCollab
@@ -889,12 +934,17 @@
                 titleEl.textContent = typeCopy
                     ? typeCopy.title
                     : copy.defaultTitle;
-                descEl.textContent = cleanPath
-                    ? copy.sharedDesc
-                    : copy.defaultDesc;
+                descEl.textContent = roomCode
+                    ? copy.liveJamDesc
+                    : canOpenApp
+                      ? copy.sharedDesc
+                      : copy.defaultDesc;
+                copyRoomCodeBtn.textContent = `${copy.copyRoomCode} · ${roomCode}`;
                 document.querySelector('meta[name="description"]').content =
                     descEl.textContent;
-                noticeEl.textContent = copy.fallbackNotice;
+                noticeEl.textContent = roomCode
+                    ? copy.liveJamFallback
+                    : copy.fallbackNotice;
                 browserNoticeEl.textContent = needsBrowser
                     ? copy.inAppNotice
                     : isIOS
@@ -932,7 +982,7 @@
 
             renderLanguage(initialLang);
 
-            if (cleanPath) {
+            if (canOpenApp) {
                 const fallbackTarget = new URL(
                     currentUrl.origin + currentUrl.pathname,
                 );
@@ -958,7 +1008,7 @@
 
                 if (isFallback && isAndroid) {
                     noticeEl.hidden = false;
-                } else if (isAndroid && !isInAppBrowser) {
+                } else if (!roomCode && isAndroid && !isInAppBrowser) {
                     window.location.replace(intentUrl);
                     setTimeout(() => {
                         noticeEl.hidden = false;

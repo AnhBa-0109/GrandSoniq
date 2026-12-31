@@ -17,6 +17,7 @@ import ntu.ntth.grandsoniq.feature.player.service.PlaybackController
 import ntu.ntth.grandsoniq.feature.player.viewmodel.PlayerViewModel
 import ntu.ntth.grandsoniq.feature.social.viewmodel.SocialViewModel
 import ntu.ntth.grandsoniq.feature.social.data.LiveJamRoom
+import ntu.ntth.grandsoniq.feature.social.data.LIVE_JAM_HOST_TIMEOUT_MS
 
 internal enum class LiveJamDockStatus {
     LISTENING, LOCALLY_PAUSED, SOLO, HOST_PAUSED, DISCONNECTED, SYNCING
@@ -71,7 +72,7 @@ internal fun LiveJamSync(
         disconnected = active?.isHostDisconnected() == true
         val lastSeen = active?.hostLastSeenMs ?: return@LaunchedEffect
         if (!disconnected) {
-            delay((lastSeen + 60_000L - System.currentTimeMillis()).coerceAtLeast(0L))
+            delay((lastSeen + LIVE_JAM_HOST_TIMEOUT_MS - System.currentTimeMillis()).coerceAtLeast(0L))
             disconnected = true
         }
     }
@@ -83,6 +84,7 @@ internal fun LiveJamSync(
         if ((isHost || !viewModel.isLiveJamListeningSolo) && controller.snapshot.value.currentSong?.id == track) {
             controller.pause()
         }
+        viewModel.expireLiveJam(active.roomId)
     }
 
     DisposableEffect(controller, isHost, active?.roomId, track) {
