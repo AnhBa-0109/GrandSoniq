@@ -63,7 +63,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import ntu.ntth.grandsoniq.R
 import ntu.ntth.grandsoniq.ShareDeepLinkRequest
 import ntu.ntth.grandsoniq.WidgetNavigationRequest
@@ -156,6 +159,7 @@ import ntu.ntth.grandsoniq.feature.social.ui.FollowListsRoute
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardMode
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareRenderer
 import ntu.ntth.grandsoniq.feature.social.ui.LyricCardShareSheet
+import ntu.ntth.grandsoniq.integration.widget.LiveJamNotificationManager
 import ntu.ntth.grandsoniq.integration.widget.WidgetDeepLinks
 import ntu.ntth.grandsoniq.ui.theme.BrowseDesign
 import ntu.ntth.grandsoniq.ui.theme.CatalogDetailDesign
@@ -238,6 +242,7 @@ internal fun GrandSoniqNavHost(
     openPlayerTrigger: Int = 0,
     widgetNavigationRequest: WidgetNavigationRequest? = null,
     shareDeepLinkRequest: ShareDeepLinkRequest? = null,
+    onLiveJamLinkHandled: (Long) -> Unit = {},
     pushNavigationRequest: PushNavigationRequest? = null,
     fcmTokenManager: FcmTokenManager? = null,
     deviceSessionRepository: DeviceSessionRepository? = null,
@@ -560,10 +565,34 @@ internal fun GrandSoniqNavHost(
         }
     }
 
+    fun openActiveLiveJamRoom() {
+        liveJamViewModel?.minimizedLiveJamId = null
+        if (navController.currentDestination?.route != AppDestination.Friends.route) {
+            navigateToMainTab(navController, AppDestination.Friends.route)
+        }
+    }
+
     var discoverRecognitionTrigger by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(widgetNavigationRequest?.seq) {
         val req = widgetNavigationRequest ?: return@LaunchedEffect
+        if (req.destination.startsWith(LiveJamNotificationManager.RESUME_ROUTE_PREFIX)) {
+            val jamViewModel = liveJamViewModel ?: return@LaunchedEffect
+            if (isStrictGovernanceWorkspace || isEditorWorkspace || isPublisherWorkspace ||
+                isRestrictedFromPersonalSocial || isArtistRestrictedFromFriendsAndLiveJam
+            ) return@LaunchedEffect
+
+            val roomId = req.destination.removePrefix(LiveJamNotificationManager.RESUME_ROUTE_PREFIX)
+            val room = withTimeoutOrNull(8_000L) {
+                jamViewModel.activeLiveJamRoom.filterNotNull().first()
+            }
+            if (room?.roomId == roomId && !room.isHostDisconnected()) {
+                openActiveLiveJamRoom()
+            } else {
+                snackbarHostState.showFeedback(resources.getString(R.string.live_jam_notification_room_unavailable))
+            }
+            return@LaunchedEffect
+        }
         if (isAdminWorkspace) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
@@ -634,7 +663,7 @@ internal fun GrandSoniqNavHost(
         }
     }
 
-    var pendingLiveJamRoomId by remember { mutableStateOf<String?>(null) }
+    var pendingLiveJamRoomId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val navigateFromPush: (PushNavigationRequest) -> Unit = { req ->
         val route = req.targetRoute.trim()
@@ -652,7 +681,7 @@ internal fun GrandSoniqNavHost(
         ) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
         } else if ((isEditorWorkspace || isRestrictedFromPersonalSocial) &&
-            route in EditorBlockedRoutes &&
+            (route.startsWith("livejam/") || route in EditorBlockedRoutes) &&
             req.songId.isBlank()
         ) {
             navController.navigate(AppDestination.Home.route) { launchSingleTop = true }
@@ -804,13 +833,21 @@ internal fun GrandSoniqNavHost(
         }
     }
 
-    LaunchedEffect(shareDeepLinkRequest?.seq) {
+    val canHandleLiveJamLink = shareDeepLinkRequest?.target is ParsedShareLink.LiveJam &&
+        (accountUid == null || sessionUser != null)
+    LaunchedEffect(shareDeepLinkRequest?.seq, canHandleLiveJamLink) {
         val req = shareDeepLinkRequest ?: return@LaunchedEffect
-        if (isAdminWorkspace) {
+        val link = req.target
+        if (isAdminWorkspace && link !is ParsedShareLink.LiveJam) {
             navController.navigate(AppDestination.Governance.route) { launchSingleTop = true }
             return@LaunchedEffect
         }
-        when (val link = req.target) {
+        when (link) {
+            is ParsedShareLink.LiveJam -> {
+                if (!canHandleLiveJamLink) return@LaunchedEffect
+                navigateFromPush(PushNavigationRequest(targetRoute = "livejam/${link.roomId}"))
+                if (accountUid != null) onLiveJamLinkHandled(req.seq)
+            }
             is ParsedShareLink.Playlist -> {
                 navController.navigate(
                     AppDestination.PlaylistDetail.createRoute(
@@ -1898,13 +1935,6 @@ internal fun GrandSoniqNavHost(
             val jamRoom = activeLiveJamRoom ?: return@AnimatedVisibility
             val jamVm = liveJamViewModel ?: return@AnimatedVisibility
             val roomCoverUrl = snapshotJamCover ?: liveJamCoverCache[jamRoom.trackId].orEmpty()
-            val openRoom = {
-                jamVm.minimizedLiveJamId = null
-                if (currentRoute != AppDestination.Friends.route) {
-                    navigateToMainTab(navController, AppDestination.Friends.route)
-                }
-            }
-
             MinimizedLiveJamBanner(
                 roomTitle = jamRoom.title.ifBlank { "Live Jam" },
                 memberCount = jamRoom.memberIds.size,
@@ -1913,10 +1943,10 @@ internal fun GrandSoniqNavHost(
                 isHost = isJamHost,
                 status = jamStatus ?: return@AnimatedVisibility,
                 resyncing = jamVm.isLiveJamResyncing,
-                onOpenRoom = openRoom,
+                onOpenRoom = ::openActiveLiveJamRoom,
                 onReturnAndSync = {
                     jamVm.resyncLiveJam()
-                    openRoom()
+                    openActiveLiveJamRoom()
                 }
             )
         }

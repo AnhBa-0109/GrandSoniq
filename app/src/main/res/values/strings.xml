@@ -909,6 +909,11 @@
     <string name="widget_dna_developing_notice">Tính năng Music DNA tuần đang phát triển</string>
     <string name="widget_dna_share_developing_notice">Chia sẻ Music DNA tuần đang phát triển</string>
     <string name="widget_live_jam_channel_name">Live Jam GrandSoniq</string>
+    <string name="live_jam_notification_title">Live Jam · %1$s</string>
+    <string name="live_jam_notification_listening">Đang phát: %1$s</string>
+    <string name="live_jam_notification_in_room">Bạn vẫn đang trong phòng</string>
+    <string name="live_jam_notification_open">Mở lại phòng</string>
+    <string name="live_jam_notification_room_unavailable">Không thể mở lại phòng Live Jam này.</string>
     <string name="widget_live_jam_room_developing">Phòng Live Jam · Đang phát triển</string>
     <string name="widget_live_jam_summary_developing">Phòng nghe chung đang phát triển</string>
     <string name="widget_live_jam_expanded_body">Bài đang phát: %1$s\nSố người tham gia: %2$s\nTính năng Live Jam đang phát triển.</string>

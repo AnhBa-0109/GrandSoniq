@@ -902,6 +902,11 @@
     <string name="widget_dna_developing_notice">Weekly Music DNA is in development</string>
     <string name="widget_dna_share_developing_notice">Weekly Music DNA sharing is in development</string>
     <string name="widget_live_jam_channel_name">GrandSoniq Live Jam</string>
+    <string name="live_jam_notification_title">Live Jam · %1$s</string>
+    <string name="live_jam_notification_listening">Now playing: %1$s</string>
+    <string name="live_jam_notification_in_room">You’re still in the room</string>
+    <string name="live_jam_notification_open">Reopen room</string>
+    <string name="live_jam_notification_room_unavailable">Couldn’t reopen this Live Jam room.</string>
     <string name="widget_live_jam_room_developing">Live Jam Room · In development</string>
     <string name="widget_live_jam_summary_developing">Shared listening room is in development</string>
     <string name="widget_live_jam_expanded_body">Now playing: %1$s\nParticipants: %2$s\nLive Jam feature is in development.</string>

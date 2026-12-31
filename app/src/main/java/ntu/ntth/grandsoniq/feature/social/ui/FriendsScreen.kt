@@ -385,13 +385,14 @@ internal fun FriendsScreen(
                         onOpenPrivacy = {
                             if (page == FriendsPage.Overview) page = FriendsPage.Privacy
                         },
-                        onCreateLiveJam = { name, selectedSongs, invitedFriendIds, onCreated ->
+                        onCreateLiveJam = { name, isDiscoverable, selectedSongs, invitedFriendIds, onCreated ->
                             minimizedRoomId = null
                             showSampleJam = false
                             val leadSong = selectedSongs.firstOrNull() ?: currentPlaybackSong
                             val sameAsPlaying = leadSong != null && leadSong.id == currentPlaybackSong?.id
                             viewModel.createLiveJam(
                                 title = name,
+                                discoverable = isDiscoverable,
                                 initialTrackId = leadSong?.id.orEmpty(),
                                 initialTrackTitle = leadSong?.title.orEmpty(),
                                 initialTrackArtist = leadSong?.artistName.orEmpty(),
@@ -808,7 +809,7 @@ private fun FriendsOverview(
     onProfile: (String) -> Unit,
     onToggleFollow: (String) -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
-    onCreateLiveJam: (String, List<Song>, List<String>, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onCreateLiveJam: (String, Boolean, List<Song>, List<String>, () -> Unit) -> Unit = { _, _, _, _, _ -> },
     suggestedSongs: List<Song> = emptyList(),
     onSearchSongs: suspend (String) -> List<Song> = { emptyList() },
     onFindLiveJam: suspend () -> Result<LiveJamRoom?> = { Result.success(null) },
@@ -851,8 +852,8 @@ private fun FriendsOverview(
             friends = people.filter { it.id in connections.friends },
             suggestedSongs = suggestedSongs,
             onSearchSongs = onSearchSongs,
-            onCreate = { name, selectedSongs, invitedIds ->
-                onCreateLiveJam(name, selectedSongs, invitedIds) { showCreateRoom = false }
+            onCreate = { name, isDiscoverable, selectedSongs, invitedIds ->
+                onCreateLiveJam(name, isDiscoverable, selectedSongs, invitedIds) { showCreateRoom = false }
             },
             onDismiss = { showCreateRoom = false }
         )
@@ -1113,10 +1114,11 @@ private fun CreateRoomDialog(
     friends: List<FriendProfile> = emptyList(),
     suggestedSongs: List<Song> = emptyList(),
     onSearchSongs: suspend (String) -> List<Song> = { emptyList() },
-    onCreate: (String, List<Song>, List<String>) -> Unit,
+    onCreate: (name: String, isDiscoverable: Boolean, songs: List<Song>, invitedIds: List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf("") }
+    var isDiscoverable by rememberSaveable { mutableStateOf(true) }
     val validRoomName = name.trim().length in 1..40
     var activeTab by rememberSaveable { mutableStateOf(0) } // 0: Thêm nhạc, 1: Bạn bè
     var songQuery by rememberSaveable { mutableStateOf("") }
@@ -1179,7 +1181,7 @@ private fun CreateRoomDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 620.dp)
+                .heightIn(max = 656.dp)
                 .clip(sheetShape)
                 .background(
                     Brush.verticalGradient(
@@ -1322,6 +1324,46 @@ private fun CreateRoomDialog(
                             }
                         }
                     )
+
+                    // 2 Lựa chọn: Công khai / Riêng tư (lưu vào is_discoverable)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CreateRoomVisibilityOption(
+                                label = "Công khai",
+                                icon = GrandSoniqIcons.Public,
+                                selected = isDiscoverable,
+                                accentHighlight = true,
+                                onClick = { isDiscoverable = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                            CreateRoomVisibilityOption(
+                                label = "Riêng tư",
+                                icon = GrandSoniqIcons.Lock,
+                                selected = !isDiscoverable,
+                                accentHighlight = false,
+                                onClick = { isDiscoverable = false },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Text(
+                            text = if (isDiscoverable) {
+                                "Mọi người có thể tìm thấy và tham gia phòng này."
+                            } else {
+                                "Chỉ bạn bè được mời hoặc người có mã phòng mới vào được."
+                            },
+                            color = Color.White.copy(alpha = 0.56f),
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
 
                     Row(
                         modifier = Modifier
@@ -1644,7 +1686,7 @@ private fun CreateRoomDialog(
                             .clip(CircleShape)
                             .background(if (validRoomName) Accent else Accent.copy(alpha = 0.35f))
                             .clickable(enabled = validRoomName, role = Role.Button) {
-                                onCreate(name.trim(), selectedSongs, invitedFriendIds)
+                                onCreate(name.trim(), isDiscoverable, selectedSongs, invitedFriendIds)
                             },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
@@ -1675,6 +1717,58 @@ private fun CreateRoomDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CreateRoomVisibilityOption(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    accentHighlight: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = when {
+        selected && accentHighlight -> Accent.copy(alpha = 0.16f)
+        selected -> Color.White.copy(alpha = 0.13f)
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        selected && accentHighlight -> Accent.copy(alpha = 0.42f)
+        selected -> Color.White.copy(alpha = 0.24f)
+        else -> Color.Transparent
+    }
+    val contentColor = when {
+        selected && accentHighlight -> Accent
+        selected -> Foreground
+        else -> Muted
+    }
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(bgColor)
+            .then(
+                if (selected) Modifier.border(1.dp, borderColor, RoundedCornerShape(11.dp))
+                else Modifier
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
