@@ -1223,6 +1223,7 @@ private fun PublisherOverviewTabContent(
                 imageUrl = publisherCoverUrl,
                 label = stringResource(R.string.gov_pick_cover_btn),
                 isWide = true,
+                showSuccessBanner = false,
                 onClear = {
                     onUpdatePublisherCover(selectedPub.publisherId, selectedPub.publisherName, "")
                 }
@@ -1915,6 +1916,7 @@ private fun PublisherSubmitSongTabContent(
     UploadedImageDemoCard(
         imageUrl = state.coverUrl,
         label = stringResource(R.string.gov_pick_cover_btn),
+        showSuccessBanner = state.editingSongId == null,
         onClear = { state.coverUrl = "" }
     )
     ShortVideoCanvasPicker(
@@ -1923,6 +1925,7 @@ private fun PublisherSubmitSongTabContent(
         displayName = state.shortVideoName,
         isUploading = state.isUploadingVideo,
         errorMessage = state.shortVideoError,
+        showSuccessBanner = state.editingSongId == null,
         onPickVideo = {
             state.shortVideoError = null
             runCatching {
@@ -2430,6 +2433,7 @@ private fun PublisherSubmitAlbumTabContent(
     UploadedImageDemoCard(
         imageUrl = state.albumCoverUrl,
         label = stringResource(R.string.gov_pick_cover_btn),
+        showSuccessBanner = state.editingAlbumId == null,
         onClear = { state.albumCoverUrl = "" }
     )
     SongMultiPickerBlock(
@@ -2583,6 +2587,7 @@ private fun PublisherSubmitAlbumTabContent(
                 UploadedImageDemoCard(
                     imageUrl = state.inlineTrackCoverUrl,
                     label = stringResource(R.string.gov_pick_cover_btn),
+                    showSuccessBanner = state.editingInlineTrackId == null,
                     onClear = { state.inlineTrackCoverUrl = "" }
                 )
                 ShortVideoCanvasPicker(
@@ -2591,6 +2596,7 @@ private fun PublisherSubmitAlbumTabContent(
                     displayName = state.inlineTrackVideoName,
                     isUploading = state.inlineUploadingVideo,
                     errorMessage = state.inlineTrackVideoError,
+                    showSuccessBanner = state.editingInlineTrackId == null,
                     onPickVideo = {
                         state.inlineTrackVideoError = null
                         runCatching {
@@ -3643,6 +3649,7 @@ private fun PublisherPlaylistFormDialog(
                 UploadedImageDemoCard(
                     imageUrl = state.playlistCoverUrl,
                     label = stringResource(R.string.gov_pick_cover_btn),
+                    showSuccessBanner = state.editingPlaylistId == null,
                     onClear = { state.playlistCoverUrl = "" }
                 )
                 SongMultiPickerBlock(
