@@ -2833,4 +2833,26 @@
     <string name="gov_editor_ai_playlist_load_form_btn">Load into form</string>
     <string name="gov_editor_ai_playlist_publish_btn">Publish now</string>
     <string name="social_err_follow_restricted">Following is not allowed for admin or editor accounts.</string>
+    <string name="gov_pub_sub_playlists">Playlists</string>
+    <string name="gov_pub_songs_header">Songs (%1$d)</string>
+    <string name="gov_pub_albums_header">Albums (%1$d)</string>
+    <string name="gov_pub_playlists_header">Playlists (%1$d)</string>
+    <string name="gov_pub_add_song_btn">Add song</string>
+    <string name="gov_pub_add_album_btn">Add album</string>
+    <string name="gov_pub_add_playlist_btn">Add playlist</string>
+    <string name="gov_pub_edit_album_dialog_title">Edit album</string>
+    <string name="gov_pub_edit_playlist_dialog_title">Edit playlist</string>
+    <string name="gov_pub_submit_playlist_btn">Submit playlist for review</string>
+    <string name="gov_pub_album_edit_tracks_hint">Edit tracks inside this album (cover, lyrics, audio, Canvas...):</string>
+    <string name="gov_pub_album_deleted_msg">Deleted album “%1$s”.</string>
+    <string name="gov_pub_playlist_submitted_msg">Submitted playlist “%1$s” for review.</string>
+    <string name="gov_pub_playlist_updated_msg">Updated playlist “%1$s” and resubmitted for review.</string>
+    <string name="gov_pub_playlist_deleted_msg">Deleted playlist “%1$s”.</string>
+    <string name="gov_pub_delete_album_confirm_title">Delete album?</string>
+    <string name="gov_pub_delete_album_confirm_body">Delete album “%1$s”? Its tracks will become standalone songs.</string>
+    <string name="gov_pub_delete_playlist_confirm_title">Delete playlist?</string>
+    <string name="gov_pub_delete_playlist_confirm_body">Delete playlist “%1$s”? This does not require editor approval.</string>
+    <string name="notif_editor_review_new_title">New %1$s pending review: %2$s</string>
+    <string name="notif_editor_review_updated_title">Updated %1$s pending review: %2$s</string>
+    <string name="notif_editor_review_body">%1$s submitted or updated a %2$s awaiting your review.</string>
 </resources>

@@ -202,7 +202,8 @@ internal fun PublisherDetailContent(
     val publisher = state.publisher
     val logoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(publisher.logoUrl)
     val coverUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(publisher.coverUrl)
-    val accent = rememberCatalogAccent(coverUrl.ifBlank { logoUrl })
+    val bannerCoverUrl = coverUrl.ifBlank { logoUrl }
+    val accent = rememberCatalogAccent(bannerCoverUrl)
     val context = LocalContext.current
 
     val listState = rememberLazyListState()
@@ -238,9 +239,9 @@ internal fun PublisherDetailContent(
         item {
             Box(Modifier.fillMaxWidth().catalogHeroGradient(accent, artist = true)) {
                 Box(Modifier.fillMaxWidth().height(ArtistBannerHeight)) {
-                    if (coverUrl.isNotBlank()) {
+                    if (bannerCoverUrl.isNotBlank()) {
                         AsyncImage(
-                            model = coverUrl,
+                            model = bannerCoverUrl,
                             contentDescription = publisher.name,
                             contentScale = ContentScale.Crop,
                             alignment = BiasAlignment(0f, -0.6f),

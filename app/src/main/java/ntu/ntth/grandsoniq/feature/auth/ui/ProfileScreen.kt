@@ -180,7 +180,15 @@ fun ProfileRoute(
     val accessSummary = remember(state.user) { PermissionChecker.summarize(state.user) }
     val isArtistOwner = accessSummary.workspaceMode == AppWorkspaceMode.ARTIST &&
         state.linkedArtists.isNotEmpty()
+    val ownerPrimaryPublisher = state.user?.primaryPublisher
+        ?: ntu.ntth.grandsoniq.core.model.resolvePrimaryPublisher(
+            accessSummary.representedPublishers,
+            state.user?.displayName.orEmpty()
+        )
+    val isPublisherOwner = accessSummary.workspaceMode == AppWorkspaceMode.PUBLISHER &&
+        ownerPrimaryPublisher != null
     var showArtistEditDialog by remember { mutableStateOf(false) }
+    var showPublisherEditDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -217,10 +225,10 @@ fun ProfileRoute(
                 state = state,
                 onBack = onBack,
                 onEditProfileClick = {
-                    if (isArtistOwner) {
-                        showArtistEditDialog = true
-                    } else {
-                        viewModel.setProfileSheet(ProfileSheet.EDIT)
+                    when {
+                        isArtistOwner -> showArtistEditDialog = true
+                        isPublisherOwner -> showPublisherEditDialog = true
+                        else -> viewModel.setProfileSheet(ProfileSheet.EDIT)
                     }
                 },
                 onSettingsClick = {
@@ -295,6 +303,27 @@ fun ProfileRoute(
             )
         }
     }
+
+    if (showPublisherEditDialog && ownerPrimaryPublisher != null) {
+        PublisherProfileEditDialog(
+            publisher = ownerPrimaryPublisher,
+            fallbackAvatarUrl = state.user?.avatarUrl.orEmpty(),
+            isSaving = state.isSavingProfile,
+            saveError = state.profileSaveError,
+            onUploadLogo = { uri -> viewModel.uploadPublisherLogo(uri, ownerPrimaryPublisher.id) },
+            onUploadCover = { uri -> viewModel.uploadPublisherCover(uri) },
+            onDismiss = { showPublisherEditDialog = false },
+            onSave = { name, logoUrl, coverUrl ->
+                viewModel.savePublisherProfile(
+                    publisherId = ownerPrimaryPublisher.id,
+                    name = name,
+                    logoUrl = logoUrl,
+                    coverUrl = coverUrl,
+                    onComplete = { ok -> if (ok) showPublisherEditDialog = false }
+                )
+            }
+        )
+    }
 }
 
 @Composable
@@ -342,6 +371,8 @@ internal fun ProfileScreenContent(
     val totalFollowingCount = state.followingUserCount + state.followingArtistCount
     val linkedArtistHeader = state.linkedArtists.firstOrNull()
     val useFullArtistHero = isArtistMode && linkedArtistHeader != null
+    val useFullPublisherHero = isPublisherMode && primaryPublisher != null
+    val useFullHeroBanner = useFullArtistHero || useFullPublisherHero
     var isArtistBioExpanded by remember(linkedArtistHeader?.id) { mutableStateOf(false) }
     var showAllProfileSongs by remember(user?.uid) { mutableStateOf(false) }
     var showAllProfileAlbums by remember(user?.uid) { mutableStateOf(false) }
@@ -355,7 +386,7 @@ internal fun ProfileScreenContent(
         modifier = modifier
             .fillMaxSize()
             .then(
-                if (useFullArtistHero) {
+                if (useFullHeroBanner) {
                     Modifier.background(GrandSoniqBackground)
                 } else {
                     Modifier.drawBehind {
@@ -368,7 +399,7 @@ internal fun ProfileScreenContent(
                     }
                 }
             ),
-        contentPadding = if (useFullArtistHero) {
+        contentPadding = if (useFullHeroBanner) {
             PaddingValues(bottom = contentBottomPadding)
         } else {
             PaddingValues(
@@ -601,6 +632,189 @@ internal fun ProfileScreenContent(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+                }
+            }
+        } else if (useFullPublisherHero && primaryPublisher != null) {
+            val pubHeroCoverUrl = primaryPublisher.coverUrl.trim()
+            val pubHeroLogoUrl = ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(
+                primaryPublisher.logoUrl,
+                user?.avatarUrl
+            )
+            item(key = "publisher_profile_hero") {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(248.dp)
+                    ) {
+                        if (pubHeroCoverUrl.isNotBlank()) {
+                            GrandSoniqArtwork(
+                                url = pubHeroCoverUrl,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(0.dp),
+                                fallbackIcon = GrandSoniqIcons.Album
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(ProfileGradientTop, ProfileGradientMid)
+                                        )
+                                    )
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.42f),
+                                            Color.Black.copy(alpha = 0.16f),
+                                            GrandSoniqBackground.copy(alpha = 0.88f),
+                                            GrandSoniqBackground
+                                        )
+                                    )
+                                )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.42f))
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Back,
+                                contentDescription = stringResource(R.string.common_back),
+                                tint = Color.White
+                            )
+                        }
+                        IconButton(
+                            onClick = onSettingsClick,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.42f))
+                        ) {
+                            Icon(
+                                imageVector = GrandSoniqIcons.Settings,
+                                contentDescription = stringResource(R.string.settings_title),
+                                tint = Color.White
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 188.dp)
+                    ) {
+                        PublisherAvatar(
+                            name = displayName,
+                            logoUrl = pubHeroLogoUrl,
+                            size = 104.dp,
+                            modifier = Modifier
+                                .padding(start = HomeDesign.Gutter)
+                                .border(2.5.dp, GrandSoniqAccent, CircleShape)
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = HomeDesign.Gutter),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = displayName,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .semantics { heading() },
+                                    color = Color.White,
+                                    fontSize = 28.sp,
+                                    lineHeight = 34.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (primaryPublisher.isVerified) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.Verified,
+                                        contentDescription = stringResource(R.string.album_verified_artist_desc),
+                                        tint = GrandSoniqAccent,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Box(Modifier.clickable(onClick = onOpenFollowers)) {
+                                    ProfileFollowCount(
+                                        count = followerCount.toLong(),
+                                        label = stringResource(R.string.profile_followers_label)
+                                    )
+                                }
+                                Box(Modifier.clickable(onClick = onOpenFollowing)) {
+                                    ProfileFollowCount(
+                                        count = totalFollowingCount.toLong(),
+                                        label = stringResource(R.string.profile_following_label)
+                                    )
+                                }
+                            }
+                            accessSummary.highestPriorityRole?.let { highestRole ->
+                                Text(
+                                    text = stringResource(highestRole.displayNameRes),
+                                    color = GrandSoniqAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.padding(top = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onEditProfileClick,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f)),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = GrandSoniqIcons.Edit,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.common_edit),
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -884,6 +1098,7 @@ internal fun ProfileScreenContent(
             }
         } else if (isStrictGovernance) {
             if (isPublisherMode) {
+                val pubSectionPad = if (useFullPublisherHero) HomeDesign.Gutter else 0.dp
                 val sortedPubSongs = state.publishedSongs.sortedByDescending { it.createdAt }
                 val pendingOnlySubmissions = state.pendingSubmissions.filter {
                     it.moderationStatus != ModerationStatus.REMOVED
@@ -894,38 +1109,46 @@ internal fun ProfileScreenContent(
                 profileArtistSongsSection(
                     songs = sortedPubSongs,
                     onPlaySong = onPlayRecentSong,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfileSongs,
                     onToggleExpanded = { showAllProfileSongs = !showAllProfileSongs }
                 )
                 profileArtistAlbumsSection(
                     albums = state.publishedAlbums,
                     onAlbumClick = onAlbumClick,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfileAlbums,
                     onToggleExpanded = { showAllProfileAlbums = !showAllProfileAlbums }
                 )
                 profileArtistPlaylistsSection(
                     playlists = state.myPlaylists,
                     onPlaylistClick = onPlaylistClick,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfilePlaylists,
                     onToggleExpanded = { showAllProfilePlaylists = !showAllProfilePlaylists }
                 )
                 profilePendingSubmissionsSection(
                     pendingSubmissions = pendingOnlySubmissions,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfilePending,
                     onToggleExpanded = { showAllProfilePending = !showAllProfilePending }
                 )
                 if (removedOnlySubmissions.isNotEmpty()) {
-                    profileRemovedSubmissionsSection(removedSubmissions = removedOnlySubmissions)
+                    profileRemovedSubmissionsSection(
+                        removedSubmissions = removedOnlySubmissions,
+                        horizontalPadding = pubSectionPad
+                    )
                 }
                 profileRelatedPlaylistsSection(
                     playlists = state.relatedPlaylists,
                     onPlaylistClick = onPlaylistClick,
+                    horizontalPadding = pubSectionPad,
                     expanded = showAllProfileRelated,
                     onToggleExpanded = { showAllProfileRelated = !showAllProfileRelated }
                 )
             }
         } else if (isArtistMode && user != null) {
-            val sectionPad = if (useFullArtistHero) HomeDesign.Gutter else 0.dp
+            val sectionPad = if (useFullHeroBanner) HomeDesign.Gutter else 0.dp
             val sortedArtistSongs = state.publishedSongs.sortedByDescending { it.createdAt }
             val pendingOnlySubmissions = state.pendingSubmissions.filter {
                 it.moderationStatus != ModerationStatus.REMOVED
@@ -2634,6 +2857,177 @@ private fun ArtistProfileEditDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent)
             ) {
                 Text(stringResource(R.string.gov_artist_profile_update_btn), fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving && !isUploading) {
+                Text(stringResource(R.string.common_cancel), color = GrandSoniqTextMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun PublisherProfileEditDialog(
+    publisher: ntu.ntth.grandsoniq.core.model.Publisher,
+    fallbackAvatarUrl: String,
+    isSaving: Boolean,
+    saveError: String?,
+    onUploadLogo: suspend (Uri) -> Result<String>,
+    onUploadCover: suspend (Uri) -> Result<String>,
+    onDismiss: () -> Unit,
+    onSave: (name: String, logoUrl: String, coverUrl: String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember(publisher.id, publisher.name) { mutableStateOf(publisher.name) }
+    var logoUrl by remember(publisher.id, publisher.logoUrl, fallbackAvatarUrl) {
+        mutableStateOf(
+            ntu.ntth.grandsoniq.core.model.pickRealAvatarUrl(publisher.logoUrl, fallbackAvatarUrl)
+        )
+    }
+    var coverUrl by remember(publisher.id, publisher.coverUrl) { mutableStateOf(publisher.coverUrl) }
+    var isUploading by remember { mutableStateOf(false) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+
+    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploading = true
+                uploadError = null
+                try {
+                    onUploadLogo(uri)
+                        .onSuccess { logoUrl = it }
+                        .onFailure { uploadError = it.localizedMessage }
+                } finally {
+                    isUploading = false
+                }
+            }
+        }
+    }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isUploading = true
+                uploadError = null
+                try {
+                    onUploadCover(uri)
+                        .onSuccess { coverUrl = it }
+                        .onFailure { uploadError = it.localizedMessage }
+                } finally {
+                    isUploading = false
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving && !isUploading) onDismiss() },
+        containerColor = GrandSoniqPanel,
+        title = {
+            Text(
+                text = stringResource(R.string.common_edit),
+                color = GrandSoniqTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(GrandSoniqBackground)
+                        .border(1.dp, GrandSoniqDivider, RoundedCornerShape(12.dp))
+                ) {
+                    if (coverUrl.isNotBlank()) {
+                        GrandSoniqArtwork(
+                            url = coverUrl,
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(12.dp),
+                            fallbackIcon = GrandSoniqIcons.Album
+                        )
+                    }
+                    PublisherAvatar(
+                        name = name.ifBlank { publisher.name },
+                        logoUrl = logoUrl,
+                        size = 56.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .border(2.dp, GrandSoniqAccent, CircleShape)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { runCatching { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                        enabled = !isUploading && !isSaving,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.gov_pick_avatar_btn), color = GrandSoniqAccent, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { runCatching { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                        enabled = !isUploading && !isSaving,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.gov_pick_cover_btn), color = GrandSoniqAccent, fontSize = 12.sp)
+                    }
+                }
+                if (isUploading) {
+                    Text(stringResource(R.string.gov_uploading_media), color = GrandSoniqAccent, fontSize = 11.sp)
+                }
+                ntu.ntth.grandsoniq.feature.governance.ui.UploadedImageDemoCard(
+                    imageUrl = logoUrl,
+                    label = stringResource(R.string.gov_pick_avatar_btn),
+                    isCircle = true,
+                    onClear = { logoUrl = "" }
+                )
+                ntu.ntth.grandsoniq.feature.governance.ui.UploadedImageDemoCard(
+                    imageUrl = coverUrl,
+                    label = stringResource(R.string.gov_pick_cover_btn),
+                    isWide = true,
+                    onClear = { coverUrl = "" }
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.gov_pub_name_label)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = GrandSoniqAccent,
+                        unfocusedBorderColor = GrandSoniqDivider,
+                        focusedTextColor = GrandSoniqTextPrimary,
+                        unfocusedTextColor = GrandSoniqTextPrimary,
+                        focusedLabelColor = GrandSoniqAccent,
+                        unfocusedLabelColor = GrandSoniqTextMuted,
+                        cursorColor = GrandSoniqAccent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val errorText = uploadError ?: saveError
+                if (!errorText.isNullOrBlank()) {
+                    Text(text = errorText, color = Color(0xFFFF7D7D), fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name.trim(), logoUrl.trim(), coverUrl.trim()) },
+                enabled = name.isNotBlank() && !isSaving && !isUploading,
+                colors = ButtonDefaults.buttonColors(containerColor = GrandSoniqAccent, contentColor = GrandSoniqOnAccent)
+            ) {
+                Text(stringResource(R.string.gov_editor_save_changes_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

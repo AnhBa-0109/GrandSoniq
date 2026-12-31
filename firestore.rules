@@ -358,6 +358,8 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         roleDocId.matches('^' + request.auth.uid + '__.*') ||
         (resource != null && resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid) ||
+        (resource != null && resource.data.get('role_code', '') == 'editor' &&
+          (hasRoleRaw('publisher') || hasRoleRaw('artist') || isEditorRaw())) ||
         isAdmin()
       );
       allow create: if noCamelCaseOnCreate() && isAdmin() &&
@@ -432,6 +434,13 @@ service cloud.firestore {
           (
             request.resource.data.get('actor_uid', '') == request.auth.uid &&
             request.resource.data.get('type', '') in ['social', 'account']
+          ) ||
+          (
+            (hasRoleRaw('publisher') || hasRoleRaw('artist')) &&
+            request.resource.data.get('actor_uid', '') == request.auth.uid &&
+            request.resource.data.get('source', '') == 'governance' &&
+            request.resource.data.get('type', '') == 'system' &&
+            isUidEditorOrAdmin(request.resource.data.get('user_id', ''))
           )
         );
 
@@ -479,7 +488,7 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
       allow update: if isAdmin() ||
         (isActivePublisherRep(publisherId) &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'logo_url']));
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'logo_url', 'cover_url']));
     }
 
     // 6. Chính sách gói dịch vụ (`tier_policies`: `free`, `premium`) & Hạn mức ngày (`user_daily_usage`)
@@ -635,8 +644,10 @@ service cloud.firestore {
         ) ||
         (isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note'
-         ])
+           'publisher_id', 'publisherId', 'submitted_by_uid', 'submittedByUid'
+         ]) &&
+         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderation_status']) ||
+           request.resource.data.get('moderation_status', '') == 'pending')
         ) ||
         (ownsArtistMediaRaw(resource.data) &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -707,8 +718,10 @@ service cloud.firestore {
         ) ||
         (isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount', 'release_at'
-         ])
+           'publisher_id', 'publisherId', 'submitted_by_uid', 'submittedByUid', 'play_count', 'playCount', 'release_at'
+         ]) &&
+         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderation_status']) ||
+           request.resource.data.get('moderation_status', '') == 'pending')
         ) ||
         (ownsArtistMediaRaw(resource.data) &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -763,7 +776,9 @@ service cloud.firestore {
     }
 
     function mayReadList(pid, p) {
+      let isPublisherList = p.get('category', '') == 'publisher';
       return p.get('is_public', p.get('isPublic', true)) == true || ownsList(p) ||
+        (isPublisherList && isActiveAccount() && isActivePublisherRepRaw(p.get('publisher_id', ''))) ||
         (isSignedIn() && (p.get('friends_only', false) == true
           ? mutualPlaylistFriend(p.get('owner_id', ''))
           : listRole(pid, p) in ['listener', 'viewer', 'editor', 'EDITOR'])) ||
@@ -771,18 +786,34 @@ service cloud.firestore {
     }
 
     function mayEditTracks(pid, p) {
-      return ownsList(p) || (p.get('friends_only', false) != true && listRole(pid, p) in ['editor', 'EDITOR']) || isEditorRaw();
+      return ownsList(p) ||
+        (p.get('category', '') == 'publisher' && isActivePublisherRepRaw(p.get('publisher_id', ''))) ||
+        (p.get('friends_only', false) != true && listRole(pid, p) in ['editor', 'EDITOR']) ||
+        isEditorRaw();
     }
 
     match /playlists/{playlistId} {
       allow read: if mayReadList(playlistId, resource.data);
 
       allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
-        request.resource.data.get('owner_id', '') == request.auth.uid &&
-        (request.resource.data.get('category', 'user') == 'user' || isEditor());
+        request.resource.data.get('owner_id', '') == request.auth.uid && (
+          request.resource.data.get('category', 'user') == 'user' ||
+          (request.resource.data.get('category', '') == 'publisher' &&
+           isActivePublisherRepRaw(request.resource.data.get('publisher_id', '')) &&
+           request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending'] &&
+           request.resource.data.get('is_public', false) == false) ||
+          isEditor()
+        );
 
       allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        (resource.data.get('category', 'user') == 'publisher' &&
+         isActivePublisherRepRaw(resource.data.get('publisher_id', '')) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_id', 'ownerId', 'publisher_id', 'created_at', 'createdAt', 'category']) &&
+         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['moderation_status']) ||
+           request.resource.data.get('moderation_status', '') == 'pending') &&
+         request.resource.data.get('is_public', false) == false) ||
         (ownsList(resource.data) &&
+         resource.data.get('category', 'user') != 'publisher' &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_id', 'ownerId', 'created_at', 'createdAt'])) ||
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'song_ids', 'version', 'updated_at', 'last_edited_by'
@@ -798,6 +829,8 @@ service cloud.firestore {
 
       allow delete: if isActiveAccount() && (
         ownsList(resource.data) ||
+        (resource.data.get('category', '') == 'publisher' &&
+         isActivePublisherRepRaw(resource.data.get('publisher_id', ''))) ||
         isAdmin() ||
         (resource.data.get('category', 'user') != 'user' && isEditor())
       );

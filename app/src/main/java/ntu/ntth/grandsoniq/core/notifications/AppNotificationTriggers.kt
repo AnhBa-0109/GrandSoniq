@@ -112,6 +112,81 @@ internal object AppNotificationTriggers {
         }
     }
 
+    suspend fun notifyEditorsForModerationReview(
+        firestore: FirebaseFirestore,
+        userNotificationRepository: UserNotificationRepository?,
+        appLocaleManager: AppLocaleManager?,
+        actorUid: String,
+        targetType: String,
+        targetId: String,
+        targetTitle: String,
+        publisherName: String,
+        isUpdate: Boolean
+    ) {
+        if (userNotificationRepository == null || targetId.isBlank()) return
+        runCatching {
+            val editorUids = linkedSetOf<String>()
+            runCatching {
+                firestore.collection(FirestoreSchema.Collections.USER_ROLES)
+                    .whereEqualTo("role_code", "editor")
+                    .get()
+                    .await()
+                    .documents
+                    .forEach { doc ->
+                        val uid = (doc.getString("user_id") ?: doc.getString("userId")
+                            ?: doc.id.substringBefore("__")).trim()
+                        if (uid.isNotBlank()) editorUids.add(uid)
+                    }
+            }
+            runCatching {
+                firestore.collection(FirestoreSchema.Collections.USERS)
+                    .whereArrayContains("admin_roles", "editor")
+                    .get()
+                    .await()
+                    .documents
+                    .forEach { doc ->
+                        val uid = doc.id.trim()
+                        if (uid.isNotBlank()) editorUids.add(uid)
+                    }
+            }
+            editorUids.remove(actorUid.trim())
+            if (editorUids.isEmpty()) return@runCatching
+
+            val typeLabel = when (targetType.lowercase()) {
+                "album" -> appLocaleManager?.getString(R.string.home_banner_badge_album) ?: "Album"
+                "playlist" -> appLocaleManager?.getString(R.string.home_banner_badge_playlist) ?: "Playlist"
+                else -> appLocaleManager?.getString(R.string.search_badge_song) ?: "Bài hát"
+            }
+            val safeTitle = targetTitle.trim().ifBlank { typeLabel }
+            val safePub = publisherName.trim().ifBlank { "Nhà phát hành" }
+            val title = if (isUpdate) {
+                appLocaleManager?.getString(R.string.notif_editor_review_updated_title, typeLabel, safeTitle)
+                    ?: "Cần duyệt lại $typeLabel: $safeTitle"
+            } else {
+                appLocaleManager?.getString(R.string.notif_editor_review_new_title, typeLabel, safeTitle)
+                    ?: "Cần duyệt $typeLabel mới: $safeTitle"
+            }
+            val body = appLocaleManager?.getString(R.string.notif_editor_review_body, safePub, typeLabel)
+                ?: "$safePub đã gửi/chỉnh sửa $typeLabel và đang chờ kiểm duyệt."
+            val stamp = System.currentTimeMillis()
+            editorUids.forEach { editorUid ->
+                notifySafely(
+                    userNotificationRepository = userNotificationRepository,
+                    targetUid = editorUid,
+                    request = PushNavigationRequest(
+                        notificationId = "editor_review_${targetType}_${targetId}_$stamp",
+                        category = PushNotificationCategory.SYSTEM,
+                        title = title,
+                        body = body,
+                        actorUid = actorUid,
+                        targetRoute = AppDestination.Governance.route
+                    ),
+                    source = FirestoreSchema.NotificationSources.GOVERNANCE
+                )
+            }
+        }
+    }
+
     suspend fun notifySafely(
         userNotificationRepository: UserNotificationRepository?,
         targetUid: String,

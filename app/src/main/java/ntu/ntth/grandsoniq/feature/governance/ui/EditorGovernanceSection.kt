@@ -1587,7 +1587,11 @@ private fun EditorQueueSubmissionCard(
                     url = item.coverUrl,
                     modifier = Modifier.size(62.dp),
                     shape = RoundedCornerShape(10.dp),
-                    fallbackIcon = if (item.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote
+                    fallbackIcon = when (item.type) {
+                        "album" -> GrandSoniqIcons.Album
+                        "playlist" -> GrandSoniqIcons.PlaylistPlay
+                        else -> GrandSoniqIcons.MusicNote
+                    }
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
@@ -1627,7 +1631,7 @@ private fun EditorQueueSubmissionCard(
                             add(item.publisherName)
                         }
                         if (item.genreId.isNotBlank()) add(item.genreId.uppercase())
-                        if (item.type == "album") {
+                        if (item.type == "album" || item.type == "playlist") {
                             val trackCount = maxOf(item.albumTracks.size, item.songIds.size)
                             if (trackCount > 0) {
                                 add(stringResource(R.string.gov_editor_album_tracks_count, trackCount))
@@ -3773,7 +3777,11 @@ private fun EditorSubmissionDetailDialog(
                             url = item.coverUrl.ifBlank { item.albumTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty() },
                             modifier = Modifier.size(84.dp),
                             shape = RoundedCornerShape(12.dp),
-                            fallbackIcon = if (item.type == "album") GrandSoniqIcons.Album else GrandSoniqIcons.MusicNote
+                            fallbackIcon = when (item.type) {
+                                "album" -> GrandSoniqIcons.Album
+                                "playlist" -> GrandSoniqIcons.PlaylistPlay
+                                else -> GrandSoniqIcons.MusicNote
+                            }
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -3795,7 +3803,15 @@ private fun EditorSubmissionDetailDialog(
                                 isError = item.moderationStatus == ModerationStatus.REJECTED || item.moderationStatus == ModerationStatus.REMOVED
                             )
                             val metaParts = buildList {
-                                add(stringResource(if (item.type == "album") R.string.home_banner_badge_album else R.string.search_badge_song))
+                                add(
+                                    stringResource(
+                                        when (item.type) {
+                                            "album" -> R.string.home_banner_badge_album
+                                            "playlist" -> R.string.home_banner_badge_playlist
+                                            else -> R.string.search_badge_song
+                                        }
+                                    )
+                                )
                                 if (item.genreId.isNotBlank()) add(item.genreId.uppercase())
                                 if (item.type == "song" && item.durationMs > 0L) add(formatGovernanceDuration(item.durationMs))
                                 if (item.type == "song" && item.playCount > 0L) add(stringResource(R.string.gov_editor_plays_count, item.playCount))
