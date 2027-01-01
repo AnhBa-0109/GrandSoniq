@@ -222,7 +222,7 @@ class PlayerRepositoryImpl private constructor(
                 val exists = matchingDocs.any { it.id == docRef.id } || runCatching {
                     docRef.get().await().exists()
                 }.getOrDefault(false)
-                if (exists || matchingDocs.isNotEmpty()) {
+                val result = if (exists || matchingDocs.isNotEmpty()) {
                     val batch = firestore.batch()
                     batch.delete(docRef)
                     matchingDocs.forEach { batch.delete(it.reference) }
@@ -238,6 +238,8 @@ class PlayerRepositoryImpl private constructor(
                     ).await()
                     true
                 }
+                playlistSyncCoordinator.notifySongFavoriteChanged(songId, result)
+                result
             }
         }
 
@@ -357,7 +359,9 @@ class PlayerRepositoryImpl private constructor(
                         artistId = artistId
                     )
                 }
-                !currentlyFollowing
+                val nowFollowing = !currentlyFollowing
+                playlistSyncCoordinator.notifyArtistFollowChanged(artistId, nowFollowing)
+                nowFollowing
             }
         }
 
@@ -429,6 +433,7 @@ class PlayerRepositoryImpl private constructor(
                     ),
                     SetOptions.merge()
                 ).await()
+                playlistSyncCoordinator.notifySongPlayed(songId)
             }
         }
     }

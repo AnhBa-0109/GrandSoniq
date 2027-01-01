@@ -42,6 +42,11 @@ import javax.inject.Singleton
  * 1. Chuẩn 3NF (`song_id__tier` với `quality_tier` + `audio_url`) đang dùng trên Cloud DB & `LibraryRepository`.
  * 2. Định dạng gộp (`songId` với `normal_url`, `high_url`, `lossless_url`) từ `AdminGovernanceService` / `functions`.
  */
+data class HomePlaylistsHydrationResult(
+    val playlists: List<Playlist>,
+    val referenceSongs: List<Song>
+)
+
 @Singleton
 class CatalogHydrator @Inject constructor(
     private val firestore: FirebaseFirestore,
@@ -206,7 +211,12 @@ class CatalogHydrator @Inject constructor(
         }
     }
 
-    suspend fun hydratePlaylistsForHome(rawDocs: List<DocumentSnapshot>): List<Playlist> = coroutineScope {
+    suspend fun hydratePlaylistsForHome(rawDocs: List<DocumentSnapshot>): List<Playlist> =
+        hydratePlaylistsForHomeWithSongs(rawDocs).playlists
+
+    suspend fun hydratePlaylistsForHomeWithSongs(
+        rawDocs: List<DocumentSnapshot>
+    ): HomePlaylistsHydrationResult = coroutineScope {
         val appName = runCatching {
             appLocaleManager.getString(R.string.app_name)
         }.getOrDefault("GrandSoniq")
@@ -216,7 +226,7 @@ class CatalogHydrator @Inject constructor(
             val resolved = resolvePlaylistForHome(playlist, hasExplicitCategory, appName)
             resolved.takeIf { it.isCuratedForHome }
         }
-        if (parsed.isEmpty()) return@coroutineScope emptyList()
+        if (parsed.isEmpty()) return@coroutineScope HomePlaylistsHydrationResult(emptyList(), emptyList())
 
         val playlistIds = parsed.map { it.id }.distinct()
         val songIdsByPlaylist = playlistIds.chunked(WHERE_IN_LIMIT).map { chunk ->
@@ -230,28 +240,41 @@ class CatalogHydrator @Inject constructor(
                 ownerName = resolvedOwnerName,
                 songIds = if (linkIds.isNotEmpty()) linkIds else playlist.songIds
             )
-        }
-        val firstSongIdsForBlankCover = resolved
+        }.filter { it.songIds.isNotEmpty() }
+
+        if (resolved.isEmpty()) return@coroutineScope HomePlaylistsHydrationResult(emptyList(), emptyList())
+
+        val firstCoverSongIds = resolved
             .filter { it.coverUrl.isBlank() }
             .mapNotNull { it.songIds.firstOrNull { sid -> sid.isNotBlank() } }
+        val sampleSongIds = resolved
+            .take(15)
+            .flatMap { it.songIds.filter(String::isNotBlank).take(5) }
+        val representativeIds = (firstCoverSongIds + sampleSongIds)
             .distinct()
-        val firstSongsById = if (firstSongIdsForBlankCover.isNotEmpty()) {
-            runCatching { fetchApprovedSongsByIds(firstSongIdsForBlankCover) }
+            .take(45)
+
+        val songsById = if (representativeIds.isNotEmpty()) {
+            runCatching { fetchApprovedSongsByIds(representativeIds) }
                 .getOrDefault(emptyList())
                 .associateBy { it.id }
         } else {
             emptyMap()
         }
-        resolved.map { playlist ->
+        val finalPlaylists = resolved.map { playlist ->
             if (playlist.coverUrl.isNotBlank()) {
                 playlist
             } else {
                 val fallbackCover = playlist.songIds
-                    .firstNotNullOfOrNull { sid -> firstSongsById[sid]?.coverUrl?.takeIf(String::isNotBlank) }
+                    .firstNotNullOfOrNull { sid -> songsById[sid]?.coverUrl?.takeIf(String::isNotBlank) }
                     .orEmpty()
                 if (fallbackCover.isNotBlank()) playlist.copy(coverUrl = fallbackCover) else playlist
             }
         }
+        HomePlaylistsHydrationResult(
+            playlists = finalPlaylists,
+            referenceSongs = representativeIds.mapNotNull { songsById[it] }
+        )
     }
 
     internal suspend fun fetchPlaylistSongIds(playlistIds: List<String>): Map<String, List<String>> {
@@ -690,20 +713,22 @@ class CatalogHydrator @Inject constructor(
             hasExplicitCategory: Boolean,
             appName: String = "GrandSoniq"
         ): Playlist {
+            val cleanAppName = appName.trim().ifBlank { "GrandSoniq" }
             val promoted = if (hasExplicitCategory) {
                 playlist
             } else {
                 val isSystemOwner = playlist.ownerId.equals("demo_admin_01", ignoreCase = true) ||
                     playlist.ownerId.equals("demo_editor_free_01", ignoreCase = true) ||
                     playlist.ownerId.equals("system", ignoreCase = true) ||
-                    playlist.ownerId.isBlank()
+                    playlist.ownerId.isBlank() ||
+                    playlist.ownerName.trim().equals(cleanAppName, ignoreCase = true)
                 if (isSystemOwner && playlist.isPublic) {
                     playlist.copy(category = "curated")
                 } else {
                     playlist
                 }
             }
-            val resolvedOwner = resolvePlaylistDisplayOwnerName(promoted, appName = appName)
+            val resolvedOwner = resolvePlaylistDisplayOwnerName(promoted, appName = cleanAppName)
             return if (resolvedOwner != promoted.ownerName) promoted.copy(ownerName = resolvedOwner) else promoted
         }
     }

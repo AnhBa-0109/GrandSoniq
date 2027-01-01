@@ -31,6 +31,7 @@ import ntu.ntth.grandsoniq.feature.offline.data.OfflineRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyInt
@@ -231,5 +232,56 @@ class HomeViewModelQuotaTest {
 
         verify(repository, times(1)).loadUserPersonalizationSignals("u_1")
         assertEquals(60_000L, vm.state.musicDnaSummary?.totalListenedMs)
+    }
+
+    @Test
+    fun `manual recommendation refresh and sync events update state without re-querying Firestore`() = runTest(testDispatcher) {
+        val repository = mock(DiscoverRepository::class.java)
+        val networkMonitor = mock(NetworkMonitor::class.java)
+        val offlineRepository = mock(OfflineRepository::class.java)
+        val authRepository = mock(AuthRepository::class.java)
+        val musicDnaRepository = mock(MusicDnaRepository::class.java)
+        val syncCoordinator = PlaylistSyncCoordinator()
+        val offline = NetworkStatus(isOnline = false, isWifi = false)
+        val songs = listOf(
+            Song(id = "s_1", genre = "Pop", genreID = "pop", playCount = 50L),
+            Song(id = "s_2", genre = "Pop", genreID = "pop", playCount = 40L)
+        )
+
+        `when`(repository.loadCachedHome()).thenReturn(HomeCatalogSnapshot(songs = songs))
+        `when`(repository.loadUserPersonalizationSignals("u_1")).thenReturn(UserPersonalizationSnapshot())
+        `when`(networkMonitor.currentStatus()).thenReturn(offline)
+        `when`(networkMonitor.status).thenReturn(MutableStateFlow(offline))
+        `when`(offlineRepository.observeDownloadedSongIds()).thenReturn(flowOf(emptySet()))
+        `when`(authRepository.observeCurrentUser()).thenReturn(MutableStateFlow(User(uid = "u_1")))
+        `when`(musicDnaRepository.observeWeeklyMusicDna(anyLong())).thenReturn(flowOf(WeeklyMusicDna()))
+
+        val vm = HomeViewModel(
+            repository = repository,
+            networkMonitor = networkMonitor,
+            offlineRepository = offlineRepository,
+            authRepository = authRepository,
+            musicDnaRepository = musicDnaRepository,
+            playlistSyncCoordinator = syncCoordinator,
+            appLocaleManager = mock(AppLocaleManager::class.java)
+        )
+        try {
+            runCurrent()
+            assertEquals(listOf("s_1", "s_2"), vm.state.recommendedSongs.map { it.id })
+
+            syncCoordinator.notifyArtistFollowChanged("art_99", true)
+            syncCoordinator.notifySongSkippedEarly("s_1")
+            runCurrent()
+
+            assertTrue("art_99" in vm.state.personalizationSignals.preferredArtistIds)
+            assertTrue("s_1" in vm.state.personalizationSignals.skippedSongIds)
+
+            vm.refreshRecommendationsManually()
+            runCurrent()
+            assertEquals(listOf("s_2", "s_1"), vm.state.recommendedSongs.map { it.id })
+            verify(repository, times(1)).loadUserPersonalizationSignals("u_1")
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 }

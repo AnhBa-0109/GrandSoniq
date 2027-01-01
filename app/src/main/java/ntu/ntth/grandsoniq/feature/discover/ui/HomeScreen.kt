@@ -81,6 +81,7 @@ import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailability
 import ntu.ntth.grandsoniq.core.ui.songPlaybackAvailabilityClick
 import ntu.ntth.grandsoniq.core.ui.songRowInteractive
 import ntu.ntth.grandsoniq.feature.discover.data.WeeklyMusicDna
+import ntu.ntth.grandsoniq.feature.discover.domain.ArtistMatchReason
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalization
 import ntu.ntth.grandsoniq.feature.discover.domain.HomePersonalizationSignals
 import ntu.ntth.grandsoniq.feature.discover.domain.PersonalizedPlaylistItem
@@ -90,6 +91,7 @@ import ntu.ntth.grandsoniq.ui.theme.GrandSoniqTheme
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -126,8 +128,16 @@ private val Muted = HomeDesign.Muted
 private val Accent = HomeDesign.Lime
 private val Divider = HomeDesign.Outline
 private val SidePadding = HomeDesign.Gutter
-private const val MAX_FEATURED_ITEMS = 5
+private const val MAX_FEATURED_PLAYLISTS = 8
+private const val MAX_FEATURED_ARTISTS = 7
 private const val MAX_FEATURED_ALBUMS = 10
+private const val NEW_ALBUM_WINDOW_MS = 30L * 86_400_000L
+
+private enum class HomeAlbumSortMode {
+    RECOMMENDED,
+    NEWEST,
+    POPULAR
+}
 
 @Composable
 internal fun HomeScreen(
@@ -136,6 +146,8 @@ internal fun HomeScreen(
     currentSongId: String? = null,
     isPlaying: Boolean = false,
     onPlaySong: ((Song) -> Unit)? = null,
+    onPlayAllRecommended: ((List<Song>) -> Unit)? = null,
+    onRefreshRecommendations: (() -> Unit)? = null,
     onMoreClick: ((Song) -> Unit)? = null,
     onAlbumClick: (String) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
@@ -160,42 +172,45 @@ internal fun HomeScreen(
         }
     }
     val recommendedSongs = state.recommendedSongs
+    val allReferenceSongs = remember(state.songs, state.playlistReferenceSongs) {
+        (state.songs + state.playlistReferenceSongs).distinctBy { it.id }
+    }
     val featuredPlaylists = remember(
         state.playlists,
-        state.songs,
+        allReferenceSongs,
         state.artists,
         state.personalizationSignals
     ) {
         HomePersonalization.selectPersonalizedPlaylists(
             playlists = state.playlists,
-            songs = state.songs,
+            songs = allReferenceSongs,
             artists = state.artists,
             signals = state.personalizationSignals,
-            limit = MAX_FEATURED_ITEMS
+            limit = MAX_FEATURED_PLAYLISTS
         )
     }
-    val featuredAlbums = remember(state.albums, state.songs, state.personalizationSignals) {
+    val featuredAlbums = remember(state.albums, allReferenceSongs, state.personalizationSignals) {
         HomePersonalization.selectPersonalizedAlbums(
             albums = state.albums,
-            songs = state.songs,
+            songs = allReferenceSongs,
             signals = state.personalizationSignals,
             limit = MAX_FEATURED_ALBUMS
         )
     }
-    val allAlbumsSorted = remember(state.albums, state.songs, state.personalizationSignals) {
+    val allAlbumsSorted = remember(state.albums, allReferenceSongs, state.personalizationSignals) {
         HomePersonalization.selectPersonalizedAlbums(
             albums = state.albums,
-            songs = state.songs,
+            songs = allReferenceSongs,
             signals = state.personalizationSignals,
             limit = state.albums.size.coerceAtLeast(1)
         )
     }
-    val featuredArtists = remember(state.artists, state.songs, state.personalizationSignals) {
-        HomePersonalization.selectPersonalizedArtists(
+    val featuredArtists = remember(state.artists, allReferenceSongs, state.personalizationSignals) {
+        HomePersonalization.selectPersonalizedArtistsWithReasons(
             artists = state.artists,
-            songs = state.songs,
+            songs = allReferenceSongs,
             signals = state.personalizationSignals,
-            limit = MAX_FEATURED_ITEMS
+            limit = MAX_FEATURED_ARTISTS
         )
     }
     val visibleBanners = remember(state.banners, hidePremiumBanners) {
@@ -297,7 +312,16 @@ internal fun HomeScreen(
                 }
                 if (recommendedSongs.isNotEmpty()) {
                     item {
-                        HomeSection(songSectionTitle, snap = true, headerSpacing = 12.dp) {
+                        HomeSection(
+                            title = songSectionTitle,
+                            snap = true,
+                            headerSpacing = 12.dp,
+                            actionLabel = if (onPlayAllRecommended != null) stringResource(R.string.home_play_all) else null,
+                            onActionClick = onPlayAllRecommended?.let { playAll -> { playAll(recommendedSongs) } },
+                            secondaryIcon = if (onRefreshRecommendations != null) GrandSoniqIcons.Refresh else null,
+                            secondaryDescription = stringResource(R.string.home_refresh_recommendations),
+                            onSecondaryClick = onRefreshRecommendations
+                        ) {
                             items(recommendedSongs.chunked(3)) { songs ->
                                 Column(Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     songs.forEach { song ->
@@ -342,17 +366,24 @@ internal fun HomeScreen(
                 if (featuredArtists.isNotEmpty()) {
                     item {
                         HomeSection(artistSectionTitle, itemSpacing = 16.dp) {
-                            itemsIndexed(featuredArtists, key = { _, artist -> artist.id }) { index, artist ->
-                                val isPreferred = artist.id in state.personalizationSignals.preferredArtistIds
+                            itemsIndexed(featuredArtists, key = { _, item -> item.artist.id }) { index, item ->
+                                val artist = item.artist
+                                val subtitle = stringResource(
+                                    when (item.reason) {
+                                        ArtistMatchReason.FOLLOWED -> R.string.home_artist_following
+                                        ArtistMatchReason.TOP_PLAYED -> R.string.home_artist_top_played
+                                        ArtistMatchReason.SIMILAR_TASTE -> R.string.home_artist_similar
+                                        ArtistMatchReason.POPULAR -> R.string.home_artist_popular
+                                    }
+                                )
                                 ArtworkCard(
                                     title = artist.name,
-                                    subtitle = stringResource(
-                                        if (isPreferred) R.string.home_artist_preferred else R.string.common_artist
-                                    ),
+                                    subtitle = subtitle,
                                     url = artist.avatarUrl,
                                     gradientIndex = index,
                                     fallbackIcon = GrandSoniqIcons.Person,
                                     useInitialAvatar = true,
+                                    isVerified = artist.isVerified,
                                     onClick = { onArtistClick(artist.id) }
                                 )
                             }
@@ -389,6 +420,7 @@ internal fun HomeScreen(
     if (showAllAlbumsSheet && allAlbumsSorted.isNotEmpty()) {
         AllAlbumsBottomSheet(
             albums = allAlbumsSorted,
+            songs = allReferenceSongs,
             onDismiss = { showAllAlbumsSheet = false },
             onAlbumClick = { albumId ->
                 showAllAlbumsSheet = false
@@ -657,7 +689,7 @@ private fun PersonalizedPlaylistCard(
 
 internal fun selectFeaturedPlaylists(
     playlists: List<Playlist>,
-    limit: Int = MAX_FEATURED_ITEMS
+    limit: Int = MAX_FEATURED_PLAYLISTS
 ): List<Playlist> = HomePersonalization.selectPersonalizedPlaylists(
     playlists = playlists,
     songs = emptyList(),
@@ -671,6 +703,9 @@ private fun HomeSection(
     title: String,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    secondaryIcon: ImageVector? = null,
+    secondaryDescription: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
     itemSpacing: Dp = 12.dp,
     headerSpacing: Dp = 14.dp,
     snap: Boolean = false,
@@ -687,17 +722,43 @@ private fun HomeSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             HomeHeading(title, Modifier.weight(1f))
-            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
-                TextButton(
-                    onClick = onActionClick,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = actionLabel,
-                        color = Accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (secondaryIcon != null && onSecondaryClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSecondaryClick)
+                            .semantics {
+                                if (!secondaryDescription.isNullOrBlank()) {
+                                    contentDescription = secondaryDescription
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = secondaryIcon,
+                            contentDescription = secondaryDescription,
+                            tint = Muted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+                    TextButton(
+                        onClick = onActionClick,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            color = Accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -723,6 +784,11 @@ private fun HomeAlbumCard(
     onClick: () -> Unit
 ) {
     val year = remember(album.releaseDate) { DateTimeUtils.formatYear(album.releaseDate) }
+    val isRecentRelease = remember(album.releaseDate, album.createdAt) {
+        val ts = maxOf(album.releaseDate, album.createdAt)
+        val now = System.currentTimeMillis()
+        ts in 1..now && (now - ts) <= NEW_ALBUM_WINDOW_MS
+    }
     val trackCountText = if (album.songIds.isNotEmpty()) {
         stringResource(R.string.home_album_tracks_count, album.songIds.size)
     } else {
@@ -749,6 +815,23 @@ private fun HomeAlbumCard(
                 shape = HomeDesign.AlbumShape,
                 fallbackIcon = GrandSoniqIcons.Album
             )
+            if (isRecentRelease) {
+                Surface(
+                    color = Accent,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_album_new_badge),
+                        color = Background,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
             if (year.isNotBlank()) {
                 Surface(
                     color = Background.copy(alpha = 0.78f),
@@ -780,9 +863,34 @@ private fun HomeAlbumCard(
 @Composable
 private fun AllAlbumsBottomSheet(
     albums: List<Album>,
+    songs: List<Song>,
     onDismiss: () -> Unit,
     onAlbumClick: (String) -> Unit
 ) {
+    var sortMode by remember { mutableStateOf(HomeAlbumSortMode.RECOMMENDED) }
+    val albumPlaysById = remember(albums, songs) {
+        val songMap = songs.associateBy { it.id }
+        albums.associate { album ->
+            val plays = (album.songIds.mapNotNull { songMap[it] } + songs.filter { it.albumId == album.id })
+                .distinctBy { it.id }
+                .sumOf { it.playCount.coerceAtLeast(0L) }
+            album.id to plays
+        }
+    }
+    val displayedAlbums = remember(albums, sortMode, albumPlaysById) {
+        when (sortMode) {
+            HomeAlbumSortMode.RECOMMENDED -> albums
+            HomeAlbumSortMode.NEWEST -> albums.sortedWith(
+                compareByDescending<Album> { maxOf(it.releaseDate, it.createdAt) }
+                    .thenByDescending { albumPlaysById[it.id] ?: 0L }
+            )
+            HomeAlbumSortMode.POPULAR -> albums.sortedWith(
+                compareByDescending<Album> { albumPlaysById[it.id] ?: 0L }
+                    .thenByDescending { maxOf(it.releaseDate, it.createdAt) }
+            )
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Panel,
@@ -794,12 +902,49 @@ private fun AllAlbumsBottomSheet(
                 .padding(bottom = 20.dp)
         ) {
             Text(
-                text = stringResource(R.string.home_all_albums_title, albums.size),
+                text = stringResource(R.string.home_all_albums_title, displayedAlbums.size),
                 color = Foreground,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    HomeAlbumSortMode.RECOMMENDED to R.string.home_albums_sort_recommended,
+                    HomeAlbumSortMode.NEWEST to R.string.home_albums_sort_newest,
+                    HomeAlbumSortMode.POPULAR to R.string.home_albums_sort_popular
+                ).forEach { (mode, labelRes) ->
+                    val selected = sortMode == mode
+                    Surface(
+                        color = if (selected) Accent else Background,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .border(
+                                1.dp,
+                                if (selected) Accent else Divider,
+                                RoundedCornerShape(50)
+                            )
+                            .clip(RoundedCornerShape(50))
+                            .clickable { sortMode = mode }
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            color = if (selected) Background else Foreground,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
             HorizontalDivider(
                 color = Divider,
                 modifier = Modifier.padding(vertical = 6.dp)
@@ -808,7 +953,7 @@ private fun AllAlbumsBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
-                items(albums, key = { it.id }) { album ->
+                items(displayedAlbums, key = { it.id }) { album ->
                     val year = DateTimeUtils.formatYear(album.releaseDate)
                     val trackLabel = if (album.songIds.isNotEmpty()) {
                         stringResource(R.string.home_album_tracks_count, album.songIds.size)
@@ -991,8 +1136,11 @@ private fun SongTile(
             shape = HomeDesign.CoverShape,
             fallbackIcon = GrandSoniqIcons.MusicNote
         )
+        val artistDisplay = remember(song) {
+            song.resolvedArtistNames().joinToString(", ").ifBlank { song.artistName }
+        }
         Box(Modifier.weight(1f)) {
-            MediaText(song.title, song.artistName, titleColor, isDownloaded = isDownloaded)
+            MediaText(song.title, artistDisplay, titleColor, isDownloaded = isDownloaded)
         }
         SongPlaybackStatusIcon(effectiveAvailability)
         Box(modifier = moreModifier, contentAlignment = Alignment.Center) {
@@ -1049,6 +1197,7 @@ private fun ArtworkCard(
     gradientIndex: Int,
     fallbackIcon: ImageVector,
     useInitialAvatar: Boolean = false,
+    isVerified: Boolean = false,
     onClick: () -> Unit
 ) {
     val ring = remember(gradientIndex) {
@@ -1074,6 +1223,24 @@ private fun ArtworkCard(
                 )
             } else {
                 HomeArtwork(url, Modifier.fillMaxSize(), CircleShape, fallbackIcon)
+            }
+            if (isVerified) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Background)
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = GrandSoniqIcons.Verified,
+                        contentDescription = null,
+                        tint = Accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))

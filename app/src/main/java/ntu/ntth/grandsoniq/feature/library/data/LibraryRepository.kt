@@ -2172,7 +2172,9 @@ class LibraryRepository @Inject constructor(
             targetField = FIELD_ALBUM_ID,
             targetId = albumId,
             currentlyExists = currentlySaved
-        )
+        ).also { nowSaved ->
+            playlistSyncCoordinator.notifyAlbumSaveChanged(albumId, nowSaved)
+        }
     }
 
     suspend fun toggleFavoriteSong(songId: String, currentlyFavorite: Boolean): Boolean {
@@ -2184,7 +2186,9 @@ class LibraryRepository @Inject constructor(
             targetField = FIELD_SONG_ID,
             targetId = songId,
             currentlyExists = currentlyFavorite
-        )
+        ).also { nowFavorite ->
+            playlistSyncCoordinator.notifySongFavoriteChanged(songId, nowFavorite)
+        }
     }
 
     suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Boolean {
@@ -2197,6 +2201,7 @@ class LibraryRepository @Inject constructor(
             targetId = artistId,
             currentlyExists = currentlyFollowing
         )
+        playlistSyncCoordinator.notifyArtistFollowChanged(artistId, nowFollowing)
         if (nowFollowing) {
             AppNotificationTriggers.notifyArtistOwnerOnFollow(
                 firestore = firestore,

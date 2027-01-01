@@ -1,6 +1,9 @@
 package ntu.ntth.grandsoniq.feature.discover.domain
 
+import ntu.ntth.grandsoniq.core.model.Album
+import ntu.ntth.grandsoniq.core.model.Artist
 import ntu.ntth.grandsoniq.core.model.ModerationStatus
+import ntu.ntth.grandsoniq.core.model.Playlist
 import ntu.ntth.grandsoniq.core.model.Song
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -204,12 +207,206 @@ class HomePersonalizationTest {
         assertFalse(hints.topGenreIds.isEmpty())
     }
 
+    @Test
+    fun `penalizes early skipped tracks and boosts matching daypart mood`() {
+        val skipped = song(
+            id = "skipped-chill",
+            genre = "Indie",
+            genreID = "indie",
+            artistIds = listOf("a1"),
+            mood = "chill"
+        )
+        val eveningFit = song(
+            id = "evening-fit",
+            genre = "Indie",
+            genreID = "indie",
+            artistIds = listOf("a2"),
+            mood = "ballad",
+            bpm = 75
+        )
+        val dayMismatch = song(
+            id = "day-mismatch",
+            genre = "Indie",
+            genreID = "indie",
+            artistIds = listOf("a3"),
+            mood = "workout",
+            bpm = 140
+        )
+        val signals = HomePersonalizationSignals(
+            weeklyGenrePlayCounts = mapOf("Indie" to 10),
+            skippedSongIds = setOf("skipped-chill"),
+            daypartSlot = DaypartSlot.EVENING
+        )
+
+        val picked = HomePersonalization.selectPersonalizedSongs(
+            songs = listOf(skipped, dayMismatch, eveningFit),
+            signals = signals,
+            limit = 3
+        )
+
+        assertEquals("evening-fit", picked.first().id)
+        assertEquals("skipped-chill", picked.last().id)
+    }
+
+    @Test
+    fun `selectPersonalizedPlaylists excludes empty playlists and normalizes by tracklist length`() {
+        val songA = song(id = "s_a", genre = "V-Pop", genreID = "vpop", artistIds = listOf("art_1"))
+        val songB = song(id = "s_b", genre = "V-Pop", genreID = "vpop", artistIds = listOf("art_1"))
+        val songC = song(id = "s_c", genre = "V-Pop", genreID = "vpop", artistIds = listOf("art_2"))
+        val unrelated = (1..20).map { idx ->
+            song(id = "u_$idx", genre = "Classical", genreID = "classic", artistIds = listOf("other_$idx"))
+        }
+
+        val emptyCurated = Playlist(
+            id = "pl_empty",
+            name = "Empty",
+            category = "editorial",
+            isPublic = true,
+            songIds = emptyList()
+        )
+        val longWeak = Playlist(
+            id = "pl_long_weak",
+            name = "Long Weak",
+            category = "editorial",
+            isPublic = true,
+            songIds = listOf("s_a") + unrelated.map { it.id }
+        )
+        val tightStrong = Playlist(
+            id = "pl_tight_strong",
+            name = "Tight Strong",
+            category = "editorial",
+            isPublic = true,
+            songIds = listOf("s_a", "s_b", "s_c")
+        )
+        val signals = HomePersonalizationSignals(
+            preferredArtistIds = setOf("art_1", "art_2"),
+            favoriteSongIds = setOf("s_a", "s_b")
+        )
+
+        val picked = HomePersonalization.selectPersonalizedPlaylists(
+            playlists = listOf(emptyCurated, longWeak, tightStrong),
+            songs = listOf(songA, songB, songC) + unrelated,
+            artists = listOf(Artist(id = "art_1", name = "Ca sĩ 1")),
+            signals = signals,
+            limit = 5
+        )
+
+        assertEquals(listOf("pl_tight_strong", "pl_long_weak"), picked.map { it.playlist.id })
+    }
+
+    @Test
+    fun `selectPersonalizedArtistsWithReasons blends followed artists with similar exploration picks`() {
+        val artists = (1..6).map { idx ->
+            Artist(
+                id = "followed_$idx",
+                name = "Followed $idx",
+                avatarUrl = "https://img/$idx.jpg",
+                isVerified = true,
+                followerCount = 100L
+            )
+        } + listOf(
+            Artist(
+                id = "similar_unfollowed",
+                name = "Similar Star",
+                avatarUrl = "https://img/sim.jpg",
+                isVerified = true,
+                followerCount = 5000L
+            ),
+            Artist(
+                id = "top_played_unfollowed",
+                name = "Heavy Loop",
+                avatarUrl = "https://img/top.jpg",
+                isVerified = true,
+                followerCount = 3000L
+            )
+        )
+        val songs = (1..6).map { idx ->
+            song(id = "sf_$idx", genre = "Indie", genreID = "indie", artistIds = listOf("followed_$idx"))
+        } + listOf(
+            song(
+                id = "ssim",
+                genre = "Indie",
+                genreID = "indie",
+                artistIds = listOf("followed_1", "similar_unfollowed")
+            ),
+            song(
+                id = "stop",
+                genre = "Indie",
+                genreID = "indie",
+                artistIds = listOf("top_played_unfollowed")
+            )
+        )
+        val signals = HomePersonalizationSignals(
+            preferredArtistIds = (1..6).map { "followed_$it" }.toSet(),
+            weeklyArtistPlayCounts = mapOf("top_played_unfollowed" to 8),
+            weeklyGenrePlayCounts = mapOf("Indie" to 12)
+        )
+
+        val picked = HomePersonalization.selectPersonalizedArtistsWithReasons(
+            artists = artists,
+            songs = songs,
+            signals = signals,
+            limit = 6
+        )
+
+        val ids = picked.map { it.artist.id }
+        assertEquals(6, ids.size)
+        assertTrue("Expected unfollowed high-affinity/similar artists in mix: $ids", ids.any { !it.startsWith("followed_") })
+        assertEquals(
+            ArtistMatchReason.TOP_PLAYED,
+            picked.first { it.artist.id == "top_played_unfollowed" }.reason
+        )
+    }
+
+    @Test
+    fun `selectPersonalizedAlbums excludes empty albums and favors recent popular hits in cold start`() {
+        val now = 1_800_000_000_000L
+        val oldBigSong = song(id = "old_1", genre = "Pop", genreID = "pop", artistIds = listOf("a_old"), playCount = 50L)
+        val freshHitSong = song(id = "new_1", genre = "Pop", genreID = "pop", artistIds = listOf("a_new"), playCount = 50_000L)
+
+        val emptyAlbum = Album(
+            id = "alb_empty",
+            title = "Empty Album",
+            artistId = "a_new",
+            songIds = emptyList(),
+            releaseDate = now - 1_000L
+        )
+        val oldLargeAlbum = Album(
+            id = "alb_old_large",
+            title = "Old Archive",
+            artistId = "a_old",
+            coverUrl = "https://img/old.jpg",
+            songIds = List(15) { "old_$it" },
+            releaseDate = now - (500L * 86_400_000L)
+        )
+        val freshHotEp = Album(
+            id = "alb_fresh_hot",
+            title = "Fresh EP",
+            artistId = "a_new",
+            coverUrl = "https://img/new.jpg",
+            songIds = listOf("new_1", "new_2", "new_3"),
+            releaseDate = now - (5L * 86_400_000L)
+        )
+
+        val picked = HomePersonalization.selectPersonalizedAlbums(
+            albums = listOf(emptyAlbum, oldLargeAlbum, freshHotEp),
+            songs = listOf(oldBigSong, freshHitSong),
+            signals = HomePersonalizationSignals(),
+            limit = 5,
+            nowMs = now
+        )
+
+        assertEquals(listOf("alb_fresh_hot", "alb_old_large"), picked.map { it.id })
+    }
+
     private fun song(
         id: String,
         genre: String,
         genreID: String,
         artistIds: List<String>,
         playCount: Long = 100L,
+        mood: String = "",
+        bpm: Int? = null,
         moderationStatus: ModerationStatus = ModerationStatus.APPROVED,
         createdAt: Long = 1_700_000_000_000L
     ): Song = Song(
@@ -220,6 +417,8 @@ class HomePersonalizationTest {
         artistName = artistIds.joinToString(", "),
         genre = genre,
         genreID = genreID,
+        mood = mood,
+        bpm = bpm,
         playCount = playCount,
         moderationStatus = moderationStatus,
         createdAt = createdAt
